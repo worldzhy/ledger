@@ -270,6 +270,8 @@ pub async fn execute(
         columns: Vec::new(),
         truncated,
         status_code: Some(status.as_u16()),
+        text: None,
+        run: None,
         duration_ms: 0,
     })
 }

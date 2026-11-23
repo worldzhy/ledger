@@ -1,5 +1,5 @@
 import * as React from "react";
-import { RotateCcw } from "lucide-react";
+import { Eye, RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import type { OutputStream, RunRecord } from "@/lib/generated";
+import { api } from "@/lib/api";
+import type { ArtifactPreview, OutputStream, RunRecord } from "@/lib/generated";
 import {
   cacheStateLabel,
   changeLabel,
@@ -23,6 +24,7 @@ import {
   granularityLabel,
   limitSummary,
   networkLabel,
+  previewKindLabel,
   shortHash,
 } from "@/lib/labels";
 
@@ -72,6 +74,80 @@ function StreamBlock({
   );
 }
 
+function PreviewPanel({
+  preview,
+  onClose,
+}: {
+  preview: ArtifactPreview;
+  onClose: () => void;
+}) {
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="break-all font-mono text-xs">{preview.path}</div>
+          <div className="text-xs text-muted-foreground">
+            {formatBytes(preview.bytes)}
+            {preview.truncated ? " · 内容较大，仅显示开头部分" : ""}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline">{previewKindLabel(preview.kind)}</Badge>
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            关闭
+          </Button>
+        </div>
+      </div>
+      {preview.kind === "table" ? (
+        preview.headers.length === 0 ? (
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+            未能从该文件解析出表格内容。
+          </p>
+        ) : (
+          <div className="max-h-80 overflow-auto rounded-md border">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-muted text-muted-foreground">
+                <tr>
+                  {preview.headers.map((header, index) => (
+                    <th
+                      key={`${header}-${index}`}
+                      className="whitespace-nowrap px-3 py-2 font-medium"
+                    >
+                      {header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.map((row, rowIndex) => (
+                  <tr key={rowIndex} className="border-t">
+                    {preview.headers.map((_, cellIndex) => (
+                      <td
+                        key={cellIndex}
+                        className="whitespace-nowrap px-3 py-2 font-mono"
+                      >
+                        {row[cellIndex] ?? ""}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : preview.kind === "text" ? (
+        <pre className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+          {preview.text ?? ""}
+        </pre>
+      ) : (
+        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+          二进制文件不提供预览，可通过容器代码处理。
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RunRecordView({
   record,
   disabled = false,
@@ -82,10 +158,36 @@ export function RunRecordView({
   onRestore?: (runId: string) => void;
 }) {
   const [confirming, setConfirming] = React.useState(false);
+  const [preview, setPreview] = React.useState<ArtifactPreview | null>(null);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = React.useState<string | null>(
+    null,
+  );
 
   React.useEffect(() => {
     setConfirming(false);
+    setPreview(null);
+    setPreviewError(null);
+    setPreviewLoading(null);
   }, [record.id]);
+
+  async function togglePreview(path: string) {
+    if (preview?.path === path) {
+      setPreview(null);
+      setPreviewError(null);
+      return;
+    }
+    setPreviewLoading(path);
+    setPreviewError(null);
+    try {
+      setPreview(await api.readArtifact(path));
+    } catch (error) {
+      setPreview(null);
+      setPreviewError(String(error));
+    } finally {
+      setPreviewLoading(null);
+    }
+  }
 
   const succeeded = record.exitCode === 0 && !record.timedOut;
   const exitBadge = record.timedOut ? (
@@ -183,6 +285,7 @@ export function RunRecordView({
                     <th className="px-3 py-2 font-medium">变更</th>
                     <th className="px-3 py-2 font-medium">大小</th>
                     <th className="px-3 py-2 font-medium">内容哈希</th>
+                    <th className="px-3 py-2 font-medium">预览</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -196,11 +299,34 @@ export function RunRecordView({
                       <td className="px-3 py-2 font-mono">
                         {shortHash(artifact.contentHash)}
                       </td>
+                      <td className="px-3 py-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={previewLoading === artifact.path}
+                          onClick={() => void togglePreview(artifact.path)}
+                        >
+                          <Eye />
+                          {preview?.path === artifact.path
+                            ? "收起"
+                            : previewLoading === artifact.path
+                              ? "读取中"
+                              : "预览"}
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          )}
+          {previewError && (
+            <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              预览失败：{previewError}
+            </p>
+          )}
+          {preview && (
+            <PreviewPanel preview={preview} onClose={() => setPreview(null)} />
           )}
         </div>
 

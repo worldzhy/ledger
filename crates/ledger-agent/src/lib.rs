@@ -435,7 +435,7 @@ impl AgentRuntime {
             finished_at: store::now(),
             duration_ms: result.duration_ms,
             session_id: session_id.to_string(),
-            run_id: None,
+            run_id: result.run.as_ref().map(|run| run.run_id.clone()),
         };
         audit::append_tool_call(session_dir, &record)?;
         Ok((result, Some(record)))
@@ -562,7 +562,14 @@ fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
         }
     }
     text.push_str(
-        "\n工具结果只返回文件路径、行数与列信息，数据行不会进入对话。需要统计时让 SQL 直接产出目标文件，并向用户说明产物路径。",
+        "\n## 可用工具\n\
+         - workspace.read / workspace.write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
+         - container.run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
+         - db.query / data.fetch：获取外部数据并写成工作区文件。\n\
+         - model.infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
+         \n先用 workspace.read 查看现状，再用 workspace.write 写下代码，然后用 container.run 执行并观察产物；失败时根据输出修正后重试。\n\
+         工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
+         运行记录会执行项目根目录的 ledger.checks.json；若校验未通过，必须明确告知用户结果不可信。",
     );
     text
 }

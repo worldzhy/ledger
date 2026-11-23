@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ArtifactPreview",
+  "description": "Bounded preview of one artifact; bulk data stays on disk (ADR-006).",
+  "type": "object",
+  "properties": {
+    "bytes": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "headers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "kind": {
+      "$ref": "#/$defs/PreviewKind"
+    },
+    "path": {
+      "type": "string"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "path",
+    "kind",
+    "bytes",
+    "truncated",
+    "headers",
+    "rows"
+  ],
+  "$defs": {
+    "PreviewKind": {
+      "description": "How the interface should render a bounded artifact preview.",
+      "type": "string",
+      "enum": [
+        "table",
+        "text",
+        "binary"
+      ]
+    }
+  }
+}

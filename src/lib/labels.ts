@@ -7,6 +7,7 @@ import type {
   DependencyKind,
   EngineKind,
   NetworkPolicy,
+  PreviewKind,
   ResourceLimits,
   SnapshotGranularity,
   ToolCategory,
@@ -90,6 +91,9 @@ const TOOL_LABELS: Record<string, string> = {
   "data.fetch": "外部数据抓取",
   "model.infer": "模型分析",
   "model.chat": "模型对话",
+  "workspace.read": "读取工作区文件",
+  "workspace.write": "写入工作区文件",
+  "container.run": "容器执行",
 };
 
 export function toolLabel(tool: string): string {
@@ -130,7 +134,14 @@ export function actionLabel(action: ApprovalAction): string {
 }
 
 export function categoryLabel(category: ToolCategory): string {
-  return category === "inboundRead" ? "入站读取" : "出站写入";
+  switch (category) {
+    case "inboundRead":
+      return "入站读取";
+    case "outboundWrite":
+      return "出站写入";
+    case "execute":
+      return "容器执行";
+  }
 }
 
 export function driverLabel(driver: DbDriver): string {
@@ -145,4 +156,14 @@ const CHECK_STATUS_LABELS: Record<CheckStatus, string> = {
 
 export function checkStatusLabel(status: CheckStatus): string {
   return CHECK_STATUS_LABELS[status];
+}
+
+const PREVIEW_KIND_LABELS: Record<PreviewKind, string> = {
+  table: "表格",
+  text: "文本",
+  binary: "二进制",
+};
+
+export function previewKindLabel(kind: PreviewKind): string {
+  return PREVIEW_KIND_LABELS[kind];
 }

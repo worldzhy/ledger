@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ledger_core::{AppSnapshot, EngineKind, RunRecord, RunRequest, SelfCheckReport};
+use ledger_core::{
+    AppSnapshot, ArtifactPreview, EngineKind, RunRecord, RunRequest, SelfCheckReport,
+};
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
 };
@@ -98,6 +100,17 @@ pub async fn run_command(
     state: State<'_, AppState>,
 ) -> CommandResult<RunRecord> {
     let config = read_config(&state)?;
+    let self_check = read_self_check(&state)?;
+    execute_in_workspace(&app, &config, self_check.as_ref(), request).await
+}
+
+/// Shared by the manual run command and `container.run` in the conversation.
+pub(crate) async fn execute_in_workspace(
+    app: &AppHandle,
+    config: &AppConfig,
+    self_check: Option<&SelfCheckReport>,
+    request: RunRequest,
+) -> CommandResult<RunRecord> {
     let engine = config
         .engine
         .ok_or_else(|| String::from("select a container engine first"))?;
@@ -105,17 +118,13 @@ pub async fn run_command(
     let outcome = blocking(move || image::ensure_image(engine))
         .await?
         .map_err(|error| error.to_string())?;
-    let report = read_self_check(&state)?;
-    if !report
-        .as_ref()
-        .is_some_and(|report| report_covers(report, engine, &outcome.digest))
-    {
+    if !self_check.is_some_and(|report| report_covers(report, engine, &outcome.digest)) {
         return Err(String::from(
             "environment check has not passed; prepare the environment first",
         ));
     }
 
-    let deps_root = deps_cache_dir(&app)?;
+    let deps_root = deps_cache_dir(app)?;
     blocking(move || {
         let version = detect::engine_version(engine)?;
         execution::execute(
@@ -140,6 +149,22 @@ fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
         .join("deps");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     Ok(directory)
+}
+
+/// Bounded preview of one artifact inside the workspace.
+#[tauri::command]
+pub async fn read_artifact(
+    path: String,
+    state: State<'_, AppState>,
+) -> CommandResult<ArtifactPreview> {
+    let config = read_config(&state)?;
+    let workspace = config
+        .workspace
+        .ok_or_else(|| String::from("select a workspace first"))?;
+    blocking(move || {
+        ledger_tools::preview::read(Path::new(&workspace), &path).map_err(|error| error.to_string())
+    })
+    .await?
 }
 
 /// Rolls the workspace back to the snapshot taken before the given run.

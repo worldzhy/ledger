@@ -24,6 +24,8 @@ pub enum ToolError {
     Database(String),
     #[error("protocol error: {0}")]
     Protocol(String),
+    #[error("engine error: {0}")]
+    Engine(String),
     #[error("credential error: {0}")]
     Credential(String),
     #[error("io error: {0}")]
@@ -45,6 +47,7 @@ impl ToolError {
             ToolError::TooLarge(_) => "too_large",
             ToolError::Database(_) => "db_error",
             ToolError::Protocol(_) => "protocol_error",
+            ToolError::Engine(_) => "engine_error",
             ToolError::Credential(_) => "unauthorized",
             ToolError::Io(_) => "io_error",
             ToolError::Json(_) => "protocol_error",

@@ -297,6 +297,8 @@ pub async fn execute_infer(
         columns: Vec::new(),
         truncated: false,
         status_code: None,
+        text: None,
+        run: None,
         duration_ms: 0,
     })
 }

@@ -11,6 +11,7 @@ use ledger_tools::{config, policy, session, store, tools};
 use tauri::{AppHandle, State};
 
 use crate::agent::{self, TauriApproval};
+use crate::runner::EngineRunner;
 use crate::AppState;
 
 fn workspace_of(state: &State<'_, AppState>) -> Result<PathBuf, String> {
@@ -74,12 +75,33 @@ pub async fn send_message(
     text: String,
 ) -> Result<ConversationSession, String> {
     let workspace = workspace_of(&state)?;
+    let config_snapshot = {
+        state
+            .config
+            .lock()
+            .map_err(|_| String::from("state lock poisoned"))?
+            .clone()
+    };
+    let self_check = {
+        state
+            .self_check
+            .lock()
+            .map_err(|_| String::from("state lock poisoned"))?
+            .clone()
+    };
+    let runner = Arc::new(EngineRunner {
+        app: app.clone(),
+        config: config_snapshot.clone(),
+        self_check,
+    });
     let runtime = agent::runtime(
         workspace,
         app,
         state.approvals.clone(),
         state.turn_locks.clone(),
         state.http.clone(),
+        runner,
+        config_snapshot.limits,
     );
     runtime
         .send_turn(&session_id, &text)

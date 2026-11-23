@@ -36,6 +36,11 @@
           "description": "Writing to an external system or sending data out.",
           "type": "string",
           "const": "outboundWrite"
+        },
+        {
+          "description": "Running code inside the workspace container.",
+          "type": "string",
+          "const": "execute"
         }
       ]
     }

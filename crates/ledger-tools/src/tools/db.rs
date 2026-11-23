@@ -299,6 +299,8 @@ pub async fn execute(
         columns,
         truncated,
         status_code: None,
+        text: None,
+        run: None,
         duration_ms: 0,
     })
 }

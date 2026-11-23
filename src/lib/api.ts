@@ -4,6 +4,7 @@ import type {
   AppSnapshot,
   ApprovalAction,
   ApprovalRequest,
+  ArtifactPreview,
   ConnectionProfile,
   ContextRecord,
   ConversationSession,
@@ -26,6 +27,8 @@ export const api = {
     invoke<AppSnapshot>("set_workspace", { workspace }),
   run: (request: RunRequest) =>
     invoke<RunRecord>("run_command", { request }),
+  readArtifact: (path: string) =>
+    invoke<ArtifactPreview>("read_artifact", { path }),
   restoreSnapshot: (runId: string) =>
     invoke<AppSnapshot>("restore_snapshot", { runId }),
 

@@ -1,6 +1,7 @@
 mod agent;
 mod commands;
 mod conversation;
+mod runner;
 mod storage;
 
 use std::sync::Mutex;
@@ -51,6 +52,7 @@ pub fn run() {
             commands::prepare_environment,
             commands::set_workspace,
             commands::run_command,
+            commands::read_artifact,
             commands::restore_snapshot,
             conversation::list_sessions,
             conversation::create_session,

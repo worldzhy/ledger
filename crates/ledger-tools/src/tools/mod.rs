@@ -1,12 +1,14 @@
 pub mod db;
 pub mod fetch;
 pub mod model;
+pub mod run;
+pub mod workspace;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{ConnectionProfile, ModelSettings, ToolCategory, ToolResult};
+use ledger_core::{ConnectionProfile, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
 use serde_json::Value;
 
 use crate::config;
@@ -111,14 +113,29 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// Tools that need no container engine. Used by tests and by callers that
+    /// only read data into the workspace.
     pub fn builtin() -> Self {
         Self {
-            tools: vec![
-                Arc::new(db::DbQueryTool),
-                Arc::new(fetch::DataFetchTool),
-                Arc::new(model::ModelInferTool),
-            ],
+            tools: Self::capability_tools(),
         }
+    }
+
+    /// Adds `container.run`, backed by the host's engine adapter.
+    pub fn with_runner(runner: Arc<dyn run::CommandRunner>, limits: ResourceLimits) -> Self {
+        let mut tools = Self::capability_tools();
+        tools.push(Arc::new(run::RunCommandTool::new(runner, limits)));
+        Self { tools }
+    }
+
+    fn capability_tools() -> Vec<Arc<dyn Tool>> {
+        vec![
+            Arc::new(workspace::WorkspaceReadTool),
+            Arc::new(workspace::WorkspaceWriteTool),
+            Arc::new(db::DbQueryTool),
+            Arc::new(fetch::DataFetchTool),
+            Arc::new(model::ModelInferTool),
+        ]
     }
 
     pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {

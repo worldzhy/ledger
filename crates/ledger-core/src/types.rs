@@ -267,6 +267,28 @@ pub struct VerificationResult {
     pub rules: Vec<CheckRuleResult>,
 }
 
+/// How the interface should render a bounded artifact preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PreviewKind {
+    Table,
+    Text,
+    Binary,
+}
+
+/// Bounded preview of one artifact; bulk data stays on disk (ADR-006).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactPreview {
+    pub path: String,
+    pub kind: PreviewKind,
+    pub bytes: u64,
+    pub truncated: bool,
+    pub text: Option<String>,
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
 /// Request for one execution, sent from the interface layer.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]

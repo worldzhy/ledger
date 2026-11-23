@@ -61,6 +61,48 @@ export function ToolCallBlock({
           {result.artifactPath && (
             <div className="break-all font-mono">{result.artifactPath}</div>
           )}
+          {result.run && (
+            <div className="space-y-1 rounded-md border border-dashed px-2 py-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-mono">{result.run.runId}</span>
+                <span>退出码 {result.run.exitCode ?? "无"}</span>
+                {result.run.timedOut && <span>已超时</span>}
+                <span>{result.run.artifacts.length} 个产物</span>
+                {result.run.verificationPassed !== null && (
+                  <Badge
+                    variant={
+                      result.run.verificationPassed ? "success" : "destructive"
+                    }
+                  >
+                    {result.run.verificationPassed ? "校验通过" : "结果不可信"}
+                  </Badge>
+                )}
+              </div>
+              {result.run.artifacts.length > 0 && (
+                <div className="break-all font-mono">
+                  {result.run.artifacts.map((artifact) => artifact.path).join("、")}
+                </div>
+              )}
+              {result.run.stdoutTail && (
+                <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted/40 p-1 font-mono text-[11px]">
+                  {result.run.stdoutTail}
+                </pre>
+              )}
+              {result.run.stderrTail && (
+                <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-destructive/5 p-1 font-mono text-[11px] text-destructive">
+                  {result.run.stderrTail}
+                </pre>
+              )}
+            </div>
+          )}
+          {result.text && (
+            <details>
+              <summary className="cursor-pointer">查看文件内容</summary>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted/40 p-2 font-mono text-[11px]">
+                {result.text}
+              </pre>
+            </details>
+          )}
           {result.errorMessage && (
             <div className="text-destructive">{result.errorMessage}</div>
           )}

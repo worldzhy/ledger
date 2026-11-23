@@ -98,6 +98,8 @@ pub fn runtime(
     pending: PendingApprovals,
     locks: ledger_agent::TurnLocks,
     http: reqwest::Client,
+    runner: Arc<dyn ledger_tools::tools::run::CommandRunner>,
+    limits: ledger_core::ResourceLimits,
 ) -> AgentRuntime {
     AgentRuntime {
         workspace,
@@ -105,7 +107,7 @@ pub fn runtime(
         approval: Arc::new(TauriApproval::new(app.clone(), pending)),
         events: Arc::new(TauriEvents { app }),
         http,
-        registry: Arc::new(ledger_tools::tools::Registry::builtin()),
+        registry: Arc::new(ledger_tools::tools::Registry::with_runner(runner, limits)),
         locks,
         max_steps: 12,
     }

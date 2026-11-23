@@ -7,6 +7,7 @@ pub mod context;
 pub mod credentials;
 pub mod error;
 pub mod policy;
+pub mod preview;
 pub mod session;
 pub mod store;
 pub mod tools;

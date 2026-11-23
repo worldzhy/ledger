@@ -155,6 +155,41 @@
         "permanentAllowed"
       ]
     },
+    "Artifact": {
+      "description": "A file produced or changed by one run.",
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/ArtifactChange"
+        },
+        "contentHash": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Path relative to the workspace root.",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "sizeBytes",
+        "contentHash",
+        "change"
+      ]
+    },
+    "ArtifactChange": {
+      "description": "What kind of change a run produced on a workspace file.",
+      "type": "string",
+      "enum": [
+        "created",
+        "modified"
+      ]
+    },
     "AuthorizationSource": {
       "description": "Where the authorization for a tool call came from.",
       "type": "string",
@@ -263,6 +298,65 @@
         "id",
         "tool",
         "arguments"
+      ]
+    },
+    "RunObservation": {
+      "description": "Compact view of one container run, safe to feed back to the model.",
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "exitCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "stderrPath": {
+          "type": "string"
+        },
+        "stderrTail": {
+          "type": "string"
+        },
+        "stdoutPath": {
+          "type": "string"
+        },
+        "stdoutTail": {
+          "type": "string"
+        },
+        "timedOut": {
+          "type": "boolean"
+        },
+        "verificationPassed": {
+          "description": "`None` when the project has no check list.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "runId",
+        "timedOut",
+        "durationMs",
+        "artifacts",
+        "stdoutPath",
+        "stderrPath",
+        "stdoutTail",
+        "stderrTail"
       ]
     },
     "ToolCallRecord": {
@@ -404,6 +498,11 @@
           "description": "Writing to an external system or sending data out.",
           "type": "string",
           "const": "outboundWrite"
+        },
+        {
+          "description": "Running code inside the workspace container.",
+          "type": "string",
+          "const": "execute"
         }
       ]
     },
@@ -468,6 +567,18 @@
           "format": "uint64",
           "minimum": 0
         },
+        "run": {
+          "description": "Present when the call ran code in the workspace container.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunObservation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "status": {
           "$ref": "#/$defs/ToolStatus"
         },
@@ -480,6 +591,14 @@
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0
+        },
+        "text": {
+          "description": "Bounded text returned to the model for small workspace reads.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "truncated": {
           "type": "boolean"

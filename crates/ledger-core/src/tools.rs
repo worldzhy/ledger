@@ -15,6 +15,8 @@ pub enum ToolCategory {
     InboundRead,
     /// Writing to an external system or sending data out.
     OutboundWrite,
+    /// Running code inside the workspace container.
+    Execute,
 }
 
 impl ToolCategory {
@@ -22,6 +24,7 @@ impl ToolCategory {
         match self {
             ToolCategory::InboundRead => "入站读取",
             ToolCategory::OutboundWrite => "出站写入",
+            ToolCategory::Execute => "容器执行",
         }
     }
 }
@@ -106,6 +109,23 @@ pub struct ColumnInfo {
     pub kind: String,
 }
 
+/// Compact view of one container run, safe to feed back to the model.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunObservation {
+    pub run_id: String,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub duration_ms: u64,
+    pub artifacts: Vec<crate::types::Artifact>,
+    /// `None` when the project has no check list.
+    pub verification_passed: Option<bool>,
+    pub stdout_path: String,
+    pub stderr_path: String,
+    pub stdout_tail: String,
+    pub stderr_tail: String,
+}
+
 /// Structured result of one tool call.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +144,12 @@ pub struct ToolResult {
     pub truncated: bool,
     /// HTTP status code for `data.fetch`.
     pub status_code: Option<u16>,
+    /// Bounded text returned to the model for small workspace reads.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Present when the call ran code in the workspace container.
+    #[serde(default)]
+    pub run: Option<RunObservation>,
     pub duration_ms: u64,
 }
 
@@ -142,6 +168,8 @@ impl ToolResult {
             columns: Vec::new(),
             truncated: false,
             status_code: None,
+            text: None,
+            run: None,
             duration_ms,
         }
     }
