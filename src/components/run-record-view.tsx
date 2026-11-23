@@ -1,6 +1,8 @@
 import * as React from "react";
+import { RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -15,6 +17,7 @@ import {
   engineLabel,
   formatBytes,
   formatTime,
+  granularityLabel,
   limitSummary,
   networkLabel,
   shortHash,
@@ -66,7 +69,21 @@ function StreamBlock({
   );
 }
 
-export function RunRecordView({ record }: { record: RunRecord }) {
+export function RunRecordView({
+  record,
+  disabled = false,
+  onRestore,
+}: {
+  record: RunRecord;
+  disabled?: boolean;
+  onRestore?: (runId: string) => void;
+}) {
+  const [confirming, setConfirming] = React.useState(false);
+
+  React.useEffect(() => {
+    setConfirming(false);
+  }, [record.id]);
+
   const succeeded = record.exitCode === 0 && !record.timedOut;
   const exitBadge = record.timedOut ? (
     <Badge variant="destructive">超时</Badge>
@@ -166,6 +183,70 @@ export function RunRecordView({ record }: { record: RunRecord }) {
             </div>
           )}
         </div>
+
+        {record.snapshot && (
+          <>
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-medium">运行前快照</div>
+                <Badge variant="outline">
+                  {granularityLabel(record.snapshot.granularity)}
+                </Badge>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Field label="快照体量">
+                  {record.snapshot.fileCount} 个文件 ·{" "}
+                  {formatBytes(record.snapshot.totalBytes)}
+                </Field>
+                <Field label="快照目录" mono>{record.snapshot.path}</Field>
+              </div>
+              {confirming ? (
+                <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+                  <p className="text-xs text-destructive">
+                    当前工作区内容会被删除并替换为快照内容（保留 .ledger 与 .git），此操作不可撤销。
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={disabled}
+                      onClick={() => {
+                        setConfirming(false);
+                        onRestore?.(record.id);
+                      }}
+                    >
+                      确认恢复
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setConfirming(false)}
+                    >
+                      取消
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-muted-foreground">
+                    恢复会把工作区还原到本次运行开始前的状态。
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled || !onRestore}
+                    onClick={() => setConfirming(true)}
+                  >
+                    <RotateCcw />
+                    恢复到此快照
+                  </Button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );

@@ -51,4 +51,18 @@ fn docker_end_to_end() {
         .join(&record.id)
         .join("run.json")
         .is_file());
+
+    let snapshot = record.snapshot.clone().expect("snapshot");
+    assert_eq!(snapshot.file_count, 0);
+    assert!(std::path::Path::new(&snapshot.path).is_dir());
+
+    ledger_engine::snapshot::restore(workspace.path(), &snapshot).expect("restore");
+    assert!(!workspace.path().join("result.txt").exists());
+    assert!(workspace
+        .path()
+        .join(".ledger")
+        .join("runs")
+        .join(&record.id)
+        .join("run.json")
+        .is_file());
 }

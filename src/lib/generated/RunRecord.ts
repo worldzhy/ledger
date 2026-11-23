@@ -5,6 +5,7 @@ import type { MountSpec } from "./MountSpec";
 import type { NetworkPolicy } from "./NetworkPolicy";
 import type { OutputStream } from "./OutputStream";
 import type { ResourceLimits } from "./ResourceLimits";
+import type { SnapshotInfo } from "./SnapshotInfo";
 
 /**
  * Complete record of one execution (ADR-006).
@@ -21,4 +22,8 @@ dependencyLockHash: string | null,
 /**
  * Directory holding the record and captured streams.
  */
-runDirectory: string, };
+runDirectory: string, 
+/**
+ * Workspace snapshot taken before the run; older records have none.
+ */
+snapshot: SnapshotInfo | null, };

@@ -298,6 +298,18 @@
           "description": "Directory holding the record and captured streams.",
           "type": "string"
         },
+        "snapshot": {
+          "description": "Workspace snapshot taken before the run; older records have none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnapshotInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "startedAt": {
           "type": "string"
         },
@@ -394,6 +406,46 @@
         "id",
         "passed",
         "detail"
+      ]
+    },
+    "SnapshotGranularity": {
+      "description": "Granularity of the workspace snapshot taken before a run (ADR-004).",
+      "type": "string",
+      "enum": [
+        "full"
+      ]
+    },
+    "SnapshotInfo": {
+      "description": "Workspace snapshot captured before a run started.",
+      "type": "object",
+      "properties": {
+        "fileCount": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "granularity": {
+          "$ref": "#/$defs/SnapshotGranularity"
+        },
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Absolute path of the snapshot directory.",
+          "type": "string"
+        },
+        "totalBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "granularity",
+        "path",
+        "fileCount",
+        "totalBytes"
       ]
     },
     "WorkspaceSummary": {

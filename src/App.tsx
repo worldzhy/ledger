@@ -43,6 +43,7 @@ export default function App() {
   const [command, setCommand] = useState(DEFAULT_COMMAND);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const perform = useCallback(
@@ -52,6 +53,7 @@ export default function App() {
     ) => {
       setBusy(label);
       setError(null);
+      setNotice(null);
       try {
         const result = await action();
         if (isRunRecord(result)) {
@@ -140,6 +142,26 @@ export default function App() {
     );
   }, [command, perform, snapshot]);
 
+  const restore = useCallback((runId: string) => {
+    void (async () => {
+      setBusy("正在恢复快照");
+      setError(null);
+      setNotice(null);
+      try {
+        const next = await api.restoreSnapshot(runId);
+        setSnapshot(next);
+        setActiveRun(
+          next.runs.find((run) => run.id === runId) ?? next.runs[0] ?? null,
+        );
+        setNotice(`已恢复到运行 ${runId} 之前的工作区状态。`);
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    })();
+  }, []);
+
   const disabled = busy !== null;
 
   return (
@@ -168,6 +190,12 @@ export default function App() {
         {error && (
           <div className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
             {error}
+          </div>
+        )}
+
+        {notice && (
+          <div className="rounded-md border border-success/40 bg-success/5 px-4 py-3 text-sm text-success">
+            {notice}
           </div>
         )}
 
@@ -206,7 +234,7 @@ export default function App() {
               <CardHeader>
                 <CardTitle>执行</CardTitle>
                 <CardDescription>
-                  命令在容器内以 /workspace 为工作目录运行，执行前不做任何声明。
+                  命令在容器内以 /workspace 为工作目录运行；每次执行前对整个工作区做快照。
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -248,7 +276,13 @@ export default function App() {
               </CardContent>
             </Card>
 
-            {activeRun && <RunRecordView record={activeRun} />}
+            {activeRun && (
+              <RunRecordView
+                record={activeRun}
+                disabled={disabled}
+                onRestore={restore}
+              />
+            )}
 
             {snapshot.runs.length > 1 && (
               <Card>

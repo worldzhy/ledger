@@ -130,6 +130,25 @@ pub struct Artifact {
     pub change: ArtifactChange,
 }
 
+/// Granularity of the workspace snapshot taken before a run (ADR-004).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SnapshotGranularity {
+    Full,
+}
+
+/// Workspace snapshot captured before a run started.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotInfo {
+    pub id: String,
+    pub granularity: SnapshotGranularity,
+    /// Absolute path of the snapshot directory.
+    pub path: String,
+    pub file_count: u64,
+    pub total_bytes: u64,
+}
+
 /// A captured output stream. Content above the inline limit is kept on disk
 /// and only the path is returned (ADR-006).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
@@ -170,6 +189,9 @@ pub struct RunRecord {
     pub dependency_lock_hash: Option<String>,
     /// Directory holding the record and captured streams.
     pub run_directory: String,
+    /// Workspace snapshot taken before the run; older records have none.
+    #[serde(default)]
+    pub snapshot: Option<SnapshotInfo>,
 }
 
 /// Request for one execution, sent from the interface layer.

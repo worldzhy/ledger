@@ -26,6 +26,8 @@ const TYPES: &[&str] = &[
     "RunRequest",
     "SelfCheckReport",
     "SelfCheckStep",
+    "SnapshotGranularity",
+    "SnapshotInfo",
     "WorkspaceSummary",
 ];
 
@@ -56,6 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     RunRecord::export_all(&config)?;
     RunRequest::export_all(&config)?;
     WorkspaceSummary::export_all(&config)?;
+    SnapshotGranularity::export_all(&config)?;
+    SnapshotInfo::export_all(&config)?;
     AppSnapshot::export_all(&config)?;
 
     let mut barrel = String::from(
@@ -77,6 +81,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write_schema::<Artifact>(&schema_dir, "Artifact")?;
     write_schema::<OutputStream>(&schema_dir, "OutputStream")?;
     write_schema::<WorkspaceSummary>(&schema_dir, "WorkspaceSummary")?;
+    write_schema::<SnapshotGranularity>(&schema_dir, "SnapshotGranularity")?;
+    write_schema::<SnapshotInfo>(&schema_dir, "SnapshotInfo")?;
     write_schema::<RunRecord>(&schema_dir, "RunRecord")?;
     write_schema::<RunRequest>(&schema_dir, "RunRequest")?;
     write_schema::<AppSnapshot>(&schema_dir, "AppSnapshot")?;

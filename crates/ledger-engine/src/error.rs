@@ -6,6 +6,10 @@ pub enum EngineError {
     InvalidWorkspace(String),
     #[error("command failed: {command}\n{detail}")]
     CommandFailed { command: String, detail: String },
+    #[error("run `{0}` was not found in the workspace")]
+    RunNotFound(String),
+    #[error("invalid snapshot: {0}")]
+    InvalidSnapshot(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]

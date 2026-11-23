@@ -3,6 +3,7 @@ import type {
   EngineKind,
   NetworkPolicy,
   ResourceLimits,
+  SnapshotGranularity,
 } from "@/lib/generated";
 
 export const ENGINE_LABELS: Record<EngineKind, string> = {
@@ -33,6 +34,10 @@ export function engineLabel(kind: EngineKind): string {
 
 export function changeLabel(change: ArtifactChange): string {
   return change === "created" ? "新增" : "修改";
+}
+
+export function granularityLabel(granularity: SnapshotGranularity): string {
+  return granularity === "full" ? "全量" : granularity;
 }
 
 export function formatBytes(bytes: number): string {

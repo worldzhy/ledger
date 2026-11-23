@@ -16,4 +16,6 @@ export const api = {
     invoke<AppSnapshot>("set_workspace", { workspace }),
   run: (request: RunRequest) =>
     invoke<RunRecord>("run_command", { request }),
+  restoreSnapshot: (runId: string) =>
+    invoke<AppSnapshot>("restore_snapshot", { runId }),
 };

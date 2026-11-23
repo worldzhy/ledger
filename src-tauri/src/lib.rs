@@ -51,6 +51,7 @@ pub fn run() {
             commands::prepare_environment,
             commands::set_workspace,
             commands::run_command,
+            commands::restore_snapshot,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ledger");

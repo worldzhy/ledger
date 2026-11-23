@@ -14,4 +14,6 @@ export type { RunRecord } from "./RunRecord";
 export type { RunRequest } from "./RunRequest";
 export type { SelfCheckReport } from "./SelfCheckReport";
 export type { SelfCheckStep } from "./SelfCheckStep";
+export type { SnapshotGranularity } from "./SnapshotGranularity";
+export type { SnapshotInfo } from "./SnapshotInfo";
 export type { WorkspaceSummary } from "./WorkspaceSummary";

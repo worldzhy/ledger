@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use ledger_core::{AppSnapshot, EngineKind, RunRecord, RunRequest, SelfCheckReport};
-use ledger_engine::{detect, execute as execution, image, selfcheck, workspace};
+use ledger_engine::{
+    detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
+};
 use tauri::{AppHandle, State};
 
 use crate::{storage, AppConfig, AppState};
@@ -128,6 +130,35 @@ pub async fn run_command(
     })
     .await?
     .map_err(|error| error.to_string())
+}
+
+/// Rolls the workspace back to the snapshot taken before the given run.
+///
+/// Restoring never needs the self-check: it only touches the workspace.
+#[tauri::command]
+pub async fn restore_snapshot(
+    run_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let config = read_config(&state)?;
+    let workspace = config
+        .workspace
+        .clone()
+        .ok_or_else(|| String::from("select a workspace first"))?;
+
+    blocking(move || {
+        let root = Path::new(&workspace);
+        let record = execution::find_run(root, &run_id)?;
+        let info = record.snapshot.ok_or_else(|| {
+            EngineError::InvalidSnapshot(format!("run `{run_id}` has no snapshot"))
+        })?;
+        snapshot::restore(root, &info)
+    })
+    .await?
+    .map_err(|error| error.to_string())?;
+
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config, self_check)).await
 }
 
 /// A stored self-check only covers the engine and image it was run against.

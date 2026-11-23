@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::command::tail;
 use crate::error::{format_command, EngineError};
+use crate::snapshot;
 use crate::workspace;
 
 /// Outputs above this size stay on disk and only the path is returned.
@@ -48,6 +49,9 @@ pub fn execute(
     let run_id = build_run_id();
     let run_directory = root.join(".ledger").join("runs").join(&run_id);
     fs::create_dir_all(&run_directory)?;
+
+    // A run only starts once the workspace state is recoverable (ADR-004).
+    let snapshot = snapshot::create(&root, &run_id)?;
 
     let before = workspace::scan(&root)?;
     let dependency_lock_hash = dependency_lock_hash(&root)?;
@@ -166,6 +170,7 @@ pub fn execute(
         content_hash: combined_hash(&artifacts),
         dependency_lock_hash,
         run_directory: run_directory.to_string_lossy().to_string(),
+        snapshot: Some(snapshot),
     };
 
     let record_path = run_directory.join("run.json");
@@ -196,6 +201,34 @@ pub fn list_runs(root: &Path, limit: usize) -> Result<Vec<RunRecord>, EngineErro
     records.sort_by(|left, right| right.started_at.cmp(&left.started_at));
     records.truncate(limit);
     Ok(records)
+}
+
+/// Loads one recorded run by id.
+pub fn find_run(root: &Path, run_id: &str) -> Result<RunRecord, EngineError> {
+    if !is_valid_run_id(run_id) {
+        return Err(EngineError::RunNotFound(run_id.to_string()));
+    }
+
+    let record_path = root
+        .join(".ledger")
+        .join("runs")
+        .join(run_id)
+        .join("run.json");
+    let text = fs::read_to_string(&record_path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            EngineError::RunNotFound(run_id.to_string())
+        } else {
+            EngineError::Io(error)
+        }
+    })?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn is_valid_run_id(run_id: &str) -> bool {
+    !run_id.is_empty()
+        && run_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
 }
 
 fn read_stream(path: &Path) -> Result<OutputStream, EngineError> {
@@ -309,5 +342,20 @@ mod tests {
         fs::write(root.join("uv.lock"), "version = 1").expect("write lock");
         let hash = dependency_lock_hash(root).expect("lock hash");
         assert_eq!(hash.map(|value| value.len()), Some(64));
+    }
+
+    #[test]
+    fn find_run_rejects_unknown_and_traversal_ids() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path();
+
+        assert!(matches!(
+            find_run(root, "missing"),
+            Err(EngineError::RunNotFound(_))
+        ));
+        assert!(matches!(
+            find_run(root, "../escape"),
+            Err(EngineError::RunNotFound(_))
+        ));
     }
 }
