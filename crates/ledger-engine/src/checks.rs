@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
+use calamine::{open_workbook_auto, Data, Reader};
 use chrono::{SecondsFormat, Utc};
 use ledger_core::{CheckRuleResult, CheckStatus, VerificationResult};
 use serde::Deserialize;
@@ -447,9 +448,7 @@ fn load_table(root: &Path, file: &str) -> Result<Table, RuleFailure> {
     match extension.as_str() {
         "csv" => load_csv(&path),
         "json" => load_json(&path),
-        "xlsx" => Err(RuleFailure::error(format!(
-            "{file}：第一版校验暂不支持 XLSX，请先导出为 CSV"
-        ))),
+        "xlsx" => load_xlsx(&path),
         _ => Err(RuleFailure::error(format!(
             "{file}：不支持的表格格式 `{extension}`"
         ))),
@@ -515,6 +514,57 @@ fn load_csv(path: &Path) -> Result<Table, RuleFailure> {
         rows.push(record.iter().map(|cell| cell.to_string()).collect());
     }
     Ok(Table { headers, rows })
+}
+
+fn load_xlsx(path: &Path) -> Result<Table, RuleFailure> {
+    let mut workbook = open_workbook_auto(path)
+        .map_err(|error| RuleFailure::error(format!("无法读取 XLSX：{error}")))?;
+    let range = workbook
+        .worksheet_range_at(0)
+        .ok_or_else(|| RuleFailure::error(String::from("XLSX 没有可读工作表")))?
+        .map_err(|error| RuleFailure::error(format!("无法读取 XLSX 工作表：{error}")))?;
+
+    let mut rows = range.rows();
+    let mut headers = match rows.next() {
+        Some(row) => row.iter().map(xlsx_cell).collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
+    while headers.last().is_some_and(|header| header.trim().is_empty()) {
+        headers.pop();
+    }
+    let width = headers.len();
+
+    let mut data = Vec::new();
+    for row in rows {
+        let mut cells = row.iter().map(xlsx_cell).collect::<Vec<_>>();
+        while cells.last().is_some_and(|cell| cell.trim().is_empty()) {
+            cells.pop();
+        }
+        if cells.is_empty() {
+            continue;
+        }
+        if cells.len() > width {
+            return Err(RuleFailure::error(format!(
+                "XLSX 行宽 {} 与表头 {} 不一致",
+                cells.len(),
+                width
+            )));
+        }
+        cells.resize(width, String::new());
+        data.push(cells);
+    }
+    Ok(Table {
+        headers,
+        rows: data,
+    })
+}
+
+fn xlsx_cell(value: &Data) -> String {
+    match value {
+        Data::Empty => String::new(),
+        Data::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 fn load_json(path: &Path) -> Result<Table, RuleFailure> {
@@ -718,6 +768,31 @@ mod tests {
             r#"[{"amount":10},{"amount":20}]"#,
         )
         .expect("json");
+        let verification = run(directory.path());
+        assert!(verification.passed, "{:?}", verification.rules);
+    }
+
+    #[test]
+    fn xlsx_tables_are_supported() {
+        let directory = workspace(
+            r#"{"rules":[
+                {"type":"rowCount","file":"sales.xlsx","equals":2},
+                {"type":"columns","file":"sales.xlsx","columns":["month","amount"]},
+                {"type":"sumEquals","file":"sales.xlsx","column":"amount","equals":30}
+            ]}"#,
+        );
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let sheet = workbook.add_worksheet();
+        sheet.write_string(0, 0, "month").expect("header");
+        sheet.write_string(0, 1, "amount").expect("header");
+        sheet.write_string(1, 0, "1").expect("row");
+        sheet.write_number(1, 1, 10.0).expect("row");
+        sheet.write_string(2, 0, "2").expect("row");
+        sheet.write_number(2, 1, 20.0).expect("row");
+        workbook
+            .save(directory.path().join("sales.xlsx"))
+            .expect("xlsx");
+
         let verification = run(directory.path());
         assert!(verification.passed, "{:?}", verification.rules);
     }
