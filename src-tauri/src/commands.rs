@@ -119,7 +119,15 @@ pub(crate) async fn execute_in_workspace(
     let outcome = blocking(move || image::ensure_image(engine))
         .await?
         .map_err(|error| error.to_string())?;
-    if !self_check.is_some_and(|report| report_covers(report, engine, &outcome.digest)) {
+    // The conversation captures the self-check when a turn starts; a check
+    // that finishes while the model is still thinking must still count, so
+    // also consult the persisted report at execution time.
+    let persisted = storage::load_self_check(app);
+    let covered = [self_check, persisted.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|report| report_covers(report, engine, &outcome.digest));
+    if !covered {
         return Err(String::from(
             "environment check has not passed; prepare the environment first",
         ));
