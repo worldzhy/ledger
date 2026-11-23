@@ -24,6 +24,8 @@ const TYPES: &[&str] = &[
     "AuthorizationSource",
     "ChatMessage",
     "ChatRole",
+    "CheckRuleResult",
+    "CheckStatus",
     "ColumnInfo",
     "ConnectionProfile",
     "ConversationSession",
@@ -54,6 +56,7 @@ const TYPES: &[&str] = &[
     "ToolCategory",
     "ToolResult",
     "ToolStatus",
+    "VerificationResult",
     "WorkspaceSummary",
 ];
 
@@ -92,6 +95,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SelfCheckReport => "SelfCheckReport",
         ArtifactChange => "ArtifactChange",
         Artifact => "Artifact",
+        CheckStatus => "CheckStatus",
+        CheckRuleResult => "CheckRuleResult",
+        VerificationResult => "VerificationResult",
         DependencyKind => "DependencyKind",
         DependencyInfo => "DependencyInfo",
         OutputStream => "OutputStream",

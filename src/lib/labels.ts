@@ -2,6 +2,7 @@ import type {
   ApprovalAction,
   ArtifactChange,
   ChatRole,
+  CheckStatus,
   DbDriver,
   DependencyKind,
   EngineKind,
@@ -134,4 +135,14 @@ export function categoryLabel(category: ToolCategory): string {
 
 export function driverLabel(driver: DbDriver): string {
   return driver === "sqlite" ? "SQLite" : "PostgreSQL";
+}
+
+const CHECK_STATUS_LABELS: Record<CheckStatus, string> = {
+  passed: "通过",
+  failed: "不符合",
+  error: "规则错误",
+};
+
+export function checkStatusLabel(status: CheckStatus): string {
+  return CHECK_STATUS_LABELS[status];
 }

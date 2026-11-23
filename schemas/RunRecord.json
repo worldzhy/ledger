@@ -106,6 +106,18 @@
     "timedOut": {
       "type": "boolean"
     },
+    "verification": {
+      "description": "Outcome of the project check list; older records have none.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VerificationResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "workingDirectory": {
       "type": "string"
     }
@@ -165,6 +177,48 @@
       "enum": [
         "created",
         "modified"
+      ]
+    },
+    "CheckRuleResult": {
+      "description": "Result of one rule from `ledger.checks.json`.",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "index": {
+          "description": "Zero-based position in the rule list.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rule": {
+          "description": "Rule kind, e.g. `rowCountConserved`.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "target": {
+          "description": "Files and columns the rule looked at.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "rule",
+        "target",
+        "status",
+        "detail"
+      ]
+    },
+    "CheckStatus": {
+      "description": "Outcome of one declared check (ADR-009).",
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "error"
       ]
     },
     "DependencyInfo": {
@@ -371,6 +425,45 @@
         "path",
         "fileCount",
         "totalBytes"
+      ]
+    },
+    "VerificationResult": {
+      "description": "Trust verdict for one run, produced only by executing the check list.",
+      "type": "object",
+      "properties": {
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "evaluatedAt": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CheckRuleResult"
+          }
+        },
+        "rulesHash": {
+          "description": "Hash of the rules copy captured before the run started.",
+          "type": "string"
+        },
+        "rulesPath": {
+          "description": "Workspace-relative path of that copy.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rulesHash",
+        "rulesPath",
+        "passed",
+        "evaluatedAt",
+        "durationMs",
+        "rules"
       ]
     }
   }

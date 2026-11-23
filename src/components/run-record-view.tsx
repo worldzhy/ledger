@@ -15,6 +15,7 @@ import type { OutputStream, RunRecord } from "@/lib/generated";
 import {
   cacheStateLabel,
   changeLabel,
+  checkStatusLabel,
   dependencyLabel,
   engineLabel,
   formatBytes,
@@ -109,11 +110,28 @@ export function RunRecordView({
           </div>
           <div className="flex items-center gap-2">
             {exitBadge}
+            {record.verification ? (
+              record.verification.passed ? (
+                <Badge variant="success">校验通过</Badge>
+              ) : (
+                <Badge variant="destructive">结果不可信</Badge>
+              )
+            ) : (
+              <Badge variant="outline">未配置校验</Badge>
+            )}
             <Badge variant="outline">{record.durationMs} ms</Badge>
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {record.verification && !record.verification.passed && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            本次运行有{" "}
+            {record.verification.rules.filter((rule) => rule.status !== "passed").length}{" "}
+            条对账规则未通过，结果不可作为可信结论使用。
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Field label="引擎">{engineLabel(record.engine)} {record.engineVersion}</Field>
           <Field label="网络">{networkLabel(record.network)}</Field>
@@ -185,6 +203,75 @@ export function RunRecordView({
             </div>
           )}
         </div>
+
+        {record.verification && (
+          <>
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-medium">对账校验</div>
+                <Badge
+                  variant={record.verification.passed ? "success" : "destructive"}
+                >
+                  {record.verification.passed
+                    ? `全部 ${record.verification.rules.length} 条通过`
+                    : "未通过"}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <Field label="规则文件" mono>{record.verification.rulesPath}</Field>
+                <Field label="规则哈希" mono>
+                  {shortHash(record.verification.rulesHash)}
+                </Field>
+                <Field label="评估时间">
+                  {formatTime(record.verification.evaluatedAt)}
+                </Field>
+                <Field label="评估耗时">{record.verification.durationMs} ms</Field>
+              </div>
+              <div className="overflow-hidden rounded-md border">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50 text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">#</th>
+                      <th className="px-3 py-2 font-medium">规则</th>
+                      <th className="px-3 py-2 font-medium">目标</th>
+                      <th className="px-3 py-2 font-medium">结论</th>
+                      <th className="px-3 py-2 font-medium">说明</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {record.verification.rules.map((rule) => (
+                      <tr key={`${rule.index}-${rule.rule}`} className="border-t">
+                        <td className="px-3 py-2">{rule.index + 1}</td>
+                        <td className="px-3 py-2">{rule.rule}</td>
+                        <td className="break-all px-3 py-2 font-mono">
+                          {rule.target}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            variant={
+                              rule.status === "passed"
+                                ? "success"
+                                : rule.status === "failed"
+                                  ? "destructive"
+                                  : "outline"
+                            }
+                          >
+                            {checkStatusLabel(rule.status)}
+                          </Badge>
+                        </td>
+                        <td className="break-words px-3 py-2 text-muted-foreground">
+                          {rule.detail}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
 
         {record.dependencies && (
           <>

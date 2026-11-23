@@ -225,6 +225,46 @@ pub struct RunRecord {
     /// Dependencies installed before the run; older records have none.
     #[serde(default)]
     pub dependencies: Option<DependencyInfo>,
+    /// Outcome of the project check list; older records have none.
+    #[serde(default)]
+    pub verification: Option<VerificationResult>,
+}
+
+/// Outcome of one declared check (ADR-009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckStatus {
+    Passed,
+    Failed,
+    Error,
+}
+
+/// Result of one rule from `ledger.checks.json`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckRuleResult {
+    /// Zero-based position in the rule list.
+    pub index: usize,
+    /// Rule kind, e.g. `rowCountConserved`.
+    pub rule: String,
+    /// Files and columns the rule looked at.
+    pub target: String,
+    pub status: CheckStatus,
+    pub detail: String,
+}
+
+/// Trust verdict for one run, produced only by executing the check list.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VerificationResult {
+    /// Hash of the rules copy captured before the run started.
+    pub rules_hash: String,
+    /// Workspace-relative path of that copy.
+    pub rules_path: String,
+    pub passed: bool,
+    pub evaluated_at: String,
+    pub duration_ms: u64,
+    pub rules: Vec<CheckRuleResult>,
 }
 
 /// Request for one execution, sent from the interface layer.

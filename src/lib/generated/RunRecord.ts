@@ -7,6 +7,7 @@ import type { NetworkPolicy } from "./NetworkPolicy";
 import type { OutputStream } from "./OutputStream";
 import type { ResourceLimits } from "./ResourceLimits";
 import type { SnapshotInfo } from "./SnapshotInfo";
+import type { VerificationResult } from "./VerificationResult";
 
 /**
  * Complete record of one execution (ADR-006).
@@ -31,4 +32,8 @@ snapshot: SnapshotInfo | null,
 /**
  * Dependencies installed before the run; older records have none.
  */
-dependencies: DependencyInfo | null, };
+dependencies: DependencyInfo | null, 
+/**
+ * Outcome of the project check list; older records have none.
+ */
+verification: VerificationResult | null, };

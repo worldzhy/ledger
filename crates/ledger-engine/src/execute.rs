@@ -7,6 +7,7 @@ use ledger_core::{Artifact, EngineKind, MountSpec, NetworkPolicy, RunRecord, Run
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::checks;
 use crate::command::tail;
 use crate::container::{read_stream, run as run_container};
 use crate::deps;
@@ -48,6 +49,10 @@ pub fn execute(
 
     let run_directory = root.join(".ledger").join("runs").join(&run_id);
     fs::create_dir_all(&run_directory)?;
+
+    // Capture the check list before anything runs so a mid-run rewrite cannot
+    // change this run's verdict (ADR-009).
+    let checks = checks::prepare(&root, &run_directory)?;
 
     // Dependencies are assembled from the restored workspace, before the
     // before-scan, so generated lock files are not reported as artifacts.
@@ -166,6 +171,10 @@ pub fn execute(
     }
     artifacts.sort_by(|left, right| left.path.cmp(&right.path));
 
+    let verification = checks
+        .as_ref()
+        .map(|prepared| checks::evaluate(&root, prepared));
+
     let record = RunRecord {
         id: run_id.clone(),
         started_at: started_at.to_rfc3339_opts(SecondsFormat::Millis, true),
@@ -190,6 +199,7 @@ pub fn execute(
         run_directory: run_directory.to_string_lossy().to_string(),
         snapshot: Some(snapshot),
         dependencies,
+        verification,
     };
 
     let record_path = run_directory.join("run.json");

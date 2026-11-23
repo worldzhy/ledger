@@ -1,6 +1,7 @@
 import { CheckCircle2, Play, XCircle } from "lucide-react";
 
 import { RunRecordView } from "@/components/run-record-view";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -165,6 +166,9 @@ export function RunView({
                         <XCircle className="size-3.5 text-destructive" />
                       )}
                       <span className="font-mono">{run.id}</span>
+                      {run.verification && !run.verification.passed && (
+                        <Badge variant="destructive">不可信</Badge>
+                      )}
                     </span>
                     <span className="truncate text-muted-foreground">
                       {run.command}

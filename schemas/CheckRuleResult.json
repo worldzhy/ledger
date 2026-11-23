@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckRuleResult",
+  "description": "Result of one rule from `ledger.checks.json`.",
+  "type": "object",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "index": {
+      "description": "Zero-based position in the rule list.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "rule": {
+      "description": "Rule kind, e.g. `rowCountConserved`.",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/CheckStatus"
+    },
+    "target": {
+      "description": "Files and columns the rule looked at.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "index",
+    "rule",
+    "target",
+    "status",
+    "detail"
+  ],
+  "$defs": {
+    "CheckStatus": {
+      "description": "Outcome of one declared check (ADR-009).",
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "error"
+      ]
+    }
+  }
+}

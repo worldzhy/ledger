@@ -1,3 +1,4 @@
+pub mod checks;
 pub mod command;
 pub mod container;
 pub mod deps;
