@@ -12,7 +12,8 @@
 - 宿主连接器 v1 覆盖三个源：PostgreSQL / SQLite（`sqlx`）、S3（`aws-sdk-s3`）、通用 HTTP（`reqwest`）
 - 落地文件统一写 Parquet，使用 `arrow` + `parquet` crate，流式写入，不在内存中聚合全量
 - 记录级对比是 v1 一等能力；主键进入资源契约，`keyless` 资源只支持集合 diff（ADR-013）
-- 记录模型：`RunRecord`、`Extraction`、`Diff` 为独立聚合，共享 `Provenance` 值对象，运行历史只是投影（ADR-014）
+- 记录模型：`RunRecord`、`Extraction`、`Diff` 为独立聚合，共享 `Initiator` 值对象，`retryOf` 独立记录，运行历史只是投影（ADR-014）
+- diff 成功与失败都写 `DiffRecord`；输入在引用期间禁止清理（ADR-013、ADR-014）
 - 工具面保留 `db.query`（引用型）与 `data.fetch`（原始 HTTP 通道），新增 `data.discover`、`data.extract`、`data.diff`
 - 授权键为 `(connectionId, resource, action)`，`action ∈ read | write`
 
@@ -27,7 +28,7 @@
 | `chrono`、`sha2`、`uuid`（已有） | 时间、哈希、标识 | 纯 Rust | 沿用 |
 | DuckDB | 预览、SQL、记录级对比 | 原生（仅查询工作进程） | 采用：引擎不进控制面 |
 | ADBC | Snowflake / BigQuery 驱动 | 原生 | 暂缓：Snowflake 优先走 REST SQL API |
-| Singer / dlt | 长尾源外部进程 | 外部运行时 | 暂缓，见待确认 |
+| Singer / dlt | 长尾源外部进程 | 外部运行时 | 不采用：外部连接器进程不进入架构（ADR-011） |
 
 ### 2.1 控制面与计算面的分工
 
@@ -40,7 +41,7 @@
 
 数据预览、SQL 与记录级对比由查询工作进程执行；控制面只用 `parquet` crate 读 schema 与元数据。跨源联邦查询将来由同一查询面承担，不进入控制面。
 
-规则：宿主进程不得加载第三方原生驱动。将来若必须引入，只有两条路——固定版本并禁用自动加载的受信库，或隔离到外部进程。
+规则：宿主进程不得加载第三方原生驱动；连接器必须是受信、可审计的实现，纯 Rust 优先。外部进程不作为连接器宿主，因此原生驱动类源不接入。
 
 ## 3. 类型定义（`ledger-core`）
 
@@ -55,6 +56,8 @@
 | `credentialRef` | string | 钥匙串引用 |
 | `readOnly` | bool | 连接级只读约束 |
 | `createdAt` | timestamp | 创建时间 |
+
+S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；不支持实例角色或外部凭证代理。
 
 ### Resource
 
@@ -81,7 +84,9 @@
 | `files[]` | 每项含相对路径、`sha256`、行数 |
 | `logicalHash` | 行内容规范化后的哈希，用于跨文件一致性校验 |
 | `cursorBefore`、`cursorAfter` | 水位 |
-| `provenance` | `Provenance`（ADR-014）：`trigger`、可选 `sessionId` / `runId` / `toolCallId`、retry 来源，含起止时间 |
+| `initiatedBy` | `Initiator`（ADR-014）：`agent` 或 `manual` |
+| `retryOf`、`runId` | 可选的重试来源与容器运行标识 |
+| `startedAt`、`finishedAt` | 起止时间 |
 
 ### 其他
 
@@ -96,7 +101,7 @@
 | --- | --- |
 | `ExtractionBatch` | `connectionId`、`resource`、`extractionId` |
 | `WorkspaceFile` | `path`、`sha256` |
-| `QueryResult` | `queryId`、`resultRef` |
+| `QueryResult` | `queryId`、`sha256` |
 
 ### DiffRecord
 
@@ -104,13 +109,18 @@
 | --- | --- |
 | `diffId` | `<UTC 时间戳>-<6 位哈希>` |
 | `left`、`right` | `TableRef` |
-| `mode` | `keyed` / `set` |
-| `keyColumns` | 键匹配时的主键列 |
-| `schemaDelta` | 仅一侧存在的列 |
-| `counts` | `added` / `removed` / `changed` / `unchanged` |
-| `resultRef` | 结果 Parquet 相对路径 |
-| `logicalHash` | 结果规范化后的哈希 |
-| `provenance` | `Provenance`（ADR-014），含起止时间 |
+| `keyColumns` | 规范化后的键列；空数组表示集合比较 |
+| `schemaDelta` | `leftOnly` 与 `rightOnly`，每项含列名与逻辑类型，按列名升序 |
+| `counts` | `added` / `removed` / `changed` / `unchanged`；`changed` 与 `unchanged` 按键计数，其余按行；集合比较时 `changed` 与 `unchanged` 为 0 |
+| `resultRef` | 结果 Parquet 相对路径；仅成功时存在 |
+| `resultHash` | 结果文件字节哈希；仅成功时存在 |
+| `logicalHash` | 规范字节流哈希；仅成功时存在，编码见 ADR-015 决策四 |
+| `status` | `succeeded` / `failed` |
+| `errorCode` | 仅失败时存在 |
+| `initiatedBy`、`retryOf` | 发起者与重试来源（ADR-014） |
+| `startedAt`、`finishedAt` | 起止时间 |
+
+失败记录只保留 `diffId`、两侧输入、`status`、`errorCode`、`initiatedBy`、`retryOf` 与起止时间。
 
 ## 4. 存储布局
 
@@ -132,10 +142,11 @@
 
 - `connection.json` 只存 `credentialRef`，任何情况下不写密钥
 - 批次先写 `_staging/<extractionId>/`，`manifest.json` 最后写，写完后原子 rename 到正式目录
-- 只有含 `manifest.json` 且 `status = committed` 的目录可见；`_staging` 对查询不可见
+- 抽取批次只有含 `manifest.json` 且 `status = committed` 的目录可见；diff 目录含 `manifest.json` 即记录可见，`status = succeeded` 时才有 `result.parquet`；`_staging` 对查询不可见
 - 启动时清理超过 24 小时且无 `manifest.json` 的 `_staging` 目录
-- 已提交批次永不修改、永不删除；`Dataset` 只是解析结果，不落盘
+- 已提交批次永不修改；删除前必须检查 DiffRecord 引用，有引用则拒绝；`Dataset` 只是解析结果，不落盘
 - diff 结果同样不可变；输入批次不因 diff 改变；`_staging` 对查询不可见
+- 清理抽取批次、查询结果或工作区文件前检查 DiffRecord 引用，被引用期间禁止清理（ADR-013、ADR-014）
 
 ## 5. 连接器契约
 
@@ -157,7 +168,7 @@ pub trait Connector: Send + Sync {
 
 - 连接器不接触钥匙串，只接收宿主解析后的 `ResolvedAuth`
 - 连接器不写 `.ledger`，只向 `BatchSink` 推送 Arrow 批次；路径、manifest、rename 由宿主负责
-- `BatchSink` 按批写 Parquet，同时累计行数、字节数、`sha256` 与 `logicalHash`
+- `BatchSink` 按批写 Parquet，同时累计行数、字节数与 `sha256`；`logicalHash` 由宿主在批次写完后按规范化行序计算
 - `read` 一次只处理一个 `resource`；多资源由编排层拆成多次 `extraction`
 - 失败时返回结构化错误码，不返回宿主堆栈与密钥
 
@@ -166,28 +177,43 @@ pub trait Connector: Send + Sync {
 - `cursor` 对宿主是不透明 JSON，由连接器解释
 - `read` 返回 `cursorAfter`；宿主先提交批次（rename + manifest），成功后写 `cursors.json`
 - 崩溃在提交与写水位之间：批次可见，水位未推进，下次会重复读取该区间；重跑产生新 `extractionId`，`logicalHash` 可判断是否重复
-- 重试由调用方显式发起，`trigger = retry` 并记录 `sourceExtractionId`，不自动重试
+- 重试由调用方显式发起，写入 `retryOf` 指向原记录，不自动重试
 - `Dataset` 解析：
   - `replace`：取最新 `committed` 批次
   - `append`：取全部 `committed` 批次，按 `extractionId` 排序 union
 - 同一源、同一水位重跑时，`logicalHash` 应一致；不一致由校验流程报告，不静默覆盖
+- `logicalHash` 行序：有键批次按规范化后的主键列顺序逐列升序；无键批次按规范化后的列名顺序逐列升序，NULL 排在最后
+- `logicalHash` 在批次写入完成后由宿主读取 Parquet 计算；Parquet 写入保持流式，manifest 最后写
 
 ### 6.1 记录级对比
 
-- 输入是两个 `TableRef`；两侧必须同为表格数据，非表格输入先由运行容器规范化
-- 输入必须内容固定：`WorkspaceFile` 校验 `sha256`，变化报 `INPUT_CHANGED`；`QueryResult` 必须是已物化的不可变结果
+- 输入是两个 `TableRef`；两侧都必须是符合 ADR-015 的规范 Parquet。CSV、XLSX 由运行容器先转换为 Parquet，直接传入报 `UNSUPPORTED_FORMAT`；含嵌套类型报 `UNSUPPORTED_TYPE`
+- 输入必须内容固定：`WorkspaceFile` 校验 `sha256`，变化报 `INPUT_CHANGED`；`QueryResult` 必须是已物化的不可变结果，文件缺失或 `sha256` 不一致报 `INPUT_CHANGED`
 - `Dataset` 先解析为具体 `extractionId`，不把数据集本身当输入
-- 默认键匹配：按 `keyColumns` 做 FULL OUTER JOIN，输出 `added` / `removed` / `changed` / `unchanged`；两侧键必须唯一，重复键报 `DUPLICATE_KEY`
-- `keyless` 资源只支持集合 diff：双向 `EXCEPT ALL`，只输出 `added` / `removed`
+- 比较方式由键推导，不是调用方参数：
+  - 两侧都有键：键匹配，按规范化后的 `keyColumns` 做 FULL OUTER JOIN，输出 `added` / `removed` / `changed` / `unchanged`
+  - 两侧都无键：集合比较，双向 `EXCEPT ALL`，NULL 视为相等（not-distinct），只输出 `added` / `removed`
+  - 一侧有键、一侧无键：报 `KEY_MISMATCH`
+- 两侧都是抽取批次时，`keyColumns` 必须等于两侧批次各自固化声明的主键，不得覆盖
+- 任一侧是 `WorkspaceFile` 或 `QueryResult` 时，`keyColumns` 必须显式声明；空数组表示集合比较
+- `keyColumns` 按列名 UTF-8 字节序规范化；调用方给出的顺序不影响语义，两侧规范化后必须相等
+- 非键列使用 `IS DISTINCT FROM` 比较，两侧 NULL 视为相同；键列出现 NULL 报 `NULL_KEY`
+- 键列必须两侧都存在，缺失报 `MISSING_KEY_COLUMN`；对应列类型必须严格相等，否则报 `TYPE_MISMATCH`（ADR-015）
+- 键匹配时每侧主键必须唯一，重复报 `DUPLICATE_KEY`，不静默去重；有键的 `append` 批次内部同样要求唯一，提交时拒绝
 - `append` 比较两个批次的内容，即两次增量之间的差异，不构造快照
 - `replace` 比较两次全量快照
-- 不同 `writeMode` 的批次不能直接比较，报 `WRITE_MODE_MISMATCH`
-- schema 漂移：共有列参与比较，仅一侧存在的列记入 `schemaDelta`；键列必须两侧都存在
-- 结果写入 `.ledger/diffs/<diffId>/`，不可变，不产生 `Dataset`
-- 结果文件使用 `_change_type` 列：`added` / `removed` / `changed_before` / `changed_after`
-- `changed` 键输出两行，分别携带变更前后的值；`unchanged` 只计数，不写行
-- 排序按主键，再按 `_change_type` 固定顺序（`removed` → `changed_before` → `changed_after` → `added`）
+- 两侧均为抽取批次且 `writeMode` 不同时报 `WRITE_MODE_MISMATCH`；任一侧是 `WorkspaceFile` 或 `QueryResult` 时该规则不适用
+- schema 漂移：共有列参与比较，仅一侧存在的列记入 `schemaDelta`（`leftOnly` / `rightOnly`），不参与行分类；`schemaDelta` 每项含列名与逻辑类型，按列名升序
+- 结果 schema 是两侧 schema 的并集：按列名合并，共有列与键列类型严格一致，单侧列在缺失侧填 NULL；列顺序为 `_change_type` 在前，其余数据列按列名升序
+- `_change_type` 为保留列名，输入含同名列报 `RESERVED_COLUMN`，不做自动改名
+- 结果写入 `.ledger/diffs/<diffId>/`，不可变，不产生 `Dataset`；空结果仍写 `result.parquet`
+- 结果文件使用 `_change_type` 列：`added`（右侧独有）/ `removed`（左侧独有）/ `changed_before`（左侧行）/ `changed_after`（右侧行）
+- `changed` 输出完整行，按键计数；`unchanged` 按键计数，不写行
+- 排序：按规范化后的 `keyColumns` 顺序逐列升序，同一键按 `added` → `removed` → `changed_before` → `changed_after`；集合比较按并集 schema 的全列升序，NULL 排在最后；字符串按 UTF-8 字节序
+- `logicalHash` 的 schema 哈希、值编码、行帧与列顺序遵循 ADR-015 决策四；头部字段与行序遵循 ADR-013 决策五；集合比较的 `changed` 与 `unchanged` 计数为 0
+- 失败 diff 同样写 `DiffRecord`，`status = failed`，不含结果字段
 - 同一对输入与主键重复执行，`logicalHash` 应一致
+- 输入被 DiffRecord 引用期间不得清理；清理前检查引用（ADR-013、ADR-014）
 
 ## 7. 授权与审批
 
@@ -204,9 +230,12 @@ pub trait Connector: Send + Sync {
 | --- | --- | --- |
 | `data.discover` | `connectionId` | `catalogFingerprint`、资源数、每个资源的名称与 schema 摘要 |
 | `data.extract` | `connectionId`、`resource`、可选 `cursor` | `extractionId`、`rowCount`、`bytes`、`sha256`、`dataset` |
-| `data.diff` | `left`、`right`（`TableRef`）、可选 `keyColumns` | `diffId`、`mode`、`counts`、`resultRef` |
-| `db.query` | 沿用现有定义 | 沿用现有定义，实现改为走引用型连接器 |
+| `data.diff` | `left`、`right`（`TableRef`）、可选 `keyColumns` | `diffId`、`keyColumns`、`counts`、`resultRef`；失败时返回 `diffId` 与 `errorCode` |
+| `db.query` | 沿用现有定义 | 沿用现有定义，实现改为走引用型连接器；旧直连实现一次性删除，不保留并存路径 |
 | `data.fetch` | 沿用现有定义 | 保留为原始 HTTP 通道，不参与数据集语义 |
+
+- `data.diff` 的 `keyColumns` 对 `WorkspaceFile` 与 `QueryResult` 是必填，空数组表示集合比较
+- `data.diff` 失败时同样写 `DiffRecord`，返回 `diffId` 与 `errorCode`
 
 `data.fetch` 的产物仍归会话，不隐式提升为数据集；要复用必须显式 `data.extract`。
 
@@ -226,10 +255,16 @@ pub trait Connector: Send + Sync {
 | `READ_BUSY` | 同一资源正在抽取 | 是，稍后重试 |
 | `WRITE_CONFLICT` | 目标批次已存在 | 否 |
 | `DUPLICATE_KEY` | 键匹配时一侧主键不唯一 | 否 |
-| `KEY_MISSING` | 键列缺失或类型不兼容 | 否 |
+| `NULL_KEY` | 键列出现 NULL | 否 |
+| `KEY_MISMATCH` | 两侧键不一致，或一侧有键一侧无键 | 否 |
+| `MISSING_KEY_COLUMN` | 键列在一侧不存在 | 否 |
+| `TYPE_MISMATCH` | 对应列的逻辑类型不严格相等 | 否 |
+| `TYPE_OUT_OF_RANGE` | 值超出目标逻辑类型范围 | 否 |
+| `UNSUPPORTED_TYPE` | 源类型无法映射到 ADR-015 的逻辑类型 | 否 |
 | `INPUT_CHANGED` | 输入文件内容与记录的 `sha256` 不一致 | 否 |
 | `WRITE_MODE_MISMATCH` | 两个批次的 `writeMode` 不同 | 否 |
-| `UNSUPPORTED_INPUT` | 输入不是表格数据 | 否 |
+| `UNSUPPORTED_FORMAT` | 输入不是规范 Parquet | 否 |
+| `RESERVED_COLUMN` | 输入包含保留列名 `_change_type` | 否 |
 | `INTERNAL` | 宿主内部错误 | 否 |
 
 不自动重试，由编排层或用户决定；错误信息不回传宿主路径与凭证。
@@ -245,7 +280,8 @@ pub trait Connector: Send + Sync {
 
 - 图新增节点：`Extraction`、`Dataset`、`Diff`
 - 边：`Connection → Extraction`、`Extraction → 批次文件`、`Extraction → Dataset`（被选为当前版本时）
-- 边：`Diff → 左输入`、`Diff → 右输入`、`Diff → 结果文件`
+- 边：`左输入 → Diff`、`右输入 → Diff`（消费）；`Diff → 结果文件`（产出）；`data.diff` 工具调用 → `Diff`（触发）
+- 人工发起的 diff 没有触发调用边，节点标注 `initiatedBy`
 - 工具调用仍写 `tool-calls.jsonl`，记录字节数与产物哈希；`manifest.json` 是数据事件的权威记录
 - 会话产物与数据集批次严格分离，见 ADR-011 决策六
 - Activity 视图按时间合并 `RunRecord`、`Extraction`、`Diff`，只是读取投影，不落统一表（ADR-014）
@@ -256,24 +292,22 @@ pub trait Connector: Send + Sync {
 - 每个连接器的契约测试：`discover`、空结果、带水位增量、认证失败、限流、schema 变化
 - 崩溃测试：写入 staging 后杀掉进程，确认数据集不可见、重启后清理
 - 一致性测试：同源同水位重跑，`logicalHash` 相同；文件级 `sha256` 允许因 Parquet 元数据不同而不同
+- 行序测试：同一批次的不同物理行序得到相同 `logicalHash`；有键按主键排序，无键按全列排序
 - 并发测试：两个抽取抢同一资源，一个成功、一个 `READ_BUSY`
 - 授权测试：授予、撤销、连接指纹变化后失效
-- diff 契约测试：added / removed / changed / unchanged；重复键报 `DUPLICATE_KEY`；keyless 集合 diff；schema 漂移
-- diff 确定性：同一对输入与主键重复执行，`logicalHash` 一致
+- diff 契约测试：added / removed / changed / unchanged；重复键报 `DUPLICATE_KEY`；`NULL_KEY`、`KEY_MISMATCH`、`MISSING_KEY_COLUMN`、`TYPE_MISMATCH`；keyless 集合 diff；schema 漂移；非规范 Parquet 报 `UNSUPPORTED_FORMAT`
+- diff 失败测试：校验失败也写 `DiffRecord`，失败记录不含结果字段
+- 保留名测试：输入含 `_change_type` 报 `RESERVED_COLUMN`
+- 引用检查测试：被 `DiffRecord` 引用的输入无法清理，解除引用后可按保留策略清理
+- 规范化测试：并集列顺序、`schemaDelta` 顺序、`keyColumns` 规范化与计数编码符合 ADR-015 决策四
+- diff 确定性：同一对输入与主键重复执行，`logicalHash` 一致；`logicalHash` 黄金样本
 
 ## 13. 分阶段
 
 | 阶段 | 内容 | 完成判据 |
 | --- | --- | --- |
 | P1 | 类型、存储布局、`BatchSink`、假连接器、查询工作进程、记录级对比、三个工具入口 | 契约测试通过，无真实网络 |
-| P2 | PostgreSQL 连接器；`db.query` 改为走连接器 | 真实库上的契约测试通过，行为与现状一致 |
-| P3 | S3 连接器 | 列举、分页、单对象读取、限流处理通过 |
+| P2 | PostgreSQL 连接器；`db.query` 改为走连接器并删除直连实现 | 真实库上的契约测试通过，行为与现状一致 |
+| P3 | S3 连接器 | 列举、分页、单对象读取、限流处理与静态密钥认证通过 |
 | P4 | HTTP 接口连接器 | 分页、游标、错误映射通过 |
 | P5 | Snowflake REST SQL API | 按需启动，原生驱动不进宿主 |
-
-## 14. 待确认
-
-- 工具入口命名：`data.discover` / `data.extract` / `data.diff`，还是并入统一的 `data.*` 入口
-- 首版是否需要外部连接器进程（Singer / dlt），以及其消息编码
-- S3 认证方式：桌面环境只有静态密钥与可选会话令牌，是否接受
-- `db.query` 在 P2 改为连接器实现，还是先保持现状、等 P3 后统一
