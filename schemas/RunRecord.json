@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunRecord",
+  "description": "Complete record of one execution (ADR-006).",
+  "type": "object",
+  "properties": {
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      }
+    },
+    "command": {
+      "type": "string"
+    },
+    "contentHash": {
+      "description": "Combined hash over all artifacts of this run.",
+      "type": "string"
+    },
+    "dependencyLockHash": {
+      "description": "Hash of the dependency lock file found in the workspace, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "durationMs": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineKind"
+    },
+    "engineVersion": {
+      "type": "string"
+    },
+    "exitCode": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int32"
+    },
+    "finishedAt": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "image": {
+      "type": "string"
+    },
+    "imageDigest": {
+      "type": "string"
+    },
+    "limits": {
+      "$ref": "#/$defs/ResourceLimits"
+    },
+    "mounts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MountSpec"
+      }
+    },
+    "network": {
+      "$ref": "#/$defs/NetworkPolicy"
+    },
+    "runDirectory": {
+      "description": "Directory holding the record and captured streams.",
+      "type": "string"
+    },
+    "startedAt": {
+      "type": "string"
+    },
+    "stderr": {
+      "$ref": "#/$defs/OutputStream"
+    },
+    "stdout": {
+      "$ref": "#/$defs/OutputStream"
+    },
+    "timedOut": {
+      "type": "boolean"
+    },
+    "workingDirectory": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "startedAt",
+    "finishedAt",
+    "durationMs",
+    "engine",
+    "engineVersion",
+    "image",
+    "imageDigest",
+    "mounts",
+    "network",
+    "limits",
+    "command",
+    "workingDirectory",
+    "timedOut",
+    "stdout",
+    "stderr",
+    "artifacts",
+    "contentHash",
+    "runDirectory"
+  ],
+  "$defs": {
+    "Artifact": {
+      "description": "A file produced or changed by one run.",
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/ArtifactChange"
+        },
+        "contentHash": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Path relative to the workspace root.",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "sizeBytes",
+        "contentHash",
+        "change"
+      ]
+    },
+    "ArtifactChange": {
+      "description": "What kind of change a run produced on a workspace file.",
+      "type": "string",
+      "enum": [
+        "created",
+        "modified"
+      ]
+    },
+    "EngineKind": {
+      "description": "Container engine that runs generated code.",
+      "type": "string",
+      "enum": [
+        "docker",
+        "podman"
+      ]
+    },
+    "MountSpec": {
+      "description": "One bind mount handed to the container.",
+      "type": "object",
+      "properties": {
+        "containerPath": {
+          "type": "string"
+        },
+        "hostPath": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hostPath",
+        "containerPath",
+        "readOnly"
+      ]
+    },
+    "NetworkPolicy": {
+      "description": "Network policy applied to the execution stage.\n\nThe staged network plan (ADR-002) keeps this switchable; the current\ninternal-test default is `enabled`, and the value is recorded per run.",
+      "type": "string",
+      "enum": [
+        "enabled",
+        "disabled"
+      ]
+    },
+    "OutputStream": {
+      "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "inline": {
+          "description": "Content when it fits the inline limit, otherwise `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Absolute path of the captured file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ]
+    },
+    "ResourceLimits": {
+      "description": "Resource ceilings applied to one execution.",
+      "type": "object",
+      "properties": {
+        "cpuCount": {
+          "type": "number",
+          "format": "double"
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "timeLimitSeconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "memoryBytes",
+        "cpuCount",
+        "timeLimitSeconds"
+      ]
+    }
+  }
+}

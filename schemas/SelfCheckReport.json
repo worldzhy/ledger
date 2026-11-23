@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SelfCheckReport",
+  "description": "Result of the first-start self-check container (ADR-003).",
+  "type": "object",
+  "properties": {
+    "checkedAt": {
+      "type": "string"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineKind"
+    },
+    "engineVersion": {
+      "type": "string"
+    },
+    "image": {
+      "type": "string"
+    },
+    "imageDigest": {
+      "type": "string"
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SelfCheckStep"
+      }
+    }
+  },
+  "required": [
+    "engine",
+    "engineVersion",
+    "image",
+    "imageDigest",
+    "passed",
+    "steps",
+    "checkedAt"
+  ],
+  "$defs": {
+    "EngineKind": {
+      "description": "Container engine that runs generated code.",
+      "type": "string",
+      "enum": [
+        "docker",
+        "podman"
+      ]
+    },
+    "SelfCheckStep": {
+      "description": "One step of the first-start capability self-check.",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable identifier, translated by the interface layer.",
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "passed",
+        "detail"
+      ]
+    }
+  }
+}

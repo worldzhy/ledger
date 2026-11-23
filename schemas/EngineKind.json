@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EngineKind",
+  "description": "Container engine that runs generated code.",
+  "type": "string",
+  "enum": [
+    "docker",
+    "podman"
+  ]
+}

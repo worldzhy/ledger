@@ -1,0 +1,209 @@
+//! Domain types shared by the application, the execution engine and the
+//! generated TypeScript bindings. Rust is the single source of truth: the
+//! `export-types` binary derives TypeScript types and JSON Schema from these
+//! definitions.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Container engine that runs generated code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineKind {
+    Docker,
+    Podman,
+}
+
+impl EngineKind {
+    pub fn binary(self) -> &'static str {
+        match self {
+            EngineKind::Docker => "docker",
+            EngineKind::Podman => "podman",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EngineKind::Docker => "Docker",
+            EngineKind::Podman => "Podman",
+        }
+    }
+}
+
+/// Result of probing one engine on the host.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineCandidate {
+    pub kind: EngineKind,
+    /// Server version reported by the engine daemon.
+    pub version: String,
+    pub available: bool,
+    /// Human readable detail, used when the engine is missing or not ready.
+    pub detail: String,
+}
+
+/// Network policy applied to the execution stage.
+///
+/// The staged network plan (ADR-002) keeps this switchable; the current
+/// internal-test default is `enabled`, and the value is recorded per run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum NetworkPolicy {
+    Enabled,
+    Disabled,
+}
+
+impl Default for NetworkPolicy {
+    fn default() -> Self {
+        NetworkPolicy::Enabled
+    }
+}
+
+/// Resource ceilings applied to one execution.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceLimits {
+    pub memory_bytes: u64,
+    pub cpu_count: f64,
+    pub time_limit_seconds: u64,
+}
+
+impl Default for ResourceLimits {
+    fn default() -> Self {
+        ResourceLimits {
+            memory_bytes: 2 * 1024 * 1024 * 1024,
+            cpu_count: 2.0,
+            time_limit_seconds: 300,
+        }
+    }
+}
+
+/// One bind mount handed to the container.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MountSpec {
+    pub host_path: String,
+    pub container_path: String,
+    pub read_only: bool,
+}
+
+/// One step of the first-start capability self-check.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfCheckStep {
+    /// Stable identifier, translated by the interface layer.
+    pub id: String,
+    pub passed: bool,
+    pub detail: String,
+}
+
+/// Result of the first-start self-check container (ADR-003).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfCheckReport {
+    pub engine: EngineKind,
+    pub engine_version: String,
+    pub image: String,
+    pub image_digest: String,
+    pub passed: bool,
+    pub steps: Vec<SelfCheckStep>,
+    pub checked_at: String,
+}
+
+/// What kind of change a run produced on a workspace file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactChange {
+    Created,
+    Modified,
+}
+
+/// A file produced or changed by one run.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Artifact {
+    /// Path relative to the workspace root.
+    pub path: String,
+    pub size_bytes: u64,
+    pub content_hash: String,
+    pub change: ArtifactChange,
+}
+
+/// A captured output stream. Content above the inline limit is kept on disk
+/// and only the path is returned (ADR-006).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputStream {
+    /// Absolute path of the captured file.
+    pub path: String,
+    /// Content when it fits the inline limit, otherwise `null`.
+    pub inline: Option<String>,
+    pub bytes: u64,
+}
+
+/// Complete record of one execution (ADR-006).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRecord {
+    pub id: String,
+    pub started_at: String,
+    pub finished_at: String,
+    pub duration_ms: u64,
+    pub engine: EngineKind,
+    pub engine_version: String,
+    pub image: String,
+    pub image_digest: String,
+    pub mounts: Vec<MountSpec>,
+    pub network: NetworkPolicy,
+    pub limits: ResourceLimits,
+    pub command: String,
+    pub working_directory: String,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub stdout: OutputStream,
+    pub stderr: OutputStream,
+    pub artifacts: Vec<Artifact>,
+    /// Combined hash over all artifacts of this run.
+    pub content_hash: String,
+    /// Hash of the dependency lock file found in the workspace, if any.
+    pub dependency_lock_hash: Option<String>,
+    /// Directory holding the record and captured streams.
+    pub run_directory: String,
+}
+
+/// Request for one execution, sent from the interface layer.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRequest {
+    pub workspace: String,
+    pub command: String,
+    pub network: NetworkPolicy,
+    pub limits: ResourceLimits,
+}
+
+/// Summary of the selected workspace.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSummary {
+    pub path: String,
+    pub file_count: u64,
+    pub total_bytes: u64,
+}
+
+/// Everything the first screen needs to render.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSnapshot {
+    pub engines: Vec<EngineCandidate>,
+    pub selected_engine: Option<EngineKind>,
+    pub base_image: String,
+    pub image_ready: bool,
+    pub image_digest: Option<String>,
+    pub self_check: Option<SelfCheckReport>,
+    pub workspace: Option<String>,
+    pub workspace_summary: Option<WorkspaceSummary>,
+    pub network: NetworkPolicy,
+    pub limits: ResourceLimits,
+    pub runs: Vec<RunRecord>,
+}

@@ -1,0 +1,172 @@
+import * as React from "react";
+
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import type { OutputStream, RunRecord } from "@/lib/generated";
+import {
+  changeLabel,
+  engineLabel,
+  formatBytes,
+  formatTime,
+  limitSummary,
+  networkLabel,
+  shortHash,
+} from "@/lib/labels";
+
+function Field({
+  label,
+  children,
+  mono = false,
+}: {
+  label: string;
+  children: React.ReactNode;
+  mono?: boolean;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={mono ? "break-all font-mono text-xs" : "text-sm"}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function StreamBlock({
+  title,
+  stream,
+}: {
+  title: string;
+  stream: OutputStream;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span>{title}</span>
+        <span>{formatBytes(stream.bytes)}</span>
+      </div>
+      {stream.inline !== null ? (
+        <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+          {stream.inline.length > 0 ? stream.inline : "（无输出）"}
+        </pre>
+      ) : (
+        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+          内容超过 1 MiB，未通过进程间通道传输，已写入文件：
+          <span className="ml-1 break-all font-mono">{stream.path}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function RunRecordView({ record }: { record: RunRecord }) {
+  const succeeded = record.exitCode === 0 && !record.timedOut;
+  const exitBadge = record.timedOut ? (
+    <Badge variant="destructive">超时</Badge>
+  ) : record.exitCode === null ? (
+    <Badge variant="outline">无退出码</Badge>
+  ) : succeeded ? (
+    <Badge variant="success">退出码 0</Badge>
+  ) : (
+    <Badge variant="destructive">退出码 {record.exitCode}</Badge>
+  );
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle>运行记录</CardTitle>
+            <CardDescription>
+              {formatTime(record.startedAt)} · {record.id}
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            {exitBadge}
+            <Badge variant="outline">{record.durationMs} ms</Badge>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Field label="引擎">{engineLabel(record.engine)} {record.engineVersion}</Field>
+          <Field label="网络">{networkLabel(record.network)}</Field>
+          <Field label="资源上限">{limitSummary(record.limits)}</Field>
+          <Field label="工作目录" mono>{record.workingDirectory}</Field>
+          <Field label="镜像" mono>{record.image}</Field>
+          <Field label="镜像摘要" mono>{shortHash(record.imageDigest)}</Field>
+          <Field label="内容哈希" mono>{shortHash(record.contentHash)}</Field>
+          <Field label="依赖锁哈希" mono>
+            {record.dependencyLockHash ? shortHash(record.dependencyLockHash) : "未发现锁文件"}
+          </Field>
+        </div>
+
+        <Field label="命令" mono>{record.command}</Field>
+        <Field label="挂载" mono>
+          {record.mounts
+            .map(
+              (mount) =>
+                `${mount.hostPath} → ${mount.containerPath}${mount.readOnly ? "（只读）" : ""}`,
+            )
+            .join("\n")}
+        </Field>
+        <Field label="运行目录" mono>{record.runDirectory}</Field>
+
+        <Separator />
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <StreamBlock title="标准输出" stream={record.stdout} />
+          <StreamBlock title="标准错误" stream={record.stderr} />
+        </div>
+
+        <Separator />
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">产物</div>
+            <Badge variant="outline">{record.artifacts.length} 个文件</Badge>
+          </div>
+          {record.artifacts.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              本次运行没有新增或修改工作区文件。
+            </p>
+          ) : (
+            <div className="overflow-hidden rounded-md border">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/50 text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">路径</th>
+                    <th className="px-3 py-2 font-medium">变更</th>
+                    <th className="px-3 py-2 font-medium">大小</th>
+                    <th className="px-3 py-2 font-medium">内容哈希</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {record.artifacts.map((artifact) => (
+                    <tr key={artifact.path} className="border-t">
+                      <td className="break-all px-3 py-2 font-mono">
+                        {artifact.path}
+                      </td>
+                      <td className="px-3 py-2">{changeLabel(artifact.change)}</td>
+                      <td className="px-3 py-2">{formatBytes(artifact.sizeBytes)}</td>
+                      <td className="px-3 py-2 font-mono">
+                        {shortHash(artifact.contentHash)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

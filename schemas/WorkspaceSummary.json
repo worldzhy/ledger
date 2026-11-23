@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkspaceSummary",
+  "description": "Summary of the selected workspace.",
+  "type": "object",
+  "properties": {
+    "fileCount": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "path": {
+      "type": "string"
+    },
+    "totalBytes": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "path",
+    "fileCount",
+    "totalBytes"
+  ]
+}

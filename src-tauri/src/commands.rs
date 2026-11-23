@@ -1,0 +1,208 @@
+use std::path::Path;
+
+use ledger_core::{AppSnapshot, EngineKind, RunRecord, RunRequest, SelfCheckReport};
+use ledger_engine::{detect, execute as execution, image, selfcheck, workspace};
+use tauri::{AppHandle, State};
+
+use crate::{storage, AppConfig, AppState};
+
+type CommandResult<T> = Result<T, String>;
+
+#[tauri::command]
+pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapshot> {
+    let config = read_config(&state)?;
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config, self_check)).await
+}
+
+#[tauri::command]
+pub async fn select_engine(
+    kind: EngineKind,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let candidate = blocking(move || detect::probe(kind)).await?;
+    if !candidate.available {
+        return Err(format!(
+            "{} is not available: {}",
+            kind.label(),
+            candidate.detail
+        ));
+    }
+
+    let config = update_config(&state, |config| config.engine = Some(kind))?;
+    storage::save(&app, &config)?;
+    clear_self_check(&state)?;
+    blocking(move || build_snapshot(config, None)).await
+}
+
+#[tauri::command]
+pub async fn prepare_environment(
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let config = read_config(&state)?;
+    let engine = config
+        .engine
+        .ok_or_else(|| String::from("select a container engine first"))?;
+
+    let version = blocking(move || detect::engine_version(engine))
+        .await?
+        .map_err(|error| error.to_string())?;
+    let outcome = blocking(move || image::ensure_image(engine))
+        .await?
+        .map_err(|error| error.to_string())?;
+    let report = blocking(move || {
+        selfcheck::run_self_check(
+            engine,
+            &version,
+            image::BASE_IMAGE,
+            &outcome.digest,
+        )
+    })
+    .await?;
+
+    let snapshot_report = report.clone();
+    {
+        let mut guard = state
+            .self_check
+            .lock()
+            .map_err(|_| String::from("state lock poisoned"))?;
+        *guard = Some(report);
+    }
+
+    blocking(move || build_snapshot(config, Some(snapshot_report))).await
+}
+
+#[tauri::command]
+pub async fn set_workspace(
+    workspace: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let root = Path::new(&workspace);
+    if !root.is_dir() {
+        return Err(format!("workspace `{workspace}` is not a directory"));
+    }
+
+    let config = update_config(&state, |config| config.workspace = Some(workspace))?;
+    storage::save(&app, &config)?;
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config, self_check)).await
+}
+
+#[tauri::command]
+pub async fn run_command(
+    request: RunRequest,
+    state: State<'_, AppState>,
+) -> CommandResult<RunRecord> {
+    let config = read_config(&state)?;
+    let engine = config
+        .engine
+        .ok_or_else(|| String::from("select a container engine first"))?;
+
+    blocking(move || {
+        let version = detect::engine_version(engine)?;
+        let outcome = image::ensure_image(engine)?;
+        execution::execute(
+            engine,
+            &version,
+            image::BASE_IMAGE,
+            &outcome.digest,
+            &request,
+        )
+    })
+    .await?
+    .map_err(|error| error.to_string())
+}
+
+fn build_snapshot(
+    config: AppConfig,
+    self_check: Option<SelfCheckReport>,
+) -> AppSnapshot {
+    let engines = detect::detect_engines();
+    let image_ready = config
+        .engine
+        .map(image::image_exists)
+        .unwrap_or(false);
+    let image_digest = if image_ready {
+        config.engine.and_then(|engine| image::image_digest(engine).ok())
+    } else {
+        None
+    };
+
+    let workspace_summary = config.workspace.as_deref().and_then(|path| {
+        let root = Path::new(path);
+        if root.is_dir() {
+            workspace::summarize(root).ok()
+        } else {
+            None
+        }
+    });
+
+    let runs = config
+        .workspace
+        .as_deref()
+        .map(|path| execution::list_runs(Path::new(path), 10).unwrap_or_default())
+        .unwrap_or_default();
+
+    AppSnapshot {
+        engines,
+        selected_engine: config.engine,
+        base_image: String::from(image::BASE_IMAGE),
+        image_ready,
+        image_digest,
+        self_check,
+        workspace: config.workspace,
+        workspace_summary,
+        network: config.network,
+        limits: config.limits,
+        runs,
+    }
+}
+
+fn read_config(state: &State<'_, AppState>) -> CommandResult<AppConfig> {
+    state
+        .config
+        .lock()
+        .map(|config| config.clone())
+        .map_err(|_| String::from("state lock poisoned"))
+}
+
+fn update_config(
+    state: &State<'_, AppState>,
+    update: impl FnOnce(&mut AppConfig),
+) -> CommandResult<AppConfig> {
+    let mut guard = state
+        .config
+        .lock()
+        .map_err(|_| String::from("state lock poisoned"))?;
+    update(&mut guard);
+    Ok(guard.clone())
+}
+
+fn read_self_check(state: &State<'_, AppState>) -> CommandResult<Option<SelfCheckReport>> {
+    state
+        .self_check
+        .lock()
+        .map(|report| report.clone())
+        .map_err(|_| String::from("state lock poisoned"))
+}
+
+fn clear_self_check(state: &State<'_, AppState>) -> CommandResult<()> {
+    let mut guard = state
+        .self_check
+        .lock()
+        .map_err(|_| String::from("state lock poisoned"))?;
+    *guard = None;
+    Ok(())
+}
+
+async fn blocking<T, F>(task: F) -> CommandResult<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())
+}

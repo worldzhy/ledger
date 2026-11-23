@@ -1,0 +1,29 @@
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error("container engine `{0}` is not available")]
+    EngineUnavailable(String),
+    #[error("workspace `{0}` is not a directory")]
+    InvalidWorkspace(String),
+    #[error("command failed: {command}\n{detail}")]
+    CommandFailed { command: String, detail: String },
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Joins a command line for error messages.
+pub fn format_command(binary: &str, args: &[String]) -> String {
+    let mut line = String::from(binary);
+    for arg in args {
+        line.push(' ');
+        if arg.contains(' ') {
+            line.push('"');
+            line.push_str(arg);
+            line.push('"');
+        } else {
+            line.push_str(arg);
+        }
+    }
+    line
+}

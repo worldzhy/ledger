@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SelfCheckStep",
+  "description": "One step of the first-start capability self-check.",
+  "type": "object",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "id": {
+      "description": "Stable identifier, translated by the interface layer.",
+      "type": "string"
+    },
+    "passed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "passed",
+    "detail"
+  ]
+}
