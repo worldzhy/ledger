@@ -4,17 +4,22 @@ mod conversation;
 mod runner;
 mod storage;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use ledger_core::{EngineKind, ResourceLimits, SelfCheckReport};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
+use tokio::sync::Mutex as AsyncMutex;
 
 pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub self_check: Mutex<Option<SelfCheckReport>>,
     pub approvals: agent::PendingApprovals,
     pub turn_locks: ledger_agent::TurnLocks,
+    /// Serializes operations that mutate workspace files: runs, snapshot
+    /// restore and task freezing. Session locks alone are not enough because
+    /// two sessions share one workspace (ADR-004).
+    pub workspace_lock: Arc<AsyncMutex<()>>,
     pub http: reqwest::Client,
 }
 
@@ -38,6 +43,7 @@ pub fn run() {
                 self_check: Mutex::new(self_check),
                 approvals: agent::PendingApprovals::default(),
                 turn_locks: ledger_agent::TurnLocks::default(),
+                workspace_lock: Arc::new(AsyncMutex::new(())),
                 http: reqwest::Client::builder()
                     .user_agent("ledger/0.1")
                     .redirect(reqwest::redirect::Policy::none())

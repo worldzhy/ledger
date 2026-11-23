@@ -125,6 +125,11 @@ pub(crate) async fn execute_in_workspace(
         ));
     }
 
+    // Runs mutate the workspace while snapshots and scans read it; keep one
+    // workspace-mutating operation at a time (ADR-004).
+    let workspace_lock = app.state::<AppState>().workspace_lock.clone();
+    let _workspace = workspace_lock.lock().await;
+
     let deps_root = deps_cache_dir(app)?;
     blocking(move || {
         let version = detect::engine_version(engine)?;
@@ -215,6 +220,8 @@ pub async fn save_task(
     let workspace = config
         .workspace
         .ok_or_else(|| String::from("select a workspace first"))?;
+    let workspace_lock = state.workspace_lock.clone();
+    let _workspace = workspace_lock.lock().await;
     blocking(move || {
         let root = Path::new(&workspace);
         let record = execution::find_run(root, &run_id).map_err(|error| error.to_string())?;
@@ -271,6 +278,9 @@ pub async fn restore_snapshot(
         .workspace
         .clone()
         .ok_or_else(|| String::from("select a workspace first"))?;
+
+    let workspace_lock = state.workspace_lock.clone();
+    let _workspace = workspace_lock.lock().await;
 
     blocking(move || {
         let root = Path::new(&workspace);

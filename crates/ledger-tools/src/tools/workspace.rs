@@ -224,26 +224,12 @@ impl Tool for WorkspaceWriteTool {
             )));
         }
 
-        let root = ctx.workspace.canonicalize()?;
-        let target = root.join(&relative);
-        let parent = target
-            .parent()
-            .ok_or_else(|| ToolError::InvalidRequest(String::from("path has no parent")))?;
-        fs::create_dir_all(parent)?;
-        let parent = parent.canonicalize()?;
-        if !parent.starts_with(&root) {
-            return Err(ToolError::Denied(format!(
-                "{} 越出工作区",
-                relative.display()
-            )));
-        }
-        if target.exists() && !input.overwrite {
-            return Err(ToolError::InvalidRequest(format!(
-                "{} 已存在；如需覆盖请设置 overwrite=true",
-                relative.display()
-            )));
-        }
-        fs::write(&target, &input.content)?;
+        write_within(
+            &ctx.workspace,
+            &relative,
+            input.content.as_bytes(),
+            input.overwrite,
+        )?;
 
         Ok(ToolResult {
             protocol: String::from(ledger_core::TOOL_PROTOCOL),
@@ -263,6 +249,75 @@ impl Tool for WorkspaceWriteTool {
             duration_ms: 0,
         })
     }
+}
+
+/// Writes a file inside the workspace without following symlinks. The parent
+/// directory is canonicalized and must stay inside the root, the final
+/// component must not be a link, and on Unix the payload is written through a
+/// sibling temporary file so a concurrent swap cannot redirect the write.
+fn write_within(
+    root: &Path,
+    relative: &Path,
+    content: &[u8],
+    overwrite: bool,
+) -> Result<(), ToolError> {
+    let root = root.canonicalize()?;
+    let target = root.join(relative);
+    let parent = target
+        .parent()
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("path has no parent")))?;
+    fs::create_dir_all(parent)?;
+    let parent = parent.canonicalize()?;
+    if !parent.starts_with(&root) {
+        return Err(ToolError::Denied(format!(
+            "{} 越出工作区",
+            relative.display()
+        )));
+    }
+
+    let name = relative
+        .file_name()
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("path must point to a file")))?;
+    let target = parent.join(name);
+    match fs::symlink_metadata(&target) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(ToolError::Denied(format!(
+                    "{} 是符号链接，工具拒绝写入",
+                    relative.display()
+                )));
+            }
+            if !metadata.is_file() {
+                return Err(ToolError::InvalidRequest(format!(
+                    "{} 不是普通文件",
+                    relative.display()
+                )));
+            }
+            if !overwrite {
+                return Err(ToolError::InvalidRequest(format!(
+                    "{} 已存在；如需覆盖请设置 overwrite=true",
+                    relative.display()
+                )));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    #[cfg(unix)]
+    {
+        let temp = parent.join(format!(".ledger-write-{}.tmp", store::new_id()));
+        fs::write(&temp, content)?;
+        if let Err(error) = fs::rename(&temp, &target) {
+            let _ = fs::remove_file(&temp);
+            return Err(error.into());
+        }
+    }
+
+    #[cfg(not(unix))]
+    fs::write(&target, content)?;
+
+    Ok(())
 }
 
 fn validate_relative(raw: &str) -> Result<PathBuf, ToolError> {
@@ -332,5 +387,66 @@ mod tests {
             assert!(validate_relative(raw).is_err(), "{raw} should be rejected");
         }
         assert!(validate_relative("data/out.csv").is_ok());
+    }
+
+    #[test]
+    fn writes_create_replace_and_leave_no_temporary_files() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path();
+        let relative = validate_relative("out/report.csv").expect("relative");
+        write_within(root, &relative, b"first", false).expect("create");
+        assert_eq!(
+            fs::read_to_string(root.join("out/report.csv")).expect("read"),
+            "first"
+        );
+
+        assert!(write_within(root, &relative, b"second", false).is_err());
+        write_within(root, &relative, b"second", true).expect("replace");
+        assert_eq!(
+            fs::read_to_string(root.join("out/report.csv")).expect("read"),
+            "second"
+        );
+
+        let leftovers: Vec<String> = fs::read_dir(root.join("out"))
+            .expect("list")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".ledger-write-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary files left: {leftovers:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlink_files_and_symlinked_directories() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path().join("workspace");
+        fs::create_dir(&root).expect("workspace");
+
+        let outside_file = directory.path().join("outside.txt");
+        fs::write(&outside_file, "keep").expect("outside file");
+        symlink(&outside_file, root.join("linked.csv")).expect("file link");
+        let relative = validate_relative("linked.csv").expect("relative");
+        assert!(write_within(&root, &relative, b"overwritten", true).is_err());
+        assert_eq!(
+            fs::read_to_string(&outside_file).expect("read"),
+            "keep",
+            "the link target must stay untouched"
+        );
+
+        let missing = directory.path().join("missing.txt");
+        symlink(&missing, root.join("dangling.csv")).expect("dangling link");
+        let relative = validate_relative("dangling.csv").expect("relative");
+        assert!(write_within(&root, &relative, b"created", false).is_err());
+        assert!(!missing.exists(), "a dangling link must not be followed");
+
+        let outside_dir = directory.path().join("outside-dir");
+        fs::create_dir(&outside_dir).expect("outside dir");
+        symlink(&outside_dir, root.join("escape")).expect("dir link");
+        let relative = validate_relative("escape/leak.csv").expect("relative");
+        assert!(write_within(&root, &relative, b"leak", false).is_err());
+        assert!(!outside_dir.join("leak.csv").exists());
     }
 }
