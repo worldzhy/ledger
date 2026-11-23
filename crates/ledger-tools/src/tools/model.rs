@@ -25,21 +25,21 @@ pub struct ChatOutcome {
     pub tool_calls: Vec<ModelToolCall>,
 }
 
-/// Streams one chat completion. `on_delta` receives text increments.
-pub async fn chat_stream(
-    http: &reqwest::Client,
+/// One prepared chat request: the wire body and the exact number of bytes
+/// that will leave the device.
+pub struct ChatRequest {
+    pub body: Value,
+    pub bytes: u64,
+}
+
+/// Serializes the chat body once so callers can audit the real egress size
+/// before sending, then send that same body.
+pub fn chat_request(
     endpoint: &ModelEndpoint,
-    api_key: &str,
     system: &str,
     messages: &[ChatMessage],
     tools: Value,
-    on_delta: &mut (dyn FnMut(&str) + Send),
-) -> Result<ChatOutcome, ToolError> {
-    let url = format!(
-        "{}/chat/completions",
-        endpoint.base_url.trim_end_matches('/')
-    );
-
+) -> Result<ChatRequest, ToolError> {
     let mut wire = Vec::with_capacity(messages.len() + 1);
     wire.push(json!({ "role": "system", "content": system }));
     for message in messages {
@@ -60,15 +60,48 @@ pub async fn chat_stream(
         body.insert("tool_choice".into(), Value::String(String::from("auto")));
     }
 
-    let mut request = http
+    let body = Value::Object(body);
+    let bytes = serde_json::to_vec(&body)?.len() as u64;
+    Ok(ChatRequest { body, bytes })
+}
+
+/// Streams one chat completion. `on_delta` receives text increments.
+pub async fn chat_stream(
+    http: &reqwest::Client,
+    endpoint: &ModelEndpoint,
+    api_key: &str,
+    system: &str,
+    messages: &[ChatMessage],
+    tools: Value,
+    on_delta: &mut (dyn FnMut(&str) + Send),
+) -> Result<ChatOutcome, ToolError> {
+    let request = chat_request(endpoint, system, messages, tools)?;
+    chat_stream_request(http, endpoint, api_key, request, on_delta).await
+}
+
+/// Sends an already built request. Callers that need to audit the egress size
+/// should build it with [`chat_request`] first.
+pub async fn chat_stream_request(
+    http: &reqwest::Client,
+    endpoint: &ModelEndpoint,
+    api_key: &str,
+    request: ChatRequest,
+    on_delta: &mut (dyn FnMut(&str) + Send),
+) -> Result<ChatOutcome, ToolError> {
+    let url = format!(
+        "{}/chat/completions",
+        endpoint.base_url.trim_end_matches('/')
+    );
+
+    let mut builder = http
         .post(&url)
         .timeout(Duration::from_secs(180))
-        .json(&Value::Object(body));
+        .json(&request.body);
     if !api_key.is_empty() {
-        request = request.bearer_auth(api_key);
+        builder = builder.bearer_auth(api_key);
     }
 
-    let response = request.send().await.map_err(map_error)?;
+    let response = builder.send().await.map_err(map_error)?;
     if !response.status().is_success() {
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
@@ -142,7 +175,7 @@ impl ModelInferInput {
             category: ToolCategory::OutboundWrite,
             summary: format!("把文件原文发送给 {} 做一次性分析", endpoint.label),
             impact: format!(
-                "会向 {} 发送 {bytes} 字节原文；结果只写入会话产物，不会自动执行或写回业务系统",
+                "会向 {} 发送文件原文（{bytes} 字节）及指令与包装提示；结果只写入会话产物，不会自动执行或写回业务系统",
                 endpoint.base_url
             ),
             reversible: false,
@@ -261,17 +294,17 @@ pub async fn execute_infer(
         content
     );
     let message = session::new_message(ChatRole::User, prompt);
-    let mut ignore = |_: &str| {};
-    let outcome = chat_stream(
-        &ctx.http,
+    let request = chat_request(
         &endpoint,
-        &api_key,
         "你是数据分析助手。只根据给定内容回答，不要编造。用中文。",
         &[message],
         json!([]),
-        &mut ignore,
-    )
-    .await?;
+    )?;
+    // The audited egress is the serialized request: instruction, system
+    // prompt and wrapping included, not just the input file.
+    let bytes_out = request.bytes;
+    let mut ignore = |_: &str| {};
+    let outcome = chat_stream_request(&ctx.http, &endpoint, &api_key, request, &mut ignore).await?;
 
     let artifact = ctx.artifact_file(call_id, "inference.md")?;
     let header = format!(
@@ -283,7 +316,6 @@ pub async fn execute_infer(
     );
     std::fs::write(&artifact, format!("{header}{}", outcome.content))?;
     let artifact_hash = store::hash_file(&artifact)?;
-    let bytes_out = header.len() as u64 + outcome.content.len() as u64;
     Ok(ToolResult {
         protocol: String::from(ledger_core::TOOL_PROTOCOL),
         status: ToolStatus::Succeeded,
@@ -505,6 +537,22 @@ fn map_error(error: reqwest::Error) -> ToolError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_request_reports_the_serialized_egress_size() {
+        let endpoint = ModelEndpoint {
+            id: String::from("local"),
+            label: String::from("Local"),
+            base_url: String::from("https://example.com/v1"),
+            model: String::from("demo"),
+            credential_ref: String::new(),
+        };
+        let message = session::new_message(ChatRole::User, "分析销售数据");
+        let request = chat_request(&endpoint, "系统提示", &[message], json!([])).expect("request");
+        let expected = serde_json::to_vec(&request.body).expect("serialize").len() as u64;
+        assert_eq!(request.bytes, expected);
+        assert!(request.bytes > 10);
+    }
 
     #[test]
     fn stream_assembler_accepts_crlf_and_trailing_event() {

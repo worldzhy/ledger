@@ -125,7 +125,7 @@ impl AgentRuntime {
             category: ToolCategory::OutboundWrite,
             summary: format!("向 {} 发送会话与工作区元数据", endpoint.label),
             impact: format!(
-                "本次发送 {} 个文件的元数据，共 {} 字节；不包含文件内容",
+                "本次发送 {} 个文件的元数据，共 {} 字节；不包含文件内容，系统提示与历史消息另计",
                 bundle.file_count, bundle.bytes
             ),
             reversible: true,
@@ -163,7 +163,7 @@ impl AgentRuntime {
                 &chat_prepared,
                 &authorized,
                 ToolStatus::Denied,
-                bundle.bytes,
+                0,
                 0,
                 &chat_started_at,
             )?;
@@ -208,13 +208,20 @@ impl AgentRuntime {
                 self.events
                     .emit(AgentEvent::delta(session_id, &assistant_id, text));
             };
-            let outcome = tools::model::chat_stream(
-                &self.http,
+            let chat_request = tools::model::chat_request(
                 &endpoint,
-                &api_key,
                 &system,
                 &session.messages,
                 self.registry.chat_tools(),
+            )?;
+            // Audited egress: the serialized body that is actually sent,
+            // including the system prompt, history and tool schemas.
+            let request_bytes = chat_request.bytes;
+            let outcome = tools::model::chat_stream_request(
+                &self.http,
+                &endpoint,
+                &api_key,
+                chat_request,
                 &mut on_delta,
             )
             .await;
@@ -229,7 +236,7 @@ impl AgentRuntime {
                         &chat_prepared,
                         &authorized,
                         ToolStatus::Succeeded,
-                        bundle.bytes,
+                        request_bytes,
                         duration_ms,
                         &started_at,
                     )?;
@@ -243,7 +250,7 @@ impl AgentRuntime {
                         &chat_prepared,
                         &authorized,
                         ToolStatus::Failed,
-                        bundle.bytes,
+                        request_bytes,
                         duration_ms,
                         &started_at,
                     )?;
