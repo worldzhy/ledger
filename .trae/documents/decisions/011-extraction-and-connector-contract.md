@@ -2,13 +2,15 @@
 
 - 状态：已接受
 - 日期：2026-11-23
+- 已确认范围：Extraction 命名、独立实体、分区键、`writeMode` 语义、来源关联、会话产物与数据集边界、授权键、否决理由
 - 取代：ADR-007 决策三中的授权键部分
+- 相关：ADR-012（控制面与计算面分工）、ADR-013（记录级对比）、ADR-014（事件、聚合与审计记录）
 
 ## 背景
 
 ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTTP 接口、对象存储与数仓。当前只有两个入口：`db.query` 仅支持 SQLite 与 PostgreSQL 的只读查询，`data.fetch` 只做单次 HTTP 请求。两者都没有资源目录、没有水位、没有落地层，无法回答"重跑是否与上次一致"。
 
-本决策把接入拆成两种模式，并为落地型接入定义实体、契约、分区与授权键。连接器实现与具体数据源不在本决策范围内。
+本决策把接入拆成两种模式，并为落地型接入定义实体、契约、分区、落地层与会话产物的边界。连接器实现与具体数据源不在本决策范围内。
 
 ## 决策一：双模接入
 
@@ -27,9 +29,9 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 | `Connector` | 类型级实现，声明能力 `discover` / `read` / `query` |
 | `Catalog` | `discover` 的产物：资源清单与 schema |
 | `Extraction` | 一次针对单个资源的抽取 |
-| `ExtractionRecord` | 抽取的运行记录：批次文件、schema、行数、哈希、水位 |
+| `ExtractionRecord` | 抽取的运行记录：批次文件、schema、行数、哈希、水位、来源与触发方式 |
 | `ExtractionCursor` | `(connection, resource)` 的增量水位 |
-| `Dataset` | 指向最近一次成功抽取的投影，供查询使用 |
+| `Dataset` | 按资源的 `writeMode` 投影各批次的数据集视图 |
 
 命名定稿：
 
@@ -41,7 +43,12 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 
 - 一条抽取可以不包含容器运行（纯取数），一次运行也可以包含多条抽取，两者不是一对一
 - `RunRecord` 是执行事件，可归档；`Extraction` 是数据事件，水位与批次必须在运行记录清理后仍然存在
-- `ExtractionRecord` 通过 `runId` 与 `sessionId` 关联来源，满足现有"运行记录必须关联来源会话与来源调用"的约束
+- `ExtractionRecord` 内嵌 `Provenance`（ADR-014）：
+  - `trigger` 闭集：`agent` / `manual` / `retry`
+  - `trigger = agent` 时 `sessionId` 与 `toolCallId` 必填
+  - `trigger = retry` 时 `sourceExtractionId` 必填
+  - `runId` 可选，仅当抽取在容器运行中被触发
+- 不允许用空值代替来源：`agent` 触发缺少 `sessionId` 或 `toolCallId` 的抽取不写入记录
 
 ## 决策三：不可变落地层与分区
 
@@ -50,7 +57,12 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 - 批次目录只写一次，永不覆盖；失败批次保留 manifest，不产生可查询数据
 - 写入先落 `_staging/<extractionId>`，成功后原子 rename，避免半成品被读到
 - 每个批次记录文件 `sha256`、行数、schema；内容寻址用于去重与一致性校验
-- `Dataset` 只是指向最近成功抽取的投影，不复制数据；查询默认走 `Dataset`，溯源与重放走 `Extraction`
+- `Dataset` 按资源的 `writeMode` 投影批次，不复制数据；查询默认走 `Dataset`，溯源与重放走 `Extraction`
+- `writeMode` 由资源声明，v1 只实现两档：
+  - `replace`：每批为全量快照，`Dataset` 指向最新成功批次
+  - `append`：每批只含新增或变更行，`Dataset` 为全部批次 union
+  - `merge`：按主键合并，v1 明确不实现；将来只新增枚举值，不迁移数据
+- `primaryKey` 由 `discover` 返回或连接器声明；空数组表示 keyless，只支持集合 diff（ADR-013）
 - Catalog 与 cursor 归 `Connection` 所有，存于 `.ledger/connections/<connectionId>/`
 
 不按日期做一级分区：日期是数据属性，可能重复或缺失；`extractionId` 是事件身份，天然唯一。
@@ -59,24 +71,33 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 
 - 能力：`discover` 返回 `Catalog`；`read` 处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询
 - 语义：schema → records → state，三段；state 只在批次成功提交后推进
-- 编码：进程内传 Arrow `RecordBatch`，落盘用 Parquet，外部连接器进程用 JSONL 适配（Singer 兼容），由宿主转换为 Parquet
+- 编码：落盘用 Parquet；内存表示与外部连接器的消息编码由实现 spec 决定
 - 幂等：同一 `(connection, resource, cursor)` 重跑产生新的 `extractionId`；源未变化时内容哈希一致，可直接验证
 - 连接器不挂载工作区，只在宿主侧接收配置与已解析的凭证，返回文件与元数据
-- 依赖：默认路径用 DuckDB 扩展读对象存储与文件、ADBC 驱动读数仓；长尾源以外部进程适配
+- 不可信的原生驱动不得在宿主进程内加载，必须隔离到外部进程；宿主内只允许经审计的受信实现
 
 ## 决策五：授权键
 
-- 授权键为 `(connectionId, resource, boundary)`，`boundary` 取 `inContainer` 或 `crossBoundary`
-- 取代 ADR-007 决策三的 `(tool, target, category)`：操作类别表达不了"这个连接的这个资源"，也表达不了是否跨容器边界
+- 授权键为 `(connectionId, resource, action)`，`action` 取 `read` 或 `write`
+- 取代 ADR-007 决策三的 `(tool, target, category)`：操作类别表达不了"这个连接的这个资源"，也无法把读与写分开授权
+- 跨边界与否不是连接授权的维度：连接访问天然在宿主侧发起并到达外部系统；边界是工具的属性，由工具层单独记录
 - 永久授权仍写入 `.ledger/policy.json`，可撤销、可审计；目标指纹继续绑定连接配置，DSN 或端点变更后旧授权自动失效
 - 引用型与落地型共用同一授权键
 - 系统未上线，旧授权不迁移、不兼容，切换实现后重新授权
+
+## 决策六：会话产物与数据集批次的边界
+
+- 引用型产物（`db.query`、`data.fetch`）归会话：`.ledger/sessions/<id>/artifacts/`
+- 落地型批次归数据集：`.ledger/extractions/<connectionId>/<resource>/<extractionId>/`
+- 同一份数据只存在一个物理位置，其他位置只存 `extractionId` 或路径引用，禁止复制
+- 跨会话复用必须显式执行 `extract`，不存在把下载结果隐式提升为数据集的路径
+- 会话清理不删除数据集批次；数据集清理不影响已有会话记录
 
 ## 候选方案与被否项
 
 | 方案 | 否决理由 |
 | --- | --- |
-| Airbyte 平台 | 自带调度、状态、类型系统与目标端，与 `.ledger` 的运行记录、快照、审计重复；需要常驻服务 |
+| Airbyte 平台 | 自带调度、状态与目标端语义，会形成第二套水位真相，与 `.ledger` 的运行记录、快照、审计无法一一对应 |
 | 容器内直连 | 违反 ADR-002：执行期无网络、业务数据只经宿主接口；审计看不到查询目标 |
 | 每个数据源一个工具 | 工具面随数据源线性增长，且每个工具的 schema 每轮都发送给模型 |
 | 只保留 `data.fetch` | 无目录、无水位、无重放，无法证明重跑一致 |
@@ -84,7 +105,7 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 ## 跨宿主检验
 
 - 连接器在宿主进程执行，与容器引擎无关，Docker 与 Podman 行为一致
-- Parquet 与 Arrow 可被 DuckDB、Arrow 生态直接读取，不绑定单一引擎
+- Parquet 可被主流引擎直接读取，不绑定单一引擎
 - 凭证依赖平台钥匙串；跨平台时替换 `CredentialStore` 实现，接口不变
 - 内测期执行阶段联网不改变本契约：取数仍必须经过宿主工具入口
 
@@ -95,9 +116,9 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 - 目录：`.ledger/extractions/`、`.ledger/connections/<connectionId>/`
 - 溯源图：新增抽取节点与 `Dataset → Extraction → Connection` 链路
 - 工具面：新增 `discover` 与 `extract` 两个宿主工具入口，具体命名在实现前确认
+- 引擎选型与外部连接器编码写入实现 spec，不在本 ADR 范围
 
 ## 未决事项
 
-- 首版是否需要支持 Singer JSONL 外部连接器进程
 - 工具入口命名：`data.discover` / `data.extract`，还是并入统一的 `data.*` 入口
-- 批次内的去重与更新语义：先 append-only，还是按主键合并
+- 首版是否需要支持外部连接器进程，以及其消息编码
