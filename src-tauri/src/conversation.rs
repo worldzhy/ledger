@@ -373,6 +373,9 @@ pub async fn run_model_infer(
     input_path: String,
     instruction: String,
 ) -> Result<ConversationSession, String> {
+    // The explicit entry point shares the session transcript with the agent
+    // loop, so it must take the same per-session lock.
+    let _turn = state.turn_locks.acquire(&session_id).await;
     let workspace = workspace_of(&state)?;
     let credentials = Arc::new(KeychainStore::new());
     let context =
