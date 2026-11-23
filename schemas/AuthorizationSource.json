@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuthorizationSource",
+  "description": "Where the authorization for a tool call came from.",
+  "type": "string",
+  "enum": [
+    "runOnce",
+    "projectPolicy",
+    "denied"
+  ]
+}

@@ -1,0 +1,182 @@
+//! Types for host-side external tools, approvals and audit (ADR-007).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Direction of a tool call across the workspace boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolCategory {
+    /// Reading from an external system into the workspace.
+    InboundRead,
+    /// Writing to an external system or sending data out.
+    OutboundWrite,
+}
+
+impl ToolCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            ToolCategory::InboundRead => "入站读取",
+            ToolCategory::OutboundWrite => "出站写入",
+        }
+    }
+}
+
+/// Lifecycle of one tool call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolStatus {
+    PendingApproval,
+    Running,
+    Succeeded,
+    Failed,
+    Denied,
+}
+
+/// What the user chose on an approval card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApprovalAction {
+    AllowOnce,
+    AllowProject,
+    Deny,
+}
+
+/// Where the authorization for a tool call came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthorizationSource {
+    RunOnce,
+    ProjectPolicy,
+    Denied,
+}
+
+/// The four mandatory pieces of an approval card (ADR-004).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRequest {
+    /// Identifier shared with the tool call record.
+    pub id: String,
+    pub tool: String,
+    /// External system, address or endpoint the call targets.
+    pub target: String,
+    pub category: ToolCategory,
+    /// What is about to happen.
+    pub summary: String,
+    /// Scope of the impact.
+    pub impact: String,
+    /// Whether the action can be undone.
+    pub reversible: bool,
+    /// Fields or redacted samples shown to the user before sending.
+    pub fields: Vec<String>,
+    /// False for actions that must be confirmed every single time.
+    pub permanent_allowed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalDecision {
+    pub action: ApprovalAction,
+    pub decided_at: String,
+}
+
+impl ApprovalDecision {
+    pub fn is_allowed(&self) -> bool {
+        !matches!(self.action, ApprovalAction::Deny)
+    }
+
+    pub fn source(&self) -> AuthorizationSource {
+        match self.action {
+            ApprovalAction::AllowOnce => AuthorizationSource::RunOnce,
+            ApprovalAction::AllowProject => AuthorizationSource::ProjectPolicy,
+            ApprovalAction::Deny => AuthorizationSource::Denied,
+        }
+    }
+}
+
+/// One column of a tabular tool result.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnInfo {
+    pub name: String,
+    pub kind: String,
+}
+
+/// Structured result of one tool call.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolResult {
+    pub status: ToolStatus,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    /// Workspace-relative path of the produced file.
+    pub artifact_path: Option<String>,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub content_hash: Option<String>,
+    pub row_count: Option<u64>,
+    pub columns: Vec<ColumnInfo>,
+    pub truncated: bool,
+    /// HTTP status code for `data.fetch`.
+    pub status_code: Option<u16>,
+    pub duration_ms: u64,
+}
+
+impl ToolResult {
+    pub fn failed(code: &str, message: impl Into<String>, duration_ms: u64) -> Self {
+        Self {
+            status: ToolStatus::Failed,
+            error_code: Some(code.to_string()),
+            error_message: Some(message.into()),
+            artifact_path: None,
+            bytes_in: 0,
+            bytes_out: 0,
+            content_hash: None,
+            row_count: None,
+            columns: Vec::new(),
+            truncated: false,
+            status_code: None,
+            duration_ms,
+        }
+    }
+
+    pub fn denied(message: impl Into<String>, duration_ms: u64) -> Self {
+        Self {
+            status: ToolStatus::Denied,
+            error_code: Some(String::from("denied")),
+            error_message: Some(message.into()),
+            ..Self::failed("denied", String::new(), duration_ms)
+        }
+    }
+}
+
+/// One line of `tool-calls.jsonl` (ADR-007 decision four).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCallRecord {
+    pub id: String,
+    pub tool: String,
+    pub target: String,
+    pub category: ToolCategory,
+    /// Redacted request summary.
+    pub request_summary: String,
+    /// Hash of the full request, secrets excluded.
+    pub request_hash: String,
+    pub approval: Option<ApprovalDecision>,
+    pub authorization: Option<AuthorizationSource>,
+    pub status: ToolStatus,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub artifact_path: Option<String>,
+    pub artifact_hash: Option<String>,
+    pub row_count: Option<u64>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub started_at: String,
+    pub finished_at: String,
+    pub duration_ms: u64,
+    pub session_id: String,
+    /// Set when the call is triggered by a run instead of a conversation.
+    pub run_id: Option<String>,
+}

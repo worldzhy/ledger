@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelToolCall",
+  "description": "A tool call requested by the model, with raw JSON arguments.",
+  "type": "object",
+  "properties": {
+    "arguments": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "tool",
+    "arguments"
+  ]
+}

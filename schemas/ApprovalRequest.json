@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ApprovalRequest",
+  "description": "The four mandatory pieces of an approval card (ADR-004).",
+  "type": "object",
+  "properties": {
+    "category": {
+      "$ref": "#/$defs/ToolCategory"
+    },
+    "fields": {
+      "description": "Fields or redacted samples shown to the user before sending.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "id": {
+      "description": "Identifier shared with the tool call record.",
+      "type": "string"
+    },
+    "impact": {
+      "description": "Scope of the impact.",
+      "type": "string"
+    },
+    "permanentAllowed": {
+      "description": "False for actions that must be confirmed every single time.",
+      "type": "boolean"
+    },
+    "reversible": {
+      "description": "Whether the action can be undone.",
+      "type": "boolean"
+    },
+    "summary": {
+      "description": "What is about to happen.",
+      "type": "string"
+    },
+    "target": {
+      "description": "External system, address or endpoint the call targets.",
+      "type": "string"
+    },
+    "tool": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "tool",
+    "target",
+    "category",
+    "summary",
+    "impact",
+    "reversible",
+    "fields",
+    "permanentAllowed"
+  ],
+  "$defs": {
+    "ToolCategory": {
+      "description": "Direction of a tool call across the workspace boundary.",
+      "oneOf": [
+        {
+          "description": "Reading from an external system into the workspace.",
+          "type": "string",
+          "const": "inboundRead"
+        },
+        {
+          "description": "Writing to an external system or sending data out.",
+          "type": "string",
+          "const": "outboundWrite"
+        }
+      ]
+    }
+  }
+}

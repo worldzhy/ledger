@@ -1,0 +1,184 @@
+//! Conversation shell types shared with the interface (ADR-007, ADR-008).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::tools::{ApprovalRequest, ToolCallRecord, ToolResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatRole {
+    System,
+    User,
+    Assistant,
+    Tool,
+}
+
+/// A tool call requested by the model, with raw JSON arguments.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelToolCall {
+    pub id: String,
+    pub tool: String,
+    pub arguments: String,
+}
+
+/// One persisted message of a conversation.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub id: String,
+    pub role: ChatRole,
+    pub created_at: String,
+    pub content: String,
+    #[serde(default)]
+    pub tool_calls: Vec<ModelToolCall>,
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+    #[serde(default)]
+    pub tool_name: Option<String>,
+    #[serde(default)]
+    pub tool_result: Option<ToolResult>,
+}
+
+/// Full transcript of one conversation.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSession {
+    pub id: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub messages: Vec<ChatMessage>,
+}
+
+/// Compact entry for the session list.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSummary {
+    pub id: String,
+    pub title: String,
+    pub updated_at: String,
+    pub message_count: u64,
+}
+
+/// Event kind pushed to the interface while a turn runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentEventKind {
+    TurnStarted,
+    Delta,
+    Message,
+    Approval,
+    ToolFinished,
+    TurnFinished,
+    Failed,
+}
+
+/// Flat event envelope; only the fields relevant to `kind` are set.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentEvent {
+    pub kind: AgentEventKind,
+    pub session_id: String,
+    pub message_id: Option<String>,
+    pub text: Option<String>,
+    pub message: Option<ChatMessage>,
+    pub approval: Option<ApprovalRequest>,
+    pub record: Option<ToolCallRecord>,
+    pub error: Option<String>,
+}
+
+impl AgentEvent {
+    pub fn turn_started(session_id: &str, message_id: &str) -> Self {
+        Self {
+            kind: AgentEventKind::TurnStarted,
+            session_id: session_id.to_string(),
+            message_id: Some(message_id.to_string()),
+            text: None,
+            message: None,
+            approval: None,
+            record: None,
+            error: None,
+        }
+    }
+
+    pub fn delta(session_id: &str, message_id: &str, text: &str) -> Self {
+        Self {
+            kind: AgentEventKind::Delta,
+            session_id: session_id.to_string(),
+            message_id: Some(message_id.to_string()),
+            text: Some(text.to_string()),
+            message: None,
+            approval: None,
+            record: None,
+            error: None,
+        }
+    }
+
+    pub fn message(session_id: &str, message: &ChatMessage) -> Self {
+        Self {
+            kind: AgentEventKind::Message,
+            session_id: session_id.to_string(),
+            message_id: Some(message.id.clone()),
+            text: None,
+            message: Some(message.clone()),
+            approval: None,
+            record: None,
+            error: None,
+        }
+    }
+
+    pub fn approval(session_id: &str, request: &ApprovalRequest) -> Self {
+        Self {
+            kind: AgentEventKind::Approval,
+            session_id: session_id.to_string(),
+            message_id: None,
+            text: None,
+            message: None,
+            approval: Some(request.clone()),
+            record: None,
+            error: None,
+        }
+    }
+
+    pub fn tool_finished(session_id: &str, record: &ToolCallRecord) -> Self {
+        Self {
+            kind: AgentEventKind::ToolFinished,
+            session_id: session_id.to_string(),
+            message_id: None,
+            text: None,
+            message: None,
+            approval: None,
+            record: Some(record.clone()),
+            error: None,
+        }
+    }
+
+    pub fn turn_finished(session_id: &str) -> Self {
+        Self {
+            kind: AgentEventKind::TurnFinished,
+            session_id: session_id.to_string(),
+            message_id: None,
+            text: None,
+            message: None,
+            approval: None,
+            record: None,
+            error: None,
+        }
+    }
+
+    pub fn failed(session_id: &str, error: impl Into<String>) -> Self {
+        Self {
+            kind: AgentEventKind::Failed,
+            session_id: session_id.to_string(),
+            message_id: None,
+            text: None,
+            message: None,
+            approval: None,
+            record: None,
+            error: Some(error.into()),
+        }
+    }
+}

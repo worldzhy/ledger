@@ -1,0 +1,200 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+
+use crate::error::ToolError;
+
+pub const LEDGER_DIR: &str = ".ledger";
+
+pub fn ledger_dir(workspace: &Path) -> PathBuf {
+    workspace.join(LEDGER_DIR)
+}
+
+pub fn sessions_dir(workspace: &Path) -> PathBuf {
+    ledger_dir(workspace).join("sessions")
+}
+
+pub fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+pub fn ensure_dir(path: &Path) -> Result<(), ToolError> {
+    fs::create_dir_all(path)?;
+    Ok(())
+}
+
+/// Reads a JSON document, falling back to the default when the file is absent
+/// or empty.
+pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, ToolError> {
+    if !path.is_file() {
+        return Ok(T::default());
+    }
+    read_json_required(path)
+}
+
+/// Reads a JSON document and fails when it is missing.
+pub fn read_json_required<T: DeserializeOwned>(path: &Path) -> Result<T, ToolError> {
+    let text = fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+/// Writes JSON through a sibling temporary file and an atomic rename.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), ToolError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("path has no parent")))?;
+    ensure_dir(parent)?;
+    let text = serde_json::to_string_pretty(value)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, format!("{text}\n"))?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), ToolError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("path has no parent")))?;
+    ensure_dir(parent)?;
+    let line = serde_json::to_string(value)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    writeln!(file, "{line}")?;
+    Ok(())
+}
+
+/// Session and call identifiers are used as directory names, so they must be
+/// strictly limited.
+pub fn validate_id(id: &str) -> Result<(), ToolError> {
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(ToolError::InvalidRequest(format!(
+            "invalid identifier `{id}`"
+        )))
+    }
+}
+
+/// Joins a workspace-relative path, rejecting absolute paths and parent
+/// traversal.
+pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, ToolError> {
+    let path = Path::new(relative);
+    if path.is_absolute() {
+        return Err(ToolError::InvalidRequest(String::from(
+            "absolute paths are not allowed",
+        )));
+    }
+    let mut resolved = root.to_path_buf();
+    let mut components = 0usize;
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => {
+                resolved.push(part);
+                components += 1;
+            }
+            Component::CurDir => {}
+            _ => {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "path escapes the workspace",
+                )))
+            }
+        }
+    }
+    if components == 0 {
+        return Err(ToolError::InvalidRequest(String::from(
+            "path must point to a file",
+        )));
+    }
+    Ok(resolved)
+}
+
+/// Workspace-relative path with forward slashes, safe to persist and send.
+pub fn relative_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+pub fn hash_file(path: &Path) -> Result<String, ToolError> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+pub fn new_id() -> String {
+    use chrono::Utc;
+    use uuid::Uuid;
+    let timestamp = Utc::now().format("%Y%m%d-%H%M%S");
+    let suffix = Uuid::new_v4().simple().to_string();
+    format!("{timestamp}-{}", &suffix[..8])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_within_rejects_traversal_and_absolute_paths() {
+        let root = Path::new("/tmp/workspace");
+        assert!(resolve_within(root, "data/a.csv").is_ok());
+        assert!(resolve_within(root, "../escape").is_err());
+        assert!(resolve_within(root, "/etc/passwd").is_err());
+        assert!(resolve_within(root, ".").is_err());
+    }
+
+    #[test]
+    fn validate_id_rejects_separators() {
+        assert!(validate_id("20260101-120000-abcd1234").is_ok());
+        assert!(validate_id("../escape").is_err());
+        assert!(validate_id("").is_err());
+    }
+
+    #[test]
+    fn write_json_is_atomic_and_defaults_on_missing() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("nested").join("policy.json");
+        #[derive(serde::Serialize, serde::Deserialize, Default, PartialEq, Debug)]
+        struct Sample {
+            value: u32,
+        }
+        assert_eq!(
+            read_json::<Sample>(&path).expect("default"),
+            Sample::default()
+        );
+        write_json(&path, &Sample { value: 7 }).expect("write");
+        assert!(path.is_file());
+        assert_eq!(
+            read_json::<Sample>(&path).expect("read"),
+            Sample { value: 7 }
+        );
+        assert!(!path.with_extension("json.tmp").exists());
+    }
+}

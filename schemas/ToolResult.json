@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ToolResult",
+  "description": "Structured result of one tool call.",
+  "type": "object",
+  "properties": {
+    "artifactPath": {
+      "description": "Workspace-relative path of the produced file.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "bytesIn": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "bytesOut": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ColumnInfo"
+      }
+    },
+    "contentHash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "durationMs": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "errorCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "errorMessage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "rowCount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "status": {
+      "$ref": "#/$defs/ToolStatus"
+    },
+    "statusCode": {
+      "description": "HTTP status code for `data.fetch`.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "status",
+    "bytesIn",
+    "bytesOut",
+    "columns",
+    "truncated",
+    "durationMs"
+  ],
+  "$defs": {
+    "ColumnInfo": {
+      "description": "One column of a tabular tool result.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ]
+    },
+    "ToolStatus": {
+      "description": "Lifecycle of one tool call.",
+      "type": "string",
+      "enum": [
+        "pendingApproval",
+        "running",
+        "succeeded",
+        "failed",
+        "denied"
+      ]
+    }
+  }
+}

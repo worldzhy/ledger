@@ -1,0 +1,109 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use ledger_core::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest};
+use ledger_tools::agent::{AgentRuntime, ApprovalGate, EventSink};
+use ledger_tools::credentials::KeychainStore;
+use ledger_tools::store;
+use ledger_tools::ToolError;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::oneshot;
+
+pub const AGENT_EVENT: &str = "agent://event";
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(600);
+
+pub struct PendingApproval {
+    pub request: ApprovalRequest,
+    pub sender: oneshot::Sender<ApprovalDecision>,
+}
+
+pub type PendingApprovals = Arc<Mutex<HashMap<String, PendingApproval>>>;
+
+pub struct TauriEvents {
+    app: AppHandle,
+}
+
+impl EventSink for TauriEvents {
+    fn emit(&self, event: AgentEvent) {
+        let _ = self.app.emit(AGENT_EVENT, event);
+    }
+}
+
+pub struct TauriApproval {
+    app: AppHandle,
+    pending: PendingApprovals,
+}
+
+impl TauriApproval {
+    pub fn new(app: AppHandle, pending: PendingApprovals) -> Self {
+        Self { app, pending }
+    }
+}
+
+#[async_trait]
+impl ApprovalGate for TauriApproval {
+    async fn decide(
+        &self,
+        session_id: &str,
+        request: &ApprovalRequest,
+    ) -> Result<ApprovalDecision, ToolError> {
+        let (sender, receiver) = oneshot::channel();
+        {
+            let mut guard = self
+                .pending
+                .lock()
+                .map_err(|_| ToolError::Protocol(String::from("approval lock poisoned")))?;
+            guard.insert(
+                request.id.clone(),
+                PendingApproval {
+                    request: request.clone(),
+                    sender,
+                },
+            );
+        }
+
+        let _ = self
+            .app
+            .emit(AGENT_EVENT, AgentEvent::approval(session_id, request));
+
+        match tokio::time::timeout(APPROVAL_TIMEOUT, receiver).await {
+            Ok(Ok(decision)) => Ok(decision),
+            _ => {
+                if let Ok(mut guard) = self.pending.lock() {
+                    guard.remove(&request.id);
+                }
+                Ok(denied())
+            }
+        }
+    }
+}
+
+pub fn denied() -> ApprovalDecision {
+    ApprovalDecision {
+        action: ApprovalAction::Deny,
+        decided_at: store::now(),
+    }
+}
+
+pub fn runtime(
+    workspace: PathBuf,
+    app: AppHandle,
+    pending: PendingApprovals,
+    http: reqwest::Client,
+) -> AgentRuntime {
+    AgentRuntime {
+        workspace,
+        credentials: Arc::new(KeychainStore::new()),
+        approval: Arc::new(TauriApproval::new(app.clone(), pending)),
+        events: Arc::new(TauriEvents { app }),
+        http,
+        max_steps: 12,
+    }
+}
+
+pub fn events(app: AppHandle) -> TauriEvents {
+    TauriEvents { app }
+}

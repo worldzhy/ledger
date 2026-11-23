@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelEndpoint",
+  "description": "An OpenAI-compatible endpoint without its API key.",
+  "type": "object",
+  "properties": {
+    "baseUrl": {
+      "description": "Base URL including the version segment, e.g. `http://127.0.0.1:11434/v1`.",
+      "type": "string"
+    },
+    "credentialRef": {
+      "description": "Keychain account holding the API key; empty for keyless local endpoints.",
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "label",
+    "baseUrl",
+    "model",
+    "credentialRef"
+  ]
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["src-tauri", "crates/ledger-core", "crates/ledger-engine"]
+members = ["src-tauri", "crates/ledger-core", "crates/ledger-engine", "crates/ledger-tools"]
 
 [workspace.package]
 version = "0.1.0"

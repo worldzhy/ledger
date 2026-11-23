@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { RunRecordView } from "@/components/run-record-view";
+import { ConversationView } from "@/components/conversation-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,6 +46,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<"run" | "chat">("run");
 
   const perform = useCallback(
     async (
@@ -172,6 +174,22 @@ export default function App() {
             <span className="text-base font-semibold tracking-tight">ledger</span>
             <span className="text-xs text-muted-foreground">数据工作区</span>
           </div>
+          <nav className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant={view === "run" ? "secondary" : "ghost"}
+              onClick={() => setView("run")}
+            >
+              执行
+            </Button>
+            <Button
+              size="sm"
+              variant={view === "chat" ? "secondary" : "ghost"}
+              onClick={() => setView("chat")}
+            >
+              会话
+            </Button>
+          </nav>
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             {busy && (
               <span className="flex items-center gap-1.5">
@@ -199,7 +217,16 @@ export default function App() {
           </div>
         )}
 
-        {loading || !snapshot ? (
+        {view === "chat" ? (
+          loading ? (
+            <p className="text-sm text-muted-foreground">正在读取会话…</p>
+          ) : (
+            <ConversationView
+              workspace={snapshot?.workspace ?? null}
+              disabled={disabled}
+            />
+          )
+        ) : loading || !snapshot ? (
           <p className="text-sm text-muted-foreground">正在读取本机环境…</p>
         ) : (
           <>

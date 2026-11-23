@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ToolStatus",
+  "description": "Lifecycle of one tool call.",
+  "type": "string",
+  "enum": [
+    "pendingApproval",
+    "running",
+    "succeeded",
+    "failed",
+    "denied"
+  ]
+}

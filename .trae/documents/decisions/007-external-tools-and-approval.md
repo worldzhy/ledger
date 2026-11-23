@@ -73,3 +73,11 @@ ADR-001 规定 agent 写任意代码，但外部访问必须接口化；ADR-002 
 - 连接管理与凭证存储的具体实现（钥匙串或加密配置）。
 - 目标允许清单的粒度与格式。
 - 工具并发、取消与流式结果。
+
+## M4 实现说明（2026-11-23）
+
+- 宿主侧实现在 `crates/ledger-tools`，容器内 `ledger-tool` 桥接仍未实现；会话是唯一触发面。
+- `db.query` 仅支持 SQLite 与 PostgreSQL，连接必须声明 `readOnly`；DSN 带 `mode=ro`，执行期再开启只读事务（PostgreSQL `SET TRANSACTION READ ONLY`、SQLite `PRAGMA query_only=ON`）。
+- `data.fetch` 只允许 http/https，响应流式写盘；`model.infer` 只能由显式入口发起，且逐次审批，会话循环内调用直接拒绝。
+- 凭证落在系统钥匙串，配置只保存 `credentialRef`；审批与授权来源写入 `.ledger/sessions/<id>/tool-calls.jsonl`。
+- 永久授权为 `(tool, target, category)` 三元组，写入 `.ledger/policy.json`，可按三元组撤销。

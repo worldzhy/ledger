@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConnectionProfile",
+  "description": "A database connection without its DSN.",
+  "type": "object",
+  "properties": {
+    "credentialRef": {
+      "description": "Keychain account holding the DSN.",
+      "type": "string"
+    },
+    "driver": {
+      "$ref": "#/$defs/DbDriver"
+    },
+    "id": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "readOnly": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "label",
+    "driver",
+    "readOnly",
+    "credentialRef"
+  ],
+  "$defs": {
+    "DbDriver": {
+      "type": "string",
+      "enum": [
+        "sqlite",
+        "postgres"
+      ]
+    }
+  }
+}

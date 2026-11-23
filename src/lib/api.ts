@@ -2,9 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   AppSnapshot,
+  ApprovalAction,
+  ConnectionProfile,
+  ConversationSession,
+  ConversationSummary,
   EngineKind,
+  ModelSettings,
+  ProjectPolicy,
   RunRecord,
   RunRequest,
+  TestOutcome,
+  ToolCategory,
 } from "@/lib/generated";
 
 export const api = {
@@ -18,4 +26,45 @@ export const api = {
     invoke<RunRecord>("run_command", { request }),
   restoreSnapshot: (runId: string) =>
     invoke<AppSnapshot>("restore_snapshot", { runId }),
+
+  listSessions: () => invoke<ConversationSummary[]>("list_sessions"),
+  createSession: () => invoke<ConversationSession>("create_session"),
+  loadSession: (sessionId: string) =>
+    invoke<ConversationSession>("load_session", { sessionId }),
+  sendMessage: (sessionId: string, text: string) =>
+    invoke<ConversationSession>("send_message", { sessionId, text }),
+  resolveApproval: (callId: string, action: ApprovalAction) =>
+    invoke<void>("resolve_approval", { callId, action }),
+
+  modelSettings: () => invoke<ModelSettings>("model_settings"),
+  saveModelSettings: (settings: ModelSettings) =>
+    invoke<ModelSettings>("save_model_settings", { settings }),
+  saveModelCredential: (endpointId: string, apiKey: string) =>
+    invoke<void>("save_model_credential", { endpointId, apiKey }),
+  testModel: (endpointId: string) =>
+    invoke<TestOutcome>("test_model", { endpointId }),
+
+  connections: () => invoke<ConnectionProfile[]>("connections"),
+  saveConnection: (connection: ConnectionProfile, dsn?: string) =>
+    invoke<ConnectionProfile[]>("save_connection", { connection, dsn }),
+  deleteConnection: (id: string) =>
+    invoke<ConnectionProfile[]>("delete_connection", { id }),
+  testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
+
+  projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
+  revokeGrant: (tool: string, target: string, category: ToolCategory) =>
+    invoke<ProjectPolicy>("revoke_grant", { tool, target, category }),
+
+  runModelInfer: (
+    sessionId: string,
+    inputPath: string,
+    instruction: string,
+    endpointId?: string,
+  ) =>
+    invoke<ConversationSession>("run_model_infer", {
+      sessionId,
+      endpointId: endpointId ?? null,
+      inputPath,
+      instruction,
+    }),
 };

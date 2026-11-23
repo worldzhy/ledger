@@ -1,0 +1,506 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentEvent",
+  "description": "Flat event envelope; only the fields relevant to `kind` are set.",
+  "type": "object",
+  "properties": {
+    "approval": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApprovalRequest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kind": {
+      "$ref": "#/$defs/AgentEventKind"
+    },
+    "message": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChatMessage"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "messageId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "record": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolCallRecord"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sessionId": {
+      "type": "string"
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "sessionId"
+  ],
+  "$defs": {
+    "AgentEventKind": {
+      "description": "Event kind pushed to the interface while a turn runs.",
+      "type": "string",
+      "enum": [
+        "turnStarted",
+        "delta",
+        "message",
+        "approval",
+        "toolFinished",
+        "turnFinished",
+        "failed"
+      ]
+    },
+    "ApprovalAction": {
+      "description": "What the user chose on an approval card.",
+      "type": "string",
+      "enum": [
+        "allowOnce",
+        "allowProject",
+        "deny"
+      ]
+    },
+    "ApprovalDecision": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ApprovalAction"
+        },
+        "decidedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "decidedAt"
+      ]
+    },
+    "ApprovalRequest": {
+      "description": "The four mandatory pieces of an approval card (ADR-004).",
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/ToolCategory"
+        },
+        "fields": {
+          "description": "Fields or redacted samples shown to the user before sending.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "Identifier shared with the tool call record.",
+          "type": "string"
+        },
+        "impact": {
+          "description": "Scope of the impact.",
+          "type": "string"
+        },
+        "permanentAllowed": {
+          "description": "False for actions that must be confirmed every single time.",
+          "type": "boolean"
+        },
+        "reversible": {
+          "description": "Whether the action can be undone.",
+          "type": "boolean"
+        },
+        "summary": {
+          "description": "What is about to happen.",
+          "type": "string"
+        },
+        "target": {
+          "description": "External system, address or endpoint the call targets.",
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "target",
+        "category",
+        "summary",
+        "impact",
+        "reversible",
+        "fields",
+        "permanentAllowed"
+      ]
+    },
+    "AuthorizationSource": {
+      "description": "Where the authorization for a tool call came from.",
+      "type": "string",
+      "enum": [
+        "runOnce",
+        "projectPolicy",
+        "denied"
+      ]
+    },
+    "ChatMessage": {
+      "description": "One persisted message of a conversation.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/ChatRole"
+        },
+        "toolCallId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "toolCalls": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModelToolCall"
+          }
+        },
+        "toolName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "toolResult": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "createdAt",
+        "content"
+      ]
+    },
+    "ChatRole": {
+      "type": "string",
+      "enum": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ]
+    },
+    "ColumnInfo": {
+      "description": "One column of a tabular tool result.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ]
+    },
+    "ModelToolCall": {
+      "description": "A tool call requested by the model, with raw JSON arguments.",
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "arguments"
+      ]
+    },
+    "ToolCallRecord": {
+      "description": "One line of `tool-calls.jsonl` (ADR-007 decision four).",
+      "type": "object",
+      "properties": {
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApprovalDecision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "artifactHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "artifactPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authorization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuthorizationSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bytesIn": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytesOut": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "category": {
+          "$ref": "#/$defs/ToolCategory"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errorMessage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "requestHash": {
+          "description": "Hash of the full request, secrets excluded.",
+          "type": "string"
+        },
+        "requestSummary": {
+          "description": "Redacted request summary.",
+          "type": "string"
+        },
+        "rowCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "runId": {
+          "description": "Set when the call is triggered by a run instead of a conversation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "target": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "target",
+        "category",
+        "requestSummary",
+        "requestHash",
+        "status",
+        "bytesIn",
+        "bytesOut",
+        "startedAt",
+        "finishedAt",
+        "durationMs",
+        "sessionId"
+      ]
+    },
+    "ToolCategory": {
+      "description": "Direction of a tool call across the workspace boundary.",
+      "oneOf": [
+        {
+          "description": "Reading from an external system into the workspace.",
+          "type": "string",
+          "const": "inboundRead"
+        },
+        {
+          "description": "Writing to an external system or sending data out.",
+          "type": "string",
+          "const": "outboundWrite"
+        }
+      ]
+    },
+    "ToolResult": {
+      "description": "Structured result of one tool call.",
+      "type": "object",
+      "properties": {
+        "artifactPath": {
+          "description": "Workspace-relative path of the produced file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytesIn": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytesOut": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnInfo"
+          }
+        },
+        "contentHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errorMessage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rowCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "statusCode": {
+          "description": "HTTP status code for `data.fetch`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status",
+        "bytesIn",
+        "bytesOut",
+        "columns",
+        "truncated",
+        "durationMs"
+      ]
+    },
+    "ToolStatus": {
+      "description": "Lifecycle of one tool call.",
+      "type": "string",
+      "enum": [
+        "pendingApproval",
+        "running",
+        "succeeded",
+        "failed",
+        "denied"
+      ]
+    }
+  }
+}

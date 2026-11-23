@@ -1,0 +1,531 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use async_trait::async_trait;
+use ledger_core::{
+    AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, AuthorizationSource,
+    ChatMessage, ChatRole, ConnectionProfile, ProjectPolicy, ToolCallRecord, ToolCategory,
+    ToolResult, ToolStatus,
+};
+
+use crate::audit::{self, ContextManifest};
+use crate::config;
+use crate::context;
+use crate::credentials::CredentialStore;
+use crate::error::ToolError;
+use crate::policy;
+use crate::session;
+use crate::store;
+use crate::tools::{self, PreparedCall, ToolContext};
+
+/// Asks the user for a decision. The implementation is responsible for
+/// showing the card (Tauri emits an event; tests record it).
+#[async_trait]
+pub trait ApprovalGate: Send + Sync {
+    async fn decide(
+        &self,
+        session_id: &str,
+        request: &ApprovalRequest,
+    ) -> Result<ApprovalDecision, ToolError>;
+}
+
+/// Pushes incremental updates to the interface.
+pub trait EventSink: Send + Sync {
+    fn emit(&self, event: AgentEvent);
+}
+
+pub struct AgentRuntime {
+    pub workspace: PathBuf,
+    pub credentials: Arc<dyn CredentialStore>,
+    pub approval: Arc<dyn ApprovalGate>,
+    pub events: Arc<dyn EventSink>,
+    pub http: reqwest::Client,
+    pub max_steps: usize,
+}
+
+struct Authorized {
+    decision: Option<ApprovalDecision>,
+    source: AuthorizationSource,
+}
+
+impl AgentRuntime {
+    pub async fn send_turn(
+        &self,
+        session_id: &str,
+        user_text: &str,
+    ) -> Result<ledger_core::ConversationSession, ToolError> {
+        let workspace = self.workspace.as_path();
+        let mut session = session::load(workspace, session_id)?;
+        let mut project_policy = policy::load(workspace)?;
+
+        let is_first_user_message = !session
+            .messages
+            .iter()
+            .any(|message| message.role == ChatRole::User);
+        let user_message = session::new_message(ChatRole::User, user_text);
+        if is_first_user_message {
+            session.title = session::make_title(user_text);
+        }
+        session::append(&mut session, user_message.clone());
+        session::save(workspace, &session)?;
+        self.events
+            .emit(AgentEvent::message(session_id, &user_message));
+
+        let settings = config::load_model(workspace)?;
+        let endpoint = config::resolve_endpoint(&settings, None)?;
+        let api_key = if endpoint.credential_ref.is_empty() {
+            String::new()
+        } else {
+            self.credentials.get(&endpoint.credential_ref)?
+        };
+
+        let bundle = context::build(workspace)?;
+        let tool_context = ToolContext::load(
+            workspace,
+            session_id,
+            self.credentials.clone(),
+            self.http.clone(),
+        )?;
+        let system = system_prompt(&bundle.text, &tool_context.connections);
+        let session_dir = session::dir(workspace, session_id)?;
+
+        let chat_prepared = PreparedCall {
+            tool: String::from("model.chat"),
+            target: endpoint.id.clone(),
+            category: ToolCategory::OutboundWrite,
+            summary: format!("向 {} 发送会话与工作区元数据", endpoint.label),
+            impact: format!(
+                "本次发送 {} 个文件的元数据，共 {} 字节；不包含文件内容",
+                bundle.file_count, bundle.bytes
+            ),
+            reversible: true,
+            fields: vec![
+                format!("端点：{}", endpoint.base_url),
+                format!("模型：{}", endpoint.model),
+                format!("上下文：{}", bundle.layers),
+                format!("文件数：{}", bundle.file_count),
+                format!("上下文哈希：{}", &bundle.hash[..12.min(bundle.hash.len())]),
+            ],
+            permanent_allowed: true,
+            request_hash: bundle.hash.clone(),
+        };
+
+        let chat_call_id = store::new_id();
+        let authorized = self
+            .authorize(
+                session_id,
+                &mut project_policy,
+                workspace,
+                &chat_prepared,
+                &chat_call_id,
+            )
+            .await?;
+
+        if authorized.source == AuthorizationSource::Denied {
+            let notice = session::new_message(
+                ChatRole::System,
+                "用户拒绝了本次模型调用，没有发送任何内容。",
+            );
+            session::append(&mut session, notice.clone());
+            session::save(workspace, &session)?;
+            self.events.emit(AgentEvent::message(session_id, &notice));
+            self.audit_model_chat(
+                &session_dir,
+                session_id,
+                &chat_call_id,
+                &chat_prepared,
+                &authorized,
+                ToolStatus::Denied,
+                bundle.bytes,
+                0,
+            )?;
+            self.events.emit(AgentEvent::turn_finished(session_id));
+            return Ok(session);
+        }
+
+        let mut steps = 0usize;
+        loop {
+            if steps >= self.max_steps {
+                let message = format!("已达到本轮 {} 步上限，未继续调用工具。", self.max_steps);
+                self.events.emit(AgentEvent::failed(session_id, &message));
+                return Err(ToolError::Protocol(message));
+            }
+            steps += 1;
+
+            let assistant_id = store::new_id();
+            self.events
+                .emit(AgentEvent::turn_started(session_id, &assistant_id));
+
+            let call_id = store::new_id();
+            let started_at = store::now();
+            let started = Instant::now();
+
+            audit::append_context(
+                &session_dir,
+                &ContextManifest {
+                    endpoint: endpoint.id.clone(),
+                    model: endpoint.model.clone(),
+                    layers: bundle.layers.clone(),
+                    files: bundle.file_count,
+                    bytes: bundle.bytes,
+                    hash: bundle.hash.clone(),
+                    rules_version: String::from("m4"),
+                    recorded_at: started_at.clone(),
+                    session_id: session_id.to_string(),
+                    run_id: None,
+                },
+            )?;
+
+            let mut on_delta = |text: &str| {
+                self.events
+                    .emit(AgentEvent::delta(session_id, &assistant_id, text));
+            };
+            let outcome = tools::model::chat_stream(
+                &self.http,
+                &endpoint,
+                &api_key,
+                &system,
+                &session.messages,
+                tools::model::agent_tools(),
+                &mut on_delta,
+            )
+            .await;
+
+            let duration_ms = started.elapsed().as_millis() as u64;
+            let outcome = match outcome {
+                Ok(outcome) => {
+                    self.audit_model_chat(
+                        &session_dir,
+                        session_id,
+                        &call_id,
+                        &chat_prepared,
+                        &authorized,
+                        ToolStatus::Succeeded,
+                        bundle.bytes,
+                        duration_ms,
+                    )?;
+                    outcome
+                }
+                Err(error) => {
+                    self.audit_model_chat(
+                        &session_dir,
+                        session_id,
+                        &call_id,
+                        &chat_prepared,
+                        &authorized,
+                        ToolStatus::Failed,
+                        bundle.bytes,
+                        duration_ms,
+                    )?;
+                    let notice =
+                        session::new_message(ChatRole::System, format!("模型调用失败：{error}"));
+                    session::append(&mut session, notice.clone());
+                    session::save(workspace, &session)?;
+                    self.events.emit(AgentEvent::message(session_id, &notice));
+                    self.events
+                        .emit(AgentEvent::failed(session_id, error.to_string()));
+                    return Err(error);
+                }
+            };
+
+            let mut assistant = session::new_message(ChatRole::Assistant, outcome.content.clone());
+            assistant.id = assistant_id.clone();
+            assistant.tool_calls = outcome.tool_calls.clone();
+            session::append(&mut session, assistant.clone());
+            session::save(workspace, &session)?;
+            self.events
+                .emit(AgentEvent::message(session_id, &assistant));
+
+            if outcome.tool_calls.is_empty() {
+                self.events.emit(AgentEvent::turn_finished(session_id));
+                return Ok(session);
+            }
+
+            for call in &outcome.tool_calls {
+                let (result, record) = self
+                    .run_tool_call(
+                        session_id,
+                        workspace,
+                        &mut project_policy,
+                        &tool_context,
+                        &session_dir,
+                        call,
+                    )
+                    .await?;
+                let message = tool_message(call, result);
+                session::append(&mut session, message.clone());
+                session::save(workspace, &session)?;
+                self.events.emit(AgentEvent::message(session_id, &message));
+                if let Some(record) = record {
+                    self.events
+                        .emit(AgentEvent::tool_finished(session_id, &record));
+                }
+            }
+        }
+    }
+
+    async fn run_tool_call(
+        &self,
+        session_id: &str,
+        workspace: &Path,
+        project_policy: &mut ProjectPolicy,
+        tool_context: &ToolContext,
+        session_dir: &Path,
+        call: &ledger_core::ModelToolCall,
+    ) -> Result<(ToolResult, Option<ToolCallRecord>), ToolError> {
+        if call.tool == "model.infer" {
+            let result = ToolResult::failed(
+                "denied",
+                "model.infer 不在会话循环内可用；请让用户通过显式入口发起",
+                0,
+            );
+            let record = ToolCallRecord {
+                id: call.id.clone(),
+                tool: call.tool.clone(),
+                target: String::new(),
+                category: ToolCategory::OutboundWrite,
+                request_summary: String::from("模型请求在会话内调用 model.infer"),
+                request_hash: store::sha256_hex(call.arguments.as_bytes()),
+                approval: None,
+                authorization: Some(AuthorizationSource::Denied),
+                status: ToolStatus::Denied,
+                bytes_in: 0,
+                bytes_out: 0,
+                artifact_path: None,
+                artifact_hash: None,
+                row_count: None,
+                error_code: Some(String::from("denied")),
+                error_message: result.error_message.clone(),
+                started_at: store::now(),
+                finished_at: store::now(),
+                duration_ms: 0,
+                session_id: session_id.to_string(),
+                run_id: None,
+            };
+            audit::append_tool_call(session_dir, &record)?;
+            return Ok((result, Some(record)));
+        }
+
+        let started_at = store::now();
+        let started = Instant::now();
+        let plan = match tools::plan(&call.tool, &call.arguments, tool_context) {
+            Ok(plan) => plan,
+            Err(error) => {
+                let result = ToolResult::failed(error.code(), error.to_string(), 0);
+                let record = ToolCallRecord {
+                    id: call.id.clone(),
+                    tool: call.tool.clone(),
+                    target: String::new(),
+                    category: ToolCategory::InboundRead,
+                    request_summary: format!("无法解析 {} 的参数", call.tool),
+                    request_hash: store::sha256_hex(call.arguments.as_bytes()),
+                    approval: None,
+                    authorization: None,
+                    status: ToolStatus::Failed,
+                    bytes_in: 0,
+                    bytes_out: 0,
+                    artifact_path: None,
+                    artifact_hash: None,
+                    row_count: None,
+                    error_code: result.error_code.clone(),
+                    error_message: result.error_message.clone(),
+                    started_at: started_at.clone(),
+                    finished_at: store::now(),
+                    duration_ms: started.elapsed().as_millis() as u64,
+                    session_id: session_id.to_string(),
+                    run_id: None,
+                };
+                audit::append_tool_call(session_dir, &record)?;
+                return Ok((result, Some(record)));
+            }
+        };
+
+        let prepared = plan.prepared().clone();
+        let authorized = self
+            .authorize(session_id, project_policy, workspace, &prepared, &call.id)
+            .await?;
+
+        if authorized.source == AuthorizationSource::Denied {
+            let duration_ms = started.elapsed().as_millis() as u64;
+            let result = ToolResult::denied("用户拒绝了本次工具调用", duration_ms);
+            let record = ToolCallRecord {
+                id: call.id.clone(),
+                tool: prepared.tool.clone(),
+                target: prepared.target.clone(),
+                category: prepared.category,
+                request_summary: prepared.summary.clone(),
+                request_hash: prepared.request_hash.clone(),
+                approval: authorized.decision.clone(),
+                authorization: Some(AuthorizationSource::Denied),
+                status: ToolStatus::Denied,
+                bytes_in: 0,
+                bytes_out: 0,
+                artifact_path: None,
+                artifact_hash: None,
+                row_count: None,
+                error_code: result.error_code.clone(),
+                error_message: result.error_message.clone(),
+                started_at,
+                finished_at: store::now(),
+                duration_ms,
+                session_id: session_id.to_string(),
+                run_id: None,
+            };
+            audit::append_tool_call(session_dir, &record)?;
+            return Ok((result, Some(record)));
+        }
+
+        let result = plan.execute(tool_context, &call.id).await;
+        let record = ToolCallRecord {
+            id: call.id.clone(),
+            tool: prepared.tool.clone(),
+            target: prepared.target.clone(),
+            category: prepared.category,
+            request_summary: prepared.summary.clone(),
+            request_hash: prepared.request_hash.clone(),
+            approval: authorized.decision.clone(),
+            authorization: Some(authorized.source),
+            status: result.status,
+            bytes_in: result.bytes_in,
+            bytes_out: result.bytes_out,
+            artifact_path: result.artifact_path.clone(),
+            artifact_hash: result.content_hash.clone(),
+            row_count: result.row_count,
+            error_code: result.error_code.clone(),
+            error_message: result.error_message.clone(),
+            started_at,
+            finished_at: store::now(),
+            duration_ms: result.duration_ms,
+            session_id: session_id.to_string(),
+            run_id: None,
+        };
+        audit::append_tool_call(session_dir, &record)?;
+        Ok((result, Some(record)))
+    }
+
+    async fn authorize(
+        &self,
+        session_id: &str,
+        policy: &mut ProjectPolicy,
+        workspace: &Path,
+        prepared: &PreparedCall,
+        call_id: &str,
+    ) -> Result<Authorized, ToolError> {
+        if policy::is_granted(policy, &prepared.tool, &prepared.target, prepared.category) {
+            return Ok(Authorized {
+                decision: None,
+                source: AuthorizationSource::ProjectPolicy,
+            });
+        }
+
+        let request = ApprovalRequest {
+            id: call_id.to_string(),
+            tool: prepared.tool.clone(),
+            target: prepared.target.clone(),
+            category: prepared.category,
+            summary: prepared.summary.clone(),
+            impact: prepared.impact.clone(),
+            reversible: prepared.reversible,
+            fields: prepared.fields.clone(),
+            permanent_allowed: prepared.permanent_allowed,
+        };
+        let decision = self.approval.decide(session_id, &request).await?;
+        if !decision.is_allowed() {
+            return Ok(Authorized {
+                decision: Some(decision),
+                source: AuthorizationSource::Denied,
+            });
+        }
+
+        if decision.action == ApprovalAction::AllowProject && prepared.permanent_allowed {
+            if policy::grant(policy, &prepared.tool, &prepared.target, prepared.category) {
+                policy::save(workspace, policy)?;
+            }
+        }
+
+        let source =
+            if decision.action == ApprovalAction::AllowProject && !prepared.permanent_allowed {
+                AuthorizationSource::RunOnce
+            } else {
+                decision.source()
+            };
+        Ok(Authorized {
+            decision: Some(decision),
+            source,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn audit_model_chat(
+        &self,
+        session_dir: &Path,
+        session_id: &str,
+        call_id: &str,
+        prepared: &PreparedCall,
+        authorized: &Authorized,
+        status: ToolStatus,
+        bytes_out: u64,
+        duration_ms: u64,
+    ) -> Result<(), ToolError> {
+        let record = ToolCallRecord {
+            id: call_id.to_string(),
+            tool: prepared.tool.clone(),
+            target: prepared.target.clone(),
+            category: prepared.category,
+            request_summary: prepared.summary.clone(),
+            request_hash: prepared.request_hash.clone(),
+            approval: authorized.decision.clone(),
+            authorization: Some(authorized.source),
+            status,
+            bytes_in: 0,
+            bytes_out,
+            artifact_path: None,
+            artifact_hash: None,
+            row_count: None,
+            error_code: None,
+            error_message: None,
+            started_at: store::now(),
+            finished_at: store::now(),
+            duration_ms,
+            session_id: session_id.to_string(),
+            run_id: None,
+        };
+        audit::append_tool_call(session_dir, &record)
+    }
+}
+
+fn tool_message(call: &ledger_core::ModelToolCall, result: ToolResult) -> ChatMessage {
+    let content = serde_json::to_string(&result).unwrap_or_else(|_| String::from("{}"));
+    ChatMessage {
+        id: store::new_id(),
+        role: ChatRole::Tool,
+        created_at: store::now(),
+        content,
+        tool_calls: Vec::new(),
+        tool_call_id: Some(call.id.clone()),
+        tool_name: Some(call.tool.clone()),
+        tool_result: Some(result),
+    }
+}
+
+fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
+    let mut text = context.to_string();
+    text.push_str("\n\n## 可用数据库连接\n");
+    if connections.is_empty() {
+        text.push_str("（未配置；需要数据库时可提示用户先在会话设置中添加只读连接）\n");
+    } else {
+        for connection in connections {
+            text.push_str(&format!(
+                "- {} | {} | {}\n",
+                connection.id,
+                connection.label,
+                connection.driver.label()
+            ));
+        }
+    }
+    text.push_str(
+        "\n工具结果只返回文件路径、行数与列信息，数据行不会进入对话。需要统计时让 SQL 直接产出目标文件，并向用户说明产物路径。",
+    );
+    text
+}

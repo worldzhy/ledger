@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ToolCategory",
+  "description": "Direction of a tool call across the workspace boundary.",
+  "oneOf": [
+    {
+      "description": "Reading from an external system into the workspace.",
+      "type": "string",
+      "const": "inboundRead"
+    },
+    {
+      "description": "Writing to an external system or sending data out.",
+      "type": "string",
+      "const": "outboundWrite"
+    }
+  ]
+}

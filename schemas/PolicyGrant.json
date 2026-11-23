@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PolicyGrant",
+  "description": "A permanent project-level approval (ADR-007 decision three).",
+  "type": "object",
+  "properties": {
+    "category": {
+      "$ref": "#/$defs/ToolCategory"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool",
+    "target",
+    "category",
+    "createdAt"
+  ],
+  "$defs": {
+    "ToolCategory": {
+      "description": "Direction of a tool call across the workspace boundary.",
+      "oneOf": [
+        {
+          "description": "Reading from an external system into the workspace.",
+          "type": "string",
+          "const": "inboundRead"
+        },
+        {
+          "description": "Writing to an external system or sending data out.",
+          "type": "string",
+          "const": "outboundWrite"
+        }
+      ]
+    }
+  }
+}

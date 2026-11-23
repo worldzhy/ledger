@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProjectPolicy",
+  "type": "object",
+  "properties": {
+    "grants": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PolicyGrant"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 1,
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "PolicyGrant": {
+      "description": "A permanent project-level approval (ADR-007 decision three).",
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/ToolCategory"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "target",
+        "category",
+        "createdAt"
+      ]
+    },
+    "ToolCategory": {
+      "description": "Direction of a tool call across the workspace boundary.",
+      "oneOf": [
+        {
+          "description": "Reading from an external system into the workspace.",
+          "type": "string",
+          "const": "inboundRead"
+        },
+        {
+          "description": "Writing to an external system or sending data out.",
+          "type": "string",
+          "const": "outboundWrite"
+        }
+      ]
+    }
+  }
+}

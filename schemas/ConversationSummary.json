@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConversationSummary",
+  "description": "Compact entry for the session list.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "messageCount": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "title": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "updatedAt",
+    "messageCount"
+  ]
+}

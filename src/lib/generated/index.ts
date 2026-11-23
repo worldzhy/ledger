@@ -1,16 +1,34 @@
 // Generated from crates/ledger-core. Do not edit by hand.
 // Run `npm run types:generate` to refresh.
 
+export type { AgentEvent } from "./AgentEvent";
+export type { AgentEventKind } from "./AgentEventKind";
 export type { AppSnapshot } from "./AppSnapshot";
+export type { ApprovalAction } from "./ApprovalAction";
+export type { ApprovalDecision } from "./ApprovalDecision";
+export type { ApprovalRequest } from "./ApprovalRequest";
 export type { Artifact } from "./Artifact";
 export type { ArtifactChange } from "./ArtifactChange";
+export type { AuthorizationSource } from "./AuthorizationSource";
+export type { ChatMessage } from "./ChatMessage";
+export type { ChatRole } from "./ChatRole";
+export type { ColumnInfo } from "./ColumnInfo";
+export type { ConnectionProfile } from "./ConnectionProfile";
+export type { ConversationSession } from "./ConversationSession";
+export type { ConversationSummary } from "./ConversationSummary";
+export type { DbDriver } from "./DbDriver";
 export type { DependencyInfo } from "./DependencyInfo";
 export type { DependencyKind } from "./DependencyKind";
 export type { EngineCandidate } from "./EngineCandidate";
 export type { EngineKind } from "./EngineKind";
+export type { ModelEndpoint } from "./ModelEndpoint";
+export type { ModelSettings } from "./ModelSettings";
+export type { ModelToolCall } from "./ModelToolCall";
 export type { MountSpec } from "./MountSpec";
 export type { NetworkPolicy } from "./NetworkPolicy";
 export type { OutputStream } from "./OutputStream";
+export type { PolicyGrant } from "./PolicyGrant";
+export type { ProjectPolicy } from "./ProjectPolicy";
 export type { ResourceLimits } from "./ResourceLimits";
 export type { RunRecord } from "./RunRecord";
 export type { RunRequest } from "./RunRequest";
@@ -18,4 +36,9 @@ export type { SelfCheckReport } from "./SelfCheckReport";
 export type { SelfCheckStep } from "./SelfCheckStep";
 export type { SnapshotGranularity } from "./SnapshotGranularity";
 export type { SnapshotInfo } from "./SnapshotInfo";
+export type { TestOutcome } from "./TestOutcome";
+export type { ToolCallRecord } from "./ToolCallRecord";
+export type { ToolCategory } from "./ToolCategory";
+export type { ToolResult } from "./ToolResult";
+export type { ToolStatus } from "./ToolStatus";
 export type { WorkspaceSummary } from "./WorkspaceSummary";

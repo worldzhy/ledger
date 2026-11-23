@@ -1,4 +1,6 @@
+mod agent;
 mod commands;
+mod conversation;
 mod storage;
 
 use std::sync::Mutex;
@@ -10,24 +12,16 @@ use tauri::Manager;
 pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub self_check: Mutex<Option<SelfCheckReport>>,
+    pub approvals: agent::PendingApprovals,
+    pub http: reqwest::Client,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
     pub engine: Option<EngineKind>,
     pub workspace: Option<String>,
     pub limits: ResourceLimits,
-}
-
-impl Default for AppConfig {
-    fn default() -> Self {
-        Self {
-            engine: None,
-            workspace: None,
-            limits: ResourceLimits::default(),
-        }
-    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -40,6 +34,11 @@ pub fn run() {
             app.manage(AppState {
                 config: Mutex::new(config),
                 self_check: Mutex::new(self_check),
+                approvals: agent::PendingApprovals::default(),
+                http: reqwest::Client::builder()
+                    .user_agent("ledger/0.1")
+                    .build()
+                    .expect("failed to build http client"),
             });
             Ok(())
         })
@@ -50,6 +49,22 @@ pub fn run() {
             commands::set_workspace,
             commands::run_command,
             commands::restore_snapshot,
+            conversation::list_sessions,
+            conversation::create_session,
+            conversation::load_session,
+            conversation::send_message,
+            conversation::resolve_approval,
+            conversation::model_settings,
+            conversation::save_model_settings,
+            conversation::save_model_credential,
+            conversation::test_model,
+            conversation::connections,
+            conversation::save_connection,
+            conversation::delete_connection,
+            conversation::test_connection,
+            conversation::project_policy,
+            conversation::revoke_grant,
+            conversation::run_model_infer,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ledger");

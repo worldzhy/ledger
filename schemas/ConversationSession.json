@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConversationSession",
+  "description": "Full transcript of one conversation.",
+  "type": "object",
+  "properties": {
+    "createdAt": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ChatMessage"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "createdAt",
+    "updatedAt",
+    "messages"
+  ],
+  "$defs": {
+    "ChatMessage": {
+      "description": "One persisted message of a conversation.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/ChatRole"
+        },
+        "toolCallId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "toolCalls": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModelToolCall"
+          }
+        },
+        "toolName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "toolResult": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "createdAt",
+        "content"
+      ]
+    },
+    "ChatRole": {
+      "type": "string",
+      "enum": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ]
+    },
+    "ColumnInfo": {
+      "description": "One column of a tabular tool result.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ]
+    },
+    "ModelToolCall": {
+      "description": "A tool call requested by the model, with raw JSON arguments.",
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "arguments"
+      ]
+    },
+    "ToolResult": {
+      "description": "Structured result of one tool call.",
+      "type": "object",
+      "properties": {
+        "artifactPath": {
+          "description": "Workspace-relative path of the produced file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytesIn": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytesOut": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnInfo"
+          }
+        },
+        "contentHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errorMessage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rowCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "statusCode": {
+          "description": "HTTP status code for `data.fetch`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status",
+        "bytesIn",
+        "bytesOut",
+        "columns",
+        "truncated",
+        "durationMs"
+      ]
+    },
+    "ToolStatus": {
+      "description": "Lifecycle of one tool call.",
+      "type": "string",
+      "enum": [
+        "pendingApproval",
+        "running",
+        "succeeded",
+        "failed",
+        "denied"
+      ]
+    }
+  }
+}

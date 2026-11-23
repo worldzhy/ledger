@@ -13,16 +13,34 @@ use ledger_core::*;
 use ts_rs::TS;
 
 const TYPES: &[&str] = &[
+    "AgentEvent",
+    "AgentEventKind",
     "AppSnapshot",
+    "ApprovalAction",
+    "ApprovalDecision",
+    "ApprovalRequest",
     "Artifact",
     "ArtifactChange",
+    "AuthorizationSource",
+    "ChatMessage",
+    "ChatRole",
+    "ColumnInfo",
+    "ConnectionProfile",
+    "ConversationSession",
+    "ConversationSummary",
+    "DbDriver",
     "DependencyInfo",
     "DependencyKind",
     "EngineCandidate",
     "EngineKind",
+    "ModelEndpoint",
+    "ModelSettings",
+    "ModelToolCall",
     "MountSpec",
     "NetworkPolicy",
     "OutputStream",
+    "PolicyGrant",
+    "ProjectPolicy",
     "ResourceLimits",
     "RunRecord",
     "RunRequest",
@@ -30,8 +48,22 @@ const TYPES: &[&str] = &[
     "SelfCheckStep",
     "SnapshotGranularity",
     "SnapshotInfo",
+    "TestOutcome",
+    "ToolCallRecord",
+    "ToolCategory",
+    "ToolResult",
+    "ToolStatus",
     "WorkspaceSummary",
 ];
+
+macro_rules! export {
+    ($config:expr, $schema_dir:expr, $($ty:ty => $name:literal),* $(,)?) => {
+        $(
+            <$ty>::export_all($config)?;
+            write_schema::<$ty>($schema_dir, $name)?;
+        )*
+    };
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -47,24 +79,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_out_dir(&types_dir)
         .with_large_int("number");
 
-    EngineKind::export_all(&config)?;
-    EngineCandidate::export_all(&config)?;
-    NetworkPolicy::export_all(&config)?;
-    ResourceLimits::export_all(&config)?;
-    MountSpec::export_all(&config)?;
-    SelfCheckStep::export_all(&config)?;
-    SelfCheckReport::export_all(&config)?;
-    ArtifactChange::export_all(&config)?;
-    Artifact::export_all(&config)?;
-    DependencyKind::export_all(&config)?;
-    DependencyInfo::export_all(&config)?;
-    OutputStream::export_all(&config)?;
-    RunRecord::export_all(&config)?;
-    RunRequest::export_all(&config)?;
-    WorkspaceSummary::export_all(&config)?;
-    SnapshotGranularity::export_all(&config)?;
-    SnapshotInfo::export_all(&config)?;
-    AppSnapshot::export_all(&config)?;
+    export!(
+        &config,
+        &schema_dir,
+        EngineKind => "EngineKind",
+        EngineCandidate => "EngineCandidate",
+        NetworkPolicy => "NetworkPolicy",
+        ResourceLimits => "ResourceLimits",
+        MountSpec => "MountSpec",
+        SelfCheckStep => "SelfCheckStep",
+        SelfCheckReport => "SelfCheckReport",
+        ArtifactChange => "ArtifactChange",
+        Artifact => "Artifact",
+        DependencyKind => "DependencyKind",
+        DependencyInfo => "DependencyInfo",
+        OutputStream => "OutputStream",
+        WorkspaceSummary => "WorkspaceSummary",
+        SnapshotGranularity => "SnapshotGranularity",
+        SnapshotInfo => "SnapshotInfo",
+        RunRecord => "RunRecord",
+        RunRequest => "RunRequest",
+        AppSnapshot => "AppSnapshot",
+        ToolCategory => "ToolCategory",
+        ToolStatus => "ToolStatus",
+        ApprovalAction => "ApprovalAction",
+        AuthorizationSource => "AuthorizationSource",
+        ApprovalRequest => "ApprovalRequest",
+        ApprovalDecision => "ApprovalDecision",
+        ColumnInfo => "ColumnInfo",
+        ToolResult => "ToolResult",
+        ToolCallRecord => "ToolCallRecord",
+        ChatRole => "ChatRole",
+        ModelToolCall => "ModelToolCall",
+        ChatMessage => "ChatMessage",
+        ConversationSession => "ConversationSession",
+        ConversationSummary => "ConversationSummary",
+        AgentEventKind => "AgentEventKind",
+        AgentEvent => "AgentEvent",
+        DbDriver => "DbDriver",
+        ConnectionProfile => "ConnectionProfile",
+        ModelEndpoint => "ModelEndpoint",
+        ModelSettings => "ModelSettings",
+        PolicyGrant => "PolicyGrant",
+        ProjectPolicy => "ProjectPolicy",
+        TestOutcome => "TestOutcome",
+    );
 
     let mut barrel = String::from(
         "// Generated from crates/ledger-core. Do not edit by hand.\n// Run `npm run types:generate` to refresh.\n\n",
@@ -73,25 +132,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         barrel.push_str(&format!("export type {{ {name} }} from \"./{name}\";\n"));
     }
     fs::write(types_dir.join("index.ts"), barrel)?;
-
-    write_schema::<EngineKind>(&schema_dir, "EngineKind")?;
-    write_schema::<EngineCandidate>(&schema_dir, "EngineCandidate")?;
-    write_schema::<NetworkPolicy>(&schema_dir, "NetworkPolicy")?;
-    write_schema::<ResourceLimits>(&schema_dir, "ResourceLimits")?;
-    write_schema::<MountSpec>(&schema_dir, "MountSpec")?;
-    write_schema::<SelfCheckStep>(&schema_dir, "SelfCheckStep")?;
-    write_schema::<SelfCheckReport>(&schema_dir, "SelfCheckReport")?;
-    write_schema::<ArtifactChange>(&schema_dir, "ArtifactChange")?;
-    write_schema::<Artifact>(&schema_dir, "Artifact")?;
-    write_schema::<DependencyKind>(&schema_dir, "DependencyKind")?;
-    write_schema::<DependencyInfo>(&schema_dir, "DependencyInfo")?;
-    write_schema::<OutputStream>(&schema_dir, "OutputStream")?;
-    write_schema::<WorkspaceSummary>(&schema_dir, "WorkspaceSummary")?;
-    write_schema::<SnapshotGranularity>(&schema_dir, "SnapshotGranularity")?;
-    write_schema::<SnapshotInfo>(&schema_dir, "SnapshotInfo")?;
-    write_schema::<RunRecord>(&schema_dir, "RunRecord")?;
-    write_schema::<RunRequest>(&schema_dir, "RunRequest")?;
-    write_schema::<AppSnapshot>(&schema_dir, "AppSnapshot")?;
 
     println!("TypeScript bindings: {}", types_dir.display());
     println!("JSON Schema: {}", schema_dir.display());

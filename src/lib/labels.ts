@@ -1,10 +1,15 @@
 import type {
+  ApprovalAction,
   ArtifactChange,
+  ChatRole,
+  DbDriver,
   DependencyKind,
   EngineKind,
   NetworkPolicy,
   ResourceLimits,
   SnapshotGranularity,
+  ToolCategory,
+  ToolStatus,
 } from "@/lib/generated";
 
 export const ENGINE_LABELS: Record<EngineKind, string> = {
@@ -77,4 +82,56 @@ export function shortHash(hash: string): string {
 
 export function limitSummary(limits: ResourceLimits): string {
   return `${formatBytes(limits.memoryBytes)} 内存 · ${limits.cpuCount} 核 · ${limits.timeLimitSeconds} 秒`;
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  "db.query": "数据库查询",
+  "data.fetch": "外部数据抓取",
+  "model.infer": "模型分析",
+  "model.chat": "模型对话",
+};
+
+export function toolLabel(tool: string): string {
+  return TOOL_LABELS[tool] ?? tool;
+}
+
+const TOOL_STATUS_LABELS: Record<ToolStatus, string> = {
+  pendingApproval: "待审批",
+  running: "执行中",
+  succeeded: "成功",
+  failed: "失败",
+  denied: "已拒绝",
+};
+
+export function toolStatusLabel(status: ToolStatus): string {
+  return TOOL_STATUS_LABELS[status];
+}
+
+const ROLE_LABELS: Record<ChatRole, string> = {
+  system: "系统",
+  user: "你",
+  assistant: "模型",
+  tool: "工具",
+};
+
+export function roleLabel(role: ChatRole): string {
+  return ROLE_LABELS[role];
+}
+
+const ACTION_LABELS: Record<ApprovalAction, string> = {
+  allowOnce: "允许本次",
+  allowProject: "项目内永久允许",
+  deny: "拒绝",
+};
+
+export function actionLabel(action: ApprovalAction): string {
+  return ACTION_LABELS[action];
+}
+
+export function categoryLabel(category: ToolCategory): string {
+  return category === "inboundRead" ? "入站读取" : "出站写入";
+}
+
+export function driverLabel(driver: DbDriver): string {
+  return driver === "sqlite" ? "SQLite" : "PostgreSQL";
 }
