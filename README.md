@@ -16,7 +16,9 @@ view derived from what actually ran.
 
 ## Status
 
-Design phase. No application code yet. Decisions are recorded as ADRs under
+The first vertical slice is implemented: engine detection, base image
+bootstrap, capability self-check, workspace selection, containerized execution,
+and run records. Decisions are recorded as ADRs under
 `.trae/documents/decisions/`. Open questions are tracked in
 `.trae/documents/backlog.md`.
 
@@ -40,8 +42,12 @@ Design phase. No application code yet. Decisions are recorded as ADRs under
 ## Repository layout
 
 ```
-.trae/documents/decisions/   Architecture decision records
-.trae/documents/backlog.md   Open questions
+crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporter
+crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
+src/                         React workbench
+src-tauri/                   Tauri command layer and persisted configuration
+images/base/Dockerfile       Bootstrap toolchain image
+.trae/documents/             Architecture decision records and backlog
 ```
 
 Documents under `.trae/` are written in Chinese by project convention.

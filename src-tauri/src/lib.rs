@@ -38,9 +38,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config = storage::load(app.handle()).unwrap_or_default();
+            let self_check = storage::load_self_check(app.handle());
             app.manage(AppState {
                 config: Mutex::new(config),
-                self_check: Mutex::new(None),
+                self_check: Mutex::new(self_check),
             });
             Ok(())
         })

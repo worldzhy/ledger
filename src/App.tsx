@@ -227,6 +227,7 @@ export default function App() {
                     disabled={
                       disabled ||
                       !snapshot.workspace ||
+                      snapshot.selfCheck?.passed !== true ||
                       command.trim().length === 0
                     }
                   >
@@ -237,6 +238,11 @@ export default function App() {
                 {!snapshot.selectedEngine && (
                   <p className="text-xs text-muted-foreground">
                     先选择容器引擎，并准备执行环境。
+                  </p>
+                )}
+                {snapshot.selectedEngine && snapshot.selfCheck?.passed !== true && (
+                  <p className="text-xs text-muted-foreground">
+                    环境自检通过后才能执行命令。
                   </p>
                 )}
               </CardContent>
@@ -388,7 +394,7 @@ function EnvironmentCard({
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">镜像状态</span>
           {snapshot.imageReady ? (
-            <Badge variant="success">已就绪</Badge>
+            <Badge variant="secondary">已构建</Badge>
           ) : (
             <Badge variant="outline">未构建</Badge>
           )}
@@ -445,7 +451,7 @@ function EnvironmentCard({
           onClick={onPrepare}
           disabled={disabled || !snapshot.selectedEngine}
         >
-          {snapshot.imageReady ? "重新自检" : "准备执行环境"}
+          {snapshot.selfCheck?.passed ? "重新自检" : "准备执行环境"}
         </Button>
         {!snapshot.imageReady && (
           <p className="text-xs text-muted-foreground">

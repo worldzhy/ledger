@@ -33,11 +33,13 @@ pub async fn select_engine(
     let config = update_config(&state, |config| config.engine = Some(kind))?;
     storage::save(&app, &config)?;
     clear_self_check(&state)?;
+    storage::clear_self_check(&app)?;
     blocking(move || build_snapshot(config, None)).await
 }
 
 #[tauri::command]
 pub async fn prepare_environment(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
@@ -61,6 +63,7 @@ pub async fn prepare_environment(
     })
     .await?;
 
+    storage::save_self_check(&app, &report)?;
     let snapshot_report = report.clone();
     {
         let mut guard = state
@@ -100,9 +103,21 @@ pub async fn run_command(
         .engine
         .ok_or_else(|| String::from("select a container engine first"))?;
 
+    let outcome = blocking(move || image::ensure_image(engine))
+        .await?
+        .map_err(|error| error.to_string())?;
+    let report = read_self_check(&state)?;
+    if !report
+        .as_ref()
+        .is_some_and(|report| report_covers(report, engine, &outcome.digest))
+    {
+        return Err(String::from(
+            "environment check has not passed; prepare the environment first",
+        ));
+    }
+
     blocking(move || {
         let version = detect::engine_version(engine)?;
-        let outcome = image::ensure_image(engine)?;
         execution::execute(
             engine,
             &version,
@@ -113,6 +128,14 @@ pub async fn run_command(
     })
     .await?
     .map_err(|error| error.to_string())
+}
+
+/// A stored self-check only covers the engine and image it was run against.
+fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str) -> bool {
+    report.passed
+        && report.engine == engine
+        && report.image == image::BASE_IMAGE
+        && report.image_digest == digest
 }
 
 fn build_snapshot(
@@ -128,6 +151,12 @@ fn build_snapshot(
         config.engine.and_then(|engine| image::image_digest(engine).ok())
     } else {
         None
+    };
+    let self_check = match (config.engine, image_digest.as_deref()) {
+        (Some(engine), Some(digest)) => {
+            self_check.filter(|report| report_covers(report, engine, digest))
+        }
+        _ => None,
     };
 
     let workspace_summary = config.workspace.as_deref().and_then(|path| {
@@ -205,4 +234,32 @@ where
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(engine: EngineKind, digest: &str, passed: bool) -> SelfCheckReport {
+        SelfCheckReport {
+            engine,
+            engine_version: String::from("28.5.1"),
+            image: String::from(image::BASE_IMAGE),
+            image_digest: String::from(digest),
+            passed,
+            steps: Vec::new(),
+            checked_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn report_covers_only_the_matching_engine_and_digest() {
+        let stored = report(EngineKind::Docker, "sha256:aaa", true);
+        assert!(report_covers(&stored, EngineKind::Docker, "sha256:aaa"));
+        assert!(!report_covers(&stored, EngineKind::Podman, "sha256:aaa"));
+        assert!(!report_covers(&stored, EngineKind::Docker, "sha256:bbb"));
+
+        let failed = report(EngineKind::Docker, "sha256:aaa", false);
+        assert!(!report_covers(&failed, EngineKind::Docker, "sha256:aaa"));
+    }
 }
