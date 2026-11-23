@@ -1,3 +1,6 @@
+//! Conversation orchestration: the model loop, approval gating and per-session
+//! serialization. External capabilities come from `ledger-tools`.
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,15 +12,15 @@ use ledger_core::{
     ToolResult, ToolStatus,
 };
 
-use crate::audit::{self, ContextManifest};
-use crate::config;
-use crate::context;
-use crate::credentials::CredentialStore;
-use crate::error::ToolError;
-use crate::policy;
-use crate::session;
-use crate::store;
-use crate::tools::{self, PreparedCall, ToolContext};
+use ledger_tools::audit::{self, ContextManifest};
+use ledger_tools::config;
+use ledger_tools::context;
+use ledger_tools::credentials::CredentialStore;
+use ledger_tools::error::ToolError;
+use ledger_tools::policy;
+use ledger_tools::session;
+use ledger_tools::store;
+use ledger_tools::tools::{self, PreparedCall, ToolContext};
 
 /// Asks the user for a decision. The implementation is responsible for
 /// showing the card (Tauri emits an event; tests record it).

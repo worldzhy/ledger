@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ledger_agent::{ApprovalGate, EventSink};
 use ledger_core::{
     ApprovalRequest, ChatRole, ConnectionProfile, ConversationSession, ConversationSummary,
     ModelSettings, ProjectPolicy, TestOutcome, ToolCallRecord, ToolCategory, ToolStatus,
 };
-use ledger_tools::agent::{ApprovalGate, EventSink};
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, policy, session, store, tools};
 use tauri::{AppHandle, State};

@@ -8,11 +8,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_core::{
     AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, ChatRole,
     ConnectionProfile, DbDriver, ModelEndpoint, ModelSettings, ToolStatus,
 };
-use ledger_tools::agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_tools::config::{self, ConnectionsFile};
 use ledger_tools::credentials::{CredentialStore, MemoryStore};
 use ledger_tools::tools::{self, ToolContext};

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_core::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest};
-use ledger_tools::agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_tools::credentials::KeychainStore;
 use ledger_tools::store;
 use ledger_tools::ToolError;

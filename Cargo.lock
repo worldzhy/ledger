@@ -2123,6 +2123,7 @@ name = "ledger"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "ledger-agent",
  "ledger-core",
  "ledger-engine",
  "ledger-tools",
@@ -2132,6 +2133,20 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tokio",
+]
+
+[[package]]
+name = "ledger-agent"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ledger-core",
+ "ledger-tools",
+ "reqwest 0.12.28",
+ "serde_json",
+ "sqlx",
+ "tempfile",
  "tokio",
 ]
 

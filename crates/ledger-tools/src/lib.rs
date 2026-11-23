@@ -1,7 +1,6 @@
-//! Host-side external tools, approvals, audit and the conversation agent loop
-//! (ADR-007, ADR-008).
+//! Host-side external capabilities: tools, approvals, sessions, audit and
+//! configuration (ADR-007). The conversation loop lives in `ledger-agent`.
 
-pub mod agent;
 pub mod audit;
 pub mod config;
 pub mod context;
