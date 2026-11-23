@@ -45,8 +45,8 @@ pub struct EngineCandidate {
 
 /// Network policy applied to the execution stage.
 ///
-/// The staged network plan (ADR-002) keeps this switchable; the current
-/// internal-test default is `enabled`, and the value is recorded per run.
+/// Execution is offline by default (ADR-010); enabling it is an explicit
+/// per-run decision recorded in the run record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum NetworkPolicy {
@@ -56,7 +56,7 @@ pub enum NetworkPolicy {
 
 impl Default for NetworkPolicy {
     fn default() -> Self {
-        NetworkPolicy::Enabled
+        NetworkPolicy::Disabled
     }
 }
 
@@ -258,7 +258,16 @@ pub struct AppSnapshot {
     pub self_check: Option<SelfCheckReport>,
     pub workspace: Option<String>,
     pub workspace_summary: Option<WorkspaceSummary>,
-    pub network: NetworkPolicy,
     pub limits: ResourceLimits,
     pub runs: Vec<RunRecord>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn execution_network_is_offline_by_default() {
+        assert_eq!(NetworkPolicy::default(), NetworkPolicy::Disabled);
+    }
 }

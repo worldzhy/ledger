@@ -31,7 +31,6 @@ import {
   formatBytes,
   formatTime,
   limitSummary,
-  networkLabel,
   stepLabel,
 } from "@/lib/labels";
 
@@ -41,6 +40,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [activeRun, setActiveRun] = useState<RunRecord | null>(null);
   const [command, setCommand] = useState(DEFAULT_COMMAND);
+  const [allowNetwork, setAllowNetwork] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -136,11 +136,11 @@ export default function App() {
       api.run({
         workspace,
         command,
-        network: snapshot.network,
+        network: allowNetwork ? "enabled" : "disabled",
         limits: snapshot.limits,
       }),
     );
-  }, [command, perform, snapshot]);
+  }, [allowNetwork, command, perform, snapshot]);
 
   const restore = useCallback((runId: string) => {
     void (async () => {
@@ -180,7 +180,7 @@ export default function App() {
               </span>
             )}
             {snapshot && (
-              <Badge variant="outline">{networkLabel(snapshot.network)}</Badge>
+              <Badge variant="outline">执行期默认离线</Badge>
             )}
           </div>
         </div>
@@ -234,7 +234,7 @@ export default function App() {
               <CardHeader>
                 <CardTitle>执行</CardTitle>
                 <CardDescription>
-                  命令在容器内以 /workspace 为工作目录运行；每次执行前对整个工作区做快照，检测到 Python 清单时先自动装配依赖。
+                  执行期默认无网络；需要联网时在本次运行显式开启。每次执行前对整个工作区做快照，检测到 Python 清单时先自动装配依赖。
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -246,8 +246,20 @@ export default function App() {
                   spellCheck={false}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>
-                    {limitSummary(snapshot.limits)} · 工作区 {snapshot.workspace ?? "未选择"}
+                  <span className="flex flex-wrap items-center gap-3">
+                    <span>
+                      {limitSummary(snapshot.limits)} · 工作区 {snapshot.workspace ?? "未选择"}
+                    </span>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        className="size-3.5 accent-foreground"
+                        checked={allowNetwork}
+                        onChange={(event) => setAllowNetwork(event.target.checked)}
+                        disabled={disabled}
+                      />
+                      本次运行允许联网
+                    </label>
                   </span>
                   <Button
                     size="sm"

@@ -229,7 +229,6 @@ fn build_snapshot(
         self_check,
         workspace: config.workspace,
         workspace_summary,
-        network: config.network,
         limits: config.limits,
         runs,
     }

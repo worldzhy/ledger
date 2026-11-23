@@ -3,7 +3,7 @@
 /**
  * Network policy applied to the execution stage.
  *
- * The staged network plan (ADR-002) keeps this switchable; the current
- * internal-test default is `enabled`, and the value is recorded per run.
+ * Execution is offline by default (ADR-010); enabling it is an explicit
+ * per-run decision recorded in the run record.
  */
 export type NetworkPolicy = "enabled" | "disabled";

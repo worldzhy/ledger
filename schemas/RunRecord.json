@@ -275,7 +275,7 @@
       ]
     },
     "NetworkPolicy": {
-      "description": "Network policy applied to the execution stage.\n\nThe staged network plan (ADR-002) keeps this switchable; the current\ninternal-test default is `enabled`, and the value is recorded per run.",
+      "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
       "type": "string",
       "enum": [
         "enabled",

@@ -3,7 +3,7 @@ mod storage;
 
 use std::sync::Mutex;
 
-use ledger_core::{EngineKind, NetworkPolicy, ResourceLimits, SelfCheckReport};
+use ledger_core::{EngineKind, ResourceLimits, SelfCheckReport};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
@@ -17,7 +17,6 @@ pub struct AppState {
 pub struct AppConfig {
     pub engine: Option<EngineKind>,
     pub workspace: Option<String>,
-    pub network: NetworkPolicy,
     pub limits: ResourceLimits,
 }
 
@@ -26,7 +25,6 @@ impl Default for AppConfig {
         Self {
             engine: None,
             workspace: None,
-            network: NetworkPolicy::default(),
             limits: ResourceLimits::default(),
         }
     }
