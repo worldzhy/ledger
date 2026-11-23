@@ -4,6 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// Version of the host-side tool request/response contract (ADR-007).
+pub const TOOL_PROTOCOL: &str = "1";
+
 /// Direction of a tool call across the workspace boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -107,6 +110,7 @@ pub struct ColumnInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolResult {
+    pub protocol: String,
     pub status: ToolStatus,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
@@ -126,6 +130,7 @@ pub struct ToolResult {
 impl ToolResult {
     pub fn failed(code: &str, message: impl Into<String>, duration_ms: u64) -> Self {
         Self {
+            protocol: String::from(TOOL_PROTOCOL),
             status: ToolStatus::Failed,
             error_code: Some(code.to_string()),
             error_message: Some(message.into()),

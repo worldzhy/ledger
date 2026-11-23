@@ -83,3 +83,5 @@ ADR-001 规定 agent 写任意代码，但外部访问必须接口化；ADR-002 
 - 永久授权为 `(tool, target, category)` 三元组，写入 `.ledger/policy.json`，可按三元组撤销。
 - 请求哈希由 `tools::plan` 统一写入；审计开始时间在调用前采集，拒绝的调用同样落盘。
 - HTTP 客户端关闭自动重定向，审批目标与实际目标一致。
+- 工具响应带 `protocol` 版本；`data.fetch` 的 `outputName` 限制为会话产物目录下的扁平文件名；`model.infer` 支持可选 `outputSchema`。
+- 请求错误去掉 URL 后再返回；审批卡片标注传输方式（TLS / 明文 HTTP）。

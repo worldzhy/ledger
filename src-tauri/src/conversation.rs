@@ -56,6 +56,17 @@ pub async fn load_session(
 }
 
 #[tauri::command]
+pub async fn context_records(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Vec<ledger_core::ContextRecord>, String> {
+    let workspace = workspace_of(&state)?;
+    let dir = session::dir(&workspace, &session_id).map_err(|error| error.to_string())?;
+    store::read_jsonl(&dir.join(ledger_tools::audit::CONTEXT_FILE))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn send_message(
     app: AppHandle,
     state: State<'_, AppState>,

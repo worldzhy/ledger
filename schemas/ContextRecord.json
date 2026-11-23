@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ContextRecord",
+  "description": "One line of `context.jsonl`: what was actually sent to a model (ADR-008).",
+  "type": "object",
+  "properties": {
+    "bytes": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "endpoint": {
+      "type": "string"
+    },
+    "files": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "hash": {
+      "type": "string"
+    },
+    "layers": {
+      "description": "Layers included, e.g. `L0+L1+L2` or `L0+L4（显式 model.infer）`.",
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "recordedAt": {
+      "type": "string"
+    },
+    "rulesVersion": {
+      "type": "string"
+    },
+    "runId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sessionId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "endpoint",
+    "model",
+    "layers",
+    "files",
+    "bytes",
+    "hash",
+    "rulesVersion",
+    "recordedAt",
+    "sessionId"
+  ]
+}

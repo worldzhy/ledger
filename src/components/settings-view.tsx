@@ -254,6 +254,9 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                 {settings.endpointId === endpoint.id && (
                   <Badge variant="secondary">当前默认</Badge>
                 )}
+                {endpoint.baseUrl.startsWith("http://") && (
+                  <Badge variant="destructive">明文 HTTP</Badge>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"

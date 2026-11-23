@@ -27,6 +27,7 @@ import type {
   ApprovalAction,
   ApprovalRequest,
   ChatMessage,
+  ContextRecord,
   ConversationSession,
   ConversationSummary,
   ToolCallRecord,
@@ -61,6 +62,8 @@ export function ConversationView({
   const [inferOpen, setInferOpen] = useState(false);
   const [inferPath, setInferPath] = useState("");
   const [inferInstruction, setInferInstruction] = useState("");
+  const [contextOpen, setContextOpen] = useState(false);
+  const [contexts, setContexts] = useState<ContextRecord[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,6 +90,7 @@ export function ConversationView({
       setStreaming({});
       setApprovals([]);
       setRecords({});
+      setContexts(null);
     } catch (caught) {
       setError(String(caught));
     } finally {
@@ -191,6 +195,23 @@ export function ConversationView({
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [active?.messages.length, streaming]);
+
+  const loadContexts = useCallback(async () => {
+    if (!active) {
+      return;
+    }
+    try {
+      setContexts(await api.contextRecords(active.id));
+    } catch (caught) {
+      setError(String(caught));
+    }
+  }, [active]);
+
+  useEffect(() => {
+    if (contextOpen && !busy) {
+      void loadContexts();
+    }
+  }, [busy, contextOpen, loadContexts]);
 
   const ensureSession = useCallback(async () => {
     if (active) {
@@ -379,18 +400,75 @@ export function ConversationView({
                     上下文只上送工作区元数据与 CSV 结构；模型请求与会话都会经过审批卡片。
                   </CardDescription>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={locked}
-                  onClick={() => setInferOpen((current) => !current)}
-                >
-                  <Sparkles />
-                  显式模型分析
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!active}
+                    onClick={() => setContextOpen((current) => !current)}
+                  >
+                    发送清单
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={locked}
+                    onClick={() => setInferOpen((current) => !current)}
+                  >
+                    <Sparkles />
+                    显式模型分析
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
+              {contextOpen && (
+                <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      模型实际收到的内容清单；只含元数据与哈希，数据行不会进入上下文。
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setContextOpen(false)}
+                    >
+                      收起
+                    </Button>
+                  </div>
+                  {contexts === null && (
+                    <p className="text-xs text-muted-foreground">正在读取…</p>
+                  )}
+                  {contexts?.length === 0 && (
+                    <p className="text-xs text-muted-foreground">还没有模型调用。</p>
+                  )}
+                  {contexts?.map((record) => (
+                    <div
+                      key={`${record.recordedAt}-${record.hash}`}
+                      className="space-y-1 rounded-md border bg-card px-3 py-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">{record.layers}</Badge>
+                        <span className="font-medium">{record.endpoint}</span>
+                        <span className="font-mono text-muted-foreground">
+                          {record.model}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {formatTime(record.recordedAt)}
+                        </span>
+                      </div>
+                      <div className="text-muted-foreground">
+                        {record.files} 个文件 · {formatBytes(record.bytes)} · 规则{" "}
+                        {record.rulesVersion} · 哈希{" "}
+                        <span className="font-mono">
+                          {record.hash.slice(0, 12)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {inferOpen && (
                 <div className="space-y-2 rounded-md border border-dashed p-3">
                   <p className="text-xs text-muted-foreground">

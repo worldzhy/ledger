@@ -4,6 +4,7 @@ import type {
   AppSnapshot,
   ApprovalAction,
   ConnectionProfile,
+  ContextRecord,
   ConversationSession,
   ConversationSummary,
   EngineKind,
@@ -31,6 +32,8 @@ export const api = {
   createSession: () => invoke<ConversationSession>("create_session"),
   loadSession: (sessionId: string) =>
     invoke<ConversationSession>("load_session", { sessionId }),
+  contextRecords: (sessionId: string) =>
+    invoke<ContextRecord[]>("context_records", { sessionId }),
   sendMessage: (sessionId: string, text: string) =>
     invoke<ConversationSession>("send_message", { sessionId, text }),
   resolveApproval: (callId: string, action: ApprovalAction) =>

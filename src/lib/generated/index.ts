@@ -16,6 +16,7 @@ export type { ColumnInfo } from "./ColumnInfo";
 export type { ConnectionProfile } from "./ConnectionProfile";
 export type { ConversationSession } from "./ConversationSession";
 export type { ConversationSummary } from "./ConversationSummary";
+export type { ContextRecord } from "./ContextRecord";
 export type { DbDriver } from "./DbDriver";
 export type { DependencyInfo } from "./DependencyInfo";
 export type { DependencyKind } from "./DependencyKind";

@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use ledger_core::ToolCallRecord;
-use serde::Serialize;
 
 use crate::error::ToolError;
 use crate::store;
@@ -9,22 +8,7 @@ use crate::store;
 pub const TOOL_CALLS_FILE: &str = "tool-calls.jsonl";
 pub const CONTEXT_FILE: &str = "context.jsonl";
 
-/// One line of `context.jsonl`: what was actually sent to a model, without
-/// copying the data itself (ADR-008 decision four).
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContextManifest {
-    pub endpoint: String,
-    pub model: String,
-    pub layers: String,
-    pub files: usize,
-    pub bytes: u64,
-    pub hash: String,
-    pub rules_version: String,
-    pub recorded_at: String,
-    pub session_id: String,
-    pub run_id: Option<String>,
-}
+pub use ledger_core::ContextRecord as ContextManifest;
 
 pub fn append_tool_call(session_dir: &Path, record: &ToolCallRecord) -> Result<(), ToolError> {
     store::append_jsonl(&session_dir.join(TOOL_CALLS_FILE), record)

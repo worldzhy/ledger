@@ -5,7 +5,7 @@ import type { ToolStatus } from "./ToolStatus";
 /**
  * Structured result of one tool call.
  */
-export type ToolResult = { status: ToolStatus, errorCode: string | null, errorMessage: string | null, 
+export type ToolResult = { protocol: string, status: ToolStatus, errorCode: string | null, errorMessage: string | null, 
 /**
  * Workspace-relative path of the produced file.
  */

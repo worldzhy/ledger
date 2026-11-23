@@ -59,6 +59,15 @@ impl ToolContext {
     }
 }
 
+/// Human label for the transport used by an endpoint or URL.
+pub fn transport_label(url: &str) -> &'static str {
+    if url.starts_with("https") {
+        "TLS"
+    } else {
+        "明文 HTTP（仅建议本地端点）"
+    }
+}
+
 /// Approval-relevant description of a planned call.
 #[derive(Debug, Clone)]
 pub struct PreparedCall {

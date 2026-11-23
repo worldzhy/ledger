@@ -186,6 +186,8 @@ pub struct ModelInferInput {
     pub input_path: String,
     pub instruction: String,
     #[serde(default)]
+    pub output_schema: Option<String>,
+    #[serde(default)]
     pub max_bytes: Option<u64>,
 }
 
@@ -209,6 +211,7 @@ impl ModelInferInput {
             reversible: false,
             fields: vec![
                 format!("端点：{}", endpoint.base_url),
+                format!("传输：{}", super::transport_label(&endpoint.base_url)),
                 format!("模型：{}", endpoint.model),
                 format!("文件：{}（{bytes} 字节）", self.input_path),
                 format!("指令：{}", head(&self.instruction, 160)),
@@ -253,8 +256,13 @@ pub async fn execute_infer(
         },
     )?;
 
+    let schema = input
+        .output_schema
+        .as_deref()
+        .map(|schema| format!("\n\n期望输出结构：\n{schema}"))
+        .unwrap_or_default();
     let prompt = format!(
-        "{}\n\n文件 {}：\n```\n{}\n```",
+        "{}\n\n文件 {}：\n```\n{}\n```{schema}",
         input.instruction.trim(),
         input.input_path,
         content
@@ -284,6 +292,7 @@ pub async fn execute_infer(
     let artifact_hash = store::hash_file(&artifact)?;
     let bytes_out = header.len() as u64 + outcome.content.len() as u64;
     Ok(ToolResult {
+        protocol: String::from(ledger_core::TOOL_PROTOCOL),
         status: ToolStatus::Succeeded,
         error_code: None,
         error_message: None,
@@ -479,7 +488,7 @@ fn map_error(error: reqwest::Error) -> ToolError {
     } else if error.is_connect() {
         ToolError::Unreachable(String::from("cannot connect to the model endpoint"))
     } else {
-        ToolError::Protocol(head(&error.to_string(), 200))
+        ToolError::Protocol(head(&error.without_url().to_string(), 200))
     }
 }
 

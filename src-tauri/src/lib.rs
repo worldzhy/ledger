@@ -53,6 +53,7 @@ pub fn run() {
             conversation::list_sessions,
             conversation::create_session,
             conversation::load_session,
+            conversation::context_records,
             conversation::send_message,
             conversation::resolve_approval,
             conversation::model_settings,

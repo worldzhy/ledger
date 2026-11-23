@@ -25,6 +25,8 @@ pub struct FetchInput {
     #[serde(default)]
     pub body_path: Option<String>,
     #[serde(default)]
+    pub output_name: Option<String>,
+    #[serde(default)]
     pub max_bytes: Option<u64>,
 }
 
@@ -70,8 +72,12 @@ impl FetchInput {
         let mut fields = vec![
             format!("目标：{origin}"),
             format!("方法：{method}"),
+            format!("传输：{}", super::transport_label(url.scheme())),
             format!("响应上限：{max_bytes} 字节"),
         ];
+        if let Some(name) = &self.output_name {
+            fields.push(format!("保存为：{}", validate_output_name(name)?));
+        }
         if !self.headers.is_empty() {
             let names: Vec<&str> = self.headers.keys().map(String::as_str).collect();
             fields.push(format!("请求头：{}", names.join(", ")));
@@ -153,7 +159,13 @@ pub async fn execute(
         .max_bytes
         .unwrap_or(DEFAULT_MAX_BYTES)
         .clamp(1024, HARD_MAX_BYTES);
-    let artifact = ctx.artifact_file(call_id, &artifact_name(&url))?;
+    let artifact = ctx.artifact_file(
+        call_id,
+        &match &input.output_name {
+            Some(name) => validate_output_name(name)?,
+            None => artifact_name(&url),
+        },
+    )?;
     let mut file = std::fs::File::create(&artifact)?;
     let mut written = 0u64;
     let mut truncated = false;
@@ -178,6 +190,7 @@ pub async fn execute(
 
     let content_hash = store::hash_file(&artifact)?;
     Ok(ToolResult {
+        protocol: String::from(ledger_core::TOOL_PROTOCOL),
         status: ToolStatus::Succeeded,
         error_code: None,
         error_message: None,
@@ -249,7 +262,25 @@ fn map_request_error(error: reqwest::Error) -> ToolError {
     } else if error.is_connect() {
         ToolError::Unreachable(String::from("cannot connect to the target"))
     } else {
-        ToolError::Unreachable(head(&error.to_string(), 200))
+        ToolError::Unreachable(head(&error.without_url().to_string(), 200))
+    }
+}
+
+fn validate_output_name(name: &str) -> Result<String, ToolError> {
+    let name = name.trim();
+    let valid = !name.is_empty()
+        && name.len() <= 80
+        && name != "."
+        && name != ".."
+        && name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        });
+    if valid {
+        Ok(name.to_string())
+    } else {
+        Err(ToolError::InvalidRequest(format!(
+            "invalid output name `{name}`"
+        )))
     }
 }
 
@@ -270,6 +301,14 @@ mod tests {
         let url = parse_url("https://api.example.com/v1/items?token=secret").expect("url");
         assert_eq!(origin_of(&url), "https://api.example.com");
         assert_eq!(artifact_name(&url), "items");
+    }
+
+    #[test]
+    fn output_names_stay_flat() {
+        assert!(validate_output_name("data.csv").is_ok());
+        assert!(validate_output_name("../data.csv").is_err());
+        assert!(validate_output_name("a/b").is_err());
+        assert!(validate_output_name("..").is_err());
     }
 
     #[test]

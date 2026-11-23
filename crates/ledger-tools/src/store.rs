@@ -54,6 +54,19 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), ToolError>
     Ok(())
 }
 
+/// Reads a JSON Lines file; missing files and blank lines yield an empty list.
+pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, ToolError> {
+    if !path.is_file() {
+        return Ok(Vec::new());
+    }
+    let text = fs::read_to_string(path)?;
+    let mut values = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        values.push(serde_json::from_str(line)?);
+    }
+    Ok(values)
+}
+
 pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), ToolError> {
     let parent = path
         .parent()
@@ -175,6 +188,23 @@ mod tests {
         assert!(validate_id("20260101-120000-abcd1234").is_ok());
         assert!(validate_id("../escape").is_err());
         assert!(validate_id("").is_err());
+    }
+
+    #[test]
+    fn jsonl_round_trip_skips_blank_lines() {
+        #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+        struct Entry {
+            value: u32,
+        }
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("entries.jsonl");
+        assert!(read_jsonl::<Entry>(&path).expect("missing").is_empty());
+        append_jsonl(&path, &Entry { value: 1 }).expect("first");
+        append_jsonl(&path, &Entry { value: 2 }).expect("second");
+        assert_eq!(
+            read_jsonl::<Entry>(&path).expect("read"),
+            vec![Entry { value: 1 }, Entry { value: 2 }]
+        );
     }
 
     #[test]

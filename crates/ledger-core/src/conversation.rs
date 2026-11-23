@@ -63,6 +63,23 @@ pub struct ConversationSummary {
     pub message_count: u64,
 }
 
+/// One line of `context.jsonl`: what was actually sent to a model (ADR-008).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextRecord {
+    pub endpoint: String,
+    pub model: String,
+    /// Layers included, e.g. `L0+L1+L2` or `L0+L4（显式 model.infer）`.
+    pub layers: String,
+    pub files: u64,
+    pub bytes: u64,
+    pub hash: String,
+    pub rules_version: String,
+    pub recorded_at: String,
+    pub session_id: String,
+    pub run_id: Option<String>,
+}
+
 /// Event kind pushed to the interface while a turn runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]

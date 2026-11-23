@@ -457,6 +457,9 @@
             "null"
           ]
         },
+        "protocol": {
+          "type": "string"
+        },
         "rowCount": {
           "type": [
             "integer",
@@ -483,6 +486,7 @@
         }
       },
       "required": [
+        "protocol",
         "status",
         "bytesIn",
         "bytesOut",

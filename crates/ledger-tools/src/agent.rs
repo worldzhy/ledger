@@ -102,6 +102,7 @@ impl AgentRuntime {
             reversible: true,
             fields: vec![
                 format!("端点：{}", endpoint.base_url),
+                format!("传输：{}", tools::transport_label(&endpoint.base_url)),
                 format!("模型：{}", endpoint.model),
                 format!("上下文：{}", bundle.layers),
                 format!("文件数：{}", bundle.file_count),
@@ -169,7 +170,7 @@ impl AgentRuntime {
                     endpoint: endpoint.id.clone(),
                     model: endpoint.model.clone(),
                     layers: bundle.layers.clone(),
-                    files: bundle.file_count,
+                    files: bundle.file_count as u64,
                     bytes: bundle.bytes,
                     hash: bundle.hash.clone(),
                     rules_version: String::from("m4"),

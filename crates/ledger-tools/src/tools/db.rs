@@ -219,6 +219,7 @@ pub async fn execute(
     let bytes_out = bytes_out.max(std::fs::metadata(&artifact).map(|m| m.len()).unwrap_or(0));
 
     Ok(ToolResult {
+        protocol: String::from(ledger_core::TOOL_PROTOCOL),
         status: ToolStatus::Succeeded,
         error_code: None,
         error_message: None,
