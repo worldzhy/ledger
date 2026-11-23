@@ -27,9 +27,10 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 
 ### 分层
 
-- 新增 crate `crates/ledger-tools`：工具协议、策略、审计、会话存储、模型客户端、agent 循环。只依赖 `ledger-core`，不依赖 Tauri，便于单元测试。
-- `src-tauri` 只做两件事：把 Tauri 事件/命令适配成 `ApprovalGate` 与 `EventSink`，以及持有钥匙串与工作区路径。
-- 容器不参与工具调用；工具全部在宿主进程执行，执行期网络口径不变（ADR-010）。
+- 新增 crate `crates/ledger-tools`：工具协议、策略、审计、会话存储、模型客户端、预览。只依赖 `ledger-core`，不依赖 Tauri，便于单元测试。
+- 新增 crate `crates/ledger-agent`：会话编排、工具计划与审批、多步循环、按会话串行锁。依赖 `ledger-tools` 与 `ledger-core`，不依赖 Tauri。
+- `src-tauri` 只做三件事：把 Tauri 事件/命令适配成 `ApprovalGate` 与 `EventSink`，实现容器执行适配器 `CommandRunner`，以及持有钥匙串与工作区路径。
+- 容器不参与工具调用；工具全部在宿主进程执行，执行期网络口径不变（ADR-010）。`container.run` 复用与手动运行相同的执行路径，默认离线。
 
 ### 工具契约
 
@@ -40,6 +41,9 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 | `db.query` | `connectionId`、`sql`、`params`、`maxRows` | 结果 CSV 路径、行数、列 schema、字节数、哈希 |
 | `data.fetch` | `method`、`url`、`headers`、`bodyPath`、`maxBytes` | 响应体文件路径、状态码、字节数、哈希 |
 | `model.infer` | `endpointId`、`inputPath`、`instruction`、`maxBytes` | 结果文件路径、字节数、哈希、上下文哈希 |
+| `workspace.read` | `path` | 文件 UTF-8 文本（≤256 KiB）、字节数、哈希 |
+| `workspace.write` | `path`、`content`、`overwrite` | 写入路径、字节数、哈希 |
+| `container.run` | `command` | runId、退出码、产物清单、校验结论、stdout/stderr 路径与尾部 |
 
 - 结果一律写文件，只回传路径与元数据（ADR-006）；路径使用工作区相对路径，绝对路径不外传。
 - 失败返回结构化错误码：`invalid_request`、`unknown_tool`、`denied`、`unauthorized`、`timeout`、`unreachable`、`too_large`、`db_error`、`protocol_error`，不含宿主堆栈与 DSN。
@@ -76,8 +80,8 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 
 ### 审计
 
-- 每次工具调用追加会话目录的 `tool-calls.jsonl`：调用 id、工具、目标、类别、请求摘要与哈希（脱敏）、入站/出站字节、产物路径与哈希、审批结果与授权来源、开始/结束时间、`sessionId`、`runId`（会话调用为 `null`）。
-- 运行目录内审计待工具被运行触发时接入；当前会话是唯一触发面。
+- 每次工具调用追加会话目录的 `tool-calls.jsonl`：调用 id、工具、目标、类别、请求摘要与哈希（脱敏）、入站/出站字节、产物路径与哈希、审批结果与授权来源、开始/结束时间、`sessionId`、`runId`（非 `container.run` 调用为 `null`，运行调用回填实际 runId）。
+- `container.run` 触发的运行与手动运行写同一份运行记录，对账结论随 `verification` 一并落盘。
 
 ### 落盘布局
 
@@ -86,6 +90,7 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
   policy.json            # 授权与上下文策略
   model.json             # 模型端点（无密钥）
   connections.json       # 数据库连接（无 DSN）
+  tasks.json             # 由成功运行固化的可重复任务
   sessions/<session-id>/
     session.json         # transcript，原子写
     tool-calls.jsonl     # 工具审计
@@ -159,9 +164,12 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 
 与上面的设计完全一致，已落地：
 
-- 新 crate `crates/ledger-tools`：`store`、`policy`、`config`、`credentials`、`session`、`audit`、`context`、`tools/{db,fetch,model}`、`agent`。
-- `src-tauri`：`agent.rs`（事件与审批回填）、`conversation.rs`（会话、设置、连接、策略与显式 `model.infer` 命令）。
-- 前端：执行 / 会话两个视图，会话内联流式块、工具块、审批卡片、会话设置与项目授权撤销、显式模型分析入口。
+- 新 crate `crates/ledger-tools`：`store`、`policy`、`config`、`credentials`、`session`、`audit`、`context`、`preview`、`tasks`、`tools/{workspace,db,fetch,model,run}`。
+- 新 crate `crates/ledger-agent`：`AgentRuntime`（工具计划、审批、多步循环）、`TurnLocks`。
+- `src-tauri`：`agent.rs`（事件与审批回填）、`conversation.rs`（会话、设置、连接、策略与显式 `model.infer` 命令）、`runner.rs`（`CommandRunner` 适配）。
+- 前端：执行 / 会话两个视图，会话内联流式块、工具块、审批卡片、会话设置与项目授权撤销、显式模型分析入口；运行记录内联产物预览（表格/文本/二进制提示）与“固化为任务”，工作台列出可重复任务并支持重跑。
+- 核心循环：`workspace.read/write` 只允许工作区内 UTF-8 文本，拒绝 `.ledger` 与 `.git`；`container.run` 每次审批、不可永久允许，默认离线，结果回填 `runId` 与产物清单。
+- 运行前把 `ledger.checks.json` 复制到运行目录，运行后对复制件求值，结论写入 `RunRecord.verification`；规则错误与数据不符分开标记（ADR-009）。
 - `model.infer` 只允许显式入口发起；会话循环内调用会被拒绝并记录审计。
 - `model.infer` 发送前写 `context.jsonl`（层级 `L0+L4（显式 model.infer）`、内容哈希、字节数），产物 `inference.md` 头部标注来源、端点、模型、输入路径、上下文哈希与时间。
 - 审计记录的开始时间在调用前采集，拒绝的 `model.infer` 同样写入 `tool-calls.jsonl`。
@@ -176,13 +184,13 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 ## 验证
 
 ```bash
-cargo test -p ledger-core -p ledger-engine -p ledger-tools
-cargo test -p ledger-tools --test agent_loop
-cargo clippy -p ledger-core -p ledger-engine -p ledger-tools -p ledger --all-targets
+cargo test -p ledger-core -p ledger-tools -p ledger-agent
+cargo test -p ledger-engine
+cargo clippy -p ledger-core -p ledger-engine -p ledger-tools -p ledger-agent -p ledger --all-targets
 npm run types:generate
 npm run check && npm run build
 ```
 
-`tests/agent_loop.rs` 用本地 mock 的 OpenAI SSE 端点跑完整循环：首轮审批 `model.chat`、流式输出、模型发起 `db.query`、审批后写 CSV、永久授权落盘、审计与上下文清单齐全；另一个用例覆盖 `model.infer` 的上下文清单与产物标注。不需要真实网络或界面。
+`crates/ledger-agent/tests/agent_loop.rs` 用本地 mock 的 OpenAI SSE 端点跑完整循环：首轮审批 `model.chat`、流式输出、模型发起 `db.query`、审批后写 CSV、永久授权落盘、审计与上下文清单齐全；另一个用例覆盖 `model.infer` 的上下文清单与产物标注。不需要真实网络或界面。
 
 界面冒烟（可选，需自备端点）：配置本地 OpenAI 兼容端点 → 新建会话 → 首轮出现 `model.chat` 审批 → 允许后流式输出 → 模型发起 `db.query`（SQLite）→ 审批卡片四项完整 → 允许后结果块出现 → 选择永久允许后同目标不再弹窗 → 审计文件包含两条记录与授权来源。

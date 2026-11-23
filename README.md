@@ -18,7 +18,10 @@ view derived from what actually ran.
 
 The first vertical slice is implemented: engine detection, base image
 bootstrap, capability self-check, workspace selection, containerized execution,
-and run records. Decisions are recorded as ADRs under
+run records, and the agent loop that reads and writes workspace files, runs code
+through the same execution path, and iterates on the results. Runs are verified
+against `ledger.checks.json`, artifacts can be previewed in place, and successful
+runs can be frozen into repeatable tasks. Decisions are recorded as ADRs under
 `.trae/documents/decisions/`. Open questions are tracked in
 `.trae/documents/backlog.md`.
 
@@ -33,7 +36,7 @@ and run records. Decisions are recorded as ADRs under
 | Runtime supply | Reuse the host engine, no bundled runtime |
 | Base image | Bootstrap toolchain only, dependencies installed per project |
 | Autonomy | Standard mode, snapshots, budget limits, approvals outside the container |
-| External access | Mediated by host-side tools, not free network from generated code |
+| External access | Offline by default; per-run opt-in for the container, host-side tools behind approvals |
 | Dependency graph | Read-only view derived from runtime observation |
 | Data channel | Large objects move as file paths, never through IPC |
 | Type source | Defined once in Rust, generates TypeScript and JSON Schema |
@@ -44,6 +47,8 @@ and run records. Decisions are recorded as ADRs under
 ```
 crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporter
 crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
+crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews
+crates/ledger-agent/         Conversation loop, tool orchestration, turn locks
 src/                         React workbench
 src-tauri/                   Tauri command layer and persisted configuration
 images/base/Dockerfile       Bootstrap toolchain image
