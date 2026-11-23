@@ -71,6 +71,12 @@ pub fn transport_label(url: &str) -> &'static str {
     }
 }
 
+/// Model APIs only accept `[a-zA-Z0-9_-]` in function names, so the dotted
+/// internal names are translated at the wire boundary.
+pub fn wire_tool_name(name: &str) -> String {
+    name.replace('.', "_")
+}
+
 /// Approval-relevant description of a planned call.
 #[derive(Debug, Clone)]
 pub struct PreparedCall {
@@ -148,9 +154,23 @@ impl Registry {
             self.tools
                 .iter()
                 .filter(|tool| tool.chat_exposed())
-                .map(|tool| tool.schema())
+                .map(|tool| {
+                    let mut schema = tool.schema();
+                    if let Some(Value::String(name)) = schema.pointer_mut("/function/name") {
+                        *name = wire_tool_name(name);
+                    }
+                    schema
+                })
                 .collect(),
         )
+    }
+
+    /// Resolves a model-provided wire name back to the internal tool name.
+    pub fn resolve_wire(&self, name: &str) -> Option<&str> {
+        self.tools
+            .iter()
+            .find(|tool| wire_tool_name(tool.name()) == name)
+            .map(|tool| tool.name())
     }
 
     /// Parses model-provided arguments into an executable, approvable plan.
@@ -221,4 +241,31 @@ pub(crate) fn head(text: &str, limit: usize) -> String {
         result.push('…');
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_names_are_api_safe_and_reversible() {
+        let registry = Registry::builtin();
+        let schemas = registry.chat_tools();
+        let schemas = schemas.as_array().expect("tool array");
+        assert!(!schemas.is_empty());
+
+        for schema in schemas {
+            let wire = schema
+                .pointer("/function/name")
+                .and_then(Value::as_str)
+                .expect("function name");
+            assert!(
+                wire.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                "{wire} is not accepted by model APIs"
+            );
+            let internal = registry.resolve_wire(wire).expect("internal name");
+            assert_eq!(wire_tool_name(internal), wire);
+        }
+    }
 }

@@ -358,7 +358,7 @@ fn to_wire(message: &ChatMessage) -> Value {
                         json!({
                             "id": call.id,
                             "type": "function",
-                            "function": { "name": call.tool, "arguments": call.arguments }
+                            "function": { "name": super::wire_tool_name(&call.tool), "arguments": call.arguments }
                         })
                     })
                     .collect();

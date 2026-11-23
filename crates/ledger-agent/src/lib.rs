@@ -265,6 +265,16 @@ impl AgentRuntime {
                 }
             };
 
+            // Model APIs return wire-safe names; restore the dotted internal
+            // names before planning, auditing and storing the call.
+            let mut outcome = outcome;
+            for call in &mut outcome.tool_calls {
+                if let Some(internal) = self.registry.resolve_wire(&call.tool) {
+                    let internal = internal.to_string();
+                    call.tool = internal;
+                }
+            }
+
             let mut assistant = session::new_message(ChatRole::Assistant, outcome.content.clone());
             assistant.id = assistant_id.clone();
             assistant.tool_calls = outcome.tool_calls.clone();

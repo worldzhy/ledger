@@ -264,8 +264,8 @@ fn write_settings(workspace: &Path, base_url: &str) {
     .expect("connections");
 }
 
-/// Serves two chat completions: the first requests `db.query`, the second
-/// finishes with text.
+/// Serves two chat completions: the first requests `db.query` (wire name
+/// `db_query`), the second finishes with text.
 async fn spawn_mock_model() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("address");
@@ -318,7 +318,7 @@ fn tool_stream() -> String {
     let arguments =
         "{\"connectionId\":\"local\",\"sql\":\"select region, amount from sales order by region\"}";
     format!(
-        "data: {{\"choices\":[{{\"delta\":{{\"content\":\"我来查询。\"}}}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{{\"index\":0,\"id\":\"call_1\",\"function\":{{\"name\":\"db.query\",\"arguments\":{}}}}}]}}}}]}}\n\ndata: [DONE]\n\n",
+        "data: {{\"choices\":[{{\"delta\":{{\"content\":\"我来查询。\"}}}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{{\"index\":0,\"id\":\"call_1\",\"function\":{{\"name\":\"db_query\",\"arguments\":{}}}}}]}}}}]}}\n\ndata: [DONE]\n\n",
         serde_json::to_string(arguments).expect("arguments")
     )
 }
