@@ -1,10 +1,12 @@
-# steward
+# ledger
+
+ledger — data workspace.
 
 A desktop workspace for general business data processing, powered by an agent.
 
 ## What it is
 
-steward lets a user describe a data task in business language. The agent inspects
+ledger lets a user describe a data task in business language. The agent inspects
 the workspace, writes and runs code, shows the artifacts, and iterates. Every run
 is recorded and reproducible.
 
