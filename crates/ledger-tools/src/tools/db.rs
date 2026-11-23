@@ -48,7 +48,12 @@ impl DbQueryInput {
             .clamp(1, HARD_MAX_ROWS);
         Ok(PreparedCall {
             tool: String::from("db.query"),
-            target: connection.id.clone(),
+            target: crate::policy::destination_key(
+                &connection.id,
+                &ctx.credentials
+                    .get(&connection.credential_ref)
+                    .unwrap_or_else(|_| connection.credential_ref.clone()),
+            ),
             category: ToolCategory::InboundRead,
             summary: format!("在 {} 上执行只读查询", connection.label),
             impact: format!(

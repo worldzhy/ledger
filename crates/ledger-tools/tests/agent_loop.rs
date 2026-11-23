@@ -129,7 +129,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
     assert!(project_policy
         .grants
         .iter()
-        .any(|grant| grant.tool == "db.query" && grant.target == "local"));
+        .any(|grant| grant.tool == "db.query" && grant.target.starts_with("local#")));
 
     let session_dir = session::dir(workspace.path(), &session_id).expect("session dir");
     let calls = std::fs::read_to_string(session_dir.join("tool-calls.jsonl")).expect("audit");

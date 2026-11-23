@@ -20,7 +20,7 @@ pub struct PendingApproval {
     pub sender: oneshot::Sender<ApprovalDecision>,
 }
 
-pub type PendingApprovals = Arc<Mutex<HashMap<String, PendingApproval>>>;
+pub type PendingApprovals = Arc<Mutex<HashMap<(String, String), PendingApproval>>>;
 
 pub struct TauriEvents {
     app: AppHandle,
@@ -51,13 +51,17 @@ impl ApprovalGate for TauriApproval {
         request: &ApprovalRequest,
     ) -> Result<ApprovalDecision, ToolError> {
         let (sender, receiver) = oneshot::channel();
+        let key = (session_id.to_string(), request.id.clone());
         {
             let mut guard = self
                 .pending
                 .lock()
                 .map_err(|_| ToolError::Protocol(String::from("approval lock poisoned")))?;
+            if guard.contains_key(&key) {
+                return Err(ToolError::Protocol(String::from("duplicate approval id")));
+            }
             guard.insert(
-                request.id.clone(),
+                key.clone(),
                 PendingApproval {
                     request: request.clone(),
                     sender,
@@ -73,7 +77,7 @@ impl ApprovalGate for TauriApproval {
             Ok(Ok(decision)) => Ok(decision),
             _ => {
                 if let Ok(mut guard) = self.pending.lock() {
-                    guard.remove(&request.id);
+                    guard.remove(&key);
                 }
                 Ok(denied())
             }

@@ -19,6 +19,13 @@ pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), ToolError> {
     store::write_json(&path(workspace), policy)
 }
 
+/// Binds a permanent grant to the actual destination, so editing a profile's
+/// address or DSN invalidates existing approvals instead of inheriting them.
+pub fn destination_key(profile: &str, material: &str) -> String {
+    let hash = store::sha256_hex(material.as_bytes());
+    format!("{profile}#{}", &hash[..12])
+}
+
 pub fn is_granted(
     policy: &ProjectPolicy,
     tool: &str,

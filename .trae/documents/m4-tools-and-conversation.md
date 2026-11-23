@@ -125,7 +125,7 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
    - 会话与工作区绑定：切换工作区时按当前工作区解析会话目录，拒绝路径穿越。
 
 6. **Tauri 命令**
-   - 会话：`list_sessions`、`create_session`、`load_session`、`send_message`、`resolve_approval`。
+   - 会话：`list_sessions`、`create_session`、`load_session`、`send_message`、`resolve_approval`、`pending_approvals`。
    - 设置：`model_settings`、`save_model_settings`、`save_model_credential`、`test_model`、`connections`、`save_connection`、`delete_connection`、`test_connection`。
    - 策略：`project_policy`、`revoke_grant`。
    - 钥匙串服务名固定为 `ledger`，账户为 `credentialRef`，错误映射为可展示文案。
@@ -168,6 +168,9 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 - 全局 HTTP 客户端关闭自动重定向：审批卡片展示的目标就是实际目标，3xx 作为响应状态交给模型判断。
 - 工具响应带 `protocol` 版本；`data.fetch` 支持 `outputName`（仅会话产物目录内的扁平文件名）；`model.infer` 支持可选 `outputSchema`。
 - 会话界面“发送清单”面板读取 `context.jsonl`，展示每次模型调用实际上送的内容层级与哈希。
+- 审批 id 由宿主生成，未决审批按 `(会话 id, 审批 id)` 隔离；重开会话时通过 `pending_approvals` 恢复审批卡片。
+- 永久授权目标绑定目的地指纹（端点 base URL / 连接 DSN 材料），改配置后旧授权失效；每次授权前重读 `.ledger/policy.json`，撤销即时生效。
+- SSE 解析兼容 `\r\n\r\n` 与末尾无空行的事件；`data.fetch` 审批卡片展示请求体文件路径。
 - 未实现项与风险条目保持一致：L3 样本、容器内工具桥接、工具并发/取消/重试。
 
 ## 验证

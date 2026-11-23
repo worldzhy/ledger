@@ -56,6 +56,7 @@ pub fn run() {
             conversation::context_records,
             conversation::send_message,
             conversation::resolve_approval,
+            conversation::pending_approvals,
             conversation::model_settings,
             conversation::save_model_settings,
             conversation::save_model_credential,

@@ -57,7 +57,6 @@ impl AgentRuntime {
     ) -> Result<ledger_core::ConversationSession, ToolError> {
         let workspace = self.workspace.as_path();
         let mut session = session::load(workspace, session_id)?;
-        let mut project_policy = policy::load(workspace)?;
 
         let is_first_user_message = !session
             .messages
@@ -92,7 +91,7 @@ impl AgentRuntime {
 
         let chat_prepared = PreparedCall {
             tool: String::from("model.chat"),
-            target: endpoint.id.clone(),
+            target: policy::destination_key(&endpoint.id, &endpoint.base_url),
             category: ToolCategory::OutboundWrite,
             summary: format!("向 {} 发送会话与工作区元数据", endpoint.label),
             impact: format!(
@@ -114,14 +113,9 @@ impl AgentRuntime {
 
         let chat_call_id = store::new_id();
         let chat_started_at = store::now();
+        let mut chat_policy = policy::load(workspace)?;
         let authorized = self
-            .authorize(
-                session_id,
-                &mut project_policy,
-                workspace,
-                &chat_prepared,
-                &chat_call_id,
-            )
+            .authorize(session_id, &mut chat_policy, workspace, &chat_prepared)
             .await?;
 
         if authorized.source == AuthorizationSource::Denied {
@@ -248,11 +242,12 @@ impl AgentRuntime {
             }
 
             for call in &outcome.tool_calls {
+                let mut tool_policy = policy::load(workspace)?;
                 let (result, record) = self
                     .run_tool_call(
                         session_id,
                         workspace,
-                        &mut project_policy,
+                        &mut tool_policy,
                         &tool_context,
                         &session_dir,
                         call,
@@ -348,7 +343,7 @@ impl AgentRuntime {
 
         let prepared = plan.prepared().clone();
         let authorized = self
-            .authorize(session_id, project_policy, workspace, &prepared, &call.id)
+            .authorize(session_id, project_policy, workspace, &prepared)
             .await?;
 
         if authorized.source == AuthorizationSource::Denied {
@@ -415,7 +410,6 @@ impl AgentRuntime {
         policy: &mut ProjectPolicy,
         workspace: &Path,
         prepared: &PreparedCall,
-        call_id: &str,
     ) -> Result<Authorized, ToolError> {
         if policy::is_granted(policy, &prepared.tool, &prepared.target, prepared.category) {
             return Ok(Authorized {
@@ -425,7 +419,7 @@ impl AgentRuntime {
         }
 
         let request = ApprovalRequest {
-            id: call_id.to_string(),
+            id: store::new_id(),
             tool: prepared.tool.clone(),
             target: prepared.target.clone(),
             category: prepared.category,

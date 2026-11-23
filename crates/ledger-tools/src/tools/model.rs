@@ -365,8 +365,8 @@ impl StreamAssembler {
     fn push(&mut self, chunk: &[u8]) -> Result<Vec<String>, ToolError> {
         self.buffer.extend_from_slice(chunk);
         let mut deltas = Vec::new();
-        while let Some(index) = find_event_end(&self.buffer) {
-            let event: Vec<u8> = self.buffer.drain(..index + 2).collect();
+        while let Some((index, length)) = find_event_end(&self.buffer) {
+            let event: Vec<u8> = self.buffer.drain(..index + length).collect();
             self.handle_event(&event[..index], &mut deltas);
         }
         Ok(deltas)
@@ -419,7 +419,12 @@ impl StreamAssembler {
         }
     }
 
-    fn finish(self) -> ChatOutcome {
+    fn finish(mut self) -> ChatOutcome {
+        if !self.buffer.is_empty() {
+            let event = std::mem::take(&mut self.buffer);
+            let mut ignored = Vec::new();
+            self.handle_event(&event, &mut ignored);
+        }
         ChatOutcome {
             content: self.content,
             tool_calls: self
@@ -478,8 +483,18 @@ struct FunctionDelta {
     arguments: Option<String>,
 }
 
-fn find_event_end(buffer: &[u8]) -> Option<usize> {
-    buffer.windows(2).position(|pair| pair == b"\n\n")
+fn find_event_end(buffer: &[u8]) -> Option<(usize, usize)> {
+    let mut index = 0;
+    while index + 1 < buffer.len() {
+        if index + 3 < buffer.len() && &buffer[index..index + 4] == b"\r\n\r\n" {
+            return Some((index, 4));
+        }
+        if &buffer[index..index + 2] == b"\n\n" {
+            return Some((index, 2));
+        }
+        index += 1;
+    }
+    None
 }
 
 fn map_error(error: reqwest::Error) -> ToolError {
@@ -495,6 +510,19 @@ fn map_error(error: reqwest::Error) -> ToolError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_assembler_accepts_crlf_and_trailing_event() {
+        let mut assembler = StreamAssembler::default();
+        let chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\r\n\r\n";
+        let deltas = assembler.push(chunk).expect("push");
+        assert_eq!(deltas, vec![String::from("ok")]);
+
+        let trailing = b"data: {\"choices\":[{\"delta\":{\"content\":\"!\"}}]}";
+        assembler.push(trailing).expect("push");
+        let outcome = assembler.finish();
+        assert_eq!(outcome.content, "ok!");
+    }
 
     #[test]
     fn stream_assembler_merges_content_and_tool_calls() {

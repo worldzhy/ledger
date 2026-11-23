@@ -412,7 +412,9 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
             >
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{toolLabel(grant.tool)}</Badge>
-                <span className="font-mono">{grant.target}</span>
+                <span className="font-mono">
+                  {grant.target.split("#")[0]}
+                </span>
                 <span className="text-muted-foreground">
                   {categoryLabel(grant.category)}
                 </span>

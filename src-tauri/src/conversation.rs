@@ -84,6 +84,7 @@ pub async fn send_message(
 #[tauri::command]
 pub async fn resolve_approval(
     state: State<'_, AppState>,
+    session_id: String,
     call_id: String,
     action: ledger_core::ApprovalAction,
 ) -> Result<(), String> {
@@ -92,7 +93,7 @@ pub async fn resolve_approval(
             .approvals
             .lock()
             .map_err(|_| String::from("approval lock poisoned"))?;
-        guard.remove(&call_id)
+        guard.remove(&(session_id, call_id))
     };
     let pending = pending.ok_or_else(|| String::from("approval request not found"))?;
 
@@ -115,6 +116,22 @@ pub async fn resolve_approval(
     };
     let _ = pending.sender.send(decision);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn pending_approvals(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Vec<ledger_core::ApprovalRequest>, String> {
+    let guard = state
+        .approvals
+        .lock()
+        .map_err(|_| String::from("approval lock poisoned"))?;
+    Ok(guard
+        .iter()
+        .filter(|((pending_session, _), _)| pending_session == &session_id)
+        .map(|(_, pending)| pending.request.clone())
+        .collect())
 }
 
 #[tauri::command]

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSnapshot,
   ApprovalAction,
+  ApprovalRequest,
   ConnectionProfile,
   ContextRecord,
   ConversationSession,
@@ -36,8 +37,13 @@ export const api = {
     invoke<ContextRecord[]>("context_records", { sessionId }),
   sendMessage: (sessionId: string, text: string) =>
     invoke<ConversationSession>("send_message", { sessionId, text }),
-  resolveApproval: (callId: string, action: ApprovalAction) =>
-    invoke<void>("resolve_approval", { callId, action }),
+  resolveApproval: (
+    sessionId: string,
+    callId: string,
+    action: ApprovalAction,
+  ) => invoke<void>("resolve_approval", { sessionId, callId, action }),
+  pendingApprovals: (sessionId: string) =>
+    invoke<ApprovalRequest[]>("pending_approvals", { sessionId }),
 
   modelSettings: () => invoke<ModelSettings>("model_settings"),
   saveModelSettings: (settings: ModelSettings) =>

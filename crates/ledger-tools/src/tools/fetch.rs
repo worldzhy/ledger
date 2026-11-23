@@ -86,15 +86,23 @@ impl FetchInput {
             fields.push(format!("请求体：{body_bytes} 字节"));
         }
 
+        if let Some(path) = &self.body_path {
+            fields.push(format!("请求体文件：{path}"));
+        }
+
         Ok(PreparedCall {
             tool: String::from("data.fetch"),
             target: origin.clone(),
             category,
             summary: format!("向 {display} 发送 {method} 请求"),
-            impact: if category == ToolCategory::OutboundWrite {
-                format!("会把 {body_bytes} 字节请求体发送到外部系统，响应最多保存 {max_bytes} 字节")
-            } else {
-                format!("只读取外部数据，响应最多保存 {max_bytes} 字节")
+            impact: match (&self.body_path, category) {
+                (Some(path), ToolCategory::OutboundWrite) => format!(
+                    "会把文件 {path}（{body_bytes} 字节）发送到外部系统，响应最多保存 {max_bytes} 字节"
+                ),
+                (_, ToolCategory::OutboundWrite) => format!(
+                    "会把 {body_bytes} 字节请求体发送到外部系统，响应最多保存 {max_bytes} 字节"
+                ),
+                _ => format!("只读取外部数据，响应最多保存 {max_bytes} 字节"),
             },
             reversible: method == "GET" || method == "HEAD",
             fields,

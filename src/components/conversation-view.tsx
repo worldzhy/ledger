@@ -86,9 +86,11 @@ export function ConversationView({
     setBusy("正在读取会话");
     setError(null);
     try {
-      setActive(await api.loadSession(sessionId));
+      const session = await api.loadSession(sessionId);
+      const pending = await api.pendingApprovals(sessionId);
+      setActive(session);
       setStreaming({});
-      setApprovals([]);
+      setApprovals(pending);
       setRecords({});
       setContexts(null);
     } catch (caught) {
@@ -108,7 +110,12 @@ export function ConversationView({
         }
         setSessions(list);
         if (list.length > 0) {
-          setActive(await api.loadSession(list[0].id));
+          const session = await api.loadSession(list[0].id);
+          const pending = await api.pendingApprovals(list[0].id);
+          if (!cancelled) {
+            setActive(session);
+            setApprovals(pending);
+          }
         }
       } catch (caught) {
         if (!cancelled) {
@@ -248,15 +255,18 @@ export function ConversationView({
 
   const decide = useCallback(
     async (id: string, action: ApprovalAction) => {
+      if (!active) {
+        return;
+      }
       setError(null);
       try {
-        await api.resolveApproval(id, action);
+        await api.resolveApproval(active.id, id, action);
         setApprovals((current) => current.filter((item) => item.id !== id));
       } catch (caught) {
         setError(String(caught));
       }
     },
-    [],
+    [active],
   );
 
   const infer = useCallback(async () => {
