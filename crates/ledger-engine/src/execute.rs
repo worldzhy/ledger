@@ -47,21 +47,31 @@ pub fn execute(
     }
 
     let run_id = build_run_id();
-    let run_directory = root.join(".ledger").join("runs").join(&run_id);
-    fs::create_dir_all(&run_directory)?;
 
     // A run only starts once the workspace state is recoverable (ADR-004).
     let snapshot = snapshot::create(&root, &run_id)?;
+
+    let run_directory = root.join(".ledger").join("runs").join(&run_id);
+    fs::create_dir_all(&run_directory)?;
 
     let before = workspace::scan(&root)?;
     let dependency_lock_hash = dependency_lock_hash(&root)?;
 
     let container_name = format!("ledger-run-{}", run_id);
-    let mount = MountSpec {
-        host_path: root.to_string_lossy().to_string(),
-        container_path: String::from("/workspace"),
-        read_only: false,
-    };
+    let mounts = vec![
+        MountSpec {
+            host_path: root.to_string_lossy().to_string(),
+            container_path: String::from("/workspace"),
+            read_only: false,
+        },
+        // Overlay the ledger directory read-only so a run cannot erase its own
+        // snapshot or the recorded runs.
+        MountSpec {
+            host_path: root.join(".ledger").to_string_lossy().to_string(),
+            container_path: String::from("/workspace/.ledger"),
+            read_only: true,
+        },
+    ];
 
     let mut args = vec![
         String::from("run"),
@@ -74,11 +84,18 @@ pub fn execute(
         format!("{}m", request.limits.memory_bytes / (1024 * 1024)),
         String::from("--cpus"),
         format!("{}", request.limits.cpu_count),
-        String::from("--volume"),
-        format!("{}:{}:rw", mount.host_path, mount.container_path),
-        String::from("--workdir"),
-        String::from("/workspace"),
     ];
+    for mount in &mounts {
+        args.push(String::from("--volume"));
+        args.push(format!(
+            "{}:{}:{}",
+            mount.host_path,
+            mount.container_path,
+            if mount.read_only { "ro" } else { "rw" }
+        ));
+    }
+    args.push(String::from("--workdir"));
+    args.push(String::from("/workspace"));
     if request.network == NetworkPolicy::Disabled {
         args.push(String::from("--network"));
         args.push(String::from("none"));
@@ -157,7 +174,7 @@ pub fn execute(
         engine_version: engine_version.to_string(),
         image: image.to_string(),
         image_digest: image_digest.to_string(),
-        mounts: vec![mount],
+        mounts,
         network: request.network,
         limits: request.limits,
         command: request.command.clone(),

@@ -27,7 +27,9 @@ fn docker_end_to_end() {
     let workspace = tempfile::tempdir().expect("workspace");
     let request = RunRequest {
         workspace: workspace.path().to_string_lossy().to_string(),
-        command: String::from("printf 'hello' > result.txt && printf 'done'"),
+        // The second statement tries to erase the ledger directory, which is
+        // mounted read-only and must survive.
+        command: String::from("printf 'hello' > result.txt && rm -rf /workspace/.ledger; printf 'done'"),
         network: ledger_core::NetworkPolicy::Disabled,
         limits: ledger_core::ResourceLimits::default(),
     };
@@ -51,6 +53,14 @@ fn docker_end_to_end() {
         .join(&record.id)
         .join("run.json")
         .is_file());
+
+    assert_eq!(record.mounts.len(), 2);
+    let ledger_mount = record
+        .mounts
+        .iter()
+        .find(|mount| mount.container_path == "/workspace/.ledger")
+        .expect("ledger mount");
+    assert!(ledger_mount.read_only);
 
     let snapshot = record.snapshot.clone().expect("snapshot");
     assert_eq!(snapshot.file_count, 0);
