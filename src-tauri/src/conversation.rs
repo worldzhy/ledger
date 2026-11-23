@@ -368,6 +368,7 @@ pub async fn run_model_infer(
         tools::plan("model.infer", &arguments, &context).map_err(|error| error.to_string())?;
     let prepared = plan.prepared().clone();
     let call_id = store::new_id();
+    let started_at = store::now();
 
     let approval = TauriApproval::new(app.clone(), state.approvals.clone());
     let request = ApprovalRequest {
@@ -389,6 +390,35 @@ pub async fn run_model_infer(
     let mut session = session::load(&workspace, &session_id).map_err(|error| error.to_string())?;
     let events = agent::events(app);
     if !decision.is_allowed() {
+        let record = ToolCallRecord {
+            id: call_id.clone(),
+            tool: prepared.tool.clone(),
+            target: prepared.target.clone(),
+            category: prepared.category,
+            request_summary: prepared.summary.clone(),
+            request_hash: prepared.request_hash.clone(),
+            approval: Some(decision.clone()),
+            authorization: Some(decision.source()),
+            status: ToolStatus::Denied,
+            bytes_in: 0,
+            bytes_out: 0,
+            artifact_path: None,
+            artifact_hash: None,
+            row_count: None,
+            error_code: Some(String::from("denied")),
+            error_message: Some(String::from("用户拒绝了本次模型分析请求")),
+            started_at: started_at.clone(),
+            finished_at: store::now(),
+            duration_ms: 0,
+            session_id: session_id.clone(),
+            run_id: None,
+        };
+        ledger_tools::audit::append_tool_call(
+            &session::dir(&workspace, &session_id).map_err(|e| e.to_string())?,
+            &record,
+        )
+        .map_err(|error| error.to_string())?;
+
         let notice = session::new_message(
             ChatRole::System,
             "用户拒绝了本次模型分析请求，没有发送文件内容。",
@@ -396,6 +426,7 @@ pub async fn run_model_infer(
         session::append(&mut session, notice.clone());
         session::save(&workspace, &session).map_err(|error| error.to_string())?;
         events.emit(ledger_core::AgentEvent::message(&session_id, &notice));
+        events.emit(ledger_core::AgentEvent::tool_finished(&session_id, &record));
         return Ok(session);
     }
 
@@ -417,7 +448,7 @@ pub async fn run_model_infer(
         row_count: result.row_count,
         error_code: result.error_code.clone(),
         error_message: result.error_message.clone(),
-        started_at: store::now(),
+        started_at: started_at.clone(),
         finished_at: store::now(),
         duration_ms: result.duration_ms,
         session_id: session_id.clone(),

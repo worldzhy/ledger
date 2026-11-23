@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::{head, PreparedCall, ToolContext};
+use crate::audit::{self, ContextManifest};
 use crate::config;
 use crate::context;
 use crate::error::ToolError;
@@ -235,6 +236,22 @@ pub async fn execute_infer(
         .clamp(1024, 8 * INFER_MAX_BYTES);
     let (content, bytes_in) =
         context::read_explicit_file(&ctx.workspace, &input.input_path, max_bytes)?;
+    let context_hash = store::sha256_hex(format!("{}\n{content}", input.instruction).as_bytes());
+    audit::append_context(
+        &session::dir(&ctx.workspace, &ctx.session_id)?,
+        &ContextManifest {
+            endpoint: endpoint.id.clone(),
+            model: endpoint.model.clone(),
+            layers: String::from("L0+L4（显式 model.infer）"),
+            files: 1,
+            bytes: bytes_in,
+            hash: context_hash.clone(),
+            rules_version: String::from("m4-infer"),
+            recorded_at: store::now(),
+            session_id: ctx.session_id.clone(),
+            run_id: None,
+        },
+    )?;
 
     let prompt = format!(
         "{}\n\n文件 {}：\n```\n{}\n```",
@@ -256,16 +273,24 @@ pub async fn execute_infer(
     .await?;
 
     let artifact = ctx.artifact_file(call_id, "inference.md")?;
-    std::fs::write(&artifact, &outcome.content)?;
-    let content_hash = store::hash_file(&artifact)?;
+    let header = format!(
+        "<!-- ledger artifact\nsource: model.infer\nendpoint: {}\nmodel: {}\ninput: {}\ncontextHash: {context_hash}\ncreatedAt: {}\n-->\n\n",
+        endpoint.base_url,
+        endpoint.model,
+        input.input_path,
+        store::now()
+    );
+    std::fs::write(&artifact, format!("{header}{}", outcome.content))?;
+    let artifact_hash = store::hash_file(&artifact)?;
+    let bytes_out = header.len() as u64 + outcome.content.len() as u64;
     Ok(ToolResult {
         status: ToolStatus::Succeeded,
         error_code: None,
         error_message: None,
         artifact_path: Some(ctx.relative(&artifact)),
         bytes_in,
-        bytes_out: outcome.content.len() as u64,
-        content_hash: Some(content_hash),
+        bytes_out,
+        content_hash: Some(artifact_hash),
         row_count: None,
         columns: Vec::new(),
         truncated: false,

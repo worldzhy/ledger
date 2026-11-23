@@ -15,6 +15,7 @@ use ledger_core::{
 use ledger_tools::agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_tools::config::{self, ConnectionsFile};
 use ledger_tools::credentials::{CredentialStore, MemoryStore};
+use ledger_tools::tools::{self, ToolContext};
 use ledger_tools::{policy, session, store, ToolError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -157,6 +158,55 @@ async fn conversation_runs_tool_call_and_records_audit() {
     assert!(kinds.contains(&AgentEventKind::TurnFinished));
 }
 
+#[tokio::test]
+async fn model_infer_records_context_and_annotates_output() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    std::fs::write(workspace.path().join("notes.txt"), "alpha beta gamma").expect("input");
+    let endpoint = spawn_mock_once(final_stream()).await;
+    write_settings(workspace.path(), &endpoint);
+
+    let credentials = Arc::new(MemoryStore::default());
+    credentials.set("model-key", "test-key").expect("key");
+    let session = session::create(workspace.path()).expect("session");
+    let context = ToolContext::load(
+        workspace.path(),
+        &session.id,
+        credentials,
+        reqwest::Client::new(),
+    )
+    .expect("tool context");
+
+    let arguments = serde_json::json!({
+        "inputPath": "notes.txt",
+        "instruction": "总结这份文件",
+    })
+    .to_string();
+    let plan = tools::plan("model.infer", &arguments, &context).expect("plan");
+    assert!(!plan.prepared().request_hash.is_empty());
+    let result = plan.execute(&context, "call-infer").await;
+    assert_eq!(result.status, ToolStatus::Succeeded);
+
+    let artifact = workspace
+        .path()
+        .join(result.artifact_path.as_ref().expect("artifact path"));
+    let text = std::fs::read_to_string(&artifact).expect("artifact");
+    assert!(text.starts_with("<!-- ledger artifact"), "{text}");
+    assert!(text.contains("source: model.infer"));
+    assert!(text.contains("model: mock-model"));
+    assert!(text.contains("contextHash:"));
+    assert!(text.contains("查询完成"));
+
+    let session_dir = session::dir(workspace.path(), &session.id).expect("session dir");
+    let contexts =
+        std::fs::read_to_string(session_dir.join("context.jsonl")).expect("context audit");
+    assert!(
+        contexts.contains("\"rulesVersion\":\"m4-infer\""),
+        "{contexts}"
+    );
+    assert!(contexts.contains("\"files\":1"), "{contexts}");
+    assert!(contexts.contains("L0+L4"), "{contexts}");
+}
+
 async fn seed_sqlite(workspace: &Path) -> String {
     sqlx::any::install_default_drivers();
     let path = workspace.join("sales.db");
@@ -235,6 +285,27 @@ async fn spawn_mock_model() -> String {
                 .expect("write response");
             stream.flush().await.expect("flush");
         }
+    });
+    format!("http://{address}/v1")
+}
+
+/// Serves one chat completion with a fixed SSE payload.
+async fn spawn_mock_once(payload: String) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept");
+        let _ = read_request(&mut stream).await;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            payload.len(),
+            payload
+        );
+        stream
+            .write_all(response.as_bytes())
+            .await
+            .expect("write response");
+        stream.flush().await.expect("flush");
     });
     format!("http://{address}/v1")
 }

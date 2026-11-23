@@ -57,12 +57,7 @@ pub async fn prepare_environment(
         .await?
         .map_err(|error| error.to_string())?;
     let report = blocking(move || {
-        selfcheck::run_self_check(
-            engine,
-            &version,
-            image::BASE_IMAGE,
-            &outcome.digest,
-        )
+        selfcheck::run_self_check(engine, &version, image::BASE_IMAGE, &outcome.digest)
     })
     .await?;
 
@@ -184,17 +179,13 @@ fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str) -> 
         && report.image_digest == digest
 }
 
-fn build_snapshot(
-    config: AppConfig,
-    self_check: Option<SelfCheckReport>,
-) -> AppSnapshot {
+fn build_snapshot(config: AppConfig, self_check: Option<SelfCheckReport>) -> AppSnapshot {
     let engines = detect::detect_engines();
-    let image_ready = config
-        .engine
-        .map(image::image_exists)
-        .unwrap_or(false);
+    let image_ready = config.engine.map(image::image_exists).unwrap_or(false);
     let image_digest = if image_ready {
-        config.engine.and_then(|engine| image::image_digest(engine).ok())
+        config
+            .engine
+            .and_then(|engine| image::image_digest(engine).ok())
     } else {
         None
     };

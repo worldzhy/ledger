@@ -112,6 +112,7 @@ impl AgentRuntime {
         };
 
         let chat_call_id = store::new_id();
+        let chat_started_at = store::now();
         let authorized = self
             .authorize(
                 session_id,
@@ -139,6 +140,7 @@ impl AgentRuntime {
                 ToolStatus::Denied,
                 bundle.bytes,
                 0,
+                &chat_started_at,
             )?;
             self.events.emit(AgentEvent::turn_finished(session_id));
             return Ok(session);
@@ -204,6 +206,7 @@ impl AgentRuntime {
                         ToolStatus::Succeeded,
                         bundle.bytes,
                         duration_ms,
+                        &started_at,
                     )?;
                     outcome
                 }
@@ -217,6 +220,7 @@ impl AgentRuntime {
                         ToolStatus::Failed,
                         bundle.bytes,
                         duration_ms,
+                        &started_at,
                     )?;
                     let notice =
                         session::new_message(ChatRole::System, format!("模型调用失败：{error}"));
@@ -467,6 +471,7 @@ impl AgentRuntime {
         status: ToolStatus,
         bytes_out: u64,
         duration_ms: u64,
+        started_at: &str,
     ) -> Result<(), ToolError> {
         let record = ToolCallRecord {
             id: call_id.to_string(),
@@ -485,7 +490,7 @@ impl AgentRuntime {
             row_count: None,
             error_code: None,
             error_message: None,
-            started_at: store::now(),
+            started_at: started_at.to_string(),
             finished_at: store::now(),
             duration_ms,
             session_id: session_id.to_string(),

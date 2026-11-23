@@ -37,6 +37,7 @@ pub fn run() {
                 approvals: agent::PendingApprovals::default(),
                 http: reqwest::Client::builder()
                     .user_agent("ledger/0.1")
+                    .redirect(reqwest::redirect::Policy::none())
                     .build()
                     .expect("failed to build http client"),
             });
