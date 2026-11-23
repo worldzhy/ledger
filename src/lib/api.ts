@@ -17,6 +17,7 @@ import type {
   RunRequest,
   TestOutcome,
   ToolCategory,
+  TraceGraph,
 } from "@/lib/generated";
 
 export const api = {
@@ -30,6 +31,7 @@ export const api = {
     invoke<RunRecord>("run_command", { request }),
   readArtifact: (path: string) =>
     invoke<ArtifactPreview>("read_artifact", { path }),
+  traceGraph: () => invoke<TraceGraph>("trace_graph"),
   listTasks: () => invoke<RepeatableTask[]>("list_tasks"),
   saveTask: (runId: string, name: string) =>
     invoke<RepeatableTask[]>("save_task", { runId, name }),

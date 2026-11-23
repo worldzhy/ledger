@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TraceEdgeKind",
+  "description": "What kind of observed data flow one edge represents.",
+  "oneOf": [
+    {
+      "description": "A workspace file was read into a tool call.",
+      "type": "string",
+      "const": "consumed"
+    },
+    {
+      "description": "A tool call wrote a workspace file.",
+      "type": "string",
+      "const": "produced"
+    },
+    {
+      "description": "A tool call started a container run.",
+      "type": "string",
+      "const": "triggered"
+    },
+    {
+      "description": "A run changed an existing workspace file.",
+      "type": "string",
+      "const": "changed"
+    }
+  ]
+}

@@ -1,0 +1,332 @@
+//! Builds the read-only trace graph from recorded tool calls and runs
+//! (ADR-005). Only facts present in the records are used; reads performed by
+//! processes inside the container cannot be observed and are never inferred.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ledger_core::{
+    ArtifactChange, RunRecord, ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph, TraceNode,
+    TraceNodeKind,
+};
+
+const LABEL_LIMIT: usize = 96;
+
+/// Derives the graph from the given records. Pure: the caller decides which
+/// calls and runs to include.
+pub fn build(tool_calls: &[ToolCallRecord], runs: &[RunRecord]) -> TraceGraph {
+    let known_runs: BTreeSet<&str> = runs.iter().map(|run| run.id.as_str()).collect();
+    let mut nodes: BTreeMap<String, TraceNode> = BTreeMap::new();
+    let mut edges: Vec<TraceEdge> = Vec::new();
+
+    for call in tool_calls {
+        let call_id = call_node_id(call);
+        nodes.entry(call_id.clone()).or_insert_with(|| TraceNode {
+            id: call_id.clone(),
+            kind: TraceNodeKind::ToolCall,
+            label: call.tool.clone(),
+            detail: if call.target.is_empty() {
+                truncate(&call.request_summary)
+            } else {
+                truncate(&call.target)
+            },
+        });
+
+        match call.tool.as_str() {
+            "workspace.read" => {
+                if !call.target.is_empty() {
+                    let file = file_node(&mut nodes, &call.target, "工作区文件");
+                    push(
+                        &mut edges,
+                        file,
+                        call_id.clone(),
+                        TraceEdgeKind::Consumed,
+                        format!("读取 {}", call.target),
+                    );
+                }
+            }
+            "workspace.write" => {
+                if !call.target.is_empty() {
+                    let file = file_node(&mut nodes, &call.target, "工作区文件");
+                    push(
+                        &mut edges,
+                        call_id.clone(),
+                        file,
+                        TraceEdgeKind::Produced,
+                        format!("写入 {}", call.target),
+                    );
+                }
+            }
+            _ => {
+                if let Some(path) = call
+                    .artifact_path
+                    .as_deref()
+                    .filter(|path| !path.is_empty())
+                {
+                    let file = file_node(&mut nodes, path, "工作区文件");
+                    push(
+                        &mut edges,
+                        call_id.clone(),
+                        file,
+                        TraceEdgeKind::Produced,
+                        format!("保存 {path}"),
+                    );
+                }
+            }
+        }
+
+        // Only link runs that are part of this graph; the run list is bounded
+        // while the audit log is not.
+        if let Some(run_id) = call.run_id.as_deref().filter(|id| known_runs.contains(id)) {
+            push(
+                &mut edges,
+                call_id,
+                run_node_id(run_id),
+                TraceEdgeKind::Triggered,
+                format!("发起运行 {run_id}"),
+            );
+        }
+    }
+
+    for run in runs {
+        let run_id = run_node_id(&run.id);
+        nodes.entry(run_id.clone()).or_insert_with(|| TraceNode {
+            id: run_id.clone(),
+            kind: TraceNodeKind::Run,
+            label: truncate(&run.command),
+            detail: run_detail(run),
+        });
+        for artifact in &run.artifacts {
+            let file = file_node(
+                &mut nodes,
+                &artifact.path,
+                &format!("{} 字节", artifact.size_bytes),
+            );
+            let (kind, detail) = match artifact.change {
+                ArtifactChange::Created => {
+                    (TraceEdgeKind::Produced, format!("新增 {}", artifact.path))
+                }
+                ArtifactChange::Modified => {
+                    (TraceEdgeKind::Changed, format!("修改 {}", artifact.path))
+                }
+            };
+            push(&mut edges, run_id.clone(), file, kind, detail);
+        }
+    }
+
+    edges.sort_by(|left, right| {
+        (&left.from, &left.to, left.kind).cmp(&(&right.from, &right.to, right.kind))
+    });
+    edges.dedup_by(|left, right| {
+        left.from == right.from && left.to == right.to && left.kind == right.kind
+    });
+
+    TraceGraph {
+        nodes: nodes.into_values().collect(),
+        edges,
+    }
+}
+
+fn call_node_id(call: &ToolCallRecord) -> String {
+    format!("call:{}:{}", call.session_id, call.id)
+}
+
+fn run_node_id(run_id: &str) -> String {
+    format!("run:{run_id}")
+}
+
+fn file_node(nodes: &mut BTreeMap<String, TraceNode>, path: &str, detail: &str) -> String {
+    let id = format!("file:{path}");
+    nodes.entry(id.clone()).or_insert_with(|| TraceNode {
+        id: id.clone(),
+        kind: TraceNodeKind::Artifact,
+        label: path.to_string(),
+        detail: detail.to_string(),
+    });
+    id
+}
+
+fn push(edges: &mut Vec<TraceEdge>, from: String, to: String, kind: TraceEdgeKind, detail: String) {
+    edges.push(TraceEdge {
+        from,
+        to,
+        kind,
+        detail,
+    });
+}
+
+fn run_detail(run: &RunRecord) -> String {
+    let status = match (run.timed_out, run.exit_code) {
+        (true, _) => String::from("超时"),
+        (false, Some(code)) => format!("退出码 {code}"),
+        (false, None) => String::from("没有退出码"),
+    };
+    format!("{status} · {}", run.started_at)
+}
+
+fn truncate(text: &str) -> String {
+    let flat = text.trim().replace('\n', " ");
+    let mut value: String = flat.chars().take(LABEL_LIMIT).collect();
+    if flat.chars().count() > LABEL_LIMIT {
+        value.push('…');
+    }
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ledger_core::{
+        Artifact, EngineKind, NetworkPolicy, OutputStream, ResourceLimits, ToolCategory, ToolStatus,
+    };
+
+    fn stream() -> OutputStream {
+        OutputStream {
+            path: String::from("/tmp/stdout.log"),
+            inline: None,
+            bytes: 0,
+        }
+    }
+
+    fn call(id: &str, tool: &str, target: &str) -> ToolCallRecord {
+        ToolCallRecord {
+            id: id.to_string(),
+            tool: tool.to_string(),
+            target: target.to_string(),
+            category: ToolCategory::InboundRead,
+            request_summary: String::new(),
+            request_hash: String::new(),
+            approval: None,
+            authorization: None,
+            status: ToolStatus::Succeeded,
+            bytes_in: 0,
+            bytes_out: 0,
+            artifact_path: None,
+            artifact_hash: None,
+            row_count: None,
+            error_code: None,
+            error_message: None,
+            started_at: String::from("2026-11-23T00:00:00Z"),
+            finished_at: String::from("2026-11-23T00:00:01Z"),
+            duration_ms: 1,
+            session_id: String::from("s1"),
+            run_id: None,
+        }
+    }
+
+    fn run(id: &str, artifacts: Vec<Artifact>) -> RunRecord {
+        RunRecord {
+            id: id.to_string(),
+            started_at: String::from("2026-11-23T00:00:00Z"),
+            finished_at: String::from("2026-11-23T00:00:02Z"),
+            duration_ms: 2000,
+            engine: EngineKind::Docker,
+            engine_version: String::from("28.5.1"),
+            image: String::from("ledger-base"),
+            image_digest: String::from("sha256:aaa"),
+            mounts: Vec::new(),
+            network: NetworkPolicy::Disabled,
+            limits: ResourceLimits::default(),
+            command: String::from("python3 build.py"),
+            working_directory: String::from("/workspace"),
+            exit_code: Some(0),
+            timed_out: false,
+            stdout: stream(),
+            stderr: stream(),
+            artifacts,
+            content_hash: String::from("abc"),
+            dependency_lock_hash: None,
+            run_directory: String::from("/tmp/run"),
+            snapshot: None,
+            dependencies: None,
+            verification: None,
+        }
+    }
+
+    fn artifact(path: &str, change: ArtifactChange) -> Artifact {
+        Artifact {
+            path: path.to_string(),
+            size_bytes: 10,
+            content_hash: String::from("def"),
+            change,
+        }
+    }
+
+    #[test]
+    fn read_and_write_calls_touch_files() {
+        let mut read = call("c1", "workspace.read", "data/in.csv");
+        read.category = ToolCategory::InboundRead;
+        let mut write = call("c2", "workspace.write", "scripts/build.py");
+        write.category = ToolCategory::OutboundWrite;
+        let graph = build(&[read, write], &[]);
+
+        assert_eq!(graph.nodes.len(), 4);
+        assert_eq!(graph.edges.len(), 2);
+        assert!(graph.edges.iter().any(|edge| {
+            edge.kind == TraceEdgeKind::Consumed
+                && edge.from == "file:data/in.csv"
+                && edge.to == "call:s1:c1"
+        }));
+        assert!(graph.edges.iter().any(|edge| {
+            edge.kind == TraceEdgeKind::Produced
+                && edge.from == "call:s1:c2"
+                && edge.to == "file:scripts/build.py"
+        }));
+    }
+
+    #[test]
+    fn run_calls_link_to_runs_and_artifacts() {
+        let mut run_call = call("c1", "container.run", "workspace");
+        run_call.category = ToolCategory::Execute;
+        run_call.run_id = Some(String::from("r1"));
+        let mut orphan = call("c2", "container.run", "workspace");
+        orphan.run_id = Some(String::from("missing"));
+
+        let record = run(
+            "r1",
+            vec![
+                artifact("out/report.xlsx", ArtifactChange::Created),
+                artifact("out/summary.csv", ArtifactChange::Modified),
+            ],
+        );
+        let graph = build(&[run_call, orphan], &[record]);
+
+        assert!(graph
+            .edges
+            .iter()
+            .any(|edge| edge.kind == TraceEdgeKind::Triggered
+                && edge.from == "call:s1:c1"
+                && edge.to == "run:r1"));
+        assert!(graph
+            .edges
+            .iter()
+            .any(|edge| edge.kind == TraceEdgeKind::Produced
+                && edge.from == "run:r1"
+                && edge.to == "file:out/report.xlsx"));
+        assert!(graph
+            .edges
+            .iter()
+            .any(|edge| edge.kind == TraceEdgeKind::Changed
+                && edge.from == "run:r1"
+                && edge.to == "file:out/summary.csv"));
+        // A run id outside the graph must not produce a dangling edge.
+        assert!(!graph.edges.iter().any(|edge| edge.to == "run:missing"));
+    }
+
+    #[test]
+    fn repeated_reads_share_one_file_node() {
+        let first = call("c1", "workspace.read", "data/in.csv");
+        let second = call("c2", "workspace.read", "data/in.csv");
+        let graph = build(&[first, second], &[]);
+
+        assert_eq!(graph.nodes.len(), 3);
+        assert_eq!(
+            graph
+                .nodes
+                .iter()
+                .filter(|node| node.id == "file:data/in.csv")
+                .count(),
+            1
+        );
+        assert_eq!(graph.edges.len(), 2);
+    }
+}

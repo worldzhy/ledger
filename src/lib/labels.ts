@@ -12,6 +12,7 @@ import type {
   SnapshotGranularity,
   ToolCategory,
   ToolStatus,
+  TraceEdgeKind,
 } from "@/lib/generated";
 
 export const ENGINE_LABELS: Record<EngineKind, string> = {
@@ -166,4 +167,15 @@ const PREVIEW_KIND_LABELS: Record<PreviewKind, string> = {
 
 export function previewKindLabel(kind: PreviewKind): string {
   return PREVIEW_KIND_LABELS[kind];
+}
+
+const TRACE_EDGE_LABELS: Record<TraceEdgeKind, string> = {
+  consumed: "读入",
+  produced: "产出",
+  triggered: "触发",
+  changed: "修改",
+};
+
+export function traceEdgeLabel(kind: TraceEdgeKind): string {
+  return TRACE_EDGE_LABELS[kind];
 }

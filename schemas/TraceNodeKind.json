@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TraceNodeKind",
+  "description": "What one node of the trace graph represents.",
+  "oneOf": [
+    {
+      "description": "One recorded host-side tool call.",
+      "type": "string",
+      "const": "toolCall"
+    },
+    {
+      "description": "One recorded container run.",
+      "type": "string",
+      "const": "run"
+    },
+    {
+      "description": "One workspace file touched by a call or changed by a run.",
+      "type": "string",
+      "const": "artifact"
+    }
+  ]
+}

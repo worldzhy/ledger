@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use ledger_core::{
     AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, RunRecord, RunRequest,
-    SelfCheckReport,
+    SelfCheckReport, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -164,6 +164,23 @@ pub async fn read_artifact(
         .ok_or_else(|| String::from("select a workspace first"))?;
     blocking(move || {
         ledger_tools::preview::read(Path::new(&workspace), &path).map_err(|error| error.to_string())
+    })
+    .await?
+}
+
+/// Read-only provenance graph derived from recorded calls and runs (ADR-005).
+#[tauri::command]
+pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph> {
+    let config = read_config(&state)?;
+    let workspace = config
+        .workspace
+        .ok_or_else(|| String::from("select a workspace first"))?;
+    blocking(move || {
+        let root = Path::new(&workspace);
+        let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
+        let calls =
+            ledger_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
+        Ok(ledger_tools::graph::build(&calls, &runs))
     })
     .await?
 }

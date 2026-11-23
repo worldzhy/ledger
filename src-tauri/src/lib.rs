@@ -53,6 +53,7 @@ pub fn run() {
             commands::set_workspace,
             commands::run_command,
             commands::read_artifact,
+            commands::trace_graph,
             commands::list_tasks,
             commands::save_task,
             commands::delete_task,

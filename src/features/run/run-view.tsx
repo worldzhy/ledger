@@ -22,6 +22,7 @@ import { formatTime, limitSummary } from "@/lib/labels";
 import { EngineCard } from "./engine-card";
 import { EnvironmentCard } from "./environment-card";
 import { TasksCard } from "./tasks-card";
+import { TraceCard } from "./trace-card";
 import { WorkspaceCard } from "./workspace-card";
 
 export function RunView({
@@ -143,6 +144,11 @@ export function RunView({
         workspace={snapshot.workspace ?? null}
         disabled={disabled}
         onRun={onRunTask}
+      />
+
+      <TraceCard
+        workspace={snapshot.workspace ?? null}
+        refreshKey={snapshot.runs[0]?.id ?? null}
       />
 
       {activeRun && (

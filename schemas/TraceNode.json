@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TraceNode",
+  "description": "One observed step or file in the graph.",
+  "type": "object",
+  "properties": {
+    "detail": {
+      "description": "Secondary detail such as the target or the exit code.",
+      "type": "string"
+    },
+    "id": {
+      "description": "Stable identifier, unique inside one graph.",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/TraceNodeKind"
+    },
+    "label": {
+      "description": "Short human readable title, e.g. a tool name or a file path.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "label",
+    "detail"
+  ],
+  "$defs": {
+    "TraceNodeKind": {
+      "description": "What one node of the trace graph represents.",
+      "oneOf": [
+        {
+          "description": "One recorded host-side tool call.",
+          "type": "string",
+          "const": "toolCall"
+        },
+        {
+          "description": "One recorded container run.",
+          "type": "string",
+          "const": "run"
+        },
+        {
+          "description": "One workspace file touched by a call or changed by a run.",
+          "type": "string",
+          "const": "artifact"
+        }
+      ]
+    }
+  }
+}

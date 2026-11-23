@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TraceEdge",
+  "description": "One observed data flow between two nodes.",
+  "type": "object",
+  "properties": {
+    "detail": {
+      "description": "What was observed, e.g. `读取 data/in.csv`.",
+      "type": "string"
+    },
+    "from": {
+      "description": "Node identifier the flow starts from.",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/TraceEdgeKind"
+    },
+    "to": {
+      "description": "Node identifier the flow ends at.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "from",
+    "to",
+    "kind",
+    "detail"
+  ],
+  "$defs": {
+    "TraceEdgeKind": {
+      "description": "What kind of observed data flow one edge represents.",
+      "oneOf": [
+        {
+          "description": "A workspace file was read into a tool call.",
+          "type": "string",
+          "const": "consumed"
+        },
+        {
+          "description": "A tool call wrote a workspace file.",
+          "type": "string",
+          "const": "produced"
+        },
+        {
+          "description": "A tool call started a container run.",
+          "type": "string",
+          "const": "triggered"
+        },
+        {
+          "description": "A run changed an existing workspace file.",
+          "type": "string",
+          "const": "changed"
+        }
+      ]
+    }
+  }
+}
