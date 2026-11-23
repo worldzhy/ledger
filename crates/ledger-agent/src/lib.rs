@@ -20,7 +20,7 @@ use ledger_tools::error::ToolError;
 use ledger_tools::policy;
 use ledger_tools::session;
 use ledger_tools::store;
-use ledger_tools::tools::{self, PreparedCall, ToolContext};
+use ledger_tools::tools::{self, PreparedCall, Registry, ToolContext};
 
 /// Asks the user for a decision. The implementation is responsible for
 /// showing the card (Tauri emits an event; tests record it).
@@ -44,6 +44,7 @@ pub struct AgentRuntime {
     pub approval: Arc<dyn ApprovalGate>,
     pub events: Arc<dyn EventSink>,
     pub http: reqwest::Client,
+    pub registry: Arc<Registry>,
     pub max_steps: usize,
 }
 
@@ -187,7 +188,7 @@ impl AgentRuntime {
                 &api_key,
                 &system,
                 &session.messages,
-                tools::model::agent_tools(),
+                self.registry.chat_tools(),
                 &mut on_delta,
             )
             .await;
@@ -277,10 +278,14 @@ impl AgentRuntime {
         session_dir: &Path,
         call: &ledger_core::ModelToolCall,
     ) -> Result<(ToolResult, Option<ToolCallRecord>), ToolError> {
-        if call.tool == "model.infer" {
+        if self
+            .registry
+            .get(&call.tool)
+            .is_some_and(|tool| !tool.chat_exposed())
+        {
             let result = ToolResult::failed(
                 "denied",
-                "model.infer 不在会话循环内可用；请让用户通过显式入口发起",
+                format!("{} 不在会话循环内可用；请让用户通过显式入口发起", call.tool),
                 0,
             );
             let record = ToolCallRecord {
@@ -288,7 +293,7 @@ impl AgentRuntime {
                 tool: call.tool.clone(),
                 target: String::new(),
                 category: ToolCategory::OutboundWrite,
-                request_summary: String::from("模型请求在会话内调用 model.infer"),
+                request_summary: format!("模型请求在会话内调用 {}", call.tool),
                 request_hash: store::sha256_hex(call.arguments.as_bytes()),
                 approval: None,
                 authorization: Some(AuthorizationSource::Denied),
@@ -312,7 +317,10 @@ impl AgentRuntime {
 
         let started_at = store::now();
         let started = Instant::now();
-        let plan = match tools::plan(&call.tool, &call.arguments, tool_context) {
+        let plan = match self
+            .registry
+            .plan(&call.tool, &call.arguments, tool_context)
+        {
             Ok(plan) => plan,
             Err(error) => {
                 let result = ToolResult::failed(error.code(), error.to_string(), 0);

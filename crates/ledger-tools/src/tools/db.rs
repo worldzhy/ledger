@@ -1,15 +1,17 @@
 use std::sync::Once;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use futures_util::TryStreamExt;
 use ledger_core::{
     ColumnInfo, ConnectionProfile, DbDriver, TestOutcome, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
+use serde_json::{json, Value};
 use sqlx::any::AnyPoolOptions;
 use sqlx::{Any, Column, Connection, Row, TypeInfo};
 
-use super::{head, PreparedCall, ToolContext};
+use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
 use crate::store;
 
@@ -72,6 +74,67 @@ impl DbQueryInput {
             permanent_allowed: true,
             request_hash: String::new(),
         })
+    }
+}
+
+pub struct DbQueryTool;
+
+#[async_trait]
+impl Tool for DbQueryTool {
+    fn name(&self) -> &'static str {
+        "db.query"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "function",
+            "function": {
+                "name": "db.query",
+                "description": "Run a read-only SQL query against a configured database and save the result as a CSV file in the workspace. Returns row count, columns and the file path, never the data rows.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "connectionId": {
+                            "type": "string",
+                            "description": "Identifier from the configured connections list."
+                        },
+                        "sql": {
+                            "type": "string",
+                            "description": "A single SELECT statement."
+                        },
+                        "params": {
+                            "type": "array",
+                            "description": "Positional parameters bound to ? placeholders."
+                        },
+                        "maxRows": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 50000
+                        }
+                    },
+                    "required": ["connectionId", "sql"]
+                }
+            }
+        })
+    }
+
+    fn chat_exposed(&self) -> bool {
+        true
+    }
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
+        let input: DbQueryInput = parse_args(args)?;
+        input.prepare(ctx)
+    }
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        call_id: &str,
+    ) -> Result<ToolResult, ToolError> {
+        let input: DbQueryInput = parse_args(args)?;
+        execute(&input, ctx, call_id).await
     }
 }
 

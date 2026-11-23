@@ -74,6 +74,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
         approval: approvals.clone(),
         events: events.clone(),
         http: reqwest::Client::new(),
+        registry: Arc::new(tools::Registry::builtin()),
         max_steps: 4,
     };
 
@@ -181,7 +182,9 @@ async fn model_infer_records_context_and_annotates_output() {
         "instruction": "总结这份文件",
     })
     .to_string();
-    let plan = tools::plan("model.infer", &arguments, &context).expect("plan");
+    let plan = tools::Registry::builtin()
+        .plan("model.infer", &arguments, &context)
+        .expect("plan");
     assert!(!plan.prepared().request_hash.is_empty());
     let result = plan.execute(&context, "call-infer").await;
     assert_eq!(result.status, ToolStatus::Succeeded);

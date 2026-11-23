@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use async_trait::async_trait;
 use futures_util::StreamExt;
 use ledger_core::{
     ChatMessage, ChatRole, ModelEndpoint, ModelToolCall, TestOutcome, ToolCategory, ToolResult,
@@ -8,7 +9,7 @@ use ledger_core::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::{head, PreparedCall, ToolContext};
+use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::audit::{self, ContextManifest};
 use crate::config;
 use crate::context;
@@ -22,70 +23,6 @@ const INFER_MAX_BYTES: u64 = 1024 * 1024;
 pub struct ChatOutcome {
     pub content: String,
     pub tool_calls: Vec<ModelToolCall>,
-}
-
-/// Function definitions offered to the conversation model. `model.infer` is
-/// intentionally absent: it stays an explicit user action.
-pub fn agent_tools() -> Value {
-    json!([
-        {
-            "type": "function",
-            "function": {
-                "name": "db.query",
-                "description": "Run a read-only SQL query against a configured database and save the result as a CSV file in the workspace. Returns row count, columns and the file path, never the data rows.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "connectionId": {
-                            "type": "string",
-                            "description": "Identifier from the configured connections list."
-                        },
-                        "sql": {
-                            "type": "string",
-                            "description": "A single SELECT statement."
-                        },
-                        "params": {
-                            "type": "array",
-                            "description": "Positional parameters bound to ? placeholders."
-                        },
-                        "maxRows": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 50000
-                        }
-                    },
-                    "required": ["connectionId", "sql"]
-                }
-            }
-        },
-        {
-            "type": "function",
-            "function": {
-                "name": "data.fetch",
-                "description": "Send an HTTP request from the host and save the response body to a workspace file. Returns the status code, byte counts and the file path.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "method": {
-                            "type": "string",
-                            "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
-                        },
-                        "url": { "type": "string" },
-                        "headers": {
-                            "type": "object",
-                            "additionalProperties": { "type": "string" }
-                        },
-                        "bodyPath": {
-                            "type": "string",
-                            "description": "Workspace-relative file sent as the request body."
-                        },
-                        "maxBytes": { "type": "integer" }
-                    },
-                    "required": ["method", "url"]
-                }
-            }
-        }
-    ])
 }
 
 /// Streams one chat completion. `on_delta` receives text increments.
@@ -219,6 +156,62 @@ impl ModelInferInput {
             permanent_allowed: false,
             request_hash: String::new(),
         })
+    }
+}
+
+pub struct ModelInferTool;
+
+/// Explicit-entry tool: the conversation model never receives this schema.
+#[async_trait]
+impl Tool for ModelInferTool {
+    fn name(&self) -> &'static str {
+        "model.infer"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "function",
+            "function": {
+                "name": "model.infer",
+                "description": "Send one explicitly chosen workspace file to a model for a one-off analysis. Only reachable from the explicit user entry point.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "endpointId": {
+                            "type": "string",
+                            "description": "Configured endpoint identifier; defaults to the active one."
+                        },
+                        "inputPath": {
+                            "type": "string",
+                            "description": "Workspace-relative file whose contents are sent."
+                        },
+                        "instruction": { "type": "string" },
+                        "outputSchema": { "type": "string" },
+                        "maxBytes": { "type": "integer" }
+                    },
+                    "required": ["inputPath", "instruction"]
+                }
+            }
+        })
+    }
+
+    fn chat_exposed(&self) -> bool {
+        false
+    }
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
+        let input: ModelInferInput = parse_args(args)?;
+        input.prepare(ctx)
+    }
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        call_id: &str,
+    ) -> Result<ToolResult, ToolError> {
+        let input: ModelInferInput = parse_args(args)?;
+        execute_infer(&input, ctx, call_id).await
     }
 }
 

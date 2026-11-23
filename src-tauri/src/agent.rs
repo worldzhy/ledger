@@ -104,6 +104,7 @@ pub fn runtime(
         approval: Arc::new(TauriApproval::new(app.clone(), pending)),
         events: Arc::new(TauriEvents { app }),
         http,
+        registry: Arc::new(ledger_tools::tools::Registry::builtin()),
         max_steps: 12,
     }
 }

@@ -2,12 +2,14 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use futures_util::StreamExt;
 use ledger_core::{ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use url::Url;
 
-use super::{head, PreparedCall, ToolContext};
+use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
 use crate::store;
 
@@ -109,6 +111,64 @@ impl FetchInput {
             permanent_allowed: true,
             request_hash: String::new(),
         })
+    }
+}
+
+pub struct DataFetchTool;
+
+#[async_trait]
+impl Tool for DataFetchTool {
+    fn name(&self) -> &'static str {
+        "data.fetch"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "function",
+            "function": {
+                "name": "data.fetch",
+                "description": "Send an HTTP request from the host and save the response body to a workspace file. Returns the status code, byte counts and the file path.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "method": {
+                            "type": "string",
+                            "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "url": { "type": "string" },
+                        "headers": {
+                            "type": "object",
+                            "additionalProperties": { "type": "string" }
+                        },
+                        "bodyPath": {
+                            "type": "string",
+                            "description": "Workspace-relative file sent as the request body."
+                        },
+                        "maxBytes": { "type": "integer" }
+                    },
+                    "required": ["method", "url"]
+                }
+            }
+        })
+    }
+
+    fn chat_exposed(&self) -> bool {
+        true
+    }
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
+        let input: FetchInput = parse_args(args)?;
+        input.prepare(ctx)
+    }
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        call_id: &str,
+    ) -> Result<ToolResult, ToolError> {
+        let input: FetchInput = parse_args(args)?;
+        execute(&input, ctx, call_id).await
     }
 }
 

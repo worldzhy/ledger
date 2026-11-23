@@ -392,8 +392,9 @@ pub async fn run_model_infer(
         "instruction": instruction,
     })
     .to_string();
-    let plan =
-        tools::plan("model.infer", &arguments, &context).map_err(|error| error.to_string())?;
+    let plan = tools::Registry::builtin()
+        .plan("model.infer", &arguments, &context)
+        .map_err(|error| error.to_string())?;
     let prepared = plan.prepared().clone();
     let call_id = store::new_id();
     let started_at = store::now();

@@ -5,6 +5,7 @@ pub mod model;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use ledger_core::{ConnectionProfile, ModelSettings, ToolCategory, ToolResult};
 use serde_json::Value;
 
@@ -82,15 +83,91 @@ pub struct PreparedCall {
     pub request_hash: String,
 }
 
-pub struct ToolPlan {
-    prepared: PreparedCall,
-    action: Action,
+/// One external capability. Implementations own their schema, argument
+/// validation and execution; nothing else needs to know the tool list.
+#[async_trait]
+pub trait Tool: Send + Sync {
+    fn name(&self) -> &'static str;
+
+    /// Full OpenAI function object (`{"type":"function", ...}`).
+    fn schema(&self) -> Value;
+
+    /// Whether the conversation model may call this tool directly.
+    fn chat_exposed(&self) -> bool;
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError>;
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        call_id: &str,
+    ) -> Result<ToolResult, ToolError>;
 }
 
-enum Action {
-    DbQuery(db::DbQueryInput),
-    DataFetch(fetch::FetchInput),
-    ModelInfer(model::ModelInferInput),
+/// The set of tools available to the runtime.
+pub struct Registry {
+    tools: Vec<Arc<dyn Tool>>,
+}
+
+impl Registry {
+    pub fn builtin() -> Self {
+        Self {
+            tools: vec![
+                Arc::new(db::DbQueryTool),
+                Arc::new(fetch::DataFetchTool),
+                Arc::new(model::ModelInferTool),
+            ],
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {
+        self.tools.iter().find(|tool| tool.name() == name)
+    }
+
+    /// Function definitions sent with a chat request.
+    pub fn chat_tools(&self) -> Value {
+        Value::Array(
+            self.tools
+                .iter()
+                .filter(|tool| tool.chat_exposed())
+                .map(|tool| tool.schema())
+                .collect(),
+        )
+    }
+
+    /// Parses model-provided arguments into an executable, approvable plan.
+    pub fn plan(
+        &self,
+        tool: &str,
+        arguments: &str,
+        ctx: &ToolContext,
+    ) -> Result<ToolPlan, ToolError> {
+        let target = self
+            .get(tool)
+            .ok_or_else(|| ToolError::UnknownTool(tool.to_string()))?;
+        let value: Value = if arguments.trim().is_empty() {
+            Value::Object(serde_json::Map::new())
+        } else {
+            serde_json::from_str(arguments).map_err(|error| {
+                ToolError::InvalidRequest(format!("invalid tool arguments: {error}"))
+            })?
+        };
+        let request_hash = store::sha256_hex(arguments.as_bytes());
+        let mut prepared = target.prepare(&value, ctx)?;
+        prepared.request_hash = request_hash;
+        Ok(ToolPlan {
+            prepared,
+            tool: target.clone(),
+            arguments: value,
+        })
+    }
+}
+
+pub struct ToolPlan {
+    prepared: PreparedCall,
+    tool: Arc<dyn Tool>,
+    arguments: Value,
 }
 
 impl ToolPlan {
@@ -102,11 +179,7 @@ impl ToolPlan {
     /// model can correct itself and the audit still records the attempt.
     pub async fn execute(self, ctx: &ToolContext, call_id: &str) -> ToolResult {
         let started = std::time::Instant::now();
-        let result = match self.action {
-            Action::DbQuery(input) => db::execute(&input, ctx, call_id).await,
-            Action::DataFetch(input) => fetch::execute(&input, ctx, call_id).await,
-            Action::ModelInfer(input) => model::execute_infer(&input, ctx, call_id).await,
-        };
+        let result = self.tool.execute(&self.arguments, ctx, call_id).await;
         let duration_ms = started.elapsed().as_millis() as u64;
         match result {
             Ok(mut outcome) => {
@@ -118,41 +191,8 @@ impl ToolPlan {
     }
 }
 
-/// Parses model-provided arguments into an executable, approvable plan.
-pub fn plan(tool: &str, arguments: &str, ctx: &ToolContext) -> Result<ToolPlan, ToolError> {
-    let value: Value = if arguments.trim().is_empty() {
-        Value::Object(serde_json::Map::new())
-    } else {
-        serde_json::from_str(arguments).map_err(|error| {
-            ToolError::InvalidRequest(format!("invalid tool arguments: {error}"))
-        })?
-    };
-    let request_hash = store::sha256_hex(arguments.as_bytes());
-
-    let (mut prepared, action) = match tool {
-        "db.query" => {
-            let input: db::DbQueryInput = parse(value)?;
-            let prepared = input.prepare(ctx)?;
-            (prepared, Action::DbQuery(input))
-        }
-        "data.fetch" => {
-            let input: fetch::FetchInput = parse(value)?;
-            let prepared = input.prepare(ctx)?;
-            (prepared, Action::DataFetch(input))
-        }
-        "model.infer" => {
-            let input: model::ModelInferInput = parse(value)?;
-            let prepared = input.prepare(ctx)?;
-            (prepared, Action::ModelInfer(input))
-        }
-        other => return Err(ToolError::UnknownTool(other.to_string())),
-    };
-    prepared.request_hash = request_hash;
-    Ok(ToolPlan { prepared, action })
-}
-
-fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ToolError> {
-    serde_json::from_value(value)
+pub(crate) fn parse_args<T: serde::de::DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
+    serde_json::from_value(args.clone())
         .map_err(|error| ToolError::InvalidRequest(format!("invalid tool arguments: {error}")))
 }
 
