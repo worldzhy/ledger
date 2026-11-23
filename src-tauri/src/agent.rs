@@ -96,6 +96,7 @@ pub fn runtime(
     workspace: PathBuf,
     app: AppHandle,
     pending: PendingApprovals,
+    locks: ledger_agent::TurnLocks,
     http: reqwest::Client,
 ) -> AgentRuntime {
     AgentRuntime {
@@ -105,6 +106,7 @@ pub fn runtime(
         events: Arc::new(TauriEvents { app }),
         http,
         registry: Arc::new(ledger_tools::tools::Registry::builtin()),
+        locks,
         max_steps: 12,
     }
 }

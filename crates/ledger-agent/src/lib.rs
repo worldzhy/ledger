@@ -1,8 +1,9 @@
 //! Conversation orchestration: the model loop, approval gating and per-session
 //! serialization. External capabilities come from `ledger-tools`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -45,7 +46,31 @@ pub struct AgentRuntime {
     pub events: Arc<dyn EventSink>,
     pub http: reqwest::Client,
     pub registry: Arc<Registry>,
+    pub locks: TurnLocks,
     pub max_steps: usize,
+}
+
+/// Serializes turns per session so one transcript is never written by two
+/// concurrent runs.
+#[derive(Clone, Default)]
+pub struct TurnLocks {
+    inner: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+}
+
+impl TurnLocks {
+    pub async fn acquire(&self, session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard
+                .entry(session_id.to_string())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+        lock.lock_owned().await
+    }
 }
 
 struct Authorized {
@@ -60,6 +85,7 @@ impl AgentRuntime {
         user_text: &str,
     ) -> Result<ledger_core::ConversationSession, ToolError> {
         let workspace = self.workspace.as_path();
+        let _turn = self.locks.acquire(session_id).await;
         let mut session = session::load(workspace, session_id)?;
 
         let is_first_user_message = !session

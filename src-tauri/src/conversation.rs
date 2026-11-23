@@ -74,7 +74,13 @@ pub async fn send_message(
     text: String,
 ) -> Result<ConversationSession, String> {
     let workspace = workspace_of(&state)?;
-    let runtime = agent::runtime(workspace, app, state.approvals.clone(), state.http.clone());
+    let runtime = agent::runtime(
+        workspace,
+        app,
+        state.approvals.clone(),
+        state.turn_locks.clone(),
+        state.http.clone(),
+    );
     runtime
         .send_turn(&session_id, &text)
         .await
@@ -96,19 +102,6 @@ pub async fn resolve_approval(
         guard.remove(&(session_id, call_id))
     };
     let pending = pending.ok_or_else(|| String::from("approval request not found"))?;
-
-    if action == ledger_core::ApprovalAction::AllowProject && pending.request.permanent_allowed {
-        let workspace = workspace_of(&state)?;
-        let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
-        if policy::grant(
-            &mut project_policy,
-            &pending.request.tool,
-            &pending.request.target,
-            pending.request.category,
-        ) {
-            policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
-        }
-    }
 
     let decision = ledger_core::ApprovalDecision {
         action,

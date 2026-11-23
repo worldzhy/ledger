@@ -75,6 +75,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
         events: events.clone(),
         http: reqwest::Client::new(),
         registry: Arc::new(tools::Registry::builtin()),
+        locks: Default::default(),
         max_steps: 4,
     };
 

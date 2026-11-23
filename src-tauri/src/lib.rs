@@ -13,6 +13,7 @@ pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub self_check: Mutex<Option<SelfCheckReport>>,
     pub approvals: agent::PendingApprovals,
+    pub turn_locks: ledger_agent::TurnLocks,
     pub http: reqwest::Client,
 }
 
@@ -35,6 +36,7 @@ pub fn run() {
                 config: Mutex::new(config),
                 self_check: Mutex::new(self_check),
                 approvals: agent::PendingApprovals::default(),
+                turn_locks: ledger_agent::TurnLocks::default(),
                 http: reqwest::Client::builder()
                     .user_agent("ledger/0.1")
                     .redirect(reqwest::redirect::Policy::none())
