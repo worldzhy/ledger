@@ -169,9 +169,12 @@ ADR-007 规定外部访问必须接口化、宿主侧执行、三重审批、逐
 
 ```bash
 cargo test -p ledger-core -p ledger-engine -p ledger-tools
+cargo test -p ledger-tools --test agent_loop
 cargo clippy -p ledger-core -p ledger-engine -p ledger-tools -p ledger --all-targets
 npm run types:generate
 npm run check && npm run build
 ```
 
-界面冒烟：配置本地 OpenAI 兼容端点 → 新建会话 → 首轮出现 `model.chat` 审批 → 允许后流式输出 → 模型发起 `db.query`（SQLite）→ 审批卡片四项完整 → 允许后结果块出现 → 选择永久允许后同目标不再弹窗 → 审计文件包含两条记录与授权来源。
+`tests/agent_loop.rs` 用本地 mock 的 OpenAI SSE 端点跑完整循环：首轮审批 `model.chat`、流式输出、模型发起 `db.query`、审批后写 CSV、永久授权落盘、审计与上下文清单齐全；不需要真实网络或界面。
+
+界面冒烟（可选，需自备端点）：配置本地 OpenAI 兼容端点 → 新建会话 → 首轮出现 `model.chat` 审批 → 允许后流式输出 → 模型发起 `db.query`（SQLite）→ 审批卡片四项完整 → 允许后结果块出现 → 选择永久允许后同目标不再弹窗 → 审计文件包含两条记录与授权来源。
