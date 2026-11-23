@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DependencyInfo",
+  "description": "Dependencies assembled before a run (ADR-003).",
+  "type": "object",
+  "properties": {
+    "cacheHit": {
+      "type": "boolean"
+    },
+    "cacheKey": {
+      "description": "Cache key derived from lock hash, image digest and platform.",
+      "type": "string"
+    },
+    "durationMs": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "installLog": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OutputStream"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kind": {
+      "$ref": "#/$defs/DependencyKind"
+    },
+    "lockHash": {
+      "description": "Hash of the generated lock file.",
+      "type": "string"
+    },
+    "lockLog": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OutputStream"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "lockPath": {
+      "description": "Lock file name inside the workspace.",
+      "type": "string"
+    },
+    "manifestPath": {
+      "description": "Manifest file name inside the workspace.",
+      "type": "string"
+    },
+    "packageIndex": {
+      "description": "Package index the dependencies came from.",
+      "type": "string"
+    },
+    "platform": {
+      "description": "Container platform the cache entry belongs to, e.g. `linux/arm64`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "manifestPath",
+    "lockPath",
+    "lockHash",
+    "platform",
+    "packageIndex",
+    "cacheKey",
+    "cacheHit",
+    "durationMs"
+  ],
+  "$defs": {
+    "DependencyKind": {
+      "description": "Dependency ecosystem prepared before a run.",
+      "type": "string",
+      "enum": [
+        "python"
+      ]
+    },
+    "OutputStream": {
+      "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "inline": {
+          "description": "Content when it fits the inline limit, otherwise `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Absolute path of the captured file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ]
+    }
+  }
+}

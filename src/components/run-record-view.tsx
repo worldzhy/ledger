@@ -13,7 +13,9 @@ import {
 import { Separator } from "@/components/ui/separator";
 import type { OutputStream, RunRecord } from "@/lib/generated";
 import {
+  cacheStateLabel,
   changeLabel,
+  dependencyLabel,
   engineLabel,
   formatBytes,
   formatTime,
@@ -183,6 +185,50 @@ export function RunRecordView({
             </div>
           )}
         </div>
+
+        {record.dependencies && (
+          <>
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-medium">依赖装配</div>
+                <Badge
+                  variant={record.dependencies.cacheHit ? "secondary" : "success"}
+                >
+                  {cacheStateLabel(record.dependencies.cacheHit)}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <Field label="类型">{dependencyLabel(record.dependencies.kind)}</Field>
+                <Field label="清单" mono>{record.dependencies.manifestPath}</Field>
+                <Field label="锁文件" mono>{record.dependencies.lockPath}</Field>
+                <Field label="平台" mono>{record.dependencies.platform}</Field>
+                <Field label="包源" mono>{record.dependencies.packageIndex}</Field>
+                <Field label="锁哈希" mono>{shortHash(record.dependencies.lockHash)}</Field>
+                <Field label="缓存键" mono>{shortHash(record.dependencies.cacheKey)}</Field>
+                <Field label="装配耗时">{record.dependencies.durationMs} ms</Field>
+              </div>
+              {record.dependencies.cacheHit && (
+                <p className="text-xs text-muted-foreground">
+                  命中缓存，本次未重新安装依赖。
+                </p>
+              )}
+              {record.dependencies.lockLog && (
+                <StreamBlock
+                  title="锁文件日志"
+                  stream={record.dependencies.lockLog}
+                />
+              )}
+              {record.dependencies.installLog && (
+                <StreamBlock
+                  title="安装日志"
+                  stream={record.dependencies.installLog}
+                />
+              )}
+            </div>
+          </>
+        )}
 
         {record.snapshot && (
           <>

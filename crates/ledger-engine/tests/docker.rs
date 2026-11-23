@@ -25,6 +25,7 @@ fn docker_end_to_end() {
     assert!(report.passed, "self-check failed: {report:#?}");
 
     let workspace = tempfile::tempdir().expect("workspace");
+    let deps = tempfile::tempdir().expect("deps");
     let request = RunRequest {
         workspace: workspace.path().to_string_lossy().to_string(),
         // The second statement tries to erase the ledger directory, which is
@@ -38,6 +39,7 @@ fn docker_end_to_end() {
         &candidate.version,
         ledger_engine::image::BASE_IMAGE,
         &image.digest,
+        deps.path(),
         &request,
     )
     .expect("execute");

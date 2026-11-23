@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DependencyKind",
+  "description": "Dependency ecosystem prepared before a run.",
+  "type": "string",
+  "enum": [
+    "python"
+  ]
+}

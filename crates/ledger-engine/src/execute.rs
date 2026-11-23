@@ -1,24 +1,18 @@
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
-use ledger_core::{
-    Artifact, EngineKind, MountSpec, NetworkPolicy, OutputStream, RunRecord, RunRequest,
-};
+use ledger_core::{Artifact, EngineKind, MountSpec, NetworkPolicy, RunRecord, RunRequest};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::command::tail;
-use crate::error::{format_command, EngineError};
+use crate::container::{read_stream, run as run_container};
+use crate::deps;
+use crate::error::EngineError;
 use crate::snapshot;
 use crate::workspace;
-
-/// Outputs above this size stay on disk and only the path is returned.
-pub const INLINE_OUTPUT_LIMIT: u64 = 1024 * 1024;
 
 const LOCK_FILE_NAMES: [&str; 9] = [
     "uv.lock",
@@ -39,6 +33,7 @@ pub fn execute(
     engine_version: &str,
     image: &str,
     image_digest: &str,
+    deps_root: &Path,
     request: &RunRequest,
 ) -> Result<RunRecord, EngineError> {
     let root = PathBuf::from(&request.workspace);
@@ -54,11 +49,26 @@ pub fn execute(
     let run_directory = root.join(".ledger").join("runs").join(&run_id);
     fs::create_dir_all(&run_directory)?;
 
+    // Dependencies are assembled from the restored workspace, before the
+    // before-scan, so generated lock files are not reported as artifacts.
+    let dependencies = deps::ensure(
+        engine,
+        image,
+        image_digest,
+        &root,
+        deps_root,
+        &run_directory,
+        request.limits,
+    )?;
+
     let before = workspace::scan(&root)?;
-    let dependency_lock_hash = dependency_lock_hash(&root)?;
+    let dependency_lock_hash = match &dependencies {
+        Some(info) => Some(info.lock_hash.clone()),
+        None => dependency_lock_hash(&root)?,
+    };
 
     let container_name = format!("ledger-run-{}", run_id);
-    let mounts = vec![
+    let mut mounts = vec![
         MountSpec {
             host_path: root.to_string_lossy().to_string(),
             container_path: String::from("/workspace"),
@@ -72,6 +82,25 @@ pub fn execute(
             read_only: true,
         },
     ];
+    if let Some(info) = &dependencies {
+        mounts.push(MountSpec {
+            host_path: deps_root
+                .join(&info.cache_key)
+                .to_string_lossy()
+                .to_string(),
+            container_path: String::from(deps::DEPS_CONTAINER_ROOT),
+            read_only: true,
+        });
+    }
+
+    let command = match &dependencies {
+        Some(_) => format!(
+            "export PATH={root}/venv/bin:$PATH && export VIRTUAL_ENV={root}/venv && {command}",
+            root = deps::DEPS_CONTAINER_ROOT,
+            command = request.command
+        ),
+        None => request.command.clone(),
+    };
 
     let mut args = vec![
         String::from("run"),
@@ -103,51 +132,23 @@ pub fn execute(
     args.push(image.to_string());
     args.push(String::from("/bin/sh"));
     args.push(String::from("-lc"));
-    args.push(request.command.clone());
+    args.push(command);
 
     let stdout_path = run_directory.join("stdout.log");
     let stderr_path = run_directory.join("stderr.log");
 
     let started_at = Utc::now();
-    let start = Instant::now();
-    let mut child = Command::new(engine.binary())
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(File::create(&stdout_path)?))
-        .stderr(Stdio::from(File::create(&stderr_path)?))
-        .spawn()
-        .map_err(|error| EngineError::CommandFailed {
-            command: format_command(engine.binary(), &args),
-            detail: error.to_string(),
-        })?;
-
-    let time_limit = Duration::from_secs(request.limits.time_limit_seconds.max(1));
-    let mut timed_out = false;
-    let exit_status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if start.elapsed() >= time_limit {
-            timed_out = true;
-            let _ = Command::new(engine.binary())
-                .args(["stop", "--time", "1", &container_name])
-                .output();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
-                match child.try_wait()? {
-                    Some(_) => break,
-                    None if Instant::now() >= deadline => {
-                        let _ = child.kill();
-                        break;
-                    }
-                    None => sleep(Duration::from_millis(50)),
-                }
-            }
-            break child.wait()?;
-        }
-        sleep(Duration::from_millis(100));
-    };
-    let duration_ms = start.elapsed().as_millis() as u64;
+    let outcome = run_container(
+        engine,
+        &args,
+        &container_name,
+        Duration::from_secs(request.limits.time_limit_seconds.max(1)),
+        &stdout_path,
+        &stderr_path,
+    )?;
+    let duration_ms = outcome.duration_ms;
+    let timed_out = outcome.timed_out;
+    let exit_code = outcome.exit_code;
     let finished_at = Utc::now();
 
     let after = workspace::scan(&root)?;
@@ -179,7 +180,7 @@ pub fn execute(
         limits: request.limits,
         command: request.command.clone(),
         working_directory: String::from("/workspace"),
-        exit_code: exit_status.code(),
+        exit_code,
         timed_out,
         stdout: read_stream(&stdout_path)?,
         stderr: read_stream(&stderr_path)?,
@@ -188,6 +189,7 @@ pub fn execute(
         dependency_lock_hash,
         run_directory: run_directory.to_string_lossy().to_string(),
         snapshot: Some(snapshot),
+        dependencies,
     };
 
     let record_path = run_directory.join("run.json");
@@ -246,22 +248,6 @@ fn is_valid_run_id(run_id: &str) -> bool {
         && run_id
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || character == '-')
-}
-
-fn read_stream(path: &Path) -> Result<OutputStream, EngineError> {
-    let bytes = fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
-    let inline = if bytes <= INLINE_OUTPUT_LIMIT {
-        let mut buffer = Vec::new();
-        File::open(path)?.read_to_end(&mut buffer)?;
-        Some(String::from_utf8_lossy(&buffer).to_string())
-    } else {
-        None
-    };
-    Ok(OutputStream {
-        path: path.to_string_lossy().to_string(),
-        inline,
-        bytes,
-    })
 }
 
 fn combined_hash(artifacts: &[Artifact]) -> String {
@@ -329,25 +315,6 @@ mod tests {
         let second = combined_hash(&reversed);
         assert_ne!(first, second);
         assert_eq!(first.len(), 64);
-    }
-
-    #[test]
-    fn small_streams_are_inlined_and_large_streams_stay_on_disk() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let small = directory.path().join("small.log");
-        fs::write(&small, "hello").expect("write small");
-
-        let stream = read_stream(&small).expect("small stream");
-        assert_eq!(stream.bytes, 5);
-        assert_eq!(stream.inline.as_deref(), Some("hello"));
-
-        let large = directory.path().join("large.log");
-        let content = vec![b'a'; (INLINE_OUTPUT_LIMIT + 1) as usize];
-        fs::write(&large, &content).expect("write large");
-
-        let stream = read_stream(&large).expect("large stream");
-        assert!(stream.inline.is_none());
-        assert_eq!(stream.bytes, INLINE_OUTPUT_LIMIT + 1);
     }
 
     #[test]

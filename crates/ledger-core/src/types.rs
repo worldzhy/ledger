@@ -149,6 +149,36 @@ pub struct SnapshotInfo {
     pub total_bytes: u64,
 }
 
+/// Dependency ecosystem prepared before a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DependencyKind {
+    Python,
+}
+
+/// Dependencies assembled before a run (ADR-003).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DependencyInfo {
+    pub kind: DependencyKind,
+    /// Manifest file name inside the workspace.
+    pub manifest_path: String,
+    /// Lock file name inside the workspace.
+    pub lock_path: String,
+    /// Hash of the generated lock file.
+    pub lock_hash: String,
+    /// Container platform the cache entry belongs to, e.g. `linux/arm64`.
+    pub platform: String,
+    /// Package index the dependencies came from.
+    pub package_index: String,
+    /// Cache key derived from lock hash, image digest and platform.
+    pub cache_key: String,
+    pub cache_hit: bool,
+    pub duration_ms: u64,
+    pub lock_log: Option<OutputStream>,
+    pub install_log: Option<OutputStream>,
+}
+
 /// A captured output stream. Content above the inline limit is kept on disk
 /// and only the path is returned (ADR-006).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
@@ -192,6 +222,9 @@ pub struct RunRecord {
     /// Workspace snapshot taken before the run; older records have none.
     #[serde(default)]
     pub snapshot: Option<SnapshotInfo>,
+    /// Dependencies installed before the run; older records have none.
+    #[serde(default)]
+    pub dependencies: Option<DependencyInfo>,
 }
 
 /// Request for one execution, sent from the interface layer.

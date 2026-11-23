@@ -1,5 +1,6 @@
 import type {
   ArtifactChange,
+  DependencyKind,
   EngineKind,
   NetworkPolicy,
   ResourceLimits,
@@ -38,6 +39,14 @@ export function changeLabel(change: ArtifactChange): string {
 
 export function granularityLabel(granularity: SnapshotGranularity): string {
   return granularity === "full" ? "全量" : granularity;
+}
+
+export function dependencyLabel(kind: DependencyKind): string {
+  return kind === "python" ? "Python" : kind;
+}
+
+export function cacheStateLabel(hit: boolean): string {
+  return hit ? "缓存命中" : "本次装配";
 }
 
 export function formatBytes(bytes: number): string {

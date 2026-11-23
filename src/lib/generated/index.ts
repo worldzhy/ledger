@@ -4,6 +4,8 @@
 export type { AppSnapshot } from "./AppSnapshot";
 export type { Artifact } from "./Artifact";
 export type { ArtifactChange } from "./ArtifactChange";
+export type { DependencyInfo } from "./DependencyInfo";
+export type { DependencyKind } from "./DependencyKind";
 export type { EngineCandidate } from "./EngineCandidate";
 export type { EngineKind } from "./EngineKind";
 export type { MountSpec } from "./MountSpec";

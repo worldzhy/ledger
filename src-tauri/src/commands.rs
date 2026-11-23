@@ -1,10 +1,11 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use ledger_core::{AppSnapshot, EngineKind, RunRecord, RunRequest, SelfCheckReport};
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
 };
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::{storage, AppConfig, AppState};
 
@@ -98,6 +99,7 @@ pub async fn set_workspace(
 #[tauri::command]
 pub async fn run_command(
     request: RunRequest,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<RunRecord> {
     let config = read_config(&state)?;
@@ -118,6 +120,7 @@ pub async fn run_command(
         ));
     }
 
+    let deps_root = deps_cache_dir(&app)?;
     blocking(move || {
         let version = detect::engine_version(engine)?;
         execution::execute(
@@ -125,11 +128,23 @@ pub async fn run_command(
             &version,
             image::BASE_IMAGE,
             &outcome.digest,
+            &deps_root,
             &request,
         )
     })
     .await?
     .map_err(|error| error.to_string())
+}
+
+/// Prepared environments live in the application cache, not in the workspace.
+fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("deps");
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    Ok(directory)
 }
 
 /// Rolls the workspace back to the snapshot taken before the given run.

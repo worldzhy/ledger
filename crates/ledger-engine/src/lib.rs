@@ -1,4 +1,6 @@
 pub mod command;
+pub mod container;
+pub mod deps;
 pub mod detect;
 pub mod error;
 pub mod execute;

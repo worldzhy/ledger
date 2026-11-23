@@ -234,7 +234,7 @@ export default function App() {
               <CardHeader>
                 <CardTitle>执行</CardTitle>
                 <CardDescription>
-                  命令在容器内以 /workspace 为工作目录运行；每次执行前对整个工作区做快照。
+                  命令在容器内以 /workspace 为工作目录运行；每次执行前对整个工作区做快照，检测到 Python 清单时先自动装配依赖。
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">

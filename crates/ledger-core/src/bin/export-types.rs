@@ -16,6 +16,8 @@ const TYPES: &[&str] = &[
     "AppSnapshot",
     "Artifact",
     "ArtifactChange",
+    "DependencyInfo",
+    "DependencyKind",
     "EngineCandidate",
     "EngineKind",
     "MountSpec",
@@ -54,6 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     SelfCheckReport::export_all(&config)?;
     ArtifactChange::export_all(&config)?;
     Artifact::export_all(&config)?;
+    DependencyKind::export_all(&config)?;
+    DependencyInfo::export_all(&config)?;
     OutputStream::export_all(&config)?;
     RunRecord::export_all(&config)?;
     RunRequest::export_all(&config)?;
@@ -79,6 +83,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write_schema::<SelfCheckReport>(&schema_dir, "SelfCheckReport")?;
     write_schema::<ArtifactChange>(&schema_dir, "ArtifactChange")?;
     write_schema::<Artifact>(&schema_dir, "Artifact")?;
+    write_schema::<DependencyKind>(&schema_dir, "DependencyKind")?;
+    write_schema::<DependencyInfo>(&schema_dir, "DependencyInfo")?;
     write_schema::<OutputStream>(&schema_dir, "OutputStream")?;
     write_schema::<WorkspaceSummary>(&schema_dir, "WorkspaceSummary")?;
     write_schema::<SnapshotGranularity>(&schema_dir, "SnapshotGranularity")?;

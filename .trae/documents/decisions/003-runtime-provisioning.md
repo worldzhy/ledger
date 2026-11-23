@@ -60,3 +60,20 @@
 - 首次运行包含依赖解析与下载，比预装镜像慢
 - 依赖冲突从镜像构建期推迟到项目运行前，装配阶段必须做冲突检查
 - 镜像与包源都需要版本固定与清单记录，否则可重现性不成立
+
+## 实现说明（M3）
+
+- 范围：Python 优先，识别含 `[project]` 的 `pyproject.toml` 与 `requirements.txt`；Node 依赖不在本期。
+- 装配与执行分离：每次运行先做工作区快照，再在独立容器中生成锁文件并安装依赖；执行容器沿用原网络策略，可完全离线。
+- 锁文件：`uv lock` 或 `uv pip compile --generate-hashes -o requirements.lock`；锁文件缺失或早于清单 mtime 时重新生成。安装使用 `uv sync --frozen --no-install-project` 或 `uv pip sync --require-hashes`。
+- 缓存键：`SHA-256(装配器版本 + 锁哈希 + 镜像 digest + 平台 + 包源)`，条目位于应用缓存目录 `deps/<key>`，不进工作区、不进快照。先写 staging 目录再原子 rename 发布，`deps.json` 标记缓存键。
+- 执行接入：缓存只读挂载到 `/opt/ledger/deps`，命令前置 `PATH` 与 `VIRTUAL_ENV`；解释器固定 `/usr/bin/python3`，并禁止 uv 下载托管 Python，保证 venv 内绝对路径跨运行有效。
+- 包源：默认 `https://pypi.org/simple`，可用环境变量 `LEDGER_PYPI_INDEX` 覆盖，并记录到运行记录。
+- 运行记录：新增依赖装配字段（清单、锁文件与哈希、平台、包源、缓存键、是否命中、耗时、锁与安装日志）；装配失败中止运行并保留日志。
+
+### 暂缓
+
+- Node 依赖安装（`package-lock.json`、`pnpm-lock.yaml` 等）尚未接入。
+- 依赖缓存没有清理入口与容量上限；缓存由容器内 root 写入，清理权限需在 Docker Desktop/Podman 上验证。
+- 装配失败不生成运行记录，只保留日志。
+- 包源没有界面配置与来源白名单；执行期完全离线与依赖图观测留待后续。

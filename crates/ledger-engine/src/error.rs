@@ -10,6 +10,8 @@ pub enum EngineError {
     RunNotFound(String),
     #[error("invalid snapshot: {0}")]
     InvalidSnapshot(String),
+    #[error("{0}")]
+    DependencyFailed(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]

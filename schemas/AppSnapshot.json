@@ -115,6 +115,85 @@
         "modified"
       ]
     },
+    "DependencyInfo": {
+      "description": "Dependencies assembled before a run (ADR-003).",
+      "type": "object",
+      "properties": {
+        "cacheHit": {
+          "type": "boolean"
+        },
+        "cacheKey": {
+          "description": "Cache key derived from lock hash, image digest and platform.",
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "installLog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputStream"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/DependencyKind"
+        },
+        "lockHash": {
+          "description": "Hash of the generated lock file.",
+          "type": "string"
+        },
+        "lockLog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputStream"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lockPath": {
+          "description": "Lock file name inside the workspace.",
+          "type": "string"
+        },
+        "manifestPath": {
+          "description": "Manifest file name inside the workspace.",
+          "type": "string"
+        },
+        "packageIndex": {
+          "description": "Package index the dependencies came from.",
+          "type": "string"
+        },
+        "platform": {
+          "description": "Container platform the cache entry belongs to, e.g. `linux/arm64`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "manifestPath",
+        "lockPath",
+        "lockHash",
+        "platform",
+        "packageIndex",
+        "cacheKey",
+        "cacheHit",
+        "durationMs"
+      ]
+    },
+    "DependencyKind": {
+      "description": "Dependency ecosystem prepared before a run.",
+      "type": "string",
+      "enum": [
+        "python"
+      ]
+    },
     "EngineCandidate": {
       "description": "Result of probing one engine on the host.",
       "type": "object",
@@ -244,6 +323,18 @@
         "contentHash": {
           "description": "Combined hash over all artifacts of this run.",
           "type": "string"
+        },
+        "dependencies": {
+          "description": "Dependencies installed before the run; older records have none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DependencyInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "dependencyLockHash": {
           "description": "Hash of the dependency lock file found in the workspace, if any.",
