@@ -12,6 +12,7 @@ import type {
   EngineKind,
   ModelSettings,
   ProjectPolicy,
+  RepeatableTask,
   RunRecord,
   RunRequest,
   TestOutcome,
@@ -29,6 +30,10 @@ export const api = {
     invoke<RunRecord>("run_command", { request }),
   readArtifact: (path: string) =>
     invoke<ArtifactPreview>("read_artifact", { path }),
+  listTasks: () => invoke<RepeatableTask[]>("list_tasks"),
+  saveTask: (runId: string, name: string) =>
+    invoke<RepeatableTask[]>("save_task", { runId, name }),
+  deleteTask: (id: string) => invoke<RepeatableTask[]>("delete_task", { id }),
   restoreSnapshot: (runId: string) =>
     invoke<AppSnapshot>("restore_snapshot", { runId }),
 

@@ -289,6 +289,19 @@ pub struct ArtifactPreview {
     pub rows: Vec<Vec<String>>,
 }
 
+/// A successful run saved for repeat use.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RepeatableTask {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub network: NetworkPolicy,
+    /// Run this task was frozen from.
+    pub origin_run_id: String,
+    pub created_at: String,
+}
+
 /// Request for one execution, sent from the interface layer.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]

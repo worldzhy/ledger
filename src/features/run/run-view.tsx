@@ -14,12 +14,14 @@ import { Textarea } from "@/components/ui/textarea";
 import type {
   AppSnapshot,
   EngineKind,
+  RepeatableTask,
   RunRecord,
 } from "@/lib/generated";
 import { formatTime, limitSummary } from "@/lib/labels";
 
 import { EngineCard } from "./engine-card";
 import { EnvironmentCard } from "./environment-card";
+import { TasksCard } from "./tasks-card";
 import { WorkspaceCard } from "./workspace-card";
 
 export function RunView({
@@ -37,6 +39,7 @@ export function RunView({
   onPickWorkspace,
   onRestore,
   onSelectRun,
+  onRunTask,
 }: {
   snapshot: AppSnapshot;
   activeRun: RunRecord | null;
@@ -52,6 +55,7 @@ export function RunView({
   onPickWorkspace: () => void;
   onRestore: (runId: string) => void;
   onSelectRun: (run: RunRecord) => void;
+  onRunTask: (task: RepeatableTask) => void;
 }) {
   return (
     <>
@@ -133,6 +137,13 @@ export function RunView({
           )}
         </CardContent>
       </Card>
+
+      <TasksCard
+        record={activeRun}
+        workspace={snapshot.workspace ?? null}
+        disabled={disabled}
+        onRun={onRunTask}
+      />
 
       {activeRun && (
         <RunRecordView

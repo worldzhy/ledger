@@ -10,6 +10,7 @@ pub mod policy;
 pub mod preview;
 pub mod session;
 pub mod store;
+pub mod tasks;
 pub mod tools;
 
 pub use error::ToolError;

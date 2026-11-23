@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RepeatableTask",
+  "description": "A successful run saved for repeat use.",
+  "type": "object",
+  "properties": {
+    "command": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "network": {
+      "$ref": "#/$defs/NetworkPolicy"
+    },
+    "originRunId": {
+      "description": "Run this task was frozen from.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "command",
+    "network",
+    "originRunId",
+    "createdAt"
+  ],
+  "$defs": {
+    "NetworkPolicy": {
+      "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
+      "type": "string",
+      "enum": [
+        "enabled",
+        "disabled"
+      ]
+    }
+  }
+}

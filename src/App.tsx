@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConversationView } from "@/features/conversation/conversation-view";
 import { RunView } from "@/features/run/run-view";
-import type { AppSnapshot, RunRecord } from "@/lib/generated";
+import type { AppSnapshot, RepeatableTask, RunRecord } from "@/lib/generated";
 import { api } from "@/lib/api";
 
 const DEFAULT_COMMAND = "python3 --version";
@@ -118,6 +118,25 @@ export default function App() {
     );
   }, [allowNetwork, command, perform, snapshot]);
 
+  const runTask = useCallback(
+    (task: RepeatableTask) => {
+      if (!snapshot?.workspace) {
+        return;
+      }
+      setCommand(task.command);
+      setAllowNetwork(task.network === "enabled");
+      void perform("正在执行任务", () =>
+        api.run({
+          workspace: snapshot.workspace ?? "",
+          command: task.command,
+          network: task.network,
+          limits: snapshot.limits,
+        }),
+      );
+    },
+    [perform, snapshot],
+  );
+
   const restore = useCallback((runId: string) => {
     void (async () => {
       setBusy("正在恢复快照");
@@ -220,6 +239,7 @@ export default function App() {
             onPickWorkspace={() => void pickWorkspace()}
             onRestore={restore}
             onSelectRun={setActiveRun}
+            onRunTask={runTask}
           />
         )}
       </main>

@@ -34,6 +34,7 @@ export type { OutputStream } from "./OutputStream";
 export type { PolicyGrant } from "./PolicyGrant";
 export type { PreviewKind } from "./PreviewKind";
 export type { ProjectPolicy } from "./ProjectPolicy";
+export type { RepeatableTask } from "./RepeatableTask";
 export type { ResourceLimits } from "./ResourceLimits";
 export type { RunObservation } from "./RunObservation";
 export type { RunRecord } from "./RunRecord";

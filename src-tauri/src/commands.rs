@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AppSnapshot, ArtifactPreview, EngineKind, RunRecord, RunRequest, SelfCheckReport,
+    AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, RunRecord, RunRequest,
+    SelfCheckReport,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -163,6 +164,79 @@ pub async fn read_artifact(
         .ok_or_else(|| String::from("select a workspace first"))?;
     blocking(move || {
         ledger_tools::preview::read(Path::new(&workspace), &path).map_err(|error| error.to_string())
+    })
+    .await?
+}
+
+/// Repeatable tasks stored in the workspace.
+#[tauri::command]
+pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
+    let config = read_config(&state)?;
+    let workspace = config
+        .workspace
+        .ok_or_else(|| String::from("select a workspace first"))?;
+    blocking(move || {
+        ledger_tools::tasks::load(Path::new(&workspace))
+            .map(|file| file.tasks)
+            .map_err(|error| error.to_string())
+    })
+    .await?
+}
+
+/// Freezes a successful run into a repeatable task.
+#[tauri::command]
+pub async fn save_task(
+    run_id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<RepeatableTask>> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err(String::from("task name must not be empty"));
+    }
+    let config = read_config(&state)?;
+    let workspace = config
+        .workspace
+        .ok_or_else(|| String::from("select a workspace first"))?;
+    blocking(move || {
+        let root = Path::new(&workspace);
+        let record = execution::find_run(root, &run_id).map_err(|error| error.to_string())?;
+        if record.exit_code != Some(0) || record.timed_out {
+            return Err(String::from("only successful runs can be saved as a task"));
+        }
+        if record
+            .verification
+            .as_ref()
+            .is_some_and(|check| !check.passed)
+        {
+            return Err(String::from(
+                "this run failed its checks and cannot be trusted",
+            ));
+        }
+        let task = RepeatableTask {
+            id: ledger_tools::store::new_id(),
+            name,
+            command: record.command,
+            network: record.network,
+            origin_run_id: run_id,
+            created_at: ledger_tools::store::now(),
+        };
+        ledger_tools::tasks::add(root, task).map_err(|error| error.to_string())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn delete_task(
+    id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<RepeatableTask>> {
+    let config = read_config(&state)?;
+    let workspace = config
+        .workspace
+        .ok_or_else(|| String::from("select a workspace first"))?;
+    blocking(move || {
+        ledger_tools::tasks::remove(Path::new(&workspace), &id).map_err(|error| error.to_string())
     })
     .await?
 }
