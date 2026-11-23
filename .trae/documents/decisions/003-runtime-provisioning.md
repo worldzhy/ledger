@@ -65,6 +65,7 @@
 
 - 范围：Python 优先，识别含 `[project]` 的 `pyproject.toml` 与 `requirements.txt`；Node 依赖不在本期。
 - 装配与执行分离：每次运行先做工作区快照，再在独立容器中生成锁文件并安装依赖；执行容器沿用原网络策略，可完全离线。
+- 装配阶段不挂载业务工作区（ADR-002）：只把清单与锁文件复制到运行目录下的临时装配源，装配源挂载到 `/workspace`，结束后删除；生成的锁文件回写工作区。
 - 锁文件：`uv lock` 或 `uv pip compile --generate-hashes -o requirements.lock`；锁文件缺失或早于清单 mtime 时重新生成。安装使用 `uv sync --frozen --no-install-project` 或 `uv pip sync --require-hashes`。
 - 缓存键：`SHA-256(装配器版本 + 锁哈希 + 镜像 digest + 平台 + 包源)`，条目位于应用缓存目录 `deps/<key>`，不进工作区、不进快照。先写 staging 目录再原子 rename 发布，`deps.json` 标记缓存键。
 - 执行接入：缓存只读挂载到 `/opt/ledger/deps`，命令前置 `PATH` 与 `VIRTUAL_ENV`；解释器固定 `/usr/bin/python3`，并禁止 uv 下载托管 Python，保证 venv 内绝对路径跨运行有效。

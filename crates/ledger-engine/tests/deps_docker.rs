@@ -102,3 +102,58 @@ fn run(
     )
     .expect("execute")
 }
+
+/// The `pyproject.toml` path uses `uv lock` plus `uv sync --frozen` against a
+/// read-only assembly source.
+///
+/// Run with:
+/// `cargo test -p ledger-engine --test deps_docker -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn pyproject_dependency_install_uses_uv_lock() {
+    let candidate = probe(EngineKind::Docker);
+    assert!(
+        candidate.available,
+        "docker is not available: {}",
+        candidate.detail
+    );
+    let image = ensure_image(EngineKind::Docker).expect("image");
+
+    let workspace = tempfile::tempdir().expect("workspace");
+    std::fs::write(
+        workspace.path().join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\ndependencies = [\"six==1.16.0\"]\n",
+    )
+    .expect("pyproject");
+    let deps_root = tempfile::tempdir().expect("deps");
+
+    let first = run(
+        &candidate.version,
+        &image.digest,
+        workspace.path(),
+        deps_root.path(),
+    );
+    let info = first.dependencies.clone().expect("dependencies");
+    assert_eq!(info.manifest_path, "pyproject.toml");
+    assert_eq!(info.lock_path, "uv.lock");
+    assert!(!info.cache_hit);
+    assert!(workspace.path().join("uv.lock").is_file());
+    assert_eq!(first.exit_code, Some(0), "stderr: {:?}", first.stderr.inline);
+    assert!(first
+        .stdout
+        .inline
+        .as_deref()
+        .unwrap_or_default()
+        .contains("1.16.0"));
+
+    let second = run(
+        &candidate.version,
+        &image.digest,
+        workspace.path(),
+        deps_root.path(),
+    );
+    let cached = second.dependencies.expect("dependencies");
+    assert!(cached.cache_hit);
+    assert!(cached.install_log.is_none());
+    assert_eq!(second.exit_code, Some(0), "stderr: {:?}", second.stderr.inline);
+}

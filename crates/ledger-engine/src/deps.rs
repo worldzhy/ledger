@@ -183,22 +183,34 @@ fn generate_lock(
         ),
     };
 
-    let mounts = workspace_mounts(workspace_root);
+    let source = run_directory.join("deps-source-lock");
+    prepare_source(workspace_root, &source, manifest, false)?;
+    let mounts = source_mounts(&source, false);
     let name = container_name("lock");
     let args = assembly_args(&name, image, limits, &mounts, &[], &command);
-    let outcome = run_stage(engine, &args, &name, &log_path)?;
+    let outcome = match run_stage(engine, &args, &name, &log_path) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&source);
+            return Err(error);
+        }
+    };
     if outcome.exit_code != Some(0) || outcome.timed_out {
+        let _ = fs::remove_dir_all(&source);
         return Err(stage_error("dependency lock", &outcome, &log_path));
     }
 
-    let lock_path = workspace_root.join(manifest.lock_file());
-    if !lock_path.is_file() {
+    let generated = source.join(manifest.lock_file());
+    if !generated.is_file() {
+        let _ = fs::remove_dir_all(&source);
         return Err(EngineError::DependencyFailed(format!(
             "dependency lock did not produce `{}`; log: {}",
-            lock_path.display(),
+            generated.display(),
             log_path.display()
         )));
     }
+    fs::copy(&generated, workspace_root.join(manifest.lock_file()))?;
+    let _ = fs::remove_dir_all(&source);
 
     read_stream(&log_path)
 }
@@ -231,7 +243,9 @@ fn install(
         ),
     };
 
-    let mut mounts = workspace_mounts(workspace_root);
+    let source = run_directory.join("deps-source-install");
+    prepare_source(workspace_root, &source, manifest, true)?;
+    let mut mounts = source_mounts(&source, true);
     mounts.push(MountSpec {
         host_path: staging.to_string_lossy().to_string(),
         container_path: String::from(DEPS_CONTAINER_ROOT),
@@ -247,7 +261,9 @@ fn install(
         ("UV_INDEX_URL", package_index.to_string()),
     ];
     let args = assembly_args(&name, image, limits, &mounts, &env, &command);
-    let outcome = run_stage(engine, &args, &name, &log_path)?;
+    let outcome = run_stage(engine, &args, &name, &log_path);
+    let _ = fs::remove_dir_all(&source);
+    let outcome = outcome?;
 
     let published = staging.join("venv").join("bin").join("python");
     if outcome.exit_code != Some(0) || outcome.timed_out || !exists(&published) {
@@ -278,19 +294,36 @@ fn install(
     read_stream(&log_path)
 }
 
-fn workspace_mounts(root: &Path) -> Vec<MountSpec> {
-    vec![
-        MountSpec {
-            host_path: root.to_string_lossy().to_string(),
-            container_path: String::from("/workspace"),
-            read_only: false,
-        },
-        MountSpec {
-            host_path: root.join(".ledger").to_string_lossy().to_string(),
-            container_path: String::from("/workspace/.ledger"),
-            read_only: true,
-        },
-    ]
+/// Copies only the manifest (and optionally the lock) into an isolated
+/// assembly directory.
+///
+/// The business workspace is never mounted while the assembly container has
+/// network access (ADR-002).
+fn prepare_source(
+    workspace_root: &Path,
+    source_dir: &Path,
+    manifest: ManifestKind,
+    include_lock: bool,
+) -> Result<(), EngineError> {
+    fs::create_dir_all(source_dir)?;
+    fs::copy(
+        workspace_root.join(manifest.manifest_file()),
+        source_dir.join(manifest.manifest_file()),
+    )?;
+
+    let lock = workspace_root.join(manifest.lock_file());
+    if include_lock && lock.is_file() {
+        fs::copy(&lock, source_dir.join(manifest.lock_file()))?;
+    }
+    Ok(())
+}
+
+fn source_mounts(source_dir: &Path, read_only: bool) -> Vec<MountSpec> {
+    vec![MountSpec {
+        host_path: source_dir.to_string_lossy().to_string(),
+        container_path: String::from("/workspace"),
+        read_only,
+    }]
 }
 
 fn assembly_args(
@@ -480,6 +513,69 @@ mod tests {
     fn no_manifest_skips_assembly() {
         let directory = tempfile::tempdir().expect("workspace");
         assert_eq!(detect_manifest(directory.path()).expect("detect"), None);
+    }
+
+    #[test]
+    fn assembly_source_contains_only_manifests_and_lock() {
+        let directory = workspace_with_requirements();
+        fs::write(directory.path().join("customers.csv"), "id,name\n1,secret\n")
+            .expect("business data");
+        fs::write(directory.path().join(".env"), "TOKEN=secret\n").expect("secrets");
+        let source = tempfile::tempdir().expect("source");
+
+        prepare_source(
+            directory.path(),
+            source.path(),
+            ManifestKind::Requirements,
+            true,
+        )
+        .expect("prepare");
+        assert_eq!(entry_names(source.path()), vec!["requirements.txt"]);
+
+        fs::write(
+            directory.path().join("requirements.lock"),
+            "six==1.16.0\n",
+        )
+        .expect("lock");
+        prepare_source(
+            directory.path(),
+            source.path(),
+            ManifestKind::Requirements,
+            true,
+        )
+        .expect("prepare");
+        assert_eq!(
+            entry_names(source.path()),
+            vec!["requirements.lock", "requirements.txt"]
+        );
+
+        let source_without_lock = tempfile::tempdir().expect("source");
+        prepare_source(
+            directory.path(),
+            source_without_lock.path(),
+            ManifestKind::Requirements,
+            false,
+        )
+        .expect("prepare");
+        assert_eq!(
+            entry_names(source_without_lock.path()),
+            vec!["requirements.txt"]
+        );
+    }
+
+    fn entry_names(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(directory)
+            .expect("read dir")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
