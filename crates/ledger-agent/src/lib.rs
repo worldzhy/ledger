@@ -1,7 +1,7 @@
 //! Conversation orchestration: the model loop, approval gating and per-session
 //! serialization. External capabilities come from `ledger-tools`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -78,6 +78,55 @@ struct Authorized {
     source: AuthorizationSource,
 }
 
+/// Ensures every assistant tool call has a matching tool message.
+fn repair_dangling_tool_calls(session: &mut ledger_core::ConversationSession) -> bool {
+    let mut changed = false;
+    let mut index = 0;
+    while index < session.messages.len() {
+        let calls = if session.messages[index].role == ChatRole::Assistant {
+            session.messages[index].tool_calls.clone()
+        } else {
+            Vec::new()
+        };
+        if calls.is_empty() {
+            index += 1;
+            continue;
+        }
+
+        let mut end = index + 1;
+        while end < session.messages.len() && session.messages[end].role == ChatRole::Tool {
+            end += 1;
+        }
+        let answered: HashSet<String> = session.messages[index + 1..end]
+            .iter()
+            .filter_map(|message| message.tool_call_id.clone())
+            .collect();
+
+        let mut insert_at = end;
+        for call in calls {
+            if answered.contains(&call.id) {
+                continue;
+            }
+            let mut message = session::new_message(
+                ChatRole::Tool,
+                format!("工具调用 {} 被中断，没有返回结果。", call.tool),
+            );
+            message.tool_call_id = Some(call.id.clone());
+            message.tool_name = Some(call.tool.clone());
+            message.tool_result = Some(ToolResult::failed(
+                "interrupted",
+                String::from("会话中断，工具没有返回结果"),
+                0,
+            ));
+            session.messages.insert(insert_at, message);
+            insert_at += 1;
+            changed = true;
+        }
+        index = insert_at;
+    }
+    changed
+}
+
 impl AgentRuntime {
     pub async fn send_turn(
         &self,
@@ -87,6 +136,12 @@ impl AgentRuntime {
         let workspace = self.workspace.as_path();
         let _turn = self.locks.acquire(session_id).await;
         let mut session = session::load(workspace, session_id)?;
+        // An interrupted turn (app restart, closed approval) can leave an
+        // assistant message whose tool calls never got responses. Model APIs
+        // reject such history, so close the gaps before sending again.
+        if repair_dangling_tool_calls(&mut session) {
+            session::save(workspace, &session)?;
+        }
 
         let is_first_user_message = !session
             .messages
@@ -580,13 +635,53 @@ fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
     }
     text.push_str(
         "\n## 可用工具\n\
-         - workspace.read / workspace.write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
-         - container.run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
-         - db.query / data.fetch：获取外部数据并写成工作区文件。\n\
-         - model.infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-         \n先用 workspace.read 查看现状，再用 workspace.write 写下代码，然后用 container.run 执行并观察产物；失败时根据输出修正后重试。\n\
+         - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
+         - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
+         - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
+         - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
+         \n先用 workspace_read 查看现状，再用 workspace_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
          工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
          运行记录会执行项目根目录的 ledger.checks.json；若校验未通过，必须明确告知用户结果不可信。",
     );
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ledger_core::ModelToolCall;
+
+    #[test]
+    fn repairs_missing_tool_responses() {
+        let mut conversation = ledger_core::ConversationSession {
+            id: String::from("s"),
+            title: String::from("t"),
+            created_at: String::from("a"),
+            updated_at: String::from("a"),
+            messages: Vec::new(),
+        };
+        let mut assistant = session::new_message(ChatRole::Assistant, "");
+        assistant.tool_calls = vec![
+            ModelToolCall {
+                id: String::from("c1"),
+                tool: String::from("workspace.read"),
+                arguments: String::from("{}"),
+            },
+            ModelToolCall {
+                id: String::from("c2"),
+                tool: String::from("container.run"),
+                arguments: String::from("{}"),
+            },
+        ];
+        conversation.messages.push(assistant);
+        let mut answered = session::new_message(ChatRole::Tool, "{}");
+        answered.tool_call_id = Some(String::from("c1"));
+        conversation.messages.push(answered);
+
+        assert!(repair_dangling_tool_calls(&mut conversation));
+        assert_eq!(conversation.messages.len(), 3);
+        assert_eq!(conversation.messages[2].tool_call_id.as_deref(), Some("c2"));
+        assert_eq!(conversation.messages[2].role, ChatRole::Tool);
+        assert!(!repair_dangling_tool_calls(&mut conversation));
+    }
 }

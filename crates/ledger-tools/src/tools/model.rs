@@ -43,6 +43,12 @@ pub fn chat_request(
     let mut wire = Vec::with_capacity(messages.len() + 1);
     wire.push(json!({ "role": "system", "content": system }));
     for message in messages {
+        // The system prompt above is the only system message on the wire.
+        // Session notices are interface history; strict providers reject
+        // system messages that appear mid-conversation.
+        if message.role == ChatRole::System {
+            continue;
+        }
         wire.push(to_wire(message));
     }
 
@@ -602,5 +608,28 @@ data: [DONE]
         let wire = to_wire(&message);
         assert_eq!(wire["role"], "tool");
         assert_eq!(wire["tool_call_id"], "call_1");
+    }
+
+    #[test]
+    fn session_notices_are_not_replayed_to_the_model() {
+        let endpoint = ModelEndpoint {
+            id: String::from("e"),
+            label: String::from("E"),
+            base_url: String::from("https://example.com"),
+            model: String::from("m"),
+            credential_ref: String::new(),
+        };
+        let messages = vec![
+            session::new_message(ChatRole::User, "hi"),
+            session::new_message(ChatRole::System, "用户拒绝了本次模型调用"),
+        ];
+        let request = chat_request(&endpoint, "sys", &messages, json!([])).expect("request");
+        let roles: Vec<&str> = request.body["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .map(|message| message["role"].as_str().expect("role"))
+            .collect();
+        assert_eq!(roles, ["system", "user"]);
     }
 }
