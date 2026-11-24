@@ -33,6 +33,7 @@ pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, ToolError> {
         Some("tsv") => csv_preview(&path, relative, size, b'\t')?,
         Some("xlsx") | Some("xls") => excel_preview(&path, relative, size)?,
         Some("json") => json_preview(&path, relative, size)?,
+        Some("parquet") => read_parquet(&path, relative, MAX_ROWS)?,
         _ => text_preview(&path, relative, size)?,
     })
 }
@@ -406,6 +407,10 @@ mod tests {
         let all = read_parquet(&path, String::from("result.parquet"), MAX_ROWS).expect("all");
         assert!(!all.truncated);
         assert_eq!(all.rows[1], vec!["2", ""]);
+
+        let routed = read(directory.path(), "result.parquet").expect("routed");
+        assert_eq!(routed.kind, PreviewKind::Table);
+        assert_eq!(routed.headers, vec!["id", "name"]);
     }
 
     #[test]

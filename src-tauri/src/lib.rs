@@ -142,7 +142,6 @@ pub fn run() {
             data::data_diffs,
             data::data_preview,
             data::data_preview_diff,
-            data::latest_diff_preview,
             data::data_delete_batch,
             data::data_delete_diff,
         ])

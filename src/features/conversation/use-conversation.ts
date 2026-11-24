@@ -228,14 +228,12 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
             setRecords((current) => ({ ...current, [record.id]: record }));
             if (record.tool === "data.diff") {
               const target = targetRef.current;
-              if (record.status === "succeeded" && target) {
+              if (record.status === "succeeded" && record.artifactPath && target) {
                 void api
-                  .latestDiffPreview(target)
+                  .readArtifact(record.artifactPath, target)
                   .then((preview) => {
-                    if (preview) {
-                      setDiffPreview(preview);
-                      setDiffError(null);
-                    }
+                    setDiffPreview(preview);
+                    setDiffError(null);
                   })
                   .catch((caught) => setDiffError(String(caught)));
               } else if (record.status !== "succeeded") {
