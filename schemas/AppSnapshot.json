@@ -25,6 +25,13 @@
     "limits": {
       "$ref": "#/$defs/ResourceLimits"
     },
+    "projects": {
+      "description": "Known project directories, most recently opened first.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "runs": {
       "type": "array",
       "items": {
@@ -72,6 +79,7 @@
     "engines",
     "baseImage",
     "imageReady",
+    "projects",
     "limits",
     "runs"
   ],

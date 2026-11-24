@@ -31,6 +31,8 @@ pub struct AppState {
 pub struct AppConfig {
     pub engine: Option<EngineKind>,
     pub workspace: Option<String>,
+    /// Project directories, most recently opened first.
+    pub projects: Vec<String>,
     pub limits: ResourceLimits,
 }
 
@@ -39,7 +41,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let config = storage::load(app.handle()).unwrap_or_default();
+            let mut config = storage::load(app.handle()).unwrap_or_default();
+            if let Some(workspace) = config.workspace.clone() {
+                if !config.projects.contains(&workspace) {
+                    config.projects.insert(0, workspace);
+                    let _ = storage::save(app.handle(), &config);
+                }
+            }
             let self_check = storage::load_self_check(app.handle());
             // The connector host is part of the deployment: a missing or
             // unusable component stops startup instead of failing every
@@ -95,6 +103,7 @@ pub fn run() {
             commands::select_engine,
             commands::prepare_environment,
             commands::set_workspace,
+            commands::remove_project,
             commands::import_workspace_file,
             commands::workspace_data_files,
             commands::run_command,

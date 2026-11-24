@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Database, Loader2, MessageSquare, Play, Settings2 } from "lucide-react";
+import { Database, FolderKanban, Loader2, MessageSquare, Play, Settings2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConversationView } from "@/features/conversation/conversation-view";
 import { DataView } from "@/features/data/data-view";
+import { ProjectsView } from "@/features/projects/projects-view";
 import { RunView } from "@/features/run/run-view";
 import { SettingsView } from "@/features/settings/settings-view";
 import { ViewShell } from "@/features/shell/view-shell";
@@ -15,9 +16,10 @@ import { api } from "@/lib/api";
 const DEFAULT_COMMAND = "python3 --version";
 
 const NAV = [
-  { id: "run" as const, label: "执行", icon: Play },
+  { id: "projects" as const, label: "项目", icon: FolderKanban },
   { id: "chat" as const, label: "会话", icon: MessageSquare },
   { id: "data" as const, label: "数据", icon: Database },
+  { id: "run" as const, label: "执行", icon: Play },
   { id: "settings" as const, label: "设置", icon: Settings2 },
 ];
 
@@ -32,7 +34,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<View>("run");
+  const [view, setView] = useState<View>("projects");
 
   const perform = useCallback(async (label: string, action: () => Promise<AppSnapshot | RunRecord>) => {
     setBusy(label);
@@ -99,7 +101,7 @@ export default function App() {
       const selected = await open({
         directory: true,
         multiple: false,
-        title: "选择工作区目录",
+        title: "选择项目目录",
       });
       if (typeof selected === "string") {
         await perform("正在载入工作区", () => api.setWorkspace(selected));
@@ -213,7 +215,19 @@ export default function App() {
         )}
 
         <div className="min-h-0 flex-1">
-          {view === "chat" ? (
+          {view === "projects" ? (
+            loading || !snapshot ? (
+              <p className="p-6 text-sm text-muted-foreground">正在读取项目…</p>
+            ) : (
+              <ProjectsView
+                snapshot={snapshot}
+                disabled={disabled}
+                onAdd={() => void pickWorkspace()}
+                onOpen={(path) => void perform("正在打开项目", () => api.setWorkspace(path))}
+                onRemove={(path) => void perform("正在移除项目", () => api.removeProject(path))}
+              />
+            )
+          ) : view === "chat" ? (
             loading ? (
               <p className="p-6 text-sm text-muted-foreground">正在读取会话…</p>
             ) : (
@@ -233,7 +247,7 @@ export default function App() {
           ) : view === "data" ? (
             <DataView disabled={disabled} />
           ) : view === "settings" ? (
-            <ViewShell main={<SettingsView disabled={disabled} hasWorkspace={Boolean(snapshot?.workspace)} />} />
+            <ViewShell main={<SettingsView disabled={disabled} />} />
           ) : loading || !snapshot ? (
             <p className="p-6 text-sm text-muted-foreground">正在读取本机环境…</p>
           ) : (

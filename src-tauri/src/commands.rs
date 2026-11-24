@@ -90,9 +90,30 @@ pub async fn set_workspace(
     }
     let cleanup_root = root.to_path_buf();
 
-    let config = update_config(&state, |config| config.workspace = Some(workspace))?;
+    let config = update_config(&state, |config| {
+        config.projects.retain(|path| path != &workspace);
+        config.projects.insert(0, workspace.clone());
+        config.workspace = Some(workspace);
+    })?;
     storage::save(&app, &config)?;
     let _ = blocking(move || ledger_tools::dataset::cleanup_stale_staging(&cleanup_root)).await;
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config, self_check)).await
+}
+
+#[tauri::command]
+pub async fn remove_project(
+    path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let config = update_config(&state, |config| {
+        config.projects.retain(|item| item != &path);
+        if config.workspace.as_deref() == Some(path.as_str()) {
+            config.workspace = None;
+        }
+    })?;
+    storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config, self_check)).await
 }
@@ -385,6 +406,7 @@ fn build_snapshot(config: AppConfig, self_check: Option<SelfCheckReport>) -> App
         image_digest,
         self_check,
         workspace: config.workspace,
+        projects: config.projects,
         workspace_summary,
         limits: config.limits,
         runs,

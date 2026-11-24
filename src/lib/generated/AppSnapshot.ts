@@ -9,4 +9,8 @@ import type { WorkspaceSummary } from "./WorkspaceSummary";
 /**
  * Everything the first screen needs to render.
  */
-export type AppSnapshot = { engines: Array<EngineCandidate>, selectedEngine: EngineKind | null, baseImage: string, imageReady: boolean, imageDigest: string | null, selfCheck: SelfCheckReport | null, workspace: string | null, workspaceSummary: WorkspaceSummary | null, limits: ResourceLimits, runs: Array<RunRecord>, };
+export type AppSnapshot = { engines: Array<EngineCandidate>, selectedEngine: EngineKind | null, baseImage: string, imageReady: boolean, imageDigest: string | null, selfCheck: SelfCheckReport | null, workspace: string | null, 
+/**
+ * Known project directories, most recently opened first.
+ */
+projects: Array<string>, workspaceSummary: WorkspaceSummary | null, limits: ResourceLimits, runs: Array<RunRecord>, };

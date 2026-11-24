@@ -336,6 +336,8 @@ pub struct AppSnapshot {
     pub image_digest: Option<String>,
     pub self_check: Option<SelfCheckReport>,
     pub workspace: Option<String>,
+    /// Known project directories, most recently opened first.
+    pub projects: Vec<String>,
     pub workspace_summary: Option<WorkspaceSummary>,
     pub limits: ResourceLimits,
     pub runs: Vec<RunRecord>,

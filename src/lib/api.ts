@@ -41,6 +41,7 @@ export const api = {
   selectEngine: (kind: EngineKind) => invoke<AppSnapshot>("select_engine", { kind }),
   prepareEnvironment: () => invoke<AppSnapshot>("prepare_environment"),
   setWorkspace: (workspace: string) => invoke<AppSnapshot>("set_workspace", { workspace }),
+  removeProject: (path: string) => invoke<AppSnapshot>("remove_project", { path }),
   importWorkspaceFile: (source: string, ref?: SessionRef) =>
     invoke<string>("import_workspace_file", { source, ...refArgs(ref) }),
   workspaceDataFiles: (ref?: SessionRef) => invoke<WorkspaceDataFile[]>("workspace_data_files", refArgs(ref)),
