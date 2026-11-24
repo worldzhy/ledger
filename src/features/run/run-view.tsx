@@ -5,15 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { ViewShell } from "@/features/shell/view-shell";
-import type { AppSnapshot, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
+import type { AppSnapshot, RepeatableTask, RunRecord } from "@/lib/generated";
 import { formatTime, limitSummary } from "@/lib/labels";
 
-import { EngineCard } from "./engine-card";
-import { EnvironmentCard } from "./environment-card";
 import { RunRecordView } from "./run-record-view";
 import { TasksCard } from "./tasks-card";
-import { TraceCard } from "./trace-card";
-import { WorkspaceCard } from "./workspace-card";
 
 export function RunView({
   snapshot,
@@ -24,10 +20,6 @@ export function RunView({
   onCommandChange,
   onAllowNetworkChange,
   onExecute,
-  onRefresh,
-  onSelectEngine,
-  onPrepare,
-  onPickWorkspace,
   onRestore,
   onSelectRun,
   onRunTask,
@@ -40,10 +32,6 @@ export function RunView({
   onCommandChange: (value: string) => void;
   onAllowNetworkChange: (value: boolean) => void;
   onExecute: () => void;
-  onRefresh: () => void;
-  onSelectEngine: (kind: EngineKind) => void;
-  onPrepare: () => void;
-  onPickWorkspace: () => void;
   onRestore: (runId: string) => void;
   onSelectRun: (run: RunRecord) => void;
   onRunTask: (task: RepeatableTask) => void;
@@ -52,7 +40,11 @@ export function RunView({
     <ViewShell
       side={
         <>
-          <WorkspaceCard snapshot={snapshot} disabled={disabled} onPick={onPickWorkspace} />
+          {!snapshot.workspace && (
+            <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
+              还没有打开项目，请先在“项目”页选择或添加项目。
+            </p>
+          )}
 
           {snapshot.runs.length > 1 && (
             <Card className="h-fit">
@@ -88,17 +80,6 @@ export function RunView({
       }
       main={
         <div className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <EngineCard
-              engines={snapshot.engines}
-              selected={snapshot.selectedEngine}
-              disabled={disabled}
-              onRefresh={onRefresh}
-              onSelect={onSelectEngine}
-            />
-            <EnvironmentCard snapshot={snapshot} disabled={disabled} onPrepare={onPrepare} />
-          </div>
-
           <Card>
             <CardHeader>
               <CardTitle>执行</CardTitle>
@@ -155,8 +136,6 @@ export function RunView({
           </Card>
 
           <TasksCard record={activeRun} workspace={snapshot.workspace ?? null} disabled={disabled} onRun={onRunTask} />
-
-          <TraceCard workspace={snapshot.workspace ?? null} refreshKey={snapshot.runs[0]?.id ?? null} />
 
           {activeRun && <RunRecordView record={activeRun} disabled={disabled} onRestore={onRestore} />}
         </div>

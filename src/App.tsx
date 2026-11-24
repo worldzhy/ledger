@@ -245,9 +245,27 @@ export default function App() {
               />
             )
           ) : view === "data" ? (
-            <DataView disabled={disabled} />
+            <DataView
+              disabled={disabled}
+              workspace={snapshot?.workspace ?? null}
+              traceKey={snapshot?.runs[0]?.id ?? null}
+            />
           ) : view === "settings" ? (
-            <ViewShell main={<SettingsView disabled={disabled} />} />
+            loading || !snapshot ? (
+              <p className="p-6 text-sm text-muted-foreground">正在读取设置…</p>
+            ) : (
+              <ViewShell
+                main={
+                  <SettingsView
+                    snapshot={snapshot}
+                    disabled={disabled}
+                    onRefresh={() => void refresh()}
+                    onSelectEngine={(kind) => void perform("正在切换引擎", () => api.selectEngine(kind))}
+                    onPrepare={() => void perform("正在构建镜像并自检", () => api.prepareEnvironment())}
+                  />
+                }
+              />
+            )
           ) : loading || !snapshot ? (
             <p className="p-6 text-sm text-muted-foreground">正在读取本机环境…</p>
           ) : (
@@ -260,10 +278,6 @@ export default function App() {
               onCommandChange={setCommand}
               onAllowNetworkChange={setAllowNetwork}
               onExecute={execute}
-              onRefresh={() => void refresh()}
-              onSelectEngine={(kind) => void perform("正在切换引擎", () => api.selectEngine(kind))}
-              onPrepare={() => void perform("正在构建镜像并自检", () => api.prepareEnvironment())}
-              onPickWorkspace={() => void pickWorkspace()}
               onRestore={restore}
               onSelectRun={setActiveRun}
               onRunTask={runTask}

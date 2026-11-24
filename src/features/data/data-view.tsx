@@ -1,6 +1,7 @@
 import { Loader2 } from "lucide-react";
 
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
+import { TraceCard } from "@/features/run/trace-card";
 import { ViewShell } from "@/features/shell/view-shell";
 
 import { BatchPanel } from "./batch-panel";
@@ -9,7 +10,15 @@ import { ConnectionPicker } from "./connection-picker";
 import { DiffPanel } from "./diff-panel";
 import { useDataWorkbench } from "./use-data-workbench";
 
-export function DataView({ disabled }: { disabled: boolean }) {
+export function DataView({
+  disabled,
+  workspace,
+  traceKey,
+}: {
+  disabled: boolean;
+  workspace: string | null;
+  traceKey: string | null;
+}) {
   const workbench = useDataWorkbench();
   const locked = disabled || workbench.busy !== null;
 
@@ -78,6 +87,8 @@ export function DataView({ disabled }: { disabled: boolean }) {
               />
             </>
           )}
+
+          <TraceCard workspace={workspace} refreshKey={traceKey} />
         </div>
       }
       inspector={
