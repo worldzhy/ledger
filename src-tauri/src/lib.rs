@@ -101,6 +101,7 @@ pub fn run() {
             conversation::delete_connection,
             conversation::test_connection,
             conversation::project_policy,
+            conversation::save_context_policy,
             conversation::revoke_grant,
             conversation::revoke_connection_grant,
             conversation::run_model_infer,

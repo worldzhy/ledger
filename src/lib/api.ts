@@ -6,6 +6,7 @@ import type {
   ApprovalRequest,
   ArtifactPreview,
   ConnectionProfile,
+  ContextPolicy,
   ContextRecord,
   ConversationSession,
   ConversationSummary,
@@ -56,6 +57,7 @@ export const api = {
   testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
 
   projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
+  saveContextPolicy: (context: ContextPolicy) => invoke<ProjectPolicy>("save_context_policy", { context }),
   revokeGrant: (tool: string, target: string, category: ToolCategory) =>
     invoke<ProjectPolicy>("revoke_grant", { tool, target, category }),
   revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction) =>

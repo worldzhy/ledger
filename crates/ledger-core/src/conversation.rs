@@ -63,6 +63,21 @@ pub struct ConversationSummary {
     pub message_count: u64,
 }
 
+/// One file's contribution to a model request (ADR-008 decision four).
+///
+/// Records composition, never the sampled values themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextFileDetail {
+    pub path: String,
+    /// Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.
+    pub layers: String,
+    pub columns: u64,
+    pub rows: u64,
+    pub sampled_rows: u64,
+    pub sampled_columns: Vec<String>,
+}
+
 /// One line of `context.jsonl`: what was actually sent to a model (ADR-008).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +93,9 @@ pub struct ContextRecord {
     pub recorded_at: String,
     pub session_id: String,
     pub run_id: Option<String>,
+    /// Per-file composition; empty when the caller only logs totals.
+    #[serde(default)]
+    pub details: Vec<ContextFileDetail>,
 }
 
 /// Event kind pushed to the interface while a turn runs.

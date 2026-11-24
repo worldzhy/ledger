@@ -13,6 +13,7 @@ import type {
   ModelSettings,
   PolicyAction,
   ProjectPolicy,
+  SamplePolicy,
   TestOutcome,
   ToolCategory,
 } from "@/lib/generated";
@@ -40,6 +41,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
+  const [sampleColumns, setSampleColumns] = useState("");
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -56,6 +58,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
       setSettings(nextSettings);
       setConnections(nextConnections);
       setPolicy(nextPolicy);
+      setSampleColumns(nextPolicy.context.samples.columns.join(", "));
     } catch (caught) {
       setError(String(caught));
     }
@@ -153,6 +156,48 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
       setBusy(null);
     }
   }, []);
+
+  const updateSamples = useCallback((patch: Partial<SamplePolicy>) => {
+    setPolicy((current) =>
+      current
+        ? {
+            ...current,
+            context: {
+              ...current.context,
+              samples: { ...current.context.samples, ...patch },
+            },
+          }
+        : current,
+    );
+  }, []);
+
+  const saveContext = useCallback(async () => {
+    if (!policy) {
+      return;
+    }
+    setBusy("正在保存上下文策略");
+    setError(null);
+    try {
+      const context = {
+        ...policy.context,
+        samples: {
+          ...policy.context.samples,
+          columns: sampleColumns
+            .split(",")
+            .map((column) => column.trim())
+            .filter(Boolean),
+        },
+      };
+      const saved = await api.saveContextPolicy(context);
+      setPolicy(saved);
+      setSampleColumns(saved.context.samples.columns.join(", "));
+      setNoticeText(setOutcome, "上下文策略已保存。");
+    } catch (caught) {
+      setError(String(caught));
+    } finally {
+      setBusy(null);
+    }
+  }, [policy, sampleColumns]);
 
   const revoke = useCallback(async (tool: string, target: string, category: ToolCategory) => {
     setBusy("正在撤销项目授权");
@@ -339,6 +384,61 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
             <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
               保存模型设置
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>上下文与样本</CardTitle>
+          <CardDescription>
+            默认只发送文件元数据与 CSV 结构。L3 样本需显式开启并列出白名单列，命中敏感列名的列会被剔除；L4
+            原始数据只允许发往本机或私网端点。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4"
+              checked={policy?.context.samples.enabled ?? false}
+              disabled={locked || !policy}
+              onChange={(event) => updateSamples({ enabled: event.target.checked })}
+            />
+            发送 L3 样本
+          </label>
+          <div className="grid gap-2 md:grid-cols-[8rem_1fr]">
+            <Input
+              type="number"
+              min={1}
+              max={5}
+              value={policy?.context.samples.rows ?? 3}
+              disabled={locked || !policy}
+              onChange={(event) => updateSamples({ rows: Math.min(5, Math.max(1, Number(event.target.value) || 1)) })}
+            />
+            <Input
+              value={sampleColumns}
+              placeholder="白名单列，逗号分隔，例如 id, amount"
+              disabled={locked || !policy}
+              spellCheck={false}
+              onChange={(event) => setSampleColumns(event.target.value)}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4"
+              checked={policy?.context.samples.allowPublicEndpoint ?? false}
+              disabled={locked || !policy}
+              onChange={(event) => updateSamples({ allowPublicEndpoint: event.target.checked })}
+            />
+            允许把样本发到公网端点（原始数据仍不允许）
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
+              保存上下文策略
+            </Button>
+            <span className="text-xs text-muted-foreground">规则版本 context-v1</span>
           </div>
         </CardContent>
       </Card>

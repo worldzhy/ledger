@@ -164,7 +164,12 @@ impl AgentRuntime {
             self.credentials.get(&endpoint.credential_ref)?
         };
 
-        let bundle = context::build(workspace)?;
+        let mut chat_policy = policy::load(workspace)?;
+        let bundle = context::build(
+            workspace,
+            &chat_policy.context.samples,
+            ledger_core::is_private_endpoint(&endpoint.base_url),
+        )?;
         let tool_context = ToolContext::load(
             workspace,
             session_id,
@@ -174,15 +179,25 @@ impl AgentRuntime {
         let system = system_prompt(&bundle.text, &tool_context.connections);
         let session_dir = session::dir(workspace, session_id)?;
 
+        let sample_text = if bundle.sampled_rows > 0 {
+            format!("，以及 {} 行白名单列样本", bundle.sampled_rows)
+        } else {
+            String::new()
+        };
+        let mut impact = format!(
+            "本次发送 {} 个文件的元数据{sample_text}，共 {} 字节；不包含完整文件内容，系统提示与历史消息另计",
+            bundle.file_count, bundle.bytes
+        );
+        if let Some(note) = &bundle.sample_note {
+            impact.push('；');
+            impact.push_str(note);
+        }
         let chat_prepared = PreparedCall {
             tool: String::from("model.chat"),
             target: policy::destination_key(&endpoint.id, "", &endpoint.base_url),
             category: ToolCategory::OutboundWrite,
             summary: format!("向 {} 发送会话与工作区元数据", endpoint.label),
-            impact: format!(
-                "本次发送 {} 个文件的元数据，共 {} 字节；不包含文件内容，系统提示与历史消息另计",
-                bundle.file_count, bundle.bytes
-            ),
+            impact,
             reversible: true,
             fields: vec![
                 format!("端点：{}", endpoint.base_url),
@@ -190,6 +205,7 @@ impl AgentRuntime {
                 format!("模型：{}", endpoint.model),
                 format!("上下文：{}", bundle.layers),
                 format!("文件数：{}", bundle.file_count),
+                format!("样本行数：{}", bundle.sampled_rows),
                 format!("上下文哈希：{}", &bundle.hash[..12.min(bundle.hash.len())]),
             ],
             permanent_allowed: true,
@@ -199,7 +215,6 @@ impl AgentRuntime {
 
         let chat_call_id = store::new_id();
         let chat_started_at = store::now();
-        let mut chat_policy = policy::load(workspace)?;
         let authorized = self
             .authorize(session_id, &mut chat_policy, workspace, &chat_prepared)
             .await?;
@@ -253,10 +268,11 @@ impl AgentRuntime {
                     files: bundle.file_count as u64,
                     bytes: bundle.bytes,
                     hash: bundle.hash.clone(),
-                    rules_version: String::from("m4"),
+                    rules_version: String::from(context::RULES_VERSION),
                     recorded_at: started_at.clone(),
                     session_id: session_id.to_string(),
                     run_id: None,
+                    details: bundle.details.clone(),
                 },
             )?;
 

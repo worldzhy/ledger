@@ -8,7 +8,7 @@ use crate::error::ToolError;
 use crate::store;
 
 pub const POLICY_FILE: &str = "policy.json";
-pub const POLICY_VERSION: u32 = 2;
+pub const POLICY_VERSION: u32 = 3;
 
 pub fn path(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join(POLICY_FILE)
@@ -289,7 +289,22 @@ mod tests {
     }
 
     #[test]
-    fn a_version_one_policy_file_loads_as_version_two_with_no_connection_grants() {
+    fn context_settings_round_trip_through_the_policy_file() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        let mut policy = ProjectPolicy::default();
+        policy.context.samples.enabled = true;
+        policy.context.samples.rows = 5;
+        policy.context.samples.columns = vec![String::from("order_id")];
+        save(workspace, &policy).expect("save");
+        let loaded = load(workspace).expect("load");
+        assert!(loaded.context.samples.enabled);
+        assert_eq!(loaded.context.samples.rows, 5);
+        assert_eq!(loaded.context.samples.columns, vec!["order_id"]);
+    }
+
+    #[test]
+    fn a_legacy_policy_file_loads_with_closed_context_defaults() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
         store::ensure_dir(&store::ledger_dir(workspace)).expect("ledger dir");
@@ -302,5 +317,7 @@ mod tests {
         assert_eq!(loaded.version, POLICY_VERSION);
         assert_eq!(loaded.grants.len(), 1);
         assert!(loaded.connection_grants.is_empty());
+        assert!(!loaded.context.samples.enabled);
+        assert!(loaded.context.samples.columns.is_empty());
     }
 }

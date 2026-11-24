@@ -3,8 +3,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use ledger_core::{
-    ChatMessage, ChatRole, ModelEndpoint, ModelToolCall, TestOutcome, ToolCategory, ToolResult,
-    ToolStatus,
+    is_private_endpoint, ChatMessage, ChatRole, ContextFileDetail, ModelEndpoint, ModelToolCall,
+    TestOutcome, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -170,6 +170,7 @@ pub struct ModelInferInput {
 impl ModelInferInput {
     pub fn prepare(&self, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let endpoint = config::resolve_endpoint(&ctx.model_settings, self.endpoint_id.as_deref())?;
+        ensure_private_endpoint(&endpoint)?;
         let max_bytes = self
             .max_bytes
             .unwrap_or(INFER_MAX_BYTES)
@@ -196,6 +197,20 @@ impl ModelInferInput {
             request_hash: String::new(),
             policy: None,
         })
+    }
+}
+
+/// ADR-008: raw data (L4) never leaves the machine for a public endpoint,
+/// regardless of project switches. The explicit `model.infer` entry point is
+/// the only L4 path.
+fn ensure_private_endpoint(endpoint: &ModelEndpoint) -> Result<(), ToolError> {
+    if is_private_endpoint(&endpoint.base_url) {
+        Ok(())
+    } else {
+        Err(ToolError::Denied(format!(
+            "raw data (L4) may only be sent to a local or private endpoint; `{}` is public",
+            endpoint.base_url
+        )))
     }
 }
 
@@ -261,6 +276,7 @@ pub async fn execute_infer(
     call_id: &str,
 ) -> Result<ToolResult, ToolError> {
     let endpoint = config::resolve_endpoint(&ctx.model_settings, input.endpoint_id.as_deref())?;
+    ensure_private_endpoint(&endpoint)?;
     let api_key = if endpoint.credential_ref.is_empty() {
         String::new()
     } else {
@@ -282,10 +298,18 @@ pub async fn execute_infer(
             files: 1,
             bytes: bytes_in,
             hash: context_hash.clone(),
-            rules_version: String::from("m4-infer"),
+            rules_version: format!("{}+infer", context::RULES_VERSION),
             recorded_at: store::now(),
             session_id: ctx.session_id.clone(),
             run_id: None,
+            details: vec![ContextFileDetail {
+                path: input.input_path.clone(),
+                layers: String::from("L4"),
+                columns: 0,
+                rows: 0,
+                sampled_rows: 0,
+                sampled_columns: Vec::new(),
+            }],
         },
     )?;
 
@@ -609,6 +633,21 @@ data: [DONE]
         let wire = to_wire(&message);
         assert_eq!(wire["role"], "tool");
         assert_eq!(wire["tool_call_id"], "call_1");
+    }
+
+    #[test]
+    fn raw_data_is_refused_for_public_endpoints() {
+        let mut endpoint = ModelEndpoint {
+            id: String::from("public"),
+            label: String::from("Public"),
+            base_url: String::from("https://api.example.com/v1"),
+            model: String::from("demo"),
+            credential_ref: String::new(),
+        };
+        assert!(ensure_private_endpoint(&endpoint).is_err());
+
+        endpoint.base_url = String::from("http://127.0.0.1:11434/v1");
+        assert!(ensure_private_endpoint(&endpoint).is_ok());
     }
 
     #[test]

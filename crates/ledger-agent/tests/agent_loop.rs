@@ -279,11 +279,12 @@ async fn model_infer_records_context_and_annotates_output() {
     let contexts =
         std::fs::read_to_string(session_dir.join("context.jsonl")).expect("context audit");
     assert!(
-        contexts.contains("\"rulesVersion\":\"m4-infer\""),
+        contexts.contains("\"rulesVersion\":\"context-v1+infer\""),
         "{contexts}"
     );
     assert!(contexts.contains("\"files\":1"), "{contexts}");
     assert!(contexts.contains("L0+L4"), "{contexts}");
+    assert!(contexts.contains("\"path\":\"notes.txt\""), "{contexts}");
 }
 
 async fn seed_sqlite(workspace: &Path) -> String {

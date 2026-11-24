@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use ledger_agent::{ApprovalGate, EventSink};
 use ledger_core::{
-    ApprovalRequest, ChatRole, ConnectionProfile, ConversationSession, ConversationSummary,
-    DbDriver, ModelSettings, PolicyAction, ProjectPolicy, TestOutcome, ToolCallRecord,
-    ToolCategory, ToolStatus,
+    ApprovalRequest, ChatRole, ConnectionProfile, ContextPolicy, ConversationSession,
+    ConversationSummary, DbDriver, ModelSettings, PolicyAction, ProjectPolicy, TestOutcome,
+    ToolCallRecord, ToolCategory, ToolStatus,
 };
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, policy, session, store, tools};
@@ -402,6 +402,20 @@ pub async fn test_connection(
 pub async fn project_policy(state: State<'_, AppState>) -> Result<ProjectPolicy, String> {
     let workspace = workspace_of(&state)?;
     policy::load(&workspace).map_err(|error| error.to_string())
+}
+
+/// Replaces the context section while keeping every existing grant, so
+/// tightening or opening samples never silently resets approvals.
+#[tauri::command]
+pub async fn save_context_policy(
+    state: State<'_, AppState>,
+    context: ContextPolicy,
+) -> Result<ProjectPolicy, String> {
+    let workspace = workspace_of(&state)?;
+    let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
+    project_policy.context = context;
+    policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
+    Ok(project_policy)
 }
 
 #[tauri::command]

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ContextFileDetail",
+  "description": "One file's contribution to a model request (ADR-008 decision four).\n\nRecords composition, never the sampled values themselves.",
+  "type": "object",
+  "properties": {
+    "columns": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "layers": {
+      "description": "Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.",
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "rows": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "sampledColumns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sampledRows": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "path",
+    "layers",
+    "columns",
+    "rows",
+    "sampledRows",
+    "sampledColumns"
+  ]
+}

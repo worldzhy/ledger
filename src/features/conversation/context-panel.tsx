@@ -8,7 +8,7 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
     <div className="space-y-2 rounded-md border bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          模型实际收到的内容清单；只含元数据与哈希，数据行不会进入上下文。
+          模型实际收到的内容清单；只含元数据、样本列登记与哈希，样本值不会写入清单。
         </p>
         <Button size="sm" variant="ghost" onClick={onClose}>
           收起
@@ -31,6 +31,17 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
             {record.files} 个文件 · {formatBytes(record.bytes)} · 规则 {record.rulesVersion} · 哈希{" "}
             <span className="font-mono">{record.hash.slice(0, 12)}</span>
           </div>
+          {record.details.length > 0 && (
+            <ul className="space-y-0.5 text-muted-foreground">
+              {record.details.map((detail) => (
+                <li key={`${detail.path}-${detail.layers}`} className="font-mono">
+                  {detail.path} · {detail.layers}
+                  {detail.columns > 0 && ` · ${detail.columns} 列 · ${detail.rows} 行`}
+                  {detail.sampledRows > 0 && ` · 样本 ${detail.sampledRows} 行（${detail.sampledColumns.join("，")}）`}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ))}
     </div>
