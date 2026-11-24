@@ -256,6 +256,7 @@ pub(crate) fn wire_connection(profile: &ConnectionProfile) -> ledger_core::Conne
             DbDriver::Postgres => ConnectionKind::Postgres,
             DbDriver::S3 => ConnectionKind::S3,
             DbDriver::Http => ConnectionKind::Http,
+            DbDriver::Snowflake => ConnectionKind::Snowflake,
         },
         label: profile.label.clone(),
         endpoint: profile.endpoint.clone(),
@@ -287,6 +288,14 @@ pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError
             if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
                 return Err(ToolError::InvalidRequest(String::from(
                     "an HTTP endpoint must be an absolute http:// or https:// URL",
+                )));
+            }
+            Ok(())
+        }
+        DbDriver::Snowflake => {
+            if !connection.endpoint.trim().starts_with("https://") {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "a Snowflake endpoint must be an absolute https:// account URL",
                 )));
             }
             Ok(())
@@ -351,6 +360,29 @@ pub fn validate_credential(
                 return Err(ToolError::InvalidRequest(String::from(
                     "HTTP credentials must be a JSON object",
                 )));
+            }
+        }
+        DbDriver::Snowflake => {
+            let value: Value = serde_json::from_str(material).map_err(|_| {
+                ToolError::InvalidRequest(String::from(
+                    "Snowflake credentials must be a JSON object with `token`, `database` and `schema`",
+                ))
+            })?;
+            let object = value.as_object().ok_or_else(|| {
+                ToolError::InvalidRequest(String::from(
+                    "Snowflake credentials must be a JSON object with `token`, `database` and `schema`",
+                ))
+            })?;
+            for key in ["token", "database", "schema"] {
+                let present = object
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty());
+                if !present {
+                    return Err(ToolError::InvalidRequest(format!(
+                        "Snowflake credentials must include a non-empty `{key}`"
+                    )));
+                }
             }
         }
     }
@@ -497,7 +529,7 @@ pub async fn test(
                 outcome?;
                 Ok(String::from("连接可用，只读查询返回 1"))
             }
-            DbDriver::S3 | DbDriver::Http => {
+            DbDriver::S3 | DbDriver::Http | DbDriver::Snowflake => {
                 let catalog = connector.discover(&wire, &material).await?;
                 Ok(format!("连接可用，发现 {} 个资源", catalog.resources.len()))
             }
@@ -726,6 +758,36 @@ mod tests {
         assert!(validate_endpoint(&non_sql_profile(DbDriver::Http, "ftp://example.com")).is_err());
     }
 
+    #[test]
+    fn snowflake_endpoints_and_credentials_are_validated() {
+        let profile = non_sql_profile(
+            DbDriver::Snowflake,
+            "https://acme-xy12345.snowflakecomputing.com",
+        );
+        assert!(validate_endpoint(&profile).is_ok());
+        assert!(validate_endpoint(&non_sql_profile(
+            DbDriver::Snowflake,
+            "http://acme-xy12345.snowflakecomputing.com"
+        ))
+        .is_err());
+
+        assert!(validate_credential(
+            &profile,
+            r#"{"token":"pat","database":"ANALYTICS","schema":"PUBLIC"}"#
+        )
+        .is_ok());
+        assert!(
+            validate_credential(&profile, r#"{"token":"pat","database":"ANALYTICS"}"#).is_err()
+        );
+        assert!(validate_credential(
+            &profile,
+            r#"{"token":"  ","database":"ANALYTICS","schema":"PUBLIC"}"#
+        )
+        .is_err());
+        assert!(validate_credential(&profile, "").is_err());
+        assert!(validate_credential(&profile, "not json").is_err());
+    }
+
     struct DiscoveryConnector {
         kinds: Vec<ConnectionKind>,
     }
@@ -778,6 +840,30 @@ mod tests {
         let profile = non_sql_profile(DbDriver::S3, "s3://bucket/prefix");
         let connector = DiscoveryConnector {
             kinds: vec![ConnectionKind::S3],
+        };
+
+        let outcome = test(&profile, context.credentials.as_ref(), &connector).await;
+        assert!(outcome.ok, "{}", outcome.detail);
+        assert!(outcome.detail.contains("1 个资源"));
+    }
+
+    #[tokio::test]
+    async fn testing_a_snowflake_connection_discovers_resources() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let context = context(directory.path(), DbDriver::Snowflake);
+        context
+            .credentials
+            .set(
+                "source-ref",
+                r#"{"token":"pat","database":"ANALYTICS","schema":"PUBLIC"}"#,
+            )
+            .expect("store credentials");
+        let profile = non_sql_profile(
+            DbDriver::Snowflake,
+            "https://acme-xy12345.snowflakecomputing.com",
+        );
+        let connector = DiscoveryConnector {
+            kinds: vec![ConnectionKind::Snowflake],
         };
 
         let outcome = test(&profile, context.credentials.as_ref(), &connector).await;

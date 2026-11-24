@@ -6,6 +6,7 @@
     "sqlite",
     "postgres",
     "s3",
-    "http"
+    "http",
+    "snowflake"
   ]
 }

@@ -323,7 +323,7 @@ pub async fn save_connection(
         None => {
             if credential.is_none() && !matches!(connection.driver, DbDriver::Http) {
                 return Err(String::from(
-                    "a new SQL or S3 connection needs its credential",
+                    "a new SQL, S3 or Snowflake connection needs its credential",
                 ));
             }
         }

@@ -39,6 +39,8 @@
 
 状态（2026-11-24，P4）：HTTP 连接器已注册进宿主。一个连接对应一个端点，资源名为其路径与查询串；响应为 JSON 对象数组（可用 `dataPath` 指向嵌套数组），next-token 分页，游标为 `{"token": ...}`，`writeMode` 固定 `append`；支持 bearer/basic/固定头认证与可配 `primaryKey`。契约测试覆盖分页、游标、认证头、嵌套类型拒绝与状态码映射。控制面入口已补齐：`ConnectionProfile` 新增 `endpoint`，`DbDriver` 扩展为 SQLite/PostgreSQL/S3/HTTP；设置页可选择驱动、填写 endpoint 与凭证 JSON；S3/HTTP 测试走 `Discover`，HTTP 公开接口允许空凭证。
 
+状态（2026-11-24，P5）：Snowflake 连接器已注册进宿主，走 REST SQL API + PAT，不引入原生驱动。一个连接对应一个 schema，发现读 `INFORMATION_SCHEMA`，抽取整表并用 `TO_VARCHAR` 统一取值；202 异步语句按 1 秒轮询，结果按分区顺序下载；`NUMBER`/时间戳/二进制等映射到规范类型，`TIME` 与半结构化类型降级为字符串，地理与向量类型整表跳过。`Query` 明确返回 `INVALID_REQUEST`。控制面已可选 Snowflake，连接测试走 `Discover`。契约测试用 wiremock 覆盖发现、分区、轮询、认证与对象不存在；没有真实 Snowflake 账号，未做真实环境验收。
+
 状态（2026-11-24，验收）：P1–P4 已做验收补齐。新增 `ledger-tools` 端到端测试，经真实连接器宿主进程与真实 SQLite 跑通 `data.discover` → `data.extract`（两次抽取 `logicalHash` 一致）→ `data.diff`（重复执行 `logicalHash` 一致）。契约测试补上空表/零行抽取、schema 变化（SQLite 加列）、S3 空前缀与 403、HTTP 空样本页与类型漂移、PostgreSQL 空表与错误口令（Docker）。工具层补上“endpoint 变化使既有授权失效”的测试。真实 SIGKILL 崩溃仍以 `_staging` 清理与半成品删除的模拟测试覆盖。
 
 ## 6. 四项预算（暂缓）

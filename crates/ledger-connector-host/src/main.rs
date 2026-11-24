@@ -5,6 +5,7 @@ use ledger_connector_host::connector::Connector;
 use ledger_connector_host::connectors::http::Http;
 use ledger_connector_host::connectors::postgres::Postgres;
 use ledger_connector_host::connectors::s3::S3;
+use ledger_connector_host::connectors::snowflake::Snowflake;
 use ledger_connector_host::connectors::sqlite::Sqlite;
 use ledger_connector_host::{serve, Registry};
 
@@ -17,6 +18,7 @@ fn connectors() -> Vec<Arc<dyn Connector>> {
         Arc::new(Sqlite),
         Arc::new(S3),
         Arc::new(Http),
+        Arc::new(Snowflake),
     ]
 }
 

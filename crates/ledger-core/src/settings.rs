@@ -15,6 +15,7 @@ pub enum DbDriver {
     Postgres,
     S3,
     Http,
+    Snowflake,
 }
 
 impl DbDriver {
@@ -24,6 +25,7 @@ impl DbDriver {
             DbDriver::Postgres => "PostgreSQL",
             DbDriver::S3 => "S3",
             DbDriver::Http => "HTTP",
+            DbDriver::Snowflake => "Snowflake",
         }
     }
 }

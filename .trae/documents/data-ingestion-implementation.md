@@ -1,7 +1,7 @@
 # 数据接入实现 Spec
 
 - 依据：ADR-011《数据接入：Extraction 与连接器契约》
-- 状态：P1–P4 已完成并验收（离线契约测试、真实连接器宿主端到端、Docker PostgreSQL 契约）；P5（Snowflake REST SQL API）待定
+- 状态：P1–P5 已完成；P1–P4 已验收（离线契约测试、真实连接器宿主端到端、Docker PostgreSQL 契约），P5 通过模拟 SQL API 的契约测试
 - 范围：落地型接入的 v1 实现；不含调度器、CDC、写回外部系统
 
 ## 1. 结论先行
@@ -27,6 +27,7 @@
 | `arrow` + `parquet` | 批次写入与 schema | 纯 Rust | 采用 |
 | `chrono`、`sha2`、`uuid`（已有） | 时间、哈希、标识 | 纯 Rust | 沿用 |
 | 查询引擎（P1 纯 Rust，DuckDB 候选） | 预览、SQL、记录级对比 | P1 无原生依赖 | 采用：引擎不进控制面，可替换 |
+| Snowflake REST SQL API（`reqwest`） | Snowflake 的发现与抽取 | 纯 Rust（JSON over HTTPS） | 采用：PAT 认证，不使用原生驱动 |
 | ADBC | Snowflake / BigQuery 驱动 | 原生 | 暂缓：Snowflake 优先走 REST SQL API |
 | Singer / dlt | 长尾源外部进程 | 第三方运行时 | 不采用：不引入第三方连接器运行时；第一方连接器宿主是架构组成部分（ADR-011、ADR-012） |
 
@@ -68,6 +69,8 @@ HTTP 认证与资源语义：一个连接对应一个端点，`endpoint` 是完�
 HTTP 分页与水位：分页只支持 next-token。`pagination` 可配置 `tokenParam`（请求参数名，缺省 `cursor`）、`tokenPath`（响应字段，缺省先找 `next` 再找 `nextCursor`）、`limitParam`/`pageSize`（需要页大小的接口）。游标是 `{ "token": "…" }`，`Extract` 从该 token 开始；读到没有 next token 为止，`cursorAfter` 为最后一页使用的 token，未提供过 token 时为空。重放最后一页属于第 6 节允许的重叠。
 
 HTTP 发现与类型：`discover` 请求第一页并据此推断 schema：布尔→`BOOLEAN`、整数→`INT64`、小数→`DOUBLE`、字符串→`STRING`，整数与小数混合宽化为 `DOUBLE`，其余混合、嵌套对象/数组报 `UNSUPPORTED_TYPE`，超出 `INT64` 的整数报 `TYPE_OUT_OF_RANGE`；所有推断列标记可空，空样本页报 `UNSUPPORTED_FORMAT`。`primaryKey` 只来自凭证声明，未声明即 keyless。`writeMode` 固定 `append`；抽取按声明 schema 严格转换，类型漂移报 `TYPE_MISMATCH`。HTTP 资源不支持 `Query`。
+
+Snowflake 认证与资源语义：一个连接对应一个 schema，`endpoint` 是账号 URL（`https://<org>-<account>.snowflakecomputing.com`）。凭证是单个 JSON 对象：`token`（programmatic access token）、`database`、`schema`，可选 `warehouse` 与 `role`。发现通过 `INFORMATION_SCHEMA.COLUMNS` 与 `TABLE_CONSTRAINTS`/`KEY_COLUMN_USAGE` 读取列与主键，资源名为 `database.schema.table`，`kind` 为 `table`、`writeMode` 为 `replace`、游标为空；含 `GEOGRAPHY`/`GEOMETRY`/`VECTOR` 或未知类型的表整表跳过。`Extract` 用 `TO_VARCHAR` 投影全部列并整表读取：同步返回 200 直接使用，202 时按 1 秒轮询 `GET /api/v2/statements/{handle}`，再按 `partitionInfo` 顺序下载其余分区；单条语句超时 300 秒，宿主仍可取消。类型映射：`NUMBER`（scale 为 0 且 precision ≤ 18）→ `INT64`，其余 `NUMBER` → `DECIMAL(p,s)`；`REAL`/`FLOAT` → `DOUBLE`；`TEXT` → `STRING`；`BOOLEAN` → `BOOLEAN`；`DATE` → `DATE`；`TIME` 与 `VARIANT`/`OBJECT`/`ARRAY` → `STRING`；`TIMESTAMP_NTZ` → `TIMESTAMP_WITHOUT_TIMEZONE`；`TIMESTAMP_LTZ`/`TIMESTAMP_TZ` → `TIMESTAMP_WITH_TIMEZONE`；`BINARY` → `BINARY`（HEX）。Snowflake 资源不支持 `Query`。
 
 ### Resource
 
@@ -366,4 +369,4 @@ HTTP 状态映射：401/403→`UNAUTHORIZED`，404/410→`RESOURCE_NOT_FOUND`，
 | P2（已完成） | PostgreSQL 与 SQLite 连接器；`db.query` 改为走连接器并删除直连实现 | 真实库上的契约测试通过，行为与现状一致 |
 | P3（已完成） | S3 连接器 | 列举、分页、单对象读取、限流处理与静态密钥认证通过 |
 | P4（已完成） | HTTP 接口连接器 | 分页、游标、错误映射通过 |
-| P5 | Snowflake REST SQL API | 按需启动，原生驱动不进宿主 |
+| P5（已完成） | Snowflake REST SQL API：PAT 认证、按 schema 发现、异步轮询、分区下载、宽松类型映射；`Query` 明确不支持 | 发现、分区抽取、202 轮询、认证失败与对象不存在通过模拟 SQL API 的契约测试；原生驱动不进宿主 |

@@ -24,6 +24,7 @@ const ENDPOINT_PLACEHOLDERS: Record<DbDriver, string> = {
   postgres: "",
   s3: "s3://bucket/prefix",
   http: "https://api.example.com/v1/orders",
+  snowflake: "https://<org>-<account>.snowflakecomputing.com",
 };
 
 const CREDENTIAL_PLACEHOLDERS: Record<DbDriver, string> = {
@@ -31,6 +32,8 @@ const CREDENTIAL_PLACEHOLDERS: Record<DbDriver, string> = {
   postgres: "postgres://user:password@host/database（留空表示不修改）",
   s3: '{"accessKeyId":"…","secretAccessKey":"…","region":"us-east-1"}（留空表示不修改）',
   http: '{"bearer":"…","dataPath":"data","pagination":{"tokenParam":"cursor","tokenPath":"next"},"primaryKey":["id"]}（留空表示不修改；公开接口可留空）',
+  snowflake:
+    '{"token":"…","database":"ANALYTICS","schema":"PUBLIC","warehouse":"COMPUTE_WH","role":"ANALYST"}（留空表示不修改）',
 };
 
 export function SettingsView({ disabled }: { disabled: boolean }) {
@@ -351,7 +354,8 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
           {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据连接。</p>}
           {connections.map((connection, index) => {
             const isNew = connection.id === "";
-            const needsEndpoint = connection.driver === "s3" || connection.driver === "http";
+            const needsEndpoint =
+              connection.driver === "s3" || connection.driver === "http" || connection.driver === "snowflake";
             return (
               <div key={connection.id || `new-${index}`} className="space-y-2 rounded-md border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -366,6 +370,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                       <option value="postgres">PostgreSQL</option>
                       <option value="s3">S3</option>
                       <option value="http">HTTP</option>
+                      <option value="snowflake">Snowflake</option>
                     </select>
                   ) : (
                     <Badge variant="outline">{driverLabel(connection.driver)}</Badge>

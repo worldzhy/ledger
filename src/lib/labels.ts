@@ -155,6 +155,7 @@ const DRIVER_LABELS: Record<DbDriver, string> = {
   postgres: "PostgreSQL",
   s3: "S3",
   http: "HTTP",
+  snowflake: "Snowflake",
 };
 
 export function driverLabel(driver: DbDriver): string {
