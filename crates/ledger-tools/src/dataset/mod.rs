@@ -1,0 +1,36 @@
+//! Immutable dataset layout under `.ledger` (ADR-011, ADR-013).
+//!
+//! Batches and diff results are staged first and renamed into place. Only
+//! directories holding a `manifest.json` are visible to readers.
+
+mod cursors;
+mod listing;
+mod locks;
+mod paths;
+mod records;
+mod resolve;
+
+pub use cursors::{load_cursors, save_cursor, CursorsFile};
+pub use listing::{
+    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_extractions,
+    read_catalog,
+};
+pub use locks::ResourceLocks;
+pub use paths::{
+    catalog_file, connection_dir, connections_root, cursors_file, diff_dir, diff_staging_dir,
+    diffs_root, encode_resource, extraction_dir, extraction_staging_dir, extractions_root,
+    new_record_id, queries_root,
+};
+pub use records::{
+    commit_staging, extraction_is_visible, read_diff_manifest, read_extraction_manifest,
+    write_diff_manifest, write_extraction_manifest,
+};
+pub use resolve::{
+    ensure_not_referenced, referenced_by_diff, resolve_diff_result, resolve_table_ref,
+};
+
+pub const MANIFEST_FILE: &str = "manifest.json";
+pub const RESULT_FILE: &str = "result.parquet";
+
+#[cfg(test)]
+mod tests;
