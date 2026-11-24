@@ -117,11 +117,11 @@ impl Tool for DbQueryTool {
                         },
                         "sql": {
                             "type": "string",
-                            "description": "A single SELECT statement. PostgreSQL placeholders use $1, $2, ..."
+                            "description": "A single SELECT statement. PostgreSQL placeholders use $1, $2, ...; SQLite uses ?."
                         },
                         "params": {
                             "type": "array",
-                            "description": "Positional parameters bound to $1, $2, ... placeholders."
+                            "description": "Positional parameters bound to the statement placeholders."
                         },
                         "maxRows": {
                             "type": "integer",

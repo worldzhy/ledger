@@ -35,7 +35,7 @@
 
 状态（2026-11-23）：三个起点已实现。`db.query` 支持 SQLite 与 PostgreSQL 只读连接；`model.infer` 只允许显式入口且逐次审批。其余目标仍未定。
 
-状态（2026-11-24）：数据集工具面已补齐 `data.discover`、`data.extract`、`data.diff`（P1），协议与编排就位。P2 已把 PostgreSQL 连接器注册进宿主，控制面通过 `StdioConnectorClient` 接入；`db.query` 与连接测试均改走宿主并删除直连实现，不再保留进程内路径。宿主当前只注册 PostgreSQL，SQLite 连接在使用时显式返回 `CONNECTOR_UNAVAILABLE`。
+状态（2026-11-24）：数据集工具面已补齐 `data.discover`、`data.extract`、`data.diff`（P1），协议与编排就位。P2 已把 PostgreSQL 与 SQLite 连接器注册进宿主，控制面通过 `StdioConnectorClient` 接入；`db.query` 与连接测试均改走宿主并删除直连实现，不再保留进程内路径。SQLite 只映射明确的亲和性（INT/REAL/TEXT/BLOB/BOOLEAN），`NUMERIC`/`DECIMAL`、日期时间与无声明类型的表整表跳过。
 
 ## 6. 四项预算（暂缓）
 

@@ -1,0 +1,157 @@
+//! SQLite contract test for the connector (ADR-011, ADR-015).
+//!
+//! Runs offline against a temporary database; no external service is needed.
+
+use ledger_batch::{read_table, BatchSink};
+use ledger_connector::QueryMode;
+use ledger_connector_host::connector::{
+    Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
+};
+use ledger_connector_host::connectors::sqlite::Sqlite;
+use ledger_core::{Connection, ConnectionKind, LogicalType, ScalarValue};
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::Connection as SqlConnection;
+
+fn connection(dsn: &str) -> Connection {
+    Connection {
+        connection_id: String::from("contract"),
+        kind: ConnectionKind::Sqlite,
+        label: String::from("contract"),
+        endpoint: dsn.to_string(),
+        credential_ref: String::from("unused"),
+        read_only: true,
+        created_at: String::from("2026-01-01T00:00:00Z"),
+    }
+}
+
+fn assert_value(actual: &Option<ScalarValue>, expected: ScalarValue) {
+    let actual = actual.as_ref().expect("a non-null value");
+    assert!(actual.value_eq(&expected), "unexpected value: {actual:?}");
+}
+
+#[tokio::test]
+async fn sqlite_contract_discovers_reads_and_queries() {
+    let directory = tempfile::tempdir().expect("workspace");
+    let path = directory.path().join("contract.db");
+    let dsn = path.to_string_lossy().into_owned();
+
+    let mut admin = sqlx::SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true),
+    )
+    .await
+    .expect("create database");
+    for statement in [
+        "CREATE TABLE items (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            score REAL,
+            active BOOLEAN,
+            payload BLOB
+        )",
+        "INSERT INTO items VALUES
+            (1, 'alpha', 12.5, 1, x'0102'),
+            (2, 'beta', NULL, 0, NULL)",
+        // Numeric and date columns have no canonical mapping, so their tables
+        // are left out of the catalog.
+        "CREATE TABLE money (id INTEGER PRIMARY KEY, amount NUMERIC)",
+        "CREATE TABLE events (id INTEGER PRIMARY KEY, happened_at DATE)",
+        // No declared type at all is also unsupported.
+        "CREATE TABLE untyped (id, note)",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut admin)
+            .await
+            .expect("seed database");
+    }
+    admin.close().await.expect("close admin");
+
+    let sqlite = Sqlite;
+    let connection = connection(&dsn);
+    let auth = ResolvedAuth::none();
+
+    // discovery
+    let catalog = sqlite.discover(&connection, &auth).await.expect("discover");
+    let names = catalog
+        .resources
+        .iter()
+        .map(|resource| resource.resource.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, vec!["items"]);
+    let resource = &catalog.resources[0];
+    assert_eq!(resource.primary_key, vec![String::from("id")]);
+    let schema = resource.schema.clone().expect("schema");
+    assert_eq!(
+        schema
+            .iter()
+            .map(|column| (column.name.as_str(), column.logical_type.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("id", LogicalType::Int64),
+            ("name", LogicalType::String),
+            ("score", LogicalType::Double),
+            ("active", LogicalType::Boolean),
+            ("payload", LogicalType::Binary),
+        ]
+    );
+
+    // extraction
+    let staging = tempfile::tempdir().expect("staging");
+    let part = staging.path().join("part.parquet");
+    let mut sink = BatchSink::create(&part, &schema).expect("sink");
+    let extraction = ExtractionRequest {
+        connection: &connection,
+        resource: &resource.resource,
+        schema: &schema,
+        cursor: None,
+    };
+    sqlite
+        .read(&extraction, &auth, &mut sink)
+        .await
+        .expect("read");
+    sink.finish().expect("finish");
+    let (read_columns, rows) = read_table(&part).expect("read back");
+    assert_eq!(read_columns, schema);
+    assert_eq!(rows.len(), 2);
+    assert_value(&rows[0][0], ScalarValue::Int64(1));
+    assert_value(&rows[0][2], ScalarValue::Double(12.5));
+    assert_value(&rows[0][3], ScalarValue::Boolean(true));
+    assert_value(&rows[0][4], ScalarValue::Binary(vec![1, 2]));
+    assert!(rows[1][2].is_none());
+
+    // query
+    let output = staging.path().join("query.parquet");
+    let mut sink = QuerySink::new(output.clone(), 10);
+    let sql =
+        String::from("SELECT id, name, score, active, payload FROM items WHERE id > ? ORDER BY id");
+    let request = QueryRequest {
+        connection: &connection,
+        sql: &sql,
+        max_rows: 10,
+        mode: QueryMode::Preview,
+        params: vec![serde_json::json!(0)],
+    };
+    let outcome = sqlite
+        .query(&request, &auth, &mut sink)
+        .await
+        .expect("query");
+    assert!(!outcome.truncated);
+    sink.finish().expect("query finish");
+    let (query_columns, query_rows) = read_table(&output).expect("query read back");
+    assert_eq!(
+        query_columns
+            .iter()
+            .map(|column| (column.name.as_str(), column.logical_type.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("id", LogicalType::Int64),
+            ("name", LogicalType::String),
+            ("score", LogicalType::Double),
+            ("active", LogicalType::Boolean),
+            ("payload", LogicalType::Binary),
+        ]
+    );
+    assert_eq!(query_rows.len(), 2);
+    assert_value(&query_rows[0][3], ScalarValue::Boolean(true));
+}

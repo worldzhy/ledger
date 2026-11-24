@@ -49,7 +49,7 @@ crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporte
 crates/ledger-codes/         Shared tool error codes
 crates/ledger-batch/         Parquet batch writer and reader
 crates/ledger-connector/     Connector wire protocol shared by both planes
-crates/ledger-connector-host/ Companion process hosting the PostgreSQL connector
+crates/ledger-connector-host/ Companion process hosting the PostgreSQL and SQLite connectors
 crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
 crates/ledger-query/         Query engine sidecar
 crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews

@@ -3,13 +3,14 @@ use std::sync::Arc;
 
 use ledger_connector_host::connector::Connector;
 use ledger_connector_host::connectors::postgres::Postgres;
+use ledger_connector_host::connectors::sqlite::Sqlite;
 use ledger_connector_host::{serve, Registry};
 
 /// Connector implementations compiled into this binary.
 ///
 /// Register them here; a host with none cannot serve anything.
 fn connectors() -> Vec<Arc<dyn Connector>> {
-    vec![Arc::new(Postgres)]
+    vec![Arc::new(Postgres), Arc::new(Sqlite)]
 }
 
 fn main() -> ExitCode {
