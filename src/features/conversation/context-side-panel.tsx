@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { CheckCircle2, XCircle } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CheckCircle2, ChevronRight, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,16 +8,6 @@ import { ModelEndpointsCard } from "@/features/settings/model-endpoints-card";
 import type { SessionRef } from "@/lib/api";
 import type { ConnectionProfile, ProjectPolicy, RepeatableTask, RunRecord, WorkspaceDataFile } from "@/lib/generated";
 import { driverLabel, formatBytes, formatTime } from "@/lib/labels";
-
-type Tab = "data" | "rules" | "skills" | "runs" | "config";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "data", label: "数据源" },
-  { id: "rules", label: "规则" },
-  { id: "skills", label: "技能" },
-  { id: "runs", label: "记录" },
-  { id: "config", label: "配置" },
-];
 
 const TOOLS = [
   { name: "workspace.read / write", usage: "读取或写入工作区文本文件" },
@@ -42,32 +32,57 @@ type Props = {
 };
 
 export function ConversationSidePanel(props: Props) {
-  const [tab, setTab] = useState<Tab>("data");
   return (
-    <div className="space-y-3">
-      <div className="flex gap-0.5 rounded-md bg-muted p-0.5">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={
-              item.id === tab
-                ? "flex-1 rounded bg-background px-2 py-1 text-xs font-medium shadow-sm"
-                : "flex-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-            }
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "data" && <DataSources {...props} />}
-      {tab === "rules" && <Rules policy={props.policy} />}
-      {tab === "skills" && <Skills tasks={props.tasks} busy={props.busy} onInsert={props.onInsert} />}
-      {tab === "runs" && <Runs runs={props.runs} onOpenRun={props.onOpenRun} />}
-      {tab === "config" && <Config target={props.target} busy={props.busy} />}
+    <div className="space-y-2">
+      <Section title="数据源" defaultOpen>
+        <DataSources {...props} />
+      </Section>
+      <Section title="规则">
+        <Rules policy={props.policy} />
+      </Section>
+      <Section title="技能">
+        <Skills tasks={props.tasks} busy={props.busy} onInsert={props.onInsert} />
+      </Section>
+      <Section title="记录">
+        <Runs runs={props.runs} onOpenRun={props.onOpenRun} />
+      </Section>
+      <Section title="配置" defaultOpen>
+        <Config target={props.target} busy={props.busy} />
+      </Section>
     </div>
+  );
+}
+
+/** Collapsible block of the context column; sections stack vertically. */
+function Section({
+  title,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="overflow-hidden rounded-md border">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-2 bg-muted/40 px-2 py-1.5 text-xs font-medium hover:bg-accent"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span>{title}</span>
+        <ChevronRight
+          className={
+            open
+              ? "size-3.5 shrink-0 rotate-90 text-muted-foreground transition-transform"
+              : "size-3.5 shrink-0 text-muted-foreground transition-transform"
+          }
+        />
+      </button>
+      {open && <div className="border-t px-2 py-2">{children}</div>}
+    </section>
   );
 }
 
