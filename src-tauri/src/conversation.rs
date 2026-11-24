@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use ledger_core::{
     ConnectionProfile, ContextPolicy, ConversationSession, ConversationSummary, DbDriver,
-    ModelSettings, PolicyAction, ProjectPolicy, TestOutcome, ToolCategory,
+    ModelSettings, PolicyAction, ProjectPolicy, SessionScope, TestOutcome, ToolCategory,
 };
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, policy, session, store, tools};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::agent;
 use crate::runner::EngineRunner;
@@ -25,6 +25,34 @@ pub(crate) fn workspace_of(state: &State<'_, AppState>) -> Result<PathBuf, Strin
         .ok_or_else(|| String::from("select a workspace first"))
 }
 
+/// Root of the per-session workspaces used by temporary sessions.
+pub(crate) fn scratch_root(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|directory| directory.join("scratch"))
+        .map_err(|error| error.to_string())
+}
+
+/// Resolves the workspace a command should act on.
+///
+/// Project sessions (the default) share the active project workspace, while a
+/// temporary session owns the scratch workspace named after its id.
+pub(crate) fn workspace_for(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    scope: Option<SessionScope>,
+    session_id: Option<&str>,
+) -> Result<PathBuf, String> {
+    match scope.unwrap_or_default() {
+        SessionScope::Project => workspace_of(state),
+        SessionScope::Temporary => {
+            let id =
+                session_id.ok_or_else(|| String::from("a temporary session needs a session id"))?;
+            session::temporary_workspace(&scratch_root(app)?, id).map_err(|error| error.to_string())
+        }
+    }
+}
+
 fn model_key(endpoint: &ledger_core::ModelEndpoint) -> Result<String, String> {
     if endpoint.credential_ref.is_empty() {
         return Ok(String::new());
@@ -40,8 +68,8 @@ fn model_key(endpoint: &ledger_core::ModelEndpoint) -> Result<String, String> {
 fn runtime_for(
     app: AppHandle,
     state: &State<'_, AppState>,
+    workspace: PathBuf,
 ) -> Result<ledger_agent::AgentRuntime, String> {
-    let workspace = workspace_of(state)?;
     let config_snapshot = {
         state
             .config
@@ -76,32 +104,55 @@ fn runtime_for(
 }
 
 #[tauri::command]
-pub async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<ConversationSummary>, String> {
-    let workspace = workspace_of(&state)?;
-    session::list(&workspace, 50).map_err(|error| error.to_string())
+pub async fn list_sessions(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<SessionScope>,
+) -> Result<Vec<ConversationSummary>, String> {
+    match scope.unwrap_or_default() {
+        SessionScope::Project => {
+            session::list(&workspace_of(&state)?, 50).map_err(|error| error.to_string())
+        }
+        SessionScope::Temporary => {
+            session::list_temporary(&scratch_root(&app)?, 50).map_err(|error| error.to_string())
+        }
+    }
 }
 
 #[tauri::command]
-pub async fn create_session(state: State<'_, AppState>) -> Result<ConversationSession, String> {
-    let workspace = workspace_of(&state)?;
-    session::create(&workspace).map_err(|error| error.to_string())
+pub async fn create_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<SessionScope>,
+) -> Result<ConversationSession, String> {
+    match scope.unwrap_or_default() {
+        SessionScope::Project => session::create(&workspace_of(&state)?, SessionScope::Project)
+            .map_err(|error| error.to_string()),
+        SessionScope::Temporary => {
+            session::create_temporary(&scratch_root(&app)?).map_err(|error| error.to_string())
+        }
+    }
 }
 
 #[tauri::command]
 pub async fn load_session(
+    app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
+    scope: Option<SessionScope>,
 ) -> Result<ConversationSession, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, Some(&session_id))?;
     session::load(&workspace, &session_id).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn context_records(
+    app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
+    scope: Option<SessionScope>,
 ) -> Result<Vec<ledger_core::ContextRecord>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, Some(&session_id))?;
     let dir = session::dir(&workspace, &session_id).map_err(|error| error.to_string())?;
     store::read_jsonl(&dir.join(ledger_tools::audit::CONTEXT_FILE))
         .map_err(|error| error.to_string())
@@ -113,8 +164,10 @@ pub async fn send_message(
     state: State<'_, AppState>,
     session_id: String,
     text: String,
+    scope: Option<SessionScope>,
 ) -> Result<ConversationSession, String> {
-    let runtime = runtime_for(app, &state)?;
+    let workspace = workspace_for(&app, &state, scope, Some(&session_id))?;
+    let runtime = runtime_for(app, &state, workspace)?;
     runtime
         .send_turn(&session_id, &text)
         .await
@@ -162,17 +215,25 @@ pub async fn pending_approvals(
 }
 
 #[tauri::command]
-pub async fn model_settings(state: State<'_, AppState>) -> Result<ModelSettings, String> {
-    let workspace = workspace_of(&state)?;
+pub async fn model_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
+) -> Result<ModelSettings, String> {
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     config::load_model(&workspace).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn save_model_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: ModelSettings,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<ModelSettings, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let mut settings = settings;
 
     for endpoint in &mut settings.endpoints {
@@ -234,11 +295,14 @@ pub async fn save_model_settings(
 
 #[tauri::command]
 pub async fn save_model_credential(
+    app: AppHandle,
     state: State<'_, AppState>,
     endpoint_id: String,
     api_key: String,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<(), String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let settings = config::load_model(&workspace).map_err(|error| error.to_string())?;
     let endpoint = settings
         .endpoints
@@ -260,9 +324,12 @@ pub async fn save_model_credential(
 #[tauri::command]
 pub async fn test_model(
     state: State<'_, AppState>,
+    app: AppHandle,
     endpoint_id: String,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<TestOutcome, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let settings = config::load_model(&workspace).map_err(|error| error.to_string())?;
     let endpoint = settings
         .endpoints
@@ -282,8 +349,13 @@ pub async fn test_model(
 }
 
 #[tauri::command]
-pub async fn connections(state: State<'_, AppState>) -> Result<Vec<ConnectionProfile>, String> {
-    let workspace = workspace_of(&state)?;
+pub async fn connections(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
+) -> Result<Vec<ConnectionProfile>, String> {
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     Ok(config::load_connections(&workspace)
         .map_err(|error| error.to_string())?
         .connections)
@@ -291,11 +363,14 @@ pub async fn connections(state: State<'_, AppState>) -> Result<Vec<ConnectionPro
 
 #[tauri::command]
 pub async fn save_connection(
+    app: AppHandle,
     state: State<'_, AppState>,
     mut connection: ConnectionProfile,
     credential: Option<String>,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<Vec<ConnectionProfile>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
 
     connection.label = connection.label.trim().to_string();
@@ -373,10 +448,13 @@ pub async fn save_connection(
 
 #[tauri::command]
 pub async fn delete_connection(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<Vec<ConnectionProfile>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
     let credential_ref = file
         .connections
@@ -393,10 +471,13 @@ pub async fn delete_connection(
 
 #[tauri::command]
 pub async fn test_connection(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<TestOutcome, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
     let connection = file
         .connections
@@ -407,8 +488,13 @@ pub async fn test_connection(
 }
 
 #[tauri::command]
-pub async fn project_policy(state: State<'_, AppState>) -> Result<ProjectPolicy, String> {
-    let workspace = workspace_of(&state)?;
+pub async fn project_policy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
+) -> Result<ProjectPolicy, String> {
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     policy::load(&workspace).map_err(|error| error.to_string())
 }
 
@@ -416,10 +502,13 @@ pub async fn project_policy(state: State<'_, AppState>) -> Result<ProjectPolicy,
 /// tightening or opening samples never silently resets approvals.
 #[tauri::command]
 pub async fn save_context_policy(
+    app: AppHandle,
     state: State<'_, AppState>,
     context: ContextPolicy,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<ProjectPolicy, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
     project_policy.context = context;
     policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
@@ -428,12 +517,15 @@ pub async fn save_context_policy(
 
 #[tauri::command]
 pub async fn revoke_grant(
+    app: AppHandle,
     state: State<'_, AppState>,
     tool: String,
     target: String,
     category: ToolCategory,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<ProjectPolicy, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
     policy::revoke(&mut project_policy, &tool, &target, category);
     policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
@@ -442,12 +534,15 @@ pub async fn revoke_grant(
 
 #[tauri::command]
 pub async fn revoke_connection_grant(
+    app: AppHandle,
     state: State<'_, AppState>,
     connection_id: String,
     resource: String,
     action: PolicyAction,
+    scope: Option<SessionScope>,
+    session_id: Option<String>,
 ) -> Result<ProjectPolicy, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
     let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
     policy::revoke_connection(&mut project_policy, &connection_id, &resource, action);
     policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
@@ -464,6 +559,7 @@ pub async fn run_model_infer(
     endpoint_id: Option<String>,
     input_path: String,
     instruction: String,
+    scope: Option<SessionScope>,
 ) -> Result<ConversationSession, String> {
     let arguments = serde_json::json!({
         "endpointId": endpoint_id,
@@ -471,7 +567,8 @@ pub async fn run_model_infer(
         "instruction": instruction,
     })
     .to_string();
-    let runtime = runtime_for(app, &state)?;
+    let workspace = workspace_for(&app, &state, scope, Some(&session_id))?;
+    let runtime = runtime_for(app, &state, workspace)?;
     runtime
         .run_explicit_tool(&session_id, "model.infer", &arguments)
         .await

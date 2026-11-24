@@ -148,7 +148,8 @@ async fn conversation_runs_tool_call_and_records_audit() {
         max_steps: 4,
     };
 
-    let session = session::create(workspace.path()).expect("session");
+    let session =
+        session::create(workspace.path(), ledger_core::SessionScope::Project).expect("session");
     let session_id = session.id.clone();
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(10),
@@ -244,7 +245,8 @@ async fn model_infer_records_context_and_annotates_output() {
 
     let credentials = Arc::new(MemoryStore::default());
     credentials.set("model-key", "test-key").expect("key");
-    let session = session::create(workspace.path()).expect("session");
+    let session =
+        session::create(workspace.path(), ledger_core::SessionScope::Project).expect("session");
     let context = ToolContext::load(
         workspace.path(),
         &session.id,

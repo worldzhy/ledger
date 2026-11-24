@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "@/lib/api";
+import { api, type SessionRef } from "@/lib/api";
 import type { ConnectionProfile, DbDriver, TestOutcome } from "@/lib/generated";
 import { driverLabel } from "@/lib/labels";
 
@@ -29,20 +29,23 @@ const CREDENTIAL_PLACEHOLDERS: Record<DbDriver, string> = {
     '{"token":"…","database":"ANALYTICS","schema":"PUBLIC","warehouse":"COMPUTE_WH","role":"ANALYST"}（留空表示不修改）',
 };
 
-export function ConnectionsCard({ disabled }: { disabled: boolean }) {
+export function ConnectionsCard({ disabled, target }: { disabled: boolean; target?: SessionRef }) {
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
+  const scope = target?.scope;
+  const sessionId = target?.sessionId ?? null;
+  const ref = scope ? { scope, sessionId } : undefined;
 
   const load = useCallback(async () => {
     try {
-      setConnections(await api.connections());
+      setConnections(await api.connections(scope ? { scope, sessionId } : undefined));
     } catch (caught) {
       setError(String(caught));
     }
-  }, []);
+  }, [scope, sessionId]);
 
   useEffect(() => {
     void load();
@@ -53,7 +56,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
       setBusy("正在保存连接");
       setError(null);
       try {
-        setConnections(await api.saveConnection(connection, credentials[connection.id] ?? undefined));
+        setConnections(await api.saveConnection(connection, credentials[connection.id] ?? undefined, ref));
         setCredentials((current) => ({ ...current, [connection.id]: "" }));
         setOutcome({ ok: true, detail: "连接已保存，凭证只保存在系统钥匙串。" });
       } catch (caught) {
@@ -62,32 +65,38 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
         setBusy(null);
       }
     },
-    [credentials],
+    [credentials, scope, sessionId],
   );
 
-  const removeConnection = useCallback(async (id: string) => {
-    setBusy("正在删除连接");
-    setError(null);
-    try {
-      setConnections(await api.deleteConnection(id));
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const removeConnection = useCallback(
+    async (id: string) => {
+      setBusy("正在删除连接");
+      setError(null);
+      try {
+        setConnections(await api.deleteConnection(id, ref));
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [scope, sessionId],
+  );
 
-  const testConnection = useCallback(async (id: string) => {
-    setBusy("正在测试连接");
-    setError(null);
-    try {
-      setOutcome(await api.testConnection(id));
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const testConnection = useCallback(
+    async (id: string) => {
+      setBusy("正在测试连接");
+      setError(null);
+      try {
+        setOutcome(await api.testConnection(id, ref));
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [scope, sessionId],
+  );
 
   const updateConnection = (index: number, patch: Partial<ConnectionProfile>) => {
     setConnections((current) =>

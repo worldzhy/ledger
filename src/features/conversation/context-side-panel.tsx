@@ -3,16 +3,20 @@ import { CheckCircle2, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConnectionsCard } from "@/features/settings/connections-card";
+import { ModelEndpointsCard } from "@/features/settings/model-endpoints-card";
+import type { SessionRef } from "@/lib/api";
 import type { ConnectionProfile, ProjectPolicy, RepeatableTask, RunRecord, WorkspaceDataFile } from "@/lib/generated";
 import { driverLabel, formatBytes, formatTime } from "@/lib/labels";
 
-type Tab = "data" | "rules" | "skills" | "runs";
+type Tab = "data" | "rules" | "skills" | "runs" | "config";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "data", label: "数据源" },
   { id: "rules", label: "规则" },
   { id: "skills", label: "技能" },
   { id: "runs", label: "记录" },
+  { id: "config", label: "配置" },
 ];
 
 const TOOLS = [
@@ -30,6 +34,7 @@ type Props = {
   policy: ProjectPolicy | null;
   tasks: RepeatableTask[];
   runs: RunRecord[];
+  target: SessionRef;
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
@@ -61,6 +66,21 @@ export function ConversationSidePanel(props: Props) {
       {tab === "rules" && <Rules policy={props.policy} />}
       {tab === "skills" && <Skills tasks={props.tasks} busy={props.busy} onInsert={props.onInsert} />}
       {tab === "runs" && <Runs runs={props.runs} onOpenRun={props.onOpenRun} />}
+      {tab === "config" && <Config target={props.target} busy={props.busy} />}
+    </div>
+  );
+}
+
+function Config({ target, busy }: { target: SessionRef; busy: boolean }) {
+  return (
+    <div className="space-y-4">
+      <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
+        {target.scope === "temporary"
+          ? "临时会话的模型与连接配置写入它自己的临时工作区，不会影响任何项目。"
+          : "这里的配置写入当前项目工作区的 .ledger 目录。"}
+      </p>
+      <ModelEndpointsCard disabled={busy} target={target} />
+      <ConnectionsCard disabled={busy} target={target} />
     </div>
   );
 }
@@ -79,7 +99,7 @@ function DataSources({ dataFiles, connections, busy, onImport, onInsert }: Props
           <p className="text-[11px] text-muted-foreground">正在读取文件…</p>
         ) : dataFiles.length === 0 ? (
           <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-            工作区没有 CSV / JSON / Parquet 等数据文件。
+            当前会话工作区没有 CSV / JSON / Parquet 等数据文件。
           </p>
         ) : (
           <div className="space-y-0.5">

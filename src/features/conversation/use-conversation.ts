@@ -13,10 +13,11 @@ import type {
   ConversationSummary,
   ProjectPolicy,
   RepeatableTask,
+  SessionScope,
   ToolCallRecord,
   WorkspaceDataFile,
 } from "@/lib/generated";
-import { api } from "@/lib/api";
+import { api, type SessionRef } from "@/lib/api";
 
 const AGENT_EVENT = "agent://event";
 
@@ -46,16 +47,35 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     activeId.current = active?.id ?? null;
   }, [active]);
 
+  const loadSessionList = useCallback(async () => {
+    const [project, temporary] = await Promise.all([
+      workspace ? api.listSessions("project") : Promise.resolve<ConversationSummary[]>([]),
+      api.listSessions("temporary"),
+    ]);
+    return [...project, ...temporary];
+  }, [workspace]);
+
   const refreshSessions = useCallback(async () => {
     try {
-      setSessions(await api.listSessions());
+      setSessions(await loadSessionList());
     } catch (caught) {
       setError(String(caught));
     }
-  }, []);
+  }, [loadSessionList]);
+
+  const activeScope = active?.scope;
+  const activeSessionId = active?.id;
+
+  /** Workspace used by the context panel: the active session, else the project. */
+  const contextRef: SessionRef | null =
+    activeSessionId && activeScope
+      ? { scope: activeScope, sessionId: activeSessionId }
+      : workspace
+        ? { scope: "project" }
+        : null;
 
   const loadContextData = useCallback(async () => {
-    if (!workspace) {
+    if (!contextRef) {
       setDataFiles([]);
       setConnections([]);
       setPolicy(null);
@@ -64,10 +84,10 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     }
     try {
       const [files, nextConnections, nextPolicy, nextTasks] = await Promise.all([
-        api.workspaceDataFiles(),
-        api.connections(),
-        api.projectPolicy(),
-        api.listTasks(),
+        api.workspaceDataFiles(contextRef),
+        api.connections(contextRef),
+        api.projectPolicy(contextRef),
+        api.listTasks(contextRef),
       ]);
       setDataFiles(files);
       setConnections(nextConnections);
@@ -76,7 +96,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     } catch (caught) {
       setError(String(caught));
     }
-  }, [workspace]);
+  }, [activeScope, activeSessionId, workspace]);
 
   useEffect(() => {
     void loadContextData();
@@ -86,11 +106,11 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     setDraft((current) => (current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text}` : text));
   }, []);
 
-  const openSession = useCallback(async (sessionId: string) => {
+  const openSession = useCallback(async (sessionId: string, scope: SessionScope) => {
     setBusy("正在读取会话");
     setError(null);
     try {
-      const session = await api.loadSession(sessionId);
+      const session = await api.loadSession(sessionId, scope);
       const pending = await api.pendingApprovals(sessionId);
       setActive(session);
       setStreaming({});
@@ -107,19 +127,29 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      setLoading(true);
       try {
-        const list = await api.listSessions();
+        const list = await loadSessionList();
         if (cancelled) {
           return;
         }
         setSessions(list);
-        if (list.length > 0) {
-          const session = await api.loadSession(list[0].id);
-          const pending = await api.pendingApprovals(list[0].id);
-          if (!cancelled) {
-            setActive(session);
-            setApprovals(pending);
-          }
+        const summary = list.find((item) => item.id === activeId.current) ?? list[0];
+        if (!summary) {
+          setActive(null);
+          setStreaming({});
+          setApprovals([]);
+          return;
+        }
+        const session = await api.loadSession(summary.id, summary.scope);
+        const pending = await api.pendingApprovals(summary.id);
+        if (!cancelled) {
+          setActive(session);
+          activeId.current = session.id;
+          setApprovals(pending);
+          setStreaming({});
+          setRecords({});
+          setContexts(null);
         }
       } catch (caught) {
         if (!cancelled) {
@@ -134,7 +164,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadSessionList]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -215,7 +245,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       return;
     }
     try {
-      setContexts(await api.contextRecords(active.id));
+      setContexts(await api.contextRecords(active.id, active.scope));
     } catch (caught) {
       setError(String(caught));
     }
@@ -231,16 +261,16 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     if (active) {
       return active;
     }
-    const created = await api.createSession();
+    const created = await api.createSession(workspace ? "project" : "temporary");
     activeId.current = created.id;
     setActive(created);
     await refreshSessions();
     return created;
-  }, [active, refreshSessions]);
+  }, [active, refreshSessions, workspace]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
-    if (!text || busy || approvals.length > 0 || !workspace) {
+    if (!text || busy || approvals.length > 0) {
       return;
     }
     setBusy("等待模型响应");
@@ -248,7 +278,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     setDraft("");
     try {
       const session = await ensureSession();
-      const updated = await api.sendMessage(session.id, text);
+      const updated = await api.sendMessage(session.id, text, session.scope);
       setActive(updated);
       setStreaming({});
       setApprovals([]);
@@ -258,7 +288,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     } finally {
       setBusy(null);
     }
-  }, [approvals.length, busy, draft, ensureSession, refreshSessions, workspace]);
+  }, [approvals.length, busy, draft, ensureSession, refreshSessions]);
 
   const decide = useCallback(
     async (id: string, action: ApprovalAction) => {
@@ -277,14 +307,20 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   );
 
   const infer = useCallback(async () => {
-    if (!inferPath.trim() || !inferInstruction.trim() || busy || !workspace) {
+    if (!inferPath.trim() || !inferInstruction.trim() || busy) {
       return;
     }
     setBusy("等待审批");
     setError(null);
     try {
       const session = await ensureSession();
-      const updated = await api.runModelInfer(session.id, inferPath.trim(), inferInstruction.trim());
+      const updated = await api.runModelInfer(
+        session.id,
+        inferPath.trim(),
+        inferInstruction.trim(),
+        undefined,
+        session.scope,
+      );
       setActive(updated);
       setInferOpen(false);
       setInferPath("");
@@ -296,12 +332,9 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     } finally {
       setBusy(null);
     }
-  }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions, workspace]);
+  }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions]);
 
   const importFile = useCallback(async () => {
-    if (!workspace) {
-      return;
-    }
     const selected = await open({
       multiple: false,
       directory: false,
@@ -313,7 +346,12 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     setBusy("正在导入文件");
     setError(null);
     try {
-      const relative = await api.importWorkspaceFile(selected);
+      const target: SessionRef = active
+        ? { scope: active.scope, sessionId: active.id }
+        : workspace
+          ? { scope: "project" }
+          : { scope: "temporary", sessionId: (await ensureSession()).id };
+      const relative = await api.importWorkspaceFile(selected, target);
       insertReference(`[引用] ${relative}`);
       await loadContextData();
     } catch (caught) {
@@ -321,25 +359,28 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     } finally {
       setBusy(null);
     }
-  }, [workspace, insertReference, loadContextData]);
+  }, [active, ensureSession, insertReference, loadContextData, workspace]);
 
-  const createSession = useCallback(async () => {
-    setBusy("正在新建会话");
-    setError(null);
-    try {
-      const created = await api.createSession();
-      activeId.current = created.id;
-      setActive(created);
-      setStreaming({});
-      setApprovals([]);
-      setRecords({});
-      await refreshSessions();
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, [refreshSessions]);
+  const createSession = useCallback(
+    async (scope: SessionScope) => {
+      setBusy("正在新建会话");
+      setError(null);
+      try {
+        const created = await api.createSession(scope);
+        activeId.current = created.id;
+        setActive(created);
+        setStreaming({});
+        setApprovals([]);
+        setRecords({});
+        await refreshSessions();
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [refreshSessions],
+  );
 
   return {
     sessions,

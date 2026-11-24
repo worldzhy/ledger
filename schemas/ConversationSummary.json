@@ -12,6 +12,10 @@
       "format": "uint64",
       "minimum": 0
     },
+    "scope": {
+      "$ref": "#/$defs/SessionScope",
+      "default": "project"
+    },
     "title": {
       "type": "string"
     },
@@ -24,5 +28,15 @@
     "title",
     "updatedAt",
     "messageCount"
-  ]
+  ],
+  "$defs": {
+    "SessionScope": {
+      "description": "Where a conversation lives. Project sessions share the project workspace;\ntemporary sessions get a private scratch workspace and belong to no project.",
+      "type": "string",
+      "enum": [
+        "project",
+        "temporary"
+      ]
+    }
+  }
 }

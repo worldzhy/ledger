@@ -1,8 +1,10 @@
 import { Loader2, Plus, Sparkles } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { ViewShell } from "@/features/shell/view-shell";
+import type { SessionRef } from "@/lib/api";
 import type { RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
@@ -58,16 +60,25 @@ export function ConversationView({
     createSession,
   } = useConversation({ workspace, disabled });
 
+  const target: SessionRef | null = active
+    ? { scope: active.scope, sessionId: active.id }
+    : workspace
+      ? { scope: "project" }
+      : null;
+  const projectSessions = sessions.filter((session) => session.scope === "project");
+  const temporarySessions = sessions.filter((session) => session.scope === "temporary");
+
   return (
     <ViewShell
       side={
-        workspace ? (
+        target ? (
           <ConversationSidePanel
             dataFiles={dataFiles}
             connections={connections}
             policy={policy}
             tasks={tasks}
-            runs={runs}
+            runs={active?.scope === "temporary" ? [] : runs}
+            target={target}
             busy={locked}
             onImport={() => void importFile()}
             onInsert={insertReference}
@@ -90,110 +101,129 @@ export function ConversationView({
             </div>
           )}
 
-          {!workspace ? (
-            <Card>
-              <CardContent className="py-6 text-sm text-muted-foreground">
-                先在“执行”页选择工作区。会话记录写入工作区的 .ledger/sessions。
-              </CardContent>
-            </Card>
-          ) : (
-            <>
-              <div className="flex items-center gap-2">
-                <select
-                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
-                  value={active?.id ?? ""}
-                  disabled={loading || locked || sessions.length === 0}
-                  onChange={(event) => {
-                    if (event.target.value) {
-                      void openSession(event.target.value);
-                    }
-                  }}
-                >
-                  {sessions.length === 0 ? (
-                    <option value="">暂无会话</option>
-                  ) : (
-                    sessions.map((session) => (
-                      <option key={session.id} value={session.id}>
-                        {session.title}
-                      </option>
-                    ))
+          <div className="flex items-center gap-2">
+            <select
+              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+              value={active?.id ?? ""}
+              disabled={loading || locked || sessions.length === 0}
+              onChange={(event) => {
+                const selected = sessions.find((session) => session.id === event.target.value);
+                if (selected) {
+                  void openSession(selected.id, selected.scope);
+                }
+              }}
+            >
+              {sessions.length === 0 ? (
+                <option value="">暂无会话</option>
+              ) : (
+                <>
+                  {projectSessions.length > 0 && (
+                    <optgroup label="项目会话">
+                      {projectSessions.map((session) => (
+                        <option key={session.id} value={session.id}>
+                          {session.title}
+                        </option>
+                      ))}
+                    </optgroup>
                   )}
-                </select>
-                <Button size="sm" variant="outline" disabled={locked} onClick={() => void createSession()}>
-                  <Plus />
-                  新建
-                </Button>
-                <span className="shrink-0 text-[11px] text-muted-foreground">{sessions.length} 个会话</span>
+                  {temporarySessions.length > 0 && (
+                    <optgroup label="临时会话">
+                      {temporarySessions.map((session) => (
+                        <option key={session.id} value={session.id}>
+                          {session.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              )}
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked || !workspace}
+              title="在当前项目新建会话"
+              onClick={() => void createSession("project")}
+            >
+              <Plus />
+              新建
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked}
+              title="新建不属于任何项目的临时会话"
+              onClick={() => void createSession("temporary")}
+            >
+              临时
+            </Button>
+            {active?.scope === "temporary" && <Badge variant="outline">临时会话</Badge>}
+          </div>
+
+          <Card>
+            <CardHeader className="gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <CardDescription className="max-w-xl">
+                  {workspace
+                    ? "项目会话与临时会话并存；上下文只上送工作区元数据与白名单样本，模型请求与会话都会经过审批卡片。"
+                    : "未选择项目时，会话运行在独立的临时工作区，不影响任何项目；模型与连接可在左栏“配置”中设置。"}
+                </CardDescription>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!active}
+                    onClick={() => setContextOpen((current) => !current)}
+                  >
+                    发送清单
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!active || locked}
+                    onClick={() => setInferOpen((current) => !current)}
+                  >
+                    <Sparkles />
+                    显式模型分析
+                  </Button>
+                </div>
               </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {inferOpen && (
+                <InferDialog
+                  path={inferPath}
+                  instruction={inferInstruction}
+                  locked={locked}
+                  onPathChange={setInferPath}
+                  onInstructionChange={setInferInstruction}
+                  onSubmit={() => void infer()}
+                />
+              )}
 
-              <Card>
-                <CardHeader className="gap-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <CardDescription className="max-w-xl">
-                      上下文只上送工作区元数据与白名单样本；模型请求与会话都会经过审批卡片。
-                    </CardDescription>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!active}
-                        onClick={() => setContextOpen((current) => !current)}
-                      >
-                        发送清单
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={locked}
-                        onClick={() => setInferOpen((current) => !current)}
-                      >
-                        <Sparkles />
-                        显式模型分析
-                      </Button>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {inferOpen && (
-                    <InferDialog
-                      path={inferPath}
-                      instruction={inferInstruction}
-                      locked={locked}
-                      onPathChange={setInferPath}
-                      onInstructionChange={setInferInstruction}
-                      onSubmit={() => void infer()}
-                    />
-                  )}
+              <MessageList
+                active={active}
+                streaming={streaming}
+                approvals={approvals}
+                records={records}
+                bottom={bottom}
+                disabled={disabled}
+                onDecide={(id, action) => void decide(id, action)}
+              />
 
-                  <MessageList
-                    active={active}
-                    streaming={streaming}
-                    approvals={approvals}
-                    records={records}
-                    bottom={bottom}
-                    disabled={disabled}
-                    onDecide={(id, action) => void decide(id, action)}
-                  />
-
-                  <Composer
-                    draft={draft}
-                    locked={locked}
-                    hasApprovals={approvals.length > 0}
-                    onChange={setDraft}
-                    onSend={() => void send()}
-                    onImportFile={() => void importFile()}
-                  />
-                </CardContent>
-              </Card>
-            </>
-          )}
+              <Composer
+                draft={draft}
+                locked={locked}
+                hasApprovals={approvals.length > 0}
+                onChange={setDraft}
+                onSend={() => void send()}
+                onImportFile={() => void importFile()}
+              />
+            </CardContent>
+          </Card>
         </div>
       }
-      inspector={
-        workspace && contextOpen ? (
-          <ContextPanel contexts={contexts} onClose={() => setContextOpen(false)} />
-        ) : undefined
-      }
+      inspector={contextOpen ? <ContextPanel contexts={contexts} onClose={() => setContextOpen(false)} /> : undefined}
     />
   );
 }

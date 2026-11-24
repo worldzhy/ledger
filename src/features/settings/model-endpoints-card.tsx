@@ -5,25 +5,28 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, type SessionRef } from "@/lib/api";
 import type { ModelEndpoint, ModelSettings, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
 
-export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
+export function ModelEndpointsCard({ disabled, target }: { disabled: boolean; target?: SessionRef }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
+  const scope = target?.scope;
+  const sessionId = target?.sessionId ?? null;
+  const ref = scope ? { scope, sessionId } : undefined;
 
   const load = useCallback(async () => {
     try {
-      setSettings(await api.modelSettings());
+      setSettings(await api.modelSettings(scope ? { scope, sessionId } : undefined));
     } catch (caught) {
       setError(String(caught));
     }
-  }, []);
+  }, [scope, sessionId]);
 
   useEffect(() => {
     void load();
@@ -37,21 +40,21 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
     setError(null);
     setOutcome(null);
     try {
-      setSettings(await api.saveModelSettings(settings));
+      setSettings(await api.saveModelSettings(settings, ref));
       setOutcome({ ok: true, detail: "模型设置已保存。" });
     } catch (caught) {
       setError(String(caught));
     } finally {
       setBusy(null);
     }
-  }, [settings]);
+  }, [settings, scope, sessionId]);
 
   const saveKey = useCallback(
     async (endpoint: ModelEndpoint) => {
       setBusy("正在写入钥匙串");
       setError(null);
       try {
-        await api.saveModelCredential(endpoint.id, keys[endpoint.id] ?? "");
+        await api.saveModelCredential(endpoint.id, keys[endpoint.id] ?? "", ref);
         setKeys((current) => ({ ...current, [endpoint.id]: "" }));
         setOutcome({ ok: true, detail: "凭证已写入系统钥匙串。" });
       } catch (caught) {
@@ -60,20 +63,23 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
         setBusy(null);
       }
     },
-    [keys],
+    [keys, scope, sessionId],
   );
 
-  const testModel = useCallback(async (endpoint: ModelEndpoint) => {
-    setBusy("正在测试模型端点");
-    setError(null);
-    try {
-      setOutcome(await api.testModel(endpoint.id));
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const testModel = useCallback(
+    async (endpoint: ModelEndpoint) => {
+      setBusy("正在测试模型端点");
+      setError(null);
+      try {
+        setOutcome(await api.testModel(endpoint.id, ref));
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [scope, sessionId],
+  );
 
   const locked = disabled || busy !== null;
 

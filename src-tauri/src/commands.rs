@@ -100,9 +100,12 @@ pub async fn set_workspace(
 #[tauri::command]
 pub async fn import_workspace_file(
     source: String,
+    app: AppHandle,
     state: State<'_, AppState>,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
 ) -> CommandResult<String> {
-    let workspace = crate::conversation::workspace_of(&state)?;
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     let source = PathBuf::from(source);
     blocking(move || store::import_file(&workspace, &source))
         .await?
@@ -111,9 +114,12 @@ pub async fn import_workspace_file(
 
 #[tauri::command]
 pub async fn workspace_data_files(
+    app: AppHandle,
     state: State<'_, AppState>,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
 ) -> CommandResult<Vec<ledger_core::WorkspaceDataFile>> {
-    let workspace = crate::conversation::workspace_of(&state)?;
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     let files = blocking(move || store::list_data_files(&workspace)).await?;
     files.map_err(|error| error.to_string())
 }
@@ -224,11 +230,13 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 
 /// Repeatable tasks stored in the workspace.
 #[tauri::command]
-pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
-    let config = read_config(&state)?;
-    let workspace = config
-        .workspace
-        .ok_or_else(|| String::from("select a workspace first"))?;
+pub async fn list_tasks(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
+) -> CommandResult<Vec<RepeatableTask>> {
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     blocking(move || {
         ledger_tools::tasks::load(Path::new(&workspace))
             .map(|file| file.tasks)
