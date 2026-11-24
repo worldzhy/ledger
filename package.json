@@ -11,10 +11,11 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "types:generate": "cargo run -p ledger-core --bin export-types",
+    "types:check": "node scripts/check-generated.mjs",
     "check": "tsc --noEmit",
     "fmt": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{json,html}\"",
     "fmt:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"*.{json,html}\"",
-    "verify": "npm run check && npm run fmt:check"
+    "verify": "npm run check && npm run fmt:check && npm run types:check"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",

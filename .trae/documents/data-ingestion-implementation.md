@@ -9,7 +9,7 @@
 - 四分结构定稿：控制面、连接器宿主、查询工作进程、运行容器（ADR-012）
 - 控制面不嵌入查询引擎、不加载第三方原生驱动、不加载连接器实现；连接器一律在独立连接器宿主进程执行（ADR-012）
 - v1 引入独立查询工作进程，承担预览、SQL 与记录级对比；P1 的记录级对比由纯 Rust 在 Parquet 上执行，查询引擎可替换（ADR-012）
-- 连接器宿主覆盖四类源：PostgreSQL、SQLite（`sqlx`）、S3（`aws-sdk-s3`）、HTTP（`reqwest`）
+- 连接器宿主覆盖五类源：PostgreSQL、SQLite（`sqlx`）、S3（`aws-sdk-s3`）、HTTP（`reqwest`）、Snowflake（REST SQL API）
 - 落地文件统一写 Parquet，使用 `arrow` + `parquet` crate，流式写入，不在内存中聚合全量
 - 记录级对比是 v1 一等能力；主键进入资源契约，`keyless` 资源只支持集合 diff（ADR-013）
 - 记录模型：`RunRecord`、`Extraction`、`Diff` 为独立聚合，共享 `Initiator` 值对象，`retryOf` 独立记录，运行历史只是投影（ADR-014）

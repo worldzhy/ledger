@@ -25,6 +25,11 @@ runs can be frozen into repeatable tasks. Decisions are recorded as ADRs under
 `.trae/documents/decisions/`. Open questions are tracked in
 `.trae/documents/backlog.md`.
 
+The data-ingestion slice is implemented (P1–P5): the connector host discovers
+and extracts resources from PostgreSQL, SQLite, S3, HTTP and Snowflake into
+Parquet batches, with record-level diffs and reference-safe cleanup of
+extractions and query results.
+
 ## Decision summary
 
 | Area | Decision |
@@ -49,7 +54,7 @@ crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporte
 crates/ledger-codes/         Shared tool error codes
 crates/ledger-batch/         Parquet batch writer and reader
 crates/ledger-connector/     Connector wire protocol shared by both planes
-crates/ledger-connector-host/ Companion process hosting the PostgreSQL, SQLite, S3 and HTTP connectors
+crates/ledger-connector-host/ Companion process hosting the PostgreSQL, SQLite, S3, HTTP and Snowflake connectors
 crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
 crates/ledger-query/         Query engine sidecar
 crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews

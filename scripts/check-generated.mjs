@@ -1,0 +1,31 @@
+// Fails when the generated TypeScript bindings or JSON Schema files differ from
+// what crates/ledger-core emits. Run through `npm run types:check`.
+
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Prefer the rustup shims when the shell PATH does not carry them. */
+function tool(name) {
+  const shim = join(homedir(), ".cargo", "bin", name);
+  return existsSync(shim) ? shim : name;
+}
+
+const cargo = tool("cargo");
+execFileSync(cargo, ["run", "-q", "-p", "ledger-core", "--bin", "export-types"], {
+  stdio: "inherit",
+});
+
+const dirty = execFileSync(
+  "git",
+  ["status", "--porcelain", "--", "src/lib/generated", "schemas"],
+  { encoding: "utf8" },
+).trim();
+
+if (dirty) {
+  console.error("Generated bindings are out of date.");
+  console.error("Run `npm run types:generate` and commit the result.\n");
+  console.error(dirty);
+  process.exit(1);
+}
