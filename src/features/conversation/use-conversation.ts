@@ -7,10 +7,14 @@ import type {
   ApprovalAction,
   ApprovalRequest,
   ChatMessage,
+  ConnectionProfile,
   ContextRecord,
   ConversationSession,
   ConversationSummary,
+  ProjectPolicy,
+  RepeatableTask,
   ToolCallRecord,
+  WorkspaceDataFile,
 } from "@/lib/generated";
 import { api } from "@/lib/api";
 
@@ -31,6 +35,10 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
+  const [connections, setConnections] = useState<ConnectionProfile[]>([]);
+  const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
+  const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const activeId = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
@@ -44,6 +52,38 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     } catch (caught) {
       setError(String(caught));
     }
+  }, []);
+
+  const loadContextData = useCallback(async () => {
+    if (!workspace) {
+      setDataFiles([]);
+      setConnections([]);
+      setPolicy(null);
+      setTasks([]);
+      return;
+    }
+    try {
+      const [files, nextConnections, nextPolicy, nextTasks] = await Promise.all([
+        api.workspaceDataFiles(),
+        api.connections(),
+        api.projectPolicy(),
+        api.listTasks(),
+      ]);
+      setDataFiles(files);
+      setConnections(nextConnections);
+      setPolicy(nextPolicy);
+      setTasks(nextTasks);
+    } catch (caught) {
+      setError(String(caught));
+    }
+  }, [workspace]);
+
+  useEffect(() => {
+    void loadContextData();
+  }, [loadContextData]);
+
+  const insertReference = useCallback((text: string) => {
+    setDraft((current) => (current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text}` : text));
   }, []);
 
   const openSession = useCallback(async (sessionId: string) => {
@@ -274,16 +314,14 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     setError(null);
     try {
       const relative = await api.importWorkspaceFile(selected);
-      setDraft((current) => {
-        const reference = `[引用] ${relative}`;
-        return current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${reference}` : reference;
-      });
+      insertReference(`[引用] ${relative}`);
+      await loadContextData();
     } catch (caught) {
       setError(String(caught));
     } finally {
       setBusy(null);
     }
-  }, [workspace]);
+  }, [workspace, insertReference, loadContextData]);
 
   const createSession = useCallback(async () => {
     setBusy("正在新建会话");
@@ -323,6 +361,10 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     busy,
     error,
     loading,
+    dataFiles,
+    connections,
+    policy,
+    tasks,
     bottom,
     locked: disabled || busy !== null,
     openSession,
@@ -330,6 +372,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     decide,
     infer,
     importFile,
+    insertReference,
     createSession,
   };
 }

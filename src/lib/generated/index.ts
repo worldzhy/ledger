@@ -81,4 +81,5 @@ export type { TraceNode } from "./TraceNode";
 export type { TraceNodeKind } from "./TraceNodeKind";
 export type { VerificationResult } from "./VerificationResult";
 export type { WorkspaceSummary } from "./WorkspaceSummary";
+export type { WorkspaceDataFile } from "./WorkspaceDataFile";
 export type { WriteMode } from "./WriteMode";

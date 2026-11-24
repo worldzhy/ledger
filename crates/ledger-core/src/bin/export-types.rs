@@ -93,6 +93,7 @@ const TYPES: &[&str] = &[
     "TraceNodeKind",
     "VerificationResult",
     "WorkspaceSummary",
+    "WorkspaceDataFile",
     "WriteMode",
 ];
 
@@ -181,6 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         PolicyAction => "PolicyAction",
         ProjectPolicy => "ProjectPolicy",
         TestOutcome => "TestOutcome",
+        WorkspaceDataFile => "WorkspaceDataFile",
         WriteMode => "WriteMode",
         ConnectionKind => "ConnectionKind",
         ResourceKind => "ResourceKind",

@@ -297,6 +297,15 @@ pub struct RepeatableTask {
     pub created_at: String,
 }
 
+/// One data file the conversation may reference, as listed from the workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceDataFile {
+    pub path: String,
+    pub bytes: u64,
+    pub modified_at: String,
+}
+
 /// Request for one execution, sent from the interface layer.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]

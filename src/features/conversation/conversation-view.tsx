@@ -1,17 +1,28 @@
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Plus, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { ViewShell } from "@/features/shell/view-shell";
+import type { RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { ContextPanel } from "./context-panel";
+import { ConversationSidePanel } from "./context-side-panel";
 import { InferDialog } from "./infer-dialog";
 import { MessageList } from "./message-list";
-import { SessionList } from "./session-list";
 import { useConversation } from "./use-conversation";
 
-export function ConversationView({ workspace, disabled }: { workspace: string | null; disabled: boolean }) {
+export function ConversationView({
+  workspace,
+  disabled,
+  runs,
+  onOpenRun,
+}: {
+  workspace: string | null;
+  disabled: boolean;
+  runs: RunRecord[];
+  onOpenRun: (runId: string) => void;
+}) {
   const {
     sessions,
     active,
@@ -32,6 +43,10 @@ export function ConversationView({ workspace, disabled }: { workspace: string | 
     busy,
     error,
     loading,
+    dataFiles,
+    connections,
+    policy,
+    tasks,
     bottom,
     locked,
     openSession,
@@ -39,6 +54,7 @@ export function ConversationView({ workspace, disabled }: { workspace: string | 
     decide,
     infer,
     importFile,
+    insertReference,
     createSession,
   } = useConversation({ workspace, disabled });
 
@@ -46,13 +62,16 @@ export function ConversationView({ workspace, disabled }: { workspace: string | 
     <ViewShell
       side={
         workspace ? (
-          <SessionList
-            sessions={sessions}
-            activeId={active?.id ?? null}
-            loading={loading}
-            locked={locked}
-            onCreate={() => void createSession()}
-            onOpen={(sessionId) => void openSession(sessionId)}
+          <ConversationSidePanel
+            dataFiles={dataFiles}
+            connections={connections}
+            policy={policy}
+            tasks={tasks}
+            runs={runs}
+            busy={locked}
+            onImport={() => void importFile()}
+            onInsert={insertReference}
+            onOpenRun={onOpenRun}
           />
         ) : undefined
       }
@@ -78,68 +97,95 @@ export function ConversationView({ workspace, disabled }: { workspace: string | 
               </CardContent>
             </Card>
           ) : (
-            <Card>
-              <CardHeader className="gap-2">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <CardTitle>{active?.title ?? "新会话"}</CardTitle>
-                    <CardDescription>
-                      上下文只上送工作区元数据与 CSV 结构；模型请求与会话都会经过审批卡片。
+            <>
+              <div className="flex items-center gap-2">
+                <select
+                  className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                  value={active?.id ?? ""}
+                  disabled={loading || locked || sessions.length === 0}
+                  onChange={(event) => {
+                    if (event.target.value) {
+                      void openSession(event.target.value);
+                    }
+                  }}
+                >
+                  {sessions.length === 0 ? (
+                    <option value="">暂无会话</option>
+                  ) : (
+                    sessions.map((session) => (
+                      <option key={session.id} value={session.id}>
+                        {session.title}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <Button size="sm" variant="outline" disabled={locked} onClick={() => void createSession()}>
+                  <Plus />
+                  新建
+                </Button>
+                <span className="shrink-0 text-[11px] text-muted-foreground">{sessions.length} 个会话</span>
+              </div>
+
+              <Card>
+                <CardHeader className="gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <CardDescription className="max-w-xl">
+                      上下文只上送工作区元数据与白名单样本；模型请求与会话都会经过审批卡片。
                     </CardDescription>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!active}
+                        onClick={() => setContextOpen((current) => !current)}
+                      >
+                        发送清单
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={locked}
+                        onClick={() => setInferOpen((current) => !current)}
+                      >
+                        <Sparkles />
+                        显式模型分析
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!active}
-                      onClick={() => setContextOpen((current) => !current)}
-                    >
-                      发送清单
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={locked}
-                      onClick={() => setInferOpen((current) => !current)}
-                    >
-                      <Sparkles />
-                      显式模型分析
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {inferOpen && (
-                  <InferDialog
-                    path={inferPath}
-                    instruction={inferInstruction}
-                    locked={locked}
-                    onPathChange={setInferPath}
-                    onInstructionChange={setInferInstruction}
-                    onSubmit={() => void infer()}
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {inferOpen && (
+                    <InferDialog
+                      path={inferPath}
+                      instruction={inferInstruction}
+                      locked={locked}
+                      onPathChange={setInferPath}
+                      onInstructionChange={setInferInstruction}
+                      onSubmit={() => void infer()}
+                    />
+                  )}
+
+                  <MessageList
+                    active={active}
+                    streaming={streaming}
+                    approvals={approvals}
+                    records={records}
+                    bottom={bottom}
+                    disabled={disabled}
+                    onDecide={(id, action) => void decide(id, action)}
                   />
-                )}
 
-                <MessageList
-                  active={active}
-                  streaming={streaming}
-                  approvals={approvals}
-                  records={records}
-                  bottom={bottom}
-                  disabled={disabled}
-                  onDecide={(id, action) => void decide(id, action)}
-                />
-
-                <Composer
-                  draft={draft}
-                  locked={locked}
-                  hasApprovals={approvals.length > 0}
-                  onChange={setDraft}
-                  onSend={() => void send()}
-                  onImportFile={() => void importFile()}
-                />
-              </CardContent>
-            </Card>
+                  <Composer
+                    draft={draft}
+                    locked={locked}
+                    hasApprovals={approvals.length > 0}
+                    onChange={setDraft}
+                    onSend={() => void send()}
+                    onImportFile={() => void importFile()}
+                  />
+                </CardContent>
+              </Card>
+            </>
           )}
         </div>
       }

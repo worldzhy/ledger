@@ -217,7 +217,18 @@ export default function App() {
             loading ? (
               <p className="p-6 text-sm text-muted-foreground">正在读取会话…</p>
             ) : (
-              <ConversationView workspace={snapshot?.workspace ?? null} disabled={disabled} />
+              <ConversationView
+                workspace={snapshot?.workspace ?? null}
+                disabled={disabled}
+                runs={snapshot?.runs ?? []}
+                onOpenRun={(runId) => {
+                  const run = snapshot?.runs.find((item) => item.id === runId);
+                  if (run) {
+                    setActiveRun(run);
+                    setView("run");
+                  }
+                }}
+              />
             )
           ) : view === "data" ? (
             <DataView disabled={disabled} />

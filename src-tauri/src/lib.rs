@@ -80,6 +80,7 @@ pub fn run() {
             commands::prepare_environment,
             commands::set_workspace,
             commands::import_workspace_file,
+            commands::workspace_data_files,
             commands::run_command,
             commands::read_artifact,
             commands::trace_graph,

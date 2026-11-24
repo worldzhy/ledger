@@ -2,8 +2,11 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
+use chrono::{DateTime, Utc};
+use ledger_core::WorkspaceDataFile;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use walkdir::WalkDir;
 
 use crate::error::ToolError;
 
@@ -83,6 +86,68 @@ fn unique_target(directory: &Path, name: &str) -> PathBuf {
         }
         index += 1;
     }
+}
+
+/// Largest number of data files returned to the conversation panel.
+const MAX_DATA_FILES: usize = 200;
+const DATA_EXTENSIONS: &[&str] = &["csv", "tsv", "json", "jsonl", "ndjson", "parquet"];
+
+/// Lists data files under the workspace, sorted by relative path.
+///
+/// Hidden caches and tool output live in excluded directories so the
+/// conversation panel only shows inputs the user may want to reference.
+pub fn list_data_files(workspace: &Path) -> Result<Vec<WorkspaceDataFile>, ToolError> {
+    let mut files = Vec::new();
+    for entry in WalkDir::new(workspace)
+        .min_depth(1)
+        .into_iter()
+        .filter_entry(|entry| !is_ignored(entry.file_name().to_string_lossy().as_ref()))
+    {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Some(extension) = entry.path().extension().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if !DATA_EXTENSIONS
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(extension))
+        {
+            continue;
+        }
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        let path = entry
+            .path()
+            .strip_prefix(workspace)
+            .unwrap_or(entry.path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        let modified_at = metadata
+            .modified()
+            .map(|time| {
+                DateTime::<Utc>::from(time).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+            })
+            .unwrap_or_default();
+        files.push(WorkspaceDataFile {
+            path,
+            bytes: metadata.len(),
+            modified_at,
+        });
+    }
+    files.sort_by(|left, right| left.path.cmp(&right.path));
+    files.truncate(MAX_DATA_FILES);
+    Ok(files)
+}
+
+fn is_ignored(name: &str) -> bool {
+    matches!(name, ".ledger" | ".git" | "node_modules" | ".venv")
 }
 
 /// Reads a JSON document, falling back to the default when the file is absent
@@ -304,5 +369,20 @@ mod tests {
         let second = import_file(workspace.path(), &source).expect("second import");
         assert_eq!(second, "imports/sales-1.csv");
         assert!(workspace.path().join(second).is_file());
+    }
+
+    #[test]
+    fn list_data_files_keeps_data_extensions_sorted() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        std::fs::create_dir_all(workspace.path().join("nested")).expect("dir");
+        std::fs::write(workspace.path().join("b.csv"), "id\n1\n").expect("csv");
+        std::fs::write(workspace.path().join("nested").join("a.json"), "{}").expect("json");
+        std::fs::write(workspace.path().join("notes.txt"), "ignore").expect("txt");
+
+        let files = list_data_files(workspace.path()).expect("list");
+        let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec!["b.csv", "nested/a.json"]);
+        assert!(files.iter().all(|file| file.bytes > 0));
+        assert!(files.iter().all(|file| !file.modified_at.is_empty()));
     }
 }

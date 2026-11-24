@@ -110,6 +110,15 @@ pub async fn import_workspace_file(
 }
 
 #[tauri::command]
+pub async fn workspace_data_files(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<ledger_core::WorkspaceDataFile>> {
+    let workspace = crate::conversation::workspace_of(&state)?;
+    let files = blocking(move || store::list_data_files(&workspace)).await?;
+    files.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn run_command(
     request: RunRequest,
     app: AppHandle,
