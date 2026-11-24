@@ -92,14 +92,20 @@ pub fn denied() -> ApprovalDecision {
     }
 }
 
+/// Companion processes and resource limits the tool registry needs.
+pub struct ToolServices {
+    pub runner: Arc<dyn ledger_tools::tools::run::CommandRunner>,
+    pub connector: Arc<dyn ledger_tools::connector_client::ConnectorClient>,
+    pub limits: ledger_core::ResourceLimits,
+}
+
 pub fn runtime(
     workspace: PathBuf,
     app: AppHandle,
     pending: PendingApprovals,
     locks: ledger_agent::TurnLocks,
     http: reqwest::Client,
-    runner: Arc<dyn ledger_tools::tools::run::CommandRunner>,
-    limits: ledger_core::ResourceLimits,
+    services: ToolServices,
 ) -> AgentRuntime {
     AgentRuntime {
         workspace,
@@ -107,7 +113,11 @@ pub fn runtime(
         approval: Arc::new(TauriApproval::new(app.clone(), pending)),
         events: Arc::new(TauriEvents { app }),
         http,
-        registry: Arc::new(ledger_tools::tools::Registry::with_runner(runner, limits)),
+        registry: Arc::new(ledger_tools::tools::Registry::with_client_and_runner(
+            services.connector,
+            services.runner,
+            services.limits,
+        )),
         locks,
         max_steps: 12,
     }

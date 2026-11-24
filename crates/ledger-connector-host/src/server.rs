@@ -291,6 +291,7 @@ async fn extract(
     let extraction = ExtractionRequest {
         connection: &request.connection,
         resource: &request.resource,
+        schema: &request.schema,
         cursor: request.cursor.as_ref(),
     };
     // The sink rejects a batch that would cross the cap before writing it, so

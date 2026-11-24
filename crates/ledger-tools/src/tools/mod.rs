@@ -143,7 +143,16 @@ impl Registry {
 
     /// Adds `container.run`, backed by the host's engine adapter.
     pub fn with_runner(runner: Arc<dyn run::CommandRunner>, limits: ResourceLimits) -> Self {
-        let mut tools = Self::capability_tools(Arc::new(UnavailableConnectorClient::new()));
+        Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
+    }
+
+    /// Adds `container.run` and the connector client the dataset tools use.
+    pub fn with_client_and_runner(
+        client: Arc<dyn ConnectorClient>,
+        runner: Arc<dyn run::CommandRunner>,
+        limits: ResourceLimits,
+    ) -> Self {
+        let mut tools = Self::capability_tools(client);
         tools.push(Arc::new(run::RunCommandTool::new(runner, limits)));
         Self { tools }
     }

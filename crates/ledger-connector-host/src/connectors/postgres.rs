@@ -1,0 +1,616 @@
+//! PostgreSQL connector (ADR-011, ADR-015).
+//!
+//! Tables are catalogued from `pg_catalog`, read as full snapshots and queried
+//! read-only. Every value is normalized to the logical types of ADR-015 before
+//! it reaches the host's Parquet sink; the control plane never converts.
+//!
+//! Tables with a column outside the logical type set (arrays, enums, domains,
+//! unbounded numerics) are left out of the catalog instead of failing the whole
+//! discovery.
+
+use std::collections::{BTreeMap, HashSet};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
+use futures_util::TryStreamExt;
+use ledger_batch::{record_batch, BatchSink, Row};
+use ledger_connector::{ConnectorError, ErrorCode};
+use ledger_core::{
+    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
+    ResourceKind, ScalarValue, WriteMode,
+};
+use sqlx::postgres::{PgConnectOptions, PgConnection, PgRow};
+use sqlx::types::BigDecimal;
+use sqlx::{Column, Connection as SqlConnection, Executor, Row as SqlRow, TypeInfo};
+
+use crate::connector::{
+    batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink, ReadOutcome,
+    ResolvedAuth,
+};
+
+/// Rows buffered between the database and one Parquet write.
+const WRITE_BATCH: usize = 1_000;
+/// A connection attempt should fail visibly, not stall the host.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Postgres table connector.
+pub struct Postgres;
+
+#[async_trait]
+impl Connector for Postgres {
+    fn kind(&self) -> ConnectionKind {
+        ConnectionKind::Postgres
+    }
+
+    async fn discover(
+        &self,
+        connection: &Connection,
+        auth: &ResolvedAuth,
+    ) -> Result<Catalog, ConnectorError> {
+        let mut database = connect(connection, auth).await?;
+        let rows = sqlx::query(COLUMNS_SQL)
+            .fetch_all(&mut database)
+            .await
+            .map_err(db_error)?;
+
+        let mut tables: BTreeMap<(String, String), Vec<ColumnSchema>> = BTreeMap::new();
+        let mut unsupported: HashSet<(String, String)> = HashSet::new();
+        for row in rows {
+            let schema: String = get(&row, "schema_name")?.unwrap_or_default();
+            let table: String = get(&row, "table_name")?.unwrap_or_default();
+            let name: String = get(&row, "column_name")?.unwrap_or_default();
+            let type_name: String = get(&row, "type_name")?.unwrap_or_default();
+            let modifier: i32 = get(&row, "type_modifier")?.unwrap_or(-1);
+            let nullable: bool = get(&row, "nullable")?.unwrap_or(true);
+
+            // A dot would make `schema.table` ambiguous when it comes back as
+            // the resource name.
+            if schema.is_empty()
+                || table.is_empty()
+                || schema.contains('.')
+                || table.contains('.')
+            {
+                continue;
+            }
+            let key = (schema, table);
+            if unsupported.contains(&key) {
+                continue;
+            }
+            let Some(logical_type) = column_type(&type_name, modifier) else {
+                unsupported.insert(key);
+                continue;
+            };
+            tables
+                .entry(key)
+                .or_default()
+                .push(ColumnSchema {
+                    name,
+                    logical_type,
+                    nullable,
+                });
+        }
+        for key in unsupported {
+            tables.remove(&key);
+        }
+
+        let mut resources = Vec::with_capacity(tables.len());
+        for ((schema, table), columns) in tables {
+            if columns.is_empty() {
+                continue;
+            }
+            let primary_key = primary_key(&mut database, &schema, &table).await?;
+            resources.push(Resource {
+                resource: format!("{schema}.{table}"),
+                kind: ResourceKind::Table,
+                write_mode: WriteMode::Replace,
+                schema: Some(columns),
+                primary_key,
+            });
+        }
+
+        let fingerprint = sha256_hex(&serde_json::to_vec(&resources).map_err(|error| {
+            ConnectorError::new(ErrorCode::Internal, format!("catalog encoding failed: {error}"))
+        })?);
+        Ok(Catalog {
+            connection_id: connection.connection_id.clone(),
+            resources,
+            discovered_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+            fingerprint,
+        })
+    }
+
+    async fn read(
+        &self,
+        request: &ExtractionRequest<'_>,
+        auth: &ResolvedAuth,
+        sink: &mut BatchSink,
+    ) -> Result<ReadOutcome, ConnectorError> {
+        let mut database = connect(request.connection, auth).await?;
+        let (schema, table) = split_resource(request.resource)?;
+        if request.schema.is_empty() {
+            return Err(invalid("extraction requires a non-empty schema"));
+        }
+        let projection = request
+            .schema
+            .iter()
+            .map(|column| quote(&column.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // Replace resources are read as one full snapshot, so the cursor of a
+        // previous batch is not applied.
+        let sql = format!(
+            "SELECT {projection} FROM {}.{}",
+            quote(schema),
+            quote(table)
+        );
+
+        let mut rows = sqlx::query(&sql).fetch(&mut database);
+        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        while let Some(row) = rows.try_next().await.map_err(db_error)? {
+            let mut values = Vec::with_capacity(request.schema.len());
+            for (index, column) in request.schema.iter().enumerate() {
+                values.push(decode(&row, index, &column.logical_type)?);
+            }
+            buffer.push(values);
+            if buffer.len() == WRITE_BATCH {
+                let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+                sink.write(&batch).map_err(batch_failure)?;
+                buffer.clear();
+            }
+        }
+        if !buffer.is_empty() {
+            let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+            sink.write(&batch).map_err(batch_failure)?;
+        }
+        Ok(ReadOutcome::default())
+    }
+
+    async fn query(
+        &self,
+        request: &QueryRequest<'_>,
+        auth: &ResolvedAuth,
+        sink: &mut QuerySink,
+    ) -> Result<QueryOutcome, ConnectorError> {
+        let mut database = connect(request.connection, auth).await?;
+        let mut rows = sqlx::query(request.sql).fetch(&mut database);
+        let mut columns: Option<Vec<ColumnSchema>> = None;
+        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        let mut written = 0u64;
+        let mut truncated = false;
+
+        while let Some(row) = rows.try_next().await.map_err(db_error)? {
+            if columns.is_none() {
+                let declared = schema_of_row(&row)?;
+                sink.begin(&declared).map_err(batch_failure)?;
+                columns = Some(declared);
+            }
+            if written >= request.max_rows {
+                truncated = true;
+                break;
+            }
+            let declared = columns.as_ref().expect("schema was just declared");
+            let mut values = Vec::with_capacity(declared.len());
+            for (index, column) in declared.iter().enumerate() {
+                values.push(decode(&row, index, &column.logical_type)?);
+            }
+            written += 1;
+            buffer.push(values);
+            if buffer.len() == WRITE_BATCH {
+                sink.write(declared, &buffer).map_err(batch_failure)?;
+                buffer.clear();
+            }
+        }
+        drop(rows);
+
+        let declared = match columns {
+            Some(columns) => columns,
+            None => {
+                // No row arrived, so the column list comes from the prepared
+                // statement instead. A decimal without a row has no observed
+                // scale; the declared schema then uses scale zero.
+                let described = database.describe(request.sql).await.map_err(db_error)?;
+                let columns = schema_of_definition(described.columns(), |_| 0)?;
+                sink.begin(&columns).map_err(batch_failure)?;
+                columns
+            }
+        };
+        if !buffer.is_empty() {
+            sink.write(&declared, &buffer).map_err(batch_failure)?;
+        }
+
+        Ok(QueryOutcome { truncated })
+    }
+}
+
+/// Builds the read-only connection a request may use.
+async fn connect(
+    connection: &Connection,
+    auth: &ResolvedAuth,
+) -> Result<PgConnection, ConnectorError> {
+    if !connection.read_only {
+        return Err(invalid("only read-only connections are supported"));
+    }
+    let material = auth.material.trim();
+    let dsn = if material.is_empty() {
+        connection.endpoint.trim()
+    } else {
+        material
+    };
+    if !(dsn.starts_with("postgres://") || dsn.starts_with("postgresql://")) {
+        return Err(invalid(
+            "PostgreSQL DSN must start with `postgres://` or `postgresql://`",
+        ));
+    }
+    let options: PgConnectOptions = dsn
+        .parse()
+        .map_err(|_| invalid("the PostgreSQL DSN could not be parsed"))?;
+    let mut database =
+        tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options))
+            .await
+            .map_err(|_| {
+                ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out")
+            })?
+            .map_err(db_error)?;
+    sqlx::query("SET default_transaction_read_only = on")
+        .execute(&mut database)
+        .await
+        .map_err(db_error)?;
+    Ok(database)
+}
+
+/// Primary key of one table in key order.
+async fn primary_key(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+) -> Result<Vec<String>, ConnectorError> {
+    let rows = sqlx::query(PRIMARY_KEY_SQL)
+        .bind(schema)
+        .bind(table)
+        .fetch_all(database)
+        .await
+        .map_err(db_error)?;
+    let mut columns = Vec::with_capacity(rows.len());
+    for row in rows {
+        if let Some(name) = get::<String>(&row, "attname")? {
+            columns.push(name);
+        }
+    }
+    Ok(columns)
+}
+
+/// Maps a PostgreSQL type to an ADR-015 logical type, or `None` when it is
+/// outside the v1 set.
+fn column_type(name: &str, modifier: i32) -> Option<LogicalType> {
+    Some(match name {
+        "bool" => LogicalType::Boolean,
+        "int2" | "int4" | "int8" => LogicalType::Int64,
+        "float4" | "float8" => LogicalType::Double,
+        "numeric" => decimal_type(modifier)?,
+        "text" | "varchar" | "bpchar" | "name" => LogicalType::String,
+        "bytea" => LogicalType::Binary,
+        "date" => LogicalType::Date,
+        "timestamp" => LogicalType::TimestampWithoutTimezone,
+        "timestamptz" => LogicalType::TimestampWithTimezone,
+        _ => return None,
+    })
+}
+
+/// Declared precision and scale of a `numeric` column.
+///
+/// An unconstrained `numeric` has no precision, so it stays outside the v1
+/// logical type set instead of being guessed.
+fn decimal_type(modifier: i32) -> Option<LogicalType> {
+    if modifier < 4 {
+        return None;
+    }
+    let adjusted = modifier - 4;
+    let precision = ((adjusted >> 16) & 0xFFFF) as u32;
+    let raw_scale = adjusted & 0x7FF;
+    let scale = if raw_scale & 0x400 != 0 {
+        raw_scale - 0x800
+    } else {
+        raw_scale
+    };
+    if !(1..=38).contains(&precision) || !(-128..=127).contains(&scale) {
+        return None;
+    }
+    Some(LogicalType::Decimal { precision, scale })
+}
+
+fn schema_of_row(row: &PgRow) -> Result<Vec<ColumnSchema>, ConnectorError> {
+    let mut scales = Vec::with_capacity(row.columns().len());
+    for index in 0..row.columns().len() {
+        let scale = row
+            .try_get::<Option<BigDecimal>, _>(index)
+            .ok()
+            .flatten()
+            .map(|value| value.as_bigint_and_exponent().1 as i32)
+            .unwrap_or(0);
+        scales.push(scale);
+    }
+    schema_of_definition(row.columns(), |index| scales[index])
+}
+
+/// Builds the query result schema from column metadata. `scale_of` supplies the
+/// observed decimal scale; metadata does not carry `typmod`.
+fn schema_of_definition<F>(
+    definitions: &[sqlx::postgres::PgColumn],
+    scale_of: F,
+) -> Result<Vec<ColumnSchema>, ConnectorError>
+where
+    F: Fn(usize) -> i32,
+{
+    let mut columns = Vec::with_capacity(definitions.len());
+    for (index, definition) in definitions.iter().enumerate() {
+        let name = definition.name().to_string();
+        let pg = definition.type_info().name();
+        let logical_type = match pg {
+            "numeric" => LogicalType::Decimal {
+                precision: 38,
+                scale: scale_of(index),
+            },
+            other => match column_type(other, -1) {
+                Some(LogicalType::Decimal { .. }) => LogicalType::Decimal {
+                    precision: 38,
+                    scale: scale_of(index),
+                },
+                Some(logical_type) => logical_type,
+                None => {
+                    return Err(ConnectorError::new(
+                        ErrorCode::UnsupportedType,
+                        format!("query column `{name}` has unsupported type `{other}`"),
+                    ))
+                }
+            },
+        };
+        columns.push(ColumnSchema {
+            name,
+            logical_type,
+            // Result metadata does not declare nullability.
+            nullable: true,
+        });
+    }
+    Ok(columns)
+}
+
+/// Reads one cell and normalizes it to the expected logical type.
+fn decode(
+    row: &PgRow,
+    index: usize,
+    expected: &LogicalType,
+) -> Result<Option<ScalarValue>, ConnectorError> {
+    let column = &row.columns()[index];
+    let pg = column.type_info().name();
+    let mismatch = || {
+        ConnectorError::new(
+            ErrorCode::TypeMismatch,
+            format!(
+                "column `{}` has type `{pg}`, expected {}",
+                column.name(),
+                label(expected)
+            ),
+        )
+    };
+    match expected {
+        LogicalType::Boolean => match pg {
+            "bool" => Ok(get_at::<bool>(row, index)?.map(ScalarValue::Boolean)),
+            _ => Err(mismatch()),
+        },
+        LogicalType::Int64 => match pg {
+            "int2" => Ok(get_at::<i16>(row, index)?.map(|value| ScalarValue::Int64(value.into()))),
+            "int4" => Ok(get_at::<i32>(row, index)?.map(|value| ScalarValue::Int64(value.into()))),
+            "int8" => Ok(get_at::<i64>(row, index)?.map(ScalarValue::Int64)),
+            _ => Err(mismatch()),
+        },
+        LogicalType::Double => match pg {
+            "float4" => Ok(get_at::<f32>(row, index)?.map(|value| ScalarValue::Double(value.into()))),
+            "float8" => Ok(get_at::<f64>(row, index)?.map(ScalarValue::Double)),
+            _ => Err(mismatch()),
+        },
+        LogicalType::Decimal { precision, scale } => match pg {
+            "numeric" => Ok(get_at::<BigDecimal>(row, index)?
+                .map(|value| decimal(value, *precision, *scale))
+                .transpose()?),
+            _ => Err(mismatch()),
+        },
+        LogicalType::String => match pg {
+            "text" | "varchar" | "bpchar" | "name" => {
+                Ok(get_at::<String>(row, index)?.map(ScalarValue::String))
+            }
+            _ => Err(mismatch()),
+        },
+        LogicalType::Binary => match pg {
+            "bytea" => Ok(get_at::<Vec<u8>>(row, index)?.map(ScalarValue::Binary)),
+            _ => Err(mismatch()),
+        },
+        LogicalType::Date => match pg {
+            "date" => Ok(get_at::<NaiveDate>(row, index)?
+                .map(|value| {
+                    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).expect("epoch date");
+                    let days = value.signed_duration_since(epoch).num_days();
+                    i32::try_from(days)
+                        .map(ScalarValue::Date)
+                        .map_err(|_| out_of_range("date"))
+                })
+                .transpose()?),
+            _ => Err(mismatch()),
+        },
+        LogicalType::TimestampWithoutTimezone => match pg {
+            "timestamp" => Ok(get_at::<NaiveDateTime>(row, index)?
+                .map(|value| ScalarValue::TimestampWithoutTimezone(value.and_utc().timestamp_micros()))),
+            _ => Err(mismatch()),
+        },
+        LogicalType::TimestampWithTimezone => match pg {
+            "timestamptz" => Ok(get_at::<DateTime<Utc>>(row, index)?
+                .map(|value| ScalarValue::TimestampWithTimezone(value.timestamp_micros()))),
+            _ => Err(mismatch()),
+        },
+    }
+}
+
+/// Normalizes a decimal value to the schema's precision and scale.
+fn decimal(
+    value: BigDecimal,
+    precision: u32,
+    scale: i32,
+) -> Result<ScalarValue, ConnectorError> {
+    let rescaled = value.with_scale(scale as i64);
+    let (unscaled, _) = rescaled.as_bigint_and_exponent();
+    let unscaled = i128::try_from(unscaled).map_err(|_| out_of_range("decimal"))?;
+    let digits = if unscaled == 0 {
+        1
+    } else {
+        unscaled.unsigned_abs().to_string().len() as u32
+    };
+    if digits > precision {
+        return Err(ConnectorError::new(
+            ErrorCode::TypeOutOfRange,
+            format!("decimal value needs {digits} digits but the column declares {precision}"),
+        ));
+    }
+    Ok(ScalarValue::Decimal { unscaled, scale })
+}
+
+fn get<T>(row: &PgRow, column: &str) -> Result<Option<T>, ConnectorError>
+where
+    T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    row.try_get::<Option<T>, _>(column).map_err(db_error)
+}
+
+fn get_at<T>(row: &PgRow, index: usize) -> Result<Option<T>, ConnectorError>
+where
+    T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    row.try_get::<Option<T>, _>(index).map_err(db_error)
+}
+
+fn split_resource(resource: &str) -> Result<(&str, &str), ConnectorError> {
+    match resource.split_once('.') {
+        Some((schema, table)) if !schema.is_empty() && !table.is_empty() => Ok((schema, table)),
+        _ => Err(invalid(format!(
+            "resource `{resource}` must be `schema.table`"
+        ))),
+    }
+}
+
+fn quote(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+fn label(logical: &LogicalType) -> &'static str {
+    match logical {
+        LogicalType::Boolean => "boolean",
+        LogicalType::Int64 => "int64",
+        LogicalType::Double => "double",
+        LogicalType::Decimal { .. } => "decimal",
+        LogicalType::String => "string",
+        LogicalType::Binary => "binary",
+        LogicalType::Date => "date",
+        LogicalType::TimestampWithTimezone => "timestampWithTimezone",
+        LogicalType::TimestampWithoutTimezone => "timestampWithoutTimezone",
+    }
+}
+
+fn invalid(message: impl Into<String>) -> ConnectorError {
+    ConnectorError::new(ErrorCode::InvalidRequest, message)
+}
+
+fn out_of_range(what: &str) -> ConnectorError {
+    ConnectorError::new(
+        ErrorCode::TypeOutOfRange,
+        format!("a {what} value is outside the ADR-015 range"),
+    )
+}
+
+/// Maps driver failures onto the shared vocabulary and removes credentials
+/// from the message before it leaves the host.
+fn db_error(error: sqlx::Error) -> ConnectorError {
+    let code = match &error {
+        sqlx::Error::Database(database) => match database.code().as_deref() {
+            Some(sqlstate) if sqlstate.starts_with("28") => ErrorCode::Unauthorized,
+            Some(sqlstate) if sqlstate.starts_with("42") => ErrorCode::InvalidRequest,
+            _ => ErrorCode::Internal,
+        },
+        sqlx::Error::Io(_)
+        | sqlx::Error::Protocol(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::PoolTimedOut => ErrorCode::Unreachable,
+        _ => ErrorCode::Internal,
+    };
+    let mut text = error.to_string();
+    for marker in ["password=", "user="] {
+        if let Some(index) = text.find(marker) {
+            text.truncate(index);
+            text.push_str("<redacted>");
+            break;
+        }
+    }
+    ConnectorError::new(code, text)
+}
+
+const COLUMNS_SQL: &str = "
+    SELECT n.nspname AS schema_name,
+           c.relname AS table_name,
+           a.attname AS column_name,
+           t.typname AS type_name,
+           a.atttypmod AS type_modifier,
+           NOT a.attnotnull AS nullable
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+      JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+     WHERE c.relkind IN ('r', 'p')
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND n.nspname NOT LIKE 'pg_temp%'
+       AND n.nspname NOT LIKE 'pg_toast%'
+     ORDER BY n.nspname, c.relname, a.attnum";
+
+const PRIMARY_KEY_SQL: &str = "
+    SELECT a.attname
+      FROM pg_catalog.pg_index i
+      JOIN pg_catalog.pg_class c ON c.oid = i.indrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_attribute a
+        ON a.attrelid = c.oid AND a.attnum = ANY (i.indkey)
+     WHERE n.nspname = $1 AND c.relname = $2 AND i.indisprimary
+     ORDER BY array_position(i.indkey, a.attnum)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unconstrained_numeric_stays_outside_the_type_set() {
+        assert_eq!(column_type("numeric", -1), None);
+        assert_eq!(column_type("numeric", 4 + (10 << 16) + 2), Some(LogicalType::Decimal { precision: 10, scale: 2 }));
+    }
+
+    #[test]
+    fn unsupported_physical_types_are_rejected() {
+        for name in ["jsonb", "uuid", "int4[]", "interval", "point"] {
+            assert_eq!(column_type(name, -1), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn wide_and_floating_integers_are_normalized() {
+        assert_eq!(column_type("int2", -1), Some(LogicalType::Int64));
+        assert_eq!(column_type("float4", -1), Some(LogicalType::Double));
+        for name in ["timestamp", "timestamptz", "date", "bytea", "text"] {
+            assert!(column_type(name, -1).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn identifiers_are_quoted_and_dots_split_the_resource() {
+        assert_eq!(quote("orders"), "\"orders\"");
+        assert_eq!(quote("we\"ird"), "\"we\"\"ird\"");
+        assert_eq!(split_resource("public.orders").expect("pair"), ("public", "orders"));
+        assert!(split_resource("orders").is_err());
+    }
+}

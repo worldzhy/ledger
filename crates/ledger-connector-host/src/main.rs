@@ -2,13 +2,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ledger_connector_host::connector::Connector;
+use ledger_connector_host::connectors::postgres::Postgres;
 use ledger_connector_host::{serve, Registry};
 
 /// Connector implementations compiled into this binary.
 ///
 /// Register them here; a host with none cannot serve anything.
 fn connectors() -> Vec<Arc<dyn Connector>> {
-    Vec::new()
+    vec![Arc::new(Postgres)]
 }
 
 fn main() -> ExitCode {

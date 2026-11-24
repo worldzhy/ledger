@@ -31,6 +31,8 @@ pub struct ExtractionRequest<'a> {
     pub connection: &'a Connection,
     /// Resource name from the catalog; the kind comes from the connection.
     pub resource: &'a str,
+    /// Canonical schema the control plane committed to (ADR-015).
+    pub schema: &'a [ColumnSchema],
     /// Start cursor; opaque to the transport.
     pub cursor: Option<&'a Value>,
 }

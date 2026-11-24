@@ -101,8 +101,11 @@ pub async fn send_message(
         state.approvals.clone(),
         state.turn_locks.clone(),
         state.http.clone(),
-        runner,
-        config_snapshot.limits,
+        agent::ToolServices {
+            runner,
+            connector: state.connector.clone(),
+            limits: config_snapshot.limits,
+        },
     );
     runtime
         .send_turn(&session_id, &text)

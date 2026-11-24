@@ -9,10 +9,13 @@ path = "src/main.rs"
 
 [dependencies]
 async-trait = "0.1"
+chrono = "0.4"
+futures-util = "0.3"
 ledger-core = { path = "../ledger-core" }
 ledger-batch = { path = "../ledger-batch" }
 ledger-connector = { path = "../ledger-connector" }
 serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "bigdecimal"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "time", "sync"] }
 
 [dev-dependencies]

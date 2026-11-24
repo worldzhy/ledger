@@ -16,6 +16,8 @@ pub struct AppState {
     pub self_check: Mutex<Option<SelfCheckReport>>,
     pub approvals: agent::PendingApprovals,
     pub turn_locks: ledger_agent::TurnLocks,
+    /// Companion connector host, spawned once at startup (ADR-012).
+    pub connector: Arc<dyn ledger_tools::connector_client::ConnectorClient>,
     /// Serializes operations that mutate workspace files: runs, snapshot
     /// restore and task freezing. Session locks alone are not enough because
     /// two sessions share one workspace (ADR-004).
@@ -38,6 +40,13 @@ pub fn run() {
         .setup(|app| {
             let config = storage::load(app.handle()).unwrap_or_default();
             let self_check = storage::load_self_check(app.handle());
+            // The connector host is part of the deployment: a missing or
+            // unusable component stops startup instead of failing every
+            // dataset call later (ADR-012 decision three).
+            let connector = tauri::async_runtime::block_on(
+                ledger_tools::connector_client::StdioConnectorClient::spawn(),
+            )
+            .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
             // Staging directories older than 24 hours without a manifest are
             // invisible leftovers; clean them off the startup path.
             if let Some(workspace) = config.workspace.clone() {
@@ -54,6 +63,7 @@ pub fn run() {
                 self_check: Mutex::new(self_check),
                 approvals: agent::PendingApprovals::default(),
                 turn_locks: ledger_agent::TurnLocks::default(),
+                connector: Arc::new(connector),
                 workspace_lock: Arc::new(AsyncMutex::new(())),
                 http: reqwest::Client::builder()
                     .user_agent("ledger/0.1")

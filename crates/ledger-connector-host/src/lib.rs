@@ -5,6 +5,7 @@
 //! here, never in the control plane.
 
 pub mod connector;
+pub mod connectors;
 pub mod paths;
 pub mod registry;
 pub mod server;
