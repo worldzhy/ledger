@@ -9,11 +9,12 @@ use ledger_core::{ArtifactPreview, PreviewKind};
 use serde_json::Value;
 
 use crate::error::ToolError;
+use crate::tools::db::cell as scalar_cell;
 use crate::tools::workspace::resolve_existing;
 
 const TABLE_BYTES: u64 = 256 * 1024;
 const TEXT_BYTES: u64 = 64 * 1024;
-const MAX_ROWS: usize = 200;
+pub(crate) const MAX_ROWS: usize = 200;
 const MAX_COLUMNS: usize = 64;
 const MAX_CELL_CHARS: usize = 200;
 
@@ -30,6 +31,38 @@ pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, ToolError> {
         Some("tsv") => csv_preview(&path, relative, size, b'\t')?,
         Some("json") => json_preview(&path, relative, size)?,
         _ => text_preview(&path, relative, size)?,
+    })
+}
+
+/// Reads a bounded preview of one Parquet file by absolute path.
+///
+/// Callers resolve and verify the file first: batches and diff results live
+/// under `.ledger`, so [`read`] and its workspace rules do not apply.
+pub fn read_parquet(
+    path: &Path,
+    display: String,
+    max_rows: usize,
+) -> Result<ArtifactPreview, ToolError> {
+    let size = fs::metadata(path)?.len();
+    let (columns, rows, truncated) = ledger_batch::read_table_limit(path, max_rows)?;
+    let limited = truncated || columns.len() > MAX_COLUMNS;
+    let headers = columns
+        .iter()
+        .take(MAX_COLUMNS)
+        .map(|column| column.name.clone())
+        .collect();
+    let rows = rows
+        .iter()
+        .map(|row| row.iter().take(MAX_COLUMNS).map(scalar_cell).collect())
+        .collect();
+    Ok(ArtifactPreview {
+        path: display,
+        kind: PreviewKind::Table,
+        bytes: size,
+        truncated: limited,
+        text: None,
+        headers,
+        rows,
     })
 }
 
@@ -246,6 +279,48 @@ mod tests {
         let preview = read(root.path(), "notes.json").expect("preview");
         assert_eq!(preview.kind, PreviewKind::Text);
         assert_eq!(preview.text.as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn parquet_files_preview_as_bounded_tables() {
+        let directory = workspace();
+        let path = directory.path().join("result.parquet");
+        let columns = vec![
+            ledger_core::ColumnSchema {
+                name: String::from("id"),
+                logical_type: ledger_core::LogicalType::Int64,
+                nullable: false,
+            },
+            ledger_core::ColumnSchema {
+                name: String::from("name"),
+                logical_type: ledger_core::LogicalType::String,
+                nullable: true,
+            },
+        ];
+        let rows = vec![
+            vec![
+                Some(ledger_core::ScalarValue::Int64(1)),
+                Some(ledger_core::ScalarValue::String(String::from("a"))),
+            ],
+            vec![Some(ledger_core::ScalarValue::Int64(2)), None],
+        ];
+        let batch = ledger_batch::record_batch(&columns, &rows).expect("batch");
+        let mut sink = ledger_batch::BatchSink::create(&path, &columns).expect("sink");
+        sink.write(&batch).expect("write");
+        sink.finish().expect("finish");
+
+        let preview =
+            read_parquet(&path, String::from("diffs/id/result.parquet"), 1).expect("preview");
+        assert_eq!(preview.kind, PreviewKind::Table);
+        assert_eq!(preview.headers, vec!["id", "name"]);
+        assert_eq!(preview.rows, vec![vec!["1", "a"]]);
+        assert!(preview.truncated);
+        assert_eq!(preview.path, "diffs/id/result.parquet");
+        assert_eq!(preview.bytes, fs::metadata(&path).expect("size").len());
+
+        let all = read_parquet(&path, String::from("result.parquet"), MAX_ROWS).expect("all");
+        assert!(!all.truncated);
+        assert_eq!(all.rows[1], vec!["2", ""]);
     }
 
     #[test]

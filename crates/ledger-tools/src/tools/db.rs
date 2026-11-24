@@ -293,7 +293,7 @@ fn write_csv(
         .map_err(|error| ToolError::Protocol(format!("csv error: {error}")))
 }
 
-fn cell(value: &Option<ScalarValue>) -> String {
+pub(crate) fn cell(value: &Option<ScalarValue>) -> String {
     match value {
         None => String::new(),
         Some(ScalarValue::Boolean(value)) => value.to_string(),

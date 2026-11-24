@@ -18,5 +18,6 @@ pub mod session;
 pub mod store;
 pub mod tasks;
 pub mod tools;
+pub mod workbench;
 
 pub use error::ToolError;
