@@ -5,6 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
+use calamine::{open_workbook_auto, Data, Reader};
 use ledger_core::{ArtifactPreview, PreviewKind};
 use serde_json::Value;
 
@@ -14,6 +15,7 @@ use crate::tools::workspace::resolve_existing;
 
 const TABLE_BYTES: u64 = 256 * 1024;
 const TEXT_BYTES: u64 = 64 * 1024;
+const MAX_EXCEL_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_ROWS: usize = 200;
 const MAX_COLUMNS: usize = 64;
 const MAX_CELL_CHARS: usize = 200;
@@ -29,6 +31,7 @@ pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, ToolError> {
     Ok(match extension.as_deref() {
         Some("csv") => csv_preview(&path, relative, size, b',')?,
         Some("tsv") => csv_preview(&path, relative, size, b'\t')?,
+        Some("xlsx") | Some("xls") => excel_preview(&path, relative, size)?,
         Some("json") => json_preview(&path, relative, size)?,
         _ => text_preview(&path, relative, size)?,
     })
@@ -107,6 +110,70 @@ fn csv_preview(
         headers,
         rows,
     })
+}
+
+fn excel_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, ToolError> {
+    if size > MAX_EXCEL_BYTES {
+        return Err(ToolError::InvalidRequest(format!(
+            "Excel 文件超过 {} MiB，暂不支持预览",
+            MAX_EXCEL_BYTES / (1024 * 1024)
+        )));
+    }
+    let mut workbook = open_workbook_auto(path)
+        .map_err(|error| ToolError::InvalidRequest(format!("无法读取 Excel：{error}")))?;
+    let range = workbook
+        .worksheet_range_at(0)
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("Excel 没有可读工作表")))?
+        .map_err(|error| ToolError::InvalidRequest(format!("无法读取 Excel 工作表：{error}")))?;
+
+    let mut sheet_rows = range.rows();
+    let mut headers = match sheet_rows.next() {
+        Some(row) => row.iter().take(MAX_COLUMNS).map(excel_cell).collect(),
+        None => Vec::new(),
+    };
+    while headers
+        .last()
+        .is_some_and(|header| header.trim().is_empty())
+    {
+        headers.pop();
+    }
+    let width = headers.len();
+
+    let mut rows = Vec::new();
+    let mut truncated = false;
+    for row in sheet_rows {
+        if rows.len() >= MAX_ROWS {
+            truncated = true;
+            break;
+        }
+        let mut cells: Vec<String> = row.iter().take(MAX_COLUMNS).map(excel_cell).collect();
+        while cells.last().is_some_and(|cell| cell.trim().is_empty()) {
+            cells.pop();
+        }
+        if cells.len() > width {
+            cells.truncate(width);
+        }
+        cells.resize(width, String::new());
+        rows.push(cells);
+    }
+
+    Ok(ArtifactPreview {
+        path: relative,
+        kind: PreviewKind::Table,
+        bytes: size,
+        truncated,
+        text: None,
+        headers,
+        rows,
+    })
+}
+
+fn excel_cell(value: &Data) -> String {
+    match value {
+        Data::Empty => String::new(),
+        Data::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, ToolError> {
@@ -256,6 +323,24 @@ mod tests {
             preview.rows,
             vec![vec!["2026-01", "10"], vec!["2026-02", "20"]]
         );
+        assert!(!preview.truncated);
+    }
+
+    #[test]
+    fn xlsx_becomes_a_bounded_table() {
+        let root = workspace();
+        let mut book = rust_xlsxwriter::Workbook::new();
+        let sheet = book.add_worksheet();
+        sheet.write_string(0, 0, "month").expect("header");
+        sheet.write_string(0, 1, "amount").expect("header");
+        sheet.write_string(1, 0, "2026-01").expect("cell");
+        sheet.write_string(1, 1, "10").expect("cell");
+        book.save(root.path().join("sales.xlsx")).expect("xlsx");
+
+        let preview = read(root.path(), "sales.xlsx").expect("preview");
+        assert_eq!(preview.kind, PreviewKind::Table);
+        assert_eq!(preview.headers, vec!["month", "amount"]);
+        assert_eq!(preview.rows, vec![vec!["2026-01", "10"]]);
         assert!(!preview.truncated);
     }
 

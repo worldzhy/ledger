@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
 
+use calamine::{open_workbook_auto, Data, Reader};
 use ledger_core::{ContextFileDetail, SamplePolicy};
 use walkdir::{DirEntry, WalkDir};
 
@@ -11,6 +12,8 @@ use crate::store;
 const MAX_FILES: usize = 200;
 const MAX_PROFILE_ROWS: u64 = 10_000;
 const MAX_COLUMNS: usize = 40;
+/// Excel workbooks are parsed in-process, so only profile modest files.
+const MAX_EXCEL_PROFILE_BYTES: u64 = 64 * 1024 * 1024;
 /// ADR-008 caps L3 at five rows per file.
 const MAX_SAMPLE_ROWS: u32 = 5;
 
@@ -235,6 +238,15 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
             Ok(profile) => info.profile = Some(profile),
             Err(note) => info.note = Some(note),
         }
+    } else if extension == "xlsx" || extension == "xls" {
+        if size > MAX_EXCEL_PROFILE_BYTES {
+            info.note = Some("Excel 文件较大，未解析列信息");
+        } else {
+            match profile_excel(path) {
+                Ok(profile) => info.profile = Some(profile),
+                Err(note) => info.note = Some(note),
+            }
+        }
     }
     info
 }
@@ -323,6 +335,80 @@ fn profile_csv(path: &Path) -> Result<CsvProfile, &'static str> {
         column_samples,
         row_samples,
     })
+}
+
+fn profile_excel(path: &Path) -> Result<CsvProfile, &'static str> {
+    let mut workbook = open_workbook_auto(path).map_err(|_| "Excel 无法读取")?;
+    let range = workbook
+        .worksheet_range_at(0)
+        .ok_or("Excel 没有工作表")?
+        .map_err(|_| "Excel 工作表无法读取")?;
+
+    let mut sheet_rows = range.rows();
+    let mut headers: Vec<String> = match sheet_rows.next() {
+        Some(row) => row.iter().map(excel_cell).collect(),
+        None => Vec::new(),
+    };
+    while headers
+        .last()
+        .is_some_and(|header| header.trim().is_empty())
+    {
+        headers.pop();
+    }
+    let width = headers.len().min(MAX_COLUMNS);
+    headers.truncate(width);
+
+    let mut rows = 0u64;
+    let mut nulls = vec![0u64; width];
+    let mut column_samples = vec![Vec::new(); width];
+    let mut row_samples: Vec<Vec<String>> = Vec::new();
+
+    for row in sheet_rows {
+        let mut values = Vec::with_capacity(width);
+        for index in 0..width {
+            values.push(
+                row.get(index)
+                    .map(excel_cell)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            );
+        }
+        if values.iter().all(|value| value.is_empty()) {
+            continue;
+        }
+        rows += 1;
+        for (index, value) in values.iter().enumerate() {
+            if value.is_empty() {
+                nulls[index] += 1;
+            } else if column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
+                column_samples[index].push(value.clone());
+            }
+        }
+        if row_samples.len() < MAX_SAMPLE_ROWS as usize {
+            row_samples.push(values);
+        }
+        if rows >= MAX_PROFILE_ROWS {
+            break;
+        }
+    }
+
+    Ok(CsvProfile {
+        headers,
+        rows,
+        capped: rows >= MAX_PROFILE_ROWS,
+        nulls,
+        column_samples,
+        row_samples,
+    })
+}
+
+fn excel_cell(value: &Data) -> String {
+    match value {
+        Data::Empty => String::new(),
+        Data::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 fn sample_decision(policy: &SamplePolicy, private_endpoint: bool) -> (bool, Option<String>) {
@@ -484,6 +570,28 @@ mod tests {
         assert_eq!(bundle.details[0].rows, 3);
         assert_eq!(bundle.bytes, bundle.text.len() as u64);
         assert_eq!(bundle.hash.len(), 64);
+    }
+
+    #[test]
+    fn context_profiles_excel_headers_and_rows() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        let mut book = rust_xlsxwriter::Workbook::new();
+        let sheet = book.add_worksheet();
+        for (column, value) in ["id", "amount"].iter().enumerate() {
+            sheet
+                .write_string(0, column as u16, *value)
+                .expect("header");
+        }
+        sheet.write_string(1, 0, "1").expect("cell");
+        sheet.write_string(1, 1, "10").expect("cell");
+        sheet.write_string(2, 0, "2").expect("cell");
+        book.save(workspace.join("sales.xlsx")).expect("xlsx");
+
+        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        assert!(bundle.text.contains("sales.xlsx"));
+        assert!(bundle.text.contains("行数 2"));
+        assert!(bundle.text.contains("amount"));
     }
 
     #[test]
