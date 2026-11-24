@@ -1,11 +1,18 @@
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronRight, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, Plus, XCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConnectionsCard } from "@/features/settings/connections-card";
 import type { SessionRef } from "@/lib/api";
-import type { ProjectPolicy, RepeatableTask, RunRecord, WorkspaceDataFile } from "@/lib/generated";
-import { formatBytes, formatTime } from "@/lib/labels";
+import type {
+  ConversationSummary,
+  ProjectPolicy,
+  RepeatableTask,
+  RunRecord,
+  SessionScope,
+  WorkspaceDataFile,
+} from "@/lib/generated";
+import { formatBytes, formatTime, projectName } from "@/lib/labels";
 
 const TOOLS = [
   { name: "workspace.read / write", usage: "读取或写入工作区文本文件" },
@@ -21,28 +28,166 @@ type Props = {
   policy: ProjectPolicy | null;
   tasks: RepeatableTask[];
   runs: RunRecord[];
-  target: SessionRef;
+  target: SessionRef | null;
+  workspace: string | null;
+  projects: string[];
+  sessions: ConversationSummary[];
+  activeSessionId: string | null;
+  loading: boolean;
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
   onOpenRun: (runId: string) => void;
+  onSwitchProject: (path: string) => void;
+  onOpenSession: (session: ConversationSummary) => void;
+  onCreateSession: (scope: SessionScope) => void;
 };
 
 export function ConversationSidePanel(props: Props) {
+  const projectSessions = props.sessions.filter((session) => session.scope === "project");
+  const temporarySessions = props.sessions.filter((session) => session.scope === "temporary");
+  const locked = props.busy || props.loading;
+
   return (
     <div className="space-y-2">
-      <Section title="数据源" defaultOpen>
-        <DataSources {...props} />
-      </Section>
-      <Section title="规则">
-        <Rules policy={props.policy} />
-      </Section>
-      <Section title="技能">
-        <Skills tasks={props.tasks} busy={props.busy} onInsert={props.onInsert} />
-      </Section>
-      <Section title="记录">
-        <Runs runs={props.runs} onOpenRun={props.onOpenRun} />
-      </Section>
+      <div className="space-y-2 rounded-md border p-2">
+        <select
+          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+          value={props.workspace ?? ""}
+          disabled={locked || props.projects.length === 0}
+          aria-label="切换项目"
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next && next !== props.workspace) {
+              props.onSwitchProject(next);
+            }
+          }}
+        >
+          {!props.workspace && <option value="">未打开项目</option>}
+          {props.projects.map((path) => (
+            <option key={path} value={path}>
+              {projectName(path)}
+            </option>
+          ))}
+        </select>
+        <div className="flex gap-1">
+          <Button
+            size="sm"
+            variant="outline"
+            className="flex-1"
+            disabled={locked || !props.workspace}
+            title="在当前项目新建会话"
+            onClick={() => props.onCreateSession("project")}
+          >
+            <Plus />
+            新建
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="flex-1"
+            disabled={locked}
+            title="新建不属于任何项目的临时会话"
+            onClick={() => props.onCreateSession("temporary")}
+          >
+            临时
+          </Button>
+        </div>
+      </div>
+
+      <section className="space-y-1">
+        <h3 className="px-1 text-[11px] font-medium text-muted-foreground">会话</h3>
+        <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
+          {props.sessions.length === 0 ? (
+            <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
+              还没有会话，点击“新建”或“临时”开始。
+            </p>
+          ) : (
+            <>
+              <SessionGroup
+                label="项目会话"
+                sessions={projectSessions}
+                activeId={props.activeSessionId}
+                disabled={locked}
+                onOpen={props.onOpenSession}
+              />
+              <SessionGroup
+                label="临时会话"
+                sessions={temporarySessions}
+                activeId={props.activeSessionId}
+                disabled={locked}
+                onOpen={props.onOpenSession}
+              />
+            </>
+          )}
+        </div>
+      </section>
+
+      {props.target ? (
+        <>
+          <Section title="数据源" defaultOpen>
+            <DataSources
+              dataFiles={props.dataFiles}
+              target={props.target}
+              busy={props.busy}
+              onImport={props.onImport}
+              onInsert={props.onInsert}
+            />
+          </Section>
+          <Section title="规则">
+            <Rules policy={props.policy} />
+          </Section>
+          <Section title="技能">
+            <Skills tasks={props.tasks} busy={props.busy} onInsert={props.onInsert} />
+          </Section>
+          <Section title="记录">
+            <Runs runs={props.runs} onOpenRun={props.onOpenRun} />
+          </Section>
+        </>
+      ) : (
+        <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
+          新建或选择会话后，这里显示数据源、规则、技能与记录。
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SessionGroup({
+  label,
+  sessions,
+  activeId,
+  disabled,
+  onOpen,
+}: {
+  label: string;
+  sessions: ConversationSummary[];
+  activeId: string | null;
+  disabled: boolean;
+  onOpen: (session: ConversationSummary) => void;
+}) {
+  if (sessions.length === 0) {
+    return null;
+  }
+  return (
+    <div className="space-y-0.5">
+      <p className="px-1 text-[10px] text-muted-foreground">{label}</p>
+      {sessions.map((session) => (
+        <button
+          key={session.id}
+          type="button"
+          className={
+            session.id === activeId
+              ? "w-full rounded-md border border-primary/40 bg-primary/5 px-2 py-1 text-left"
+              : "w-full rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
+          }
+          disabled={disabled}
+          onClick={() => onOpen(session)}
+        >
+          <span className="block truncate text-xs">{session.title}</span>
+          <span className="block text-[10px] text-muted-foreground">{formatTime(session.updatedAt)}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -80,7 +225,19 @@ function Section({
   );
 }
 
-function DataSources({ dataFiles, target, busy, onImport, onInsert }: Props) {
+function DataSources({
+  dataFiles,
+  target,
+  busy,
+  onImport,
+  onInsert,
+}: {
+  dataFiles: WorkspaceDataFile[] | null;
+  target: SessionRef;
+  busy: boolean;
+  onImport: () => void;
+  onInsert: (text: string) => void;
+}) {
   return (
     <div className="space-y-4">
       <section className="space-y-1.5">

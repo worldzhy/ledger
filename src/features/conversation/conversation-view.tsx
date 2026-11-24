@@ -1,12 +1,10 @@
-import { Loader2, Plus, Sparkles } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { ViewShell } from "@/features/shell/view-shell";
 import type { SessionRef } from "@/lib/api";
 import type { RunRecord } from "@/lib/generated";
-import { projectName } from "@/lib/labels";
 
 import { Composer } from "./composer";
 import { ContextPanel } from "./context-panel";
@@ -69,25 +67,29 @@ export function ConversationView({
     : workspace
       ? { scope: "project" }
       : null;
-  const projectSessions = sessions.filter((session) => session.scope === "project");
-  const temporarySessions = sessions.filter((session) => session.scope === "temporary");
 
   return (
     <ViewShell
       side={
-        target ? (
-          <ConversationSidePanel
-            dataFiles={dataFiles}
-            policy={policy}
-            tasks={tasks}
-            runs={active?.scope === "temporary" ? [] : runs}
-            target={target}
-            busy={locked}
-            onImport={() => void importFile()}
-            onInsert={insertReference}
-            onOpenRun={onOpenRun}
-          />
-        ) : undefined
+        <ConversationSidePanel
+          dataFiles={dataFiles}
+          policy={policy}
+          tasks={tasks}
+          runs={active?.scope === "temporary" ? [] : runs}
+          target={target}
+          workspace={workspace}
+          projects={projects}
+          sessions={sessions}
+          activeSessionId={active?.id ?? null}
+          loading={loading}
+          busy={locked}
+          onImport={() => void importFile()}
+          onInsert={insertReference}
+          onOpenRun={onOpenRun}
+          onSwitchProject={onSwitchProject}
+          onOpenSession={(session) => void openSession(session.id, session.scope)}
+          onCreateSession={(scope) => void createSession(scope)}
+        />
       }
       main={
         <div className="space-y-4">
@@ -103,88 +105,6 @@ export function ConversationView({
               {busy}
             </div>
           )}
-
-          <div className="flex items-center gap-2">
-            <select
-              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
-              value={workspace ?? ""}
-              disabled={loading || locked || projects.length === 0}
-              aria-label="切换项目"
-              onChange={(event) => {
-                const next = event.target.value;
-                if (next && next !== workspace) {
-                  onSwitchProject(next);
-                }
-              }}
-            >
-              {!workspace && <option value="">未打开项目</option>}
-              {projects.map((path) => (
-                <option key={path} value={path}>
-                  {projectName(path)}
-                </option>
-              ))}
-            </select>
-            <span className="shrink-0 text-[11px] text-muted-foreground">{workspace ? "项目会话" : "临时工作区"}</span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
-              value={active?.id ?? ""}
-              disabled={loading || locked || sessions.length === 0}
-              onChange={(event) => {
-                const selected = sessions.find((session) => session.id === event.target.value);
-                if (selected) {
-                  void openSession(selected.id, selected.scope);
-                }
-              }}
-            >
-              {sessions.length === 0 ? (
-                <option value="">暂无会话</option>
-              ) : (
-                <>
-                  {projectSessions.length > 0 && (
-                    <optgroup label="项目会话">
-                      {projectSessions.map((session) => (
-                        <option key={session.id} value={session.id}>
-                          {session.title}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {temporarySessions.length > 0 && (
-                    <optgroup label="临时会话">
-                      {temporarySessions.map((session) => (
-                        <option key={session.id} value={session.id}>
-                          {session.title}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </>
-              )}
-            </select>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={locked || !workspace}
-              title="在当前项目新建会话"
-              onClick={() => void createSession("project")}
-            >
-              <Plus />
-              新建
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={locked}
-              title="新建不属于任何项目的临时会话"
-              onClick={() => void createSession("temporary")}
-            >
-              临时
-            </Button>
-            {active?.scope === "temporary" && <Badge variant="outline">临时会话</Badge>}
-          </div>
 
           <Card>
             <CardHeader className="gap-2">
