@@ -1,6 +1,5 @@
 import { CheckCircle2, Play, XCircle } from "lucide-react";
 
-import { RunRecordView } from "@/components/run-record-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +9,7 @@ import { formatTime, limitSummary } from "@/lib/labels";
 
 import { EngineCard } from "./engine-card";
 import { EnvironmentCard } from "./environment-card";
+import { RunRecordView } from "./run-record-view";
 import { TasksCard } from "./tasks-card";
 import { TraceCard } from "./trace-card";
 import { WorkspaceCard } from "./workspace-card";

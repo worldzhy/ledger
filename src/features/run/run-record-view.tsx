@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { api } from "@/lib/api";
-import type { ArtifactPreview, OutputStream, RunRecord } from "@/lib/generated";
+import type { ArtifactPreview, RunRecord } from "@/lib/generated";
 import {
   cacheStateLabel,
   changeLabel,
@@ -18,101 +18,12 @@ import {
   granularityLabel,
   limitSummary,
   networkLabel,
-  previewKindLabel,
   shortHash,
 } from "@/lib/labels";
 
-function Field({ label, children, mono = false }: { label: string; children: React.ReactNode; mono?: boolean }) {
-  return (
-    <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={mono ? "break-all font-mono text-xs" : "text-sm"}>{children}</div>
-    </div>
-  );
-}
-
-function StreamBlock({ title, stream }: { title: string; stream: OutputStream }) {
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{title}</span>
-        <span>{formatBytes(stream.bytes)}</span>
-      </div>
-      {stream.inline !== null ? (
-        <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-          {stream.inline.length > 0 ? stream.inline : "（无输出）"}
-        </pre>
-      ) : (
-        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-          内容超过 1 MiB，未通过进程间通道传输，已写入文件：
-          <span className="ml-1 break-all font-mono">{stream.path}</span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function PreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
-  return (
-    <div className="space-y-2 rounded-md border p-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="break-all font-mono text-xs">{preview.path}</div>
-          <div className="text-xs text-muted-foreground">
-            {formatBytes(preview.bytes)}
-            {preview.truncated ? " · 内容较大，仅显示开头部分" : ""}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline">{previewKindLabel(preview.kind)}</Badge>
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            关闭
-          </Button>
-        </div>
-      </div>
-      {preview.kind === "table" ? (
-        preview.headers.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            未能从该文件解析出表格内容。
-          </p>
-        ) : (
-          <div className="max-h-80 overflow-auto rounded-md border">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-muted text-muted-foreground">
-                <tr>
-                  {preview.headers.map((header, index) => (
-                    <th key={`${header}-${index}`} className="whitespace-nowrap px-3 py-2 font-medium">
-                      {header}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {preview.rows.map((row, rowIndex) => (
-                  <tr key={rowIndex} className="border-t">
-                    {preview.headers.map((_, cellIndex) => (
-                      <td key={cellIndex} className="whitespace-nowrap px-3 py-2 font-mono">
-                        {row[cellIndex] ?? ""}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
-      ) : preview.kind === "text" ? (
-        <pre className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-          {preview.text ?? ""}
-        </pre>
-      ) : (
-        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-          二进制文件不提供预览，可通过容器代码处理。
-        </p>
-      )}
-    </div>
-  );
-}
+import { ArtifactPreviewPanel } from "./artifact-preview-panel";
+import { Field } from "./record-field";
+import { StreamBlock } from "./stream-block";
 
 export function RunRecordView({
   record,
@@ -293,7 +204,7 @@ export function RunRecordView({
               预览失败：{previewError}
             </p>
           )}
-          {preview && <PreviewPanel preview={preview} onClose={() => setPreview(null)} />}
+          {preview && <ArtifactPreviewPanel preview={preview} onClose={() => setPreview(null)} />}
         </div>
 
         {record.verification && (

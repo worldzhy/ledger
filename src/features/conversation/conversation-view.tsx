@@ -1,8 +1,8 @@
 import { Loader2, Settings2, Sparkles } from "lucide-react";
 
-import { SettingsView } from "@/components/settings-view";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SettingsView } from "@/features/settings/settings-view";
 
 import { Composer } from "./composer";
 import { ContextPanel } from "./context-panel";
