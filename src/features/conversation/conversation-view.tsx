@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { ViewShell } from "@/features/shell/view-shell";
 import type { SessionRef } from "@/lib/api";
 import type { RunRecord } from "@/lib/generated";
+import { projectName } from "@/lib/labels";
 
 import { Composer } from "./composer";
 import { ContextPanel } from "./context-panel";
@@ -16,14 +17,18 @@ import { useConversation } from "./use-conversation";
 
 export function ConversationView({
   workspace,
+  projects,
   disabled,
   runs,
   onOpenRun,
+  onSwitchProject,
 }: {
   workspace: string | null;
+  projects: string[];
   disabled: boolean;
   runs: RunRecord[];
   onOpenRun: (runId: string) => void;
+  onSwitchProject: (path: string) => void;
 }) {
   const {
     sessions,
@@ -102,6 +107,29 @@ export function ConversationView({
           <div className="flex items-center gap-2">
             <select
               className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+              value={workspace ?? ""}
+              disabled={loading || locked || projects.length === 0}
+              aria-label="切换项目"
+              onChange={(event) => {
+                const next = event.target.value;
+                if (next && next !== workspace) {
+                  onSwitchProject(next);
+                }
+              }}
+            >
+              {!workspace && <option value="">未打开项目</option>}
+              {projects.map((path) => (
+                <option key={path} value={path}>
+                  {projectName(path)}
+                </option>
+              ))}
+            </select>
+            <span className="shrink-0 text-[11px] text-muted-foreground">{workspace ? "项目会话" : "临时工作区"}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
               value={active?.id ?? ""}
               disabled={loading || locked || sessions.length === 0}
               onChange={(event) => {
@@ -164,7 +192,7 @@ export function ConversationView({
                 <CardDescription className="max-w-xl">
                   {workspace
                     ? "项目会话与临时会话并存；上下文只上送工作区元数据与白名单样本，模型请求与会话都会经过审批卡片。"
-                    : "未选择项目时，会话运行在独立的临时工作区，不影响任何项目；模型与连接可在左栏“配置”中设置。"}
+                    : "未选择项目时，会话运行在独立的临时工作区，不影响任何项目；模型端点在“设置”页配置，数据连接在左栏“数据源”中管理。"}
                 </CardDescription>
                 <div className="flex flex-wrap gap-2">
                   <Button

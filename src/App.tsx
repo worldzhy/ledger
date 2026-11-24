@@ -233,8 +233,10 @@ export default function App() {
             ) : (
               <ConversationView
                 workspace={snapshot?.workspace ?? null}
+                projects={snapshot?.projects ?? []}
                 disabled={disabled}
                 runs={snapshot?.runs ?? []}
+                onSwitchProject={(path) => void perform("正在切换项目", () => api.setWorkspace(path))}
                 onOpenRun={(runId) => {
                   const run = snapshot?.runs.find((item) => item.id === runId);
                   if (run) {

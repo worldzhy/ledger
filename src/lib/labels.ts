@@ -85,6 +85,11 @@ export function formatTime(iso: string): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+/** Display name of a project directory, taken from its last path segment. */
+export function projectName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
 export function shortHash(hash: string): string {
   return hash.slice(0, 12);
 }

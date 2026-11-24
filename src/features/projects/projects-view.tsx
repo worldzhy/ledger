@@ -10,11 +10,7 @@ import { GrantsCard } from "@/features/settings/grants-card";
 import { ViewShell } from "@/features/shell/view-shell";
 import { api } from "@/lib/api";
 import type { AppSnapshot, ProjectPolicy } from "@/lib/generated";
-import { formatBytes } from "@/lib/labels";
-
-function projectName(path: string) {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
+import { formatBytes, projectName } from "@/lib/labels";
 
 /**
  * Project list plus the configuration that belongs to a project: data
