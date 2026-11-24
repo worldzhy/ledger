@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConversationView } from "@/features/conversation/conversation-view";
+import { DataView } from "@/features/data/data-view";
 import { RunView } from "@/features/run/run-view";
 import type { AppSnapshot, RepeatableTask, RunRecord } from "@/lib/generated";
 import { api } from "@/lib/api";
@@ -20,7 +21,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<"run" | "chat">("run");
+  const [view, setView] = useState<"run" | "chat" | "data">("run");
 
   const perform = useCallback(async (label: string, action: () => Promise<AppSnapshot | RunRecord>) => {
     setBusy(label);
@@ -166,6 +167,9 @@ export default function App() {
             <Button size="sm" variant={view === "chat" ? "secondary" : "ghost"} onClick={() => setView("chat")}>
               会话
             </Button>
+            <Button size="sm" variant={view === "data" ? "secondary" : "ghost"} onClick={() => setView("data")}>
+              数据
+            </Button>
           </nav>
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             {busy && (
@@ -198,6 +202,8 @@ export default function App() {
           ) : (
             <ConversationView workspace={snapshot?.workspace ?? null} disabled={disabled} />
           )
+        ) : view === "data" ? (
+          <DataView disabled={disabled} />
         ) : loading || !snapshot ? (
           <p className="text-sm text-muted-foreground">正在读取本机环境…</p>
         ) : (
