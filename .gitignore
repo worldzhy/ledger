@@ -8,6 +8,7 @@ Thumbs.db
 node_modules/
 dist/
 target/
+src-tauri/binaries/
 src-tauri/gen/
 .turbo/
 *.log

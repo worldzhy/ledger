@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "sidecar:dev": "node scripts/prepare-sidecar.mjs",
+    "sidecar:release": "node scripts/prepare-sidecar.mjs --release",
     "preview": "vite preview",
     "tauri": "tauri",
     "types:generate": "cargo run -p ledger-core --bin export-types",
