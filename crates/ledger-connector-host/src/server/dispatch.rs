@@ -1,0 +1,197 @@
+//! Command dispatch: health, cancel, discover, extract and query.
+
+pub(crate) async fn dispatch(
+    request: Request,
+    registry: &Registry,
+    state: &Arc<InFlight>,
+) -> Result<Response, ConnectorError> {
+    match request {
+        Request::Health => Ok(Response::Health(HealthResponse {
+            protocol_version: PROTOCOL_VERSION,
+            connection_kinds: registry.kinds(),
+        })),
+        Request::Cancel(request) => Ok(Response::Cancel(CancelResponse {
+            cancelled: state.cancel(&request.request_id),
+        })),
+        Request::Discover(request) => {
+            let _guard = state
+                .lock_connection(&request.connection.connection_id)
+                .await?;
+            let connector = connector(registry, request.connection.kind)?;
+            let catalog = connector
+                .discover(&request.connection, &auth(&request.auth))
+                .await?;
+            Ok(Response::Discover(catalog))
+        }
+        Request::Extract(request) => {
+            let _guard = state
+                .lock_connection(&request.connection.connection_id)
+                .await?;
+            extract(registry, request).await.map(Response::Extract)
+        }
+        Request::Query(request) => {
+            let _guard = state
+                .lock_connection(&request.connection.connection_id)
+                .await?;
+            query(registry, request).await.map(Response::Query)
+        }
+    }
+}
+
+async fn extract(
+    registry: &Registry,
+    request: ExtractRequest,
+) -> Result<ExtractResponse, ConnectorError> {
+    let connector = connector(registry, request.connection.kind)?;
+    if request.schema.is_empty() {
+        return Err(invalid("extract requires a non-empty canonical schema"));
+    }
+    let staging = paths::staging_dir(&request.staging_dir)?;
+    let part = paths::part_file(&staging, &request.file_prefix, 1)?;
+    let file_name = part
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| ConnectorError::new(ErrorCode::Internal, "part file has no usable name"))?
+        .to_string();
+    std::fs::create_dir_all(&staging).map_err(io_error)?;
+
+    // Removing on drop also covers a request aborted by cancel or deadline:
+    // the sink is dropped at the same point and the guard then deletes the
+    // partial shard.
+    let mut cleanup = FileCleanup::new(part.clone());
+    let mut sink = BatchSink::create_with_max_rows(&part, &request.schema, Some(request.max_rows))
+        .map_err(batch_failure)?;
+    let extraction = ExtractionRequest {
+        connection: &request.connection,
+        resource: &request.resource,
+        schema: &request.schema,
+        cursor: request.cursor.as_ref(),
+    };
+    // The sink rejects a batch that would cross the cap before writing it, so
+    // the connector stops early instead of producing the rest of the source.
+    let outcome = connector
+        .read(&extraction, &auth(&request.auth), &mut sink)
+        .await?;
+    let summary = sink.finish().map_err(batch_failure)?;
+
+    // Report the schema actually written; the control plane reads it back and
+    // compares (implementation spec §5.3).
+    let actual = read_schema(&part).map_err(batch_failure)?;
+    let schema_hash = ledger_core::schema_hash(&actual).map_err(encoding_error)?;
+    cleanup.disarm();
+
+    Ok(ExtractResponse {
+        files: vec![BatchFile {
+            path: file_name,
+            sha256: summary.sha256,
+            row_count: summary.row_count,
+        }],
+        row_count: summary.row_count,
+        bytes: summary.bytes,
+        schema_hash,
+        cursor_after: outcome.cursor_after,
+    })
+}
+
+async fn query(
+    registry: &Registry,
+    request: QueryRequest,
+) -> Result<QueryResponse, ConnectorError> {
+    let connector = connector(registry, request.connection.kind)?;
+    let result_path = paths::result_file(request.output.path())?;
+    let max_rows = request.output.max_rows();
+    let mode = request.output.mode();
+    let mut cleanup = FileCleanup::new(result_path.clone());
+    let mut sink = QuerySink::new(result_path, max_rows);
+    let outcome = connector
+        .query(
+            &ConnectorQueryRequest {
+                connection: &request.connection,
+                sql: &request.sql,
+                params: request.params.clone(),
+                max_rows,
+                mode,
+            },
+            &auth(&request.auth),
+            &mut sink,
+        )
+        .await?;
+    let written = sink.finish().map_err(batch_failure)?;
+
+    // A materialized result that stopped early is a cap violation even when the
+    // connector never tried to write the extra row.
+    if mode == QueryMode::Materialized && outcome.truncated {
+        return Err(ConnectorError::new(
+            ErrorCode::TooLarge,
+            format!("query returned more rows than the {max_rows} row cap"),
+        ));
+    }
+    cleanup.disarm();
+
+    let summary = written.summary;
+    Ok(match mode {
+        QueryMode::Preview => QueryResponse::Preview {
+            columns: written.columns,
+            row_count: summary.row_count,
+            bytes: summary.bytes,
+            truncated: outcome.truncated,
+            sha256: summary.sha256,
+        },
+        QueryMode::Materialized => QueryResponse::Materialized {
+            columns: written.columns,
+            row_count: summary.row_count,
+            bytes: summary.bytes,
+            sha256: summary.sha256,
+        },
+    })
+}
+
+fn connector(
+    registry: &Registry,
+    kind: ConnectionKind,
+) -> Result<&Arc<dyn Connector>, ConnectorError> {
+    registry.find(kind).ok_or_else(|| {
+        ConnectorError::new(
+            ErrorCode::ConnectorUnavailable,
+            format!("no connector is registered for {kind:?}"),
+        )
+    })
+}
+
+fn auth(value: &serde_json::Value) -> ResolvedAuth {
+    ResolvedAuth {
+        material: match value {
+            serde_json::Value::Null => String::new(),
+            serde_json::Value::String(material) => material.clone(),
+            other => other.to_string(),
+        },
+    }
+}
+
+/// Deletes a partial output file unless the request committed.
+pub(crate) struct FileCleanup {
+    path: Option<PathBuf>,
+}
+
+impl FileCleanup {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    pub(crate) fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for FileCleanup {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            // A missing file is already clean; an unremovable one cannot be
+            // reported without replacing the primary failure, and it has no
+            // manifest or record, so the control plane never reads it.
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+use super::*;

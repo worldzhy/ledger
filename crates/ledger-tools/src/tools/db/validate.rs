@@ -1,0 +1,126 @@
+use ledger_core::{ConnectionProfile, DbDriver};
+use serde_json::Value;
+
+use crate::error::ToolError;
+
+pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError> {
+    match connection.driver {
+        DbDriver::Sqlite | DbDriver::Postgres => Ok(()),
+        DbDriver::S3 => {
+            let bucket = connection
+                .endpoint
+                .trim()
+                .strip_prefix("s3://")
+                .unwrap_or("");
+            if bucket.trim_matches('/').is_empty() {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "an S3 endpoint must look like `s3://bucket[/prefix]`",
+                )));
+            }
+            Ok(())
+        }
+        DbDriver::Http => {
+            let endpoint = connection.endpoint.trim();
+            if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "an HTTP endpoint must be an absolute http:// or https:// URL",
+                )));
+            }
+            Ok(())
+        }
+        DbDriver::Snowflake => {
+            if !connection.endpoint.trim().starts_with("https://") {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "a Snowflake endpoint must be an absolute https:// account URL",
+                )));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Validates the credential material stored in the keychain.
+///
+/// HTTP credentials are optional, so an empty value is accepted for that
+/// driver; S3 always needs an access key pair.
+pub fn validate_credential(
+    connection: &ConnectionProfile,
+    material: &str,
+) -> Result<(), ToolError> {
+    match connection.driver {
+        DbDriver::Sqlite => {
+            if !material.starts_with("sqlite:") || !material.contains("mode=ro") {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "SQLite DSN must start with `sqlite:` and include `mode=ro`",
+                )));
+            }
+        }
+        DbDriver::Postgres => {
+            if !(material.starts_with("postgres://") || material.starts_with("postgresql://")) {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "PostgreSQL DSN must start with `postgres://` or `postgresql://`",
+                )));
+            }
+        }
+        DbDriver::S3 => {
+            let value: Value = serde_json::from_str(material).map_err(|_| {
+                ToolError::InvalidRequest(String::from(
+                    "S3 credentials must be a JSON object with `accessKeyId` and `secretAccessKey`",
+                ))
+            })?;
+            let object = value.as_object().ok_or_else(|| {
+                ToolError::InvalidRequest(String::from(
+                    "S3 credentials must be a JSON object with `accessKeyId` and `secretAccessKey`",
+                ))
+            })?;
+            for key in ["accessKeyId", "secretAccessKey"] {
+                let present = object
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty());
+                if !present {
+                    return Err(ToolError::InvalidRequest(format!(
+                        "S3 credentials must include a non-empty `{key}`"
+                    )));
+                }
+            }
+        }
+        DbDriver::Http => {
+            if material.trim().is_empty() {
+                return Ok(());
+            }
+            let value: Value = serde_json::from_str(material).map_err(|_| {
+                ToolError::InvalidRequest(String::from("HTTP credentials must be a JSON object"))
+            })?;
+            if !value.is_object() {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "HTTP credentials must be a JSON object",
+                )));
+            }
+        }
+        DbDriver::Snowflake => {
+            let value: Value = serde_json::from_str(material).map_err(|_| {
+                ToolError::InvalidRequest(String::from(
+                    "Snowflake credentials must be a JSON object with `token`, `database` and `schema`",
+                ))
+            })?;
+            let object = value.as_object().ok_or_else(|| {
+                ToolError::InvalidRequest(String::from(
+                    "Snowflake credentials must be a JSON object with `token`, `database` and `schema`",
+                ))
+            })?;
+            for key in ["token", "database", "schema"] {
+                let present = object
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty());
+                if !present {
+                    return Err(ToolError::InvalidRequest(format!(
+                        "Snowflake credentials must include a non-empty `{key}`"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
