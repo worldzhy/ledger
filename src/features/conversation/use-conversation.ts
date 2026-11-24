@@ -39,6 +39,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const activeId = useRef<string | null>(null);
+  const refreshContext = useRef<() => void>(() => {});
   const bottom = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -91,6 +92,12 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
 
   useEffect(() => {
     void loadContextData();
+  }, [loadContextData]);
+
+  useEffect(() => {
+    refreshContext.current = () => {
+      void loadContextData();
+    };
   }, [loadContextData]);
 
   const insertReference = useCallback((text: string) => {
@@ -210,9 +217,11 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
             const record = payload.record;
             setRecords((current) => ({ ...current, [record.id]: record }));
           }
+          refreshContext.current();
           break;
         case "turnFinished":
           setBusy(null);
+          refreshContext.current();
           break;
         case "failed":
           setError(payload.error ?? "本轮执行失败");
