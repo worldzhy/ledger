@@ -66,7 +66,7 @@ impl Tool for DataDiffTool {
             "type": "function",
             "function": {
                 "name": "data.diff",
-                "description": "Compare two immutable inputs record by record and write result.parquet under .ledger/diffs. Workspace files may be CSV, TSV or Parquet; keyColumns is required for workspace files and query results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
+                "description": "Compare two immutable inputs record by record and write result.parquet under .ledger/diffs. Workspace files may be CSV, TSV, XLSX/XLS (first worksheet) or Parquet; keyColumns is required for workspace files and query results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
                 "parameters": {
                     "type": "object",
                     "properties": {

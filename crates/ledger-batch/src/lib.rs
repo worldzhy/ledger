@@ -17,6 +17,7 @@ use arrow::array::{
     TimestampMicrosecondBuilder,
 };
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
+use calamine::{open_workbook_auto, Data, Reader};
 use ledger_codes::ErrorCode;
 use ledger_core::{
     schema_hash, ColumnSchema, DatasetHasher, EncodingError, LogicalType, ScalarValue,
@@ -415,6 +416,11 @@ pub fn read_table_limit(
             };
             return read_csv_table(path, max_rows, delimiter);
         }
+        Some(extension)
+            if extension.eq_ignore_ascii_case("xlsx") || extension.eq_ignore_ascii_case("xls") =>
+        {
+            return read_excel_table(path, max_rows);
+        }
         _ => {}
     }
     let file = File::open(path)?;
@@ -501,6 +507,91 @@ fn read_csv_table(
         rows.truncate(max_rows);
     }
     Ok((columns, rows, truncated))
+}
+
+/// Reads the first worksheet of an Excel workbook as a table of text columns.
+fn read_excel_table(
+    path: &Path,
+    max_rows: usize,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
+    let mut workbook = open_workbook_auto(path)
+        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+    let range = workbook
+        .worksheet_range_at(0)
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::UnsupportedFormat,
+                String::from("Excel 没有可读工作表"),
+            )
+        })?
+        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+
+    let mut sheet_rows = range.rows();
+    let mut headers = match sheet_rows.next() {
+        Some(row) => row.iter().map(excel_cell_text).collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
+    while headers
+        .last()
+        .is_some_and(|header| header.trim().is_empty())
+    {
+        headers.pop();
+    }
+    if headers.is_empty() {
+        return Err(data_error(
+            ErrorCode::UnsupportedFormat,
+            String::from("Excel 第一张工作表没有表头"),
+        ));
+    }
+    let width = headers.len();
+    let columns = headers
+        .iter()
+        .map(|name| ColumnSchema {
+            name: name.clone(),
+            logical_type: LogicalType::String,
+            nullable: true,
+        })
+        .collect::<Vec<_>>();
+
+    let mut rows = Vec::new();
+    let mut truncated = false;
+    for row in sheet_rows {
+        if rows.len() > max_rows {
+            truncated = true;
+            break;
+        }
+        let mut cells = row.iter().map(excel_cell_text).collect::<Vec<_>>();
+        while cells.last().is_some_and(|cell| cell.trim().is_empty()) {
+            cells.pop();
+        }
+        cells.truncate(width);
+        cells.resize(width, String::new());
+        rows.push(
+            cells
+                .into_iter()
+                .map(|cell| {
+                    if cell.is_empty() {
+                        None
+                    } else {
+                        Some(ScalarValue::String(cell))
+                    }
+                })
+                .collect(),
+        );
+    }
+    if rows.len() > max_rows {
+        truncated = true;
+        rows.truncate(max_rows);
+    }
+    Ok((columns, rows, truncated))
+}
+
+fn excel_cell_text(value: &Data) -> String {
+    match value {
+        Data::Empty => String::new(),
+        Data::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 fn scalar_at(

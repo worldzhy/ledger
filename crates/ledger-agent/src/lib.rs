@@ -792,6 +792,7 @@ fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
          - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
          - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
          - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
+         - data_diff：对比两个工作区文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
          - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
          \n先用 workspace_read 查看现状，再用 workspace_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
          工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
