@@ -1270,4 +1270,47 @@ mod tests {
             .expect_err("wrong kind");
         assert_eq!(error.code(), ErrorCode::InvalidRequest.as_str());
     }
+
+    #[test]
+    fn changing_an_endpoint_invalidates_the_existing_grant() {
+        use crate::policy::{grant_connection, is_connection_granted, ConnectionKey};
+        use ledger_core::{PolicyAction, ProjectPolicy, ANY_RESOURCE};
+
+        let directory = tempfile::tempdir().expect("temp");
+        let ctx = context(directory.path());
+        ctx.credentials
+            .set("http-cred", "")
+            .expect("store credential");
+        let mut connection = Connection {
+            connection_id: String::from("http-grant01"),
+            kind: ConnectionKind::Http,
+            label: String::from("grant"),
+            endpoint: String::from("https://example.com/a"),
+            credential_ref: String::from("http-cred"),
+            read_only: true,
+            created_at: store::now(),
+        };
+
+        let before = destination(&ctx, &connection);
+        let mut policy = ProjectPolicy::default();
+        let key = ConnectionKey {
+            connection_id: connection.connection_id.clone(),
+            resource: String::from(ANY_RESOURCE),
+            action: PolicyAction::Read,
+            fingerprint: before.clone(),
+        };
+        assert!(grant_connection(&mut policy, &key));
+        assert!(is_connection_granted(&policy, &key));
+
+        connection.endpoint = String::from("https://example.com/b");
+        let after = destination(&ctx, &connection);
+        assert_ne!(before, after);
+        assert!(!is_connection_granted(
+            &policy,
+            &ConnectionKey {
+                fingerprint: after,
+                ..key
+            }
+        ));
+    }
 }

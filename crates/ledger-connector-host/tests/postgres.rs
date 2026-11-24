@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use ledger_batch::{read_table, BatchSink};
-use ledger_connector::QueryMode;
+use ledger_connector::{ErrorCode, QueryMode};
 use ledger_connector_host::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
@@ -91,6 +91,19 @@ fn connection(dsn: &str) -> Connection {
     }
 }
 
+/// Replaces the password in a DSN so authentication fails while the host and
+/// database stay reachable.
+fn wrong_password(dsn: &str) -> String {
+    let Some((scheme, rest)) = dsn.split_once("://") else {
+        return dsn.to_string();
+    };
+    let Some((userinfo, tail)) = rest.split_once('@') else {
+        return dsn.to_string();
+    };
+    let user = userinfo.split(':').next().unwrap_or(userinfo);
+    format!("{scheme}://{user}:wrong-password@{tail}")
+}
+
 fn assert_value(actual: &Option<ScalarValue>, expected: ScalarValue) {
     let actual = actual.as_ref().expect("a non-null value");
     assert!(actual.value_eq(&expected), "unexpected value: {actual:?}");
@@ -100,6 +113,7 @@ fn assert_value(actual: &Option<ScalarValue>, expected: ScalarValue) {
 #[tokio::test]
 async fn postgres_contract_discovers_reads_and_queries() {
     let database = TestDatabase::open().await;
+    let make_connection: fn(&str) -> Connection = connection;
     let mut admin = sqlx::PgConnection::connect(&database.dsn)
         .await
         .expect("connect as admin");
@@ -129,6 +143,12 @@ async fn postgres_contract_discovers_reads_and_queries() {
     .execute(&mut admin)
     .await
     .expect("insert rows");
+    sqlx::query(&format!(
+        "CREATE TABLE {SCHEMA}.empty_items (id bigint PRIMARY KEY, name text NOT NULL)"
+    ))
+    .execute(&mut admin)
+    .await
+    .expect("create empty table");
 
     let postgres = Postgres;
     let connection = connection(&database.dsn);
@@ -242,4 +262,37 @@ async fn postgres_contract_discovers_reads_and_queries() {
             scale: 2,
         },
     );
+
+    // an empty table is catalogued with its schema and extracts zero rows
+    let empty = catalog
+        .resources
+        .iter()
+        .find(|resource| resource.resource == format!("{SCHEMA}.empty_items"))
+        .expect("empty table catalogued");
+    let empty_schema = empty.schema.clone().expect("schema");
+    let empty_file = staging.path().join("empty.parquet");
+    let mut sink = BatchSink::create(&empty_file, &empty_schema).expect("sink");
+    let empty_request = ExtractionRequest {
+        connection: &connection,
+        resource: &empty.resource,
+        schema: &empty_schema,
+        cursor: None,
+    };
+    postgres
+        .read(&empty_request, &auth, &mut sink)
+        .await
+        .expect("read empty table");
+    sink.finish().expect("finish");
+    let (_, empty_rows) = read_table(&empty_file).expect("read back");
+    assert!(empty_rows.is_empty());
+
+    // a wrong password is an authorization failure, not an internal error
+    let denied = postgres
+        .discover(
+            &make_connection(&wrong_password(&database.dsn)),
+            &ResolvedAuth::none(),
+        )
+        .await
+        .expect_err("wrong password");
+    assert_eq!(denied.code, ErrorCode::Unauthorized);
 }

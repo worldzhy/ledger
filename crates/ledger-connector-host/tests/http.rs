@@ -368,6 +368,40 @@ async fn statuses_map_to_shared_codes_without_echoing_credentials() {
 }
 
 #[tokio::test]
+async fn discovery_rejects_an_empty_sample_page() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/orders"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [] })))
+        .mount(&server)
+        .await;
+
+    let error = Http
+        .discover(&connection(&server), &auth(r#"{"dataPath":"items"}"#))
+        .await
+        .expect_err("empty sample");
+    assert_eq!(error.code, ErrorCode::UnsupportedFormat);
+}
+
+#[tokio::test]
+async fn extraction_rejects_values_that_drift_from_the_declared_schema() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/orders"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [{"id": "not-an-integer"}]
+        })))
+        .mount(&server)
+        .await;
+
+    let schema = vec![int_column("id")];
+    let error = run_extraction(&server, r#"{"dataPath":"items"}"#, "/orders", &schema, None)
+        .await
+        .expect_err("type drift");
+    assert_eq!(error.code, ErrorCode::TypeMismatch);
+}
+
+#[tokio::test]
 async fn resources_other_than_the_endpoint_are_rejected() {
     let server = MockServer::start().await;
     let schema = vec![int_column("id")];

@@ -39,6 +39,8 @@
 
 状态（2026-11-24，P4）：HTTP 连接器已注册进宿主。一个连接对应一个端点，资源名为其路径与查询串；响应为 JSON 对象数组（可用 `dataPath` 指向嵌套数组），next-token 分页，游标为 `{"token": ...}`，`writeMode` 固定 `append`；支持 bearer/basic/固定头认证与可配 `primaryKey`。契约测试覆盖分页、游标、认证头、嵌套类型拒绝与状态码映射。控制面入口已补齐：`ConnectionProfile` 新增 `endpoint`，`DbDriver` 扩展为 SQLite/PostgreSQL/S3/HTTP；设置页可选择驱动、填写 endpoint 与凭证 JSON；S3/HTTP 测试走 `Discover`，HTTP 公开接口允许空凭证。
 
+状态（2026-11-24，验收）：P1–P4 已做验收补齐。新增 `ledger-tools` 端到端测试，经真实连接器宿主进程与真实 SQLite 跑通 `data.discover` → `data.extract`（两次抽取 `logicalHash` 一致）→ `data.diff`（重复执行 `logicalHash` 一致）。契约测试补上空表/零行抽取、schema 变化（SQLite 加列）、S3 空前缀与 403、HTTP 空样本页与类型漂移、PostgreSQL 空表与错误口令（Docker）。工具层补上“endpoint 变化使既有授权失效”的测试。真实 SIGKILL 崩溃仍以 `_staging` 清理与半成品删除的模拟测试覆盖。
+
 ## 6. 四项预算（暂缓）
 
 ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数四项上限。当前只保留容器已有的内存、CPU、时长上限作为进程级兜底，不升级为项目级配置。

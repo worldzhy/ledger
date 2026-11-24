@@ -33,3 +33,4 @@ keyring = { version = "3", features = ["sync-secret-service"] }
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "time", "rt", "macros", "net", "io-util"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }

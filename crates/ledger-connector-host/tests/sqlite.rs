@@ -155,3 +155,119 @@ async fn sqlite_contract_discovers_reads_and_queries() {
     assert_eq!(query_rows.len(), 2);
     assert_value(&query_rows[0][3], ScalarValue::Boolean(true));
 }
+
+#[tokio::test]
+async fn sqlite_discovers_an_empty_table_and_extracts_zero_rows() {
+    let directory = tempfile::tempdir().expect("workspace");
+    let path = directory.path().join("empty.db");
+    let dsn = path.to_string_lossy().into_owned();
+    let mut admin = sqlx::SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true),
+    )
+    .await
+    .expect("create database");
+    sqlx::query("CREATE TABLE empty_items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        .execute(&mut admin)
+        .await
+        .expect("seed database");
+    admin.close().await.expect("close admin");
+
+    let sqlite = Sqlite;
+    let connection = connection(&dsn);
+    let auth = ResolvedAuth::none();
+    let catalog = sqlite.discover(&connection, &auth).await.expect("discover");
+    assert_eq!(catalog.resources.len(), 1);
+    let schema = catalog.resources[0].schema.clone().expect("schema");
+
+    let staging = tempfile::tempdir().expect("staging");
+    let part = staging.path().join("part.parquet");
+    let mut sink = BatchSink::create(&part, &schema).expect("sink");
+    let extraction = ExtractionRequest {
+        connection: &connection,
+        resource: "empty_items",
+        schema: &schema,
+        cursor: None,
+    };
+    let outcome = sqlite
+        .read(&extraction, &auth, &mut sink)
+        .await
+        .expect("read");
+    sink.finish().expect("finish");
+    assert!(outcome.cursor_after.is_none());
+    let (columns, rows) = read_table(&part).expect("read back");
+    assert_eq!(columns, schema);
+    assert!(rows.is_empty());
+}
+
+#[tokio::test]
+async fn sqlite_discovery_reflects_an_added_column() {
+    let directory = tempfile::tempdir().expect("workspace");
+    let path = directory.path().join("evolving.db");
+    let dsn = path.to_string_lossy().into_owned();
+    let mut admin = sqlx::SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true),
+    )
+    .await
+    .expect("create database");
+    for statement in [
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+        "INSERT INTO items VALUES (1, 'alpha')",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut admin)
+            .await
+            .expect("seed database");
+    }
+
+    let sqlite = Sqlite;
+    let connection = connection(&dsn);
+    let auth = ResolvedAuth::none();
+    let before = sqlite.discover(&connection, &auth).await.expect("discover");
+    assert_eq!(
+        before.resources[0].schema.as_ref().expect("schema").len(),
+        2
+    );
+
+    for statement in [
+        "ALTER TABLE items ADD COLUMN note TEXT",
+        "UPDATE items SET note = 'kept' WHERE id = 1",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut admin)
+            .await
+            .expect("evolve database");
+    }
+    admin.close().await.expect("close admin");
+
+    let after = sqlite.discover(&connection, &auth).await.expect("discover");
+    let schema = after.resources[0].schema.clone().expect("schema");
+    assert_eq!(
+        schema
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["id", "name", "note"]
+    );
+
+    let staging = tempfile::tempdir().expect("staging");
+    let part = staging.path().join("part.parquet");
+    let mut sink = BatchSink::create(&part, &schema).expect("sink");
+    let extraction = ExtractionRequest {
+        connection: &connection,
+        resource: "items",
+        schema: &schema,
+        cursor: None,
+    };
+    sqlite
+        .read(&extraction, &auth, &mut sink)
+        .await
+        .expect("read");
+    sink.finish().expect("finish");
+    let (_, rows) = read_table(&part).expect("read back");
+    assert_eq!(rows.len(), 1);
+    assert_value(&rows[0][2], ScalarValue::String(String::from("kept")));
+}

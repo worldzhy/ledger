@@ -228,6 +228,56 @@ async fn s3_contract_paginates_discovers_and_extracts() {
 }
 
 #[tokio::test]
+async fn s3_empty_prefix_yields_an_empty_catalog() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/ledger/?$"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "application/xml")
+                .set_body_string(list_page(&[], 0, false, None)),
+        )
+        .mount(&server)
+        .await;
+
+    let catalog = S3
+        .discover(
+            &connection(String::from("s3://ledger/exports/")),
+            &auth(&server),
+        )
+        .await
+        .expect("discover");
+    assert!(catalog.resources.is_empty());
+    assert_eq!(catalog.fingerprint.len(), 64);
+}
+
+#[tokio::test]
+async fn s3_denied_access_maps_to_unauthorized() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/ledger/?$"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .insert_header("content-type", "application/xml")
+                .set_body_string(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                     <Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
+                ),
+        )
+        .mount(&server)
+        .await;
+
+    let error = S3
+        .discover(
+            &connection(String::from("s3://ledger/exports/")),
+            &auth(&server),
+        )
+        .await
+        .expect_err("denied");
+    assert_eq!(error.code, ErrorCode::Unauthorized);
+}
+
+#[tokio::test]
 async fn s3_throttling_surfaces_as_retryable_failure() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

@@ -1,7 +1,7 @@
 # 数据接入实现 Spec
 
 - 依据：ADR-011《数据接入：Extraction 与连接器契约》
-- 状态：P1–P4 已完成；P5（Snowflake REST SQL API）待定
+- 状态：P1–P4 已完成并验收（离线契约测试、真实连接器宿主端到端、Docker PostgreSQL 契约）；P5（Snowflake REST SQL API）待定
 - 范围：落地型接入的 v1 实现；不含调度器、CDC、写回外部系统
 
 ## 1. 结论先行
