@@ -32,10 +32,6 @@ pub fn connection_dir(workspace: &Path, connection_id: &str) -> Result<PathBuf, 
     Ok(connections_root(workspace).join(connection_id))
 }
 
-pub fn connection_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, ToolError> {
-    Ok(connection_dir(workspace, connection_id)?.join("connection.json"))
-}
-
 pub fn catalog_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, ToolError> {
     Ok(connection_dir(workspace, connection_id)?.join("catalog.json"))
 }

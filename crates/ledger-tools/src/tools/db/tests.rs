@@ -4,7 +4,7 @@ use crate::credentials::MemoryStore;
 use async_trait::async_trait;
 use ledger_batch::{record_batch, BatchSink, Row};
 use ledger_connector::{ExtractRequest, ExtractResponse};
-use ledger_core::{Catalog, ModelSettings, Resource, ResourceKind, WriteMode};
+use ledger_core::{Catalog, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode};
 use std::sync::Mutex;
 
 struct FakeConnector {

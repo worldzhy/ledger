@@ -6,8 +6,8 @@ use ledger_core::{
 };
 use serde_json::{json, Value};
 
-use super::db::wire_connection;
 use super::{parse_args, PolicyScope, PreparedCall, Tool, ToolContext};
+use crate::config;
 use crate::connector_client::ConnectorClient;
 use crate::dataset;
 use crate::error::{data_error, ErrorCode, ToolError};
@@ -26,21 +26,16 @@ pub use extract::{DataExtractTool, ExtractInput};
 const MAX_TEXT: usize = 8_000;
 
 fn load_connection(ctx: &ToolContext, connection_id: &str) -> Result<Connection, ToolError> {
-    store::validate_id(connection_id)?;
-    let path = dataset::connection_file(&ctx.workspace, connection_id)?;
-    if path.is_file() {
-        return store::read_json_required(&path);
-    }
-    ctx.connections
+    // `ctx.connections` is a snapshot of the saved profiles; fall back to disk
+    // when a context was built without them.
+    if let Some(profile) = ctx
+        .connections
         .iter()
         .find(|profile| profile.id == connection_id)
-        .map(wire_connection)
-        .ok_or_else(|| {
-            data_error(
-                ErrorCode::ResourceNotFound,
-                format!("connection `{connection_id}` not found"),
-            )
-        })
+    {
+        return Ok(config::wire_connection(profile));
+    }
+    config::resolve_connection(&ctx.workspace, connection_id)
 }
 
 fn kind_label(kind: ConnectionKind) -> &'static str {

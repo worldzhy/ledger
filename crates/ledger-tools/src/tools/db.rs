@@ -4,13 +4,14 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, SecondsFormat, Utc};
 use ledger_connector::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
 use ledger_core::{
-    ColumnInfo, ColumnSchema, ConnectionKind, ConnectionProfile, DbDriver, LogicalType,
-    ScalarValue, TestOutcome, ToolCategory, ToolResult, ToolStatus,
+    ColumnInfo, ColumnSchema, ConnectionProfile, DbDriver, LogicalType, ScalarValue, TestOutcome,
+    ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
+use crate::config::wire_connection;
 use crate::connector_client::ConnectorClient;
 use crate::credentials::CredentialStore;
 use crate::error::{data_error, ErrorCode, ToolError};
@@ -250,24 +251,6 @@ fn find_connection<'a>(ctx: &'a ToolContext, id: &str) -> Result<&'a ConnectionP
                 "unknown connection `{id}`; add it to the workspace configuration first"
             ))
         })
-}
-
-pub(crate) fn wire_connection(profile: &ConnectionProfile) -> ledger_core::Connection {
-    ledger_core::Connection {
-        connection_id: profile.id.clone(),
-        kind: match profile.driver {
-            DbDriver::Sqlite => ConnectionKind::Sqlite,
-            DbDriver::Postgres => ConnectionKind::Postgres,
-            DbDriver::S3 => ConnectionKind::S3,
-            DbDriver::Http => ConnectionKind::Http,
-            DbDriver::Snowflake => ConnectionKind::Snowflake,
-        },
-        label: profile.label.clone(),
-        endpoint: profile.endpoint.clone(),
-        credential_ref: profile.credential_ref.clone(),
-        read_only: profile.read_only,
-        created_at: String::new(),
-    }
 }
 
 /// The connector needs the address; SQL profiles keep it in the DSN instead.

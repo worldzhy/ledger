@@ -19,13 +19,6 @@ use crate::error::{data_error, ErrorCode, ToolError};
 use crate::extraction::{self, ExtractParams};
 use crate::preview;
 use crate::store;
-use crate::tools::db::wire_connection;
-
-fn connection(workspace: &Path, connection_id: &str) -> Result<Connection, ToolError> {
-    let file = config::load_connections(workspace)?;
-    let profile = config::find_connection(&file, connection_id)?;
-    Ok(wire_connection(profile))
-}
 
 fn auth(connection: &Connection, credentials: &dyn CredentialStore) -> Result<String, ToolError> {
     if connection.credential_ref.is_empty() {
@@ -41,7 +34,7 @@ pub async fn discover(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<Catalog, ToolError> {
-    let connection = connection(workspace, connection_id)?;
+    let connection = config::resolve_connection(workspace, connection_id)?;
     let auth = auth(&connection, credentials)?;
     extraction::discover(workspace, &connection, client, &auth).await
 }
@@ -54,7 +47,7 @@ pub async fn extract(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ExtractionBatchSummary, ToolError> {
-    let connection = connection(workspace, connection_id)?;
+    let connection = config::resolve_connection(workspace, connection_id)?;
     let catalog = dataset::read_catalog(workspace, connection_id)?.ok_or_else(|| {
         data_error(
             ErrorCode::ResourceNotFound,

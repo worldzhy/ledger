@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use ledger_core::{ConnectionProfile, ModelEndpoint, ModelSettings};
+use ledger_core::{
+    Connection, ConnectionKind, ConnectionProfile, DbDriver, ModelEndpoint, ModelSettings,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ToolError;
@@ -77,4 +79,34 @@ pub fn find_connection<'a>(
         .iter()
         .find(|connection| connection.id == id)
         .ok_or_else(|| ToolError::InvalidRequest(format!("connection `{id}` not found")))
+}
+
+/// Maps a stored profile to the connection the connectors expect.
+pub(crate) fn wire_connection(profile: &ConnectionProfile) -> Connection {
+    Connection {
+        connection_id: profile.id.clone(),
+        kind: match profile.driver {
+            DbDriver::Sqlite => ConnectionKind::Sqlite,
+            DbDriver::Postgres => ConnectionKind::Postgres,
+            DbDriver::S3 => ConnectionKind::S3,
+            DbDriver::Http => ConnectionKind::Http,
+            DbDriver::Snowflake => ConnectionKind::Snowflake,
+        },
+        label: profile.label.clone(),
+        endpoint: profile.endpoint.clone(),
+        credential_ref: profile.credential_ref.clone(),
+        read_only: profile.read_only,
+        created_at: String::new(),
+    }
+}
+
+/// Resolves one configured connection, validated and ready for connector calls.
+///
+/// Both the model tools and the workbench go through here so a connection id
+/// can never resolve to two different endpoints.
+pub fn resolve_connection(workspace: &Path, connection_id: &str) -> Result<Connection, ToolError> {
+    store::validate_id(connection_id)?;
+    let file = load_connections(workspace)?;
+    let profile = find_connection(&file, connection_id)?;
+    Ok(wire_connection(profile))
 }

@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledger_core::{
-    Connection, ConnectionKind, ConnectionProfile, DbDriver, ExtractionStatus, ModelSettings,
-    PreviewKind, ToolResult, ToolStatus,
+    ConnectionKind, ConnectionProfile, DbDriver, ExtractionStatus, ModelSettings, PreviewKind,
+    ToolResult, ToolStatus,
 };
 use ledger_tools::connector_client::{ConnectorClient, StdioConnectorClient};
 use ledger_tools::credentials::MemoryStore;
@@ -68,7 +68,7 @@ async fn seed_database(path: &Path) {
     admin.close().await.expect("close admin");
 }
 
-fn context(workspace: &Path) -> ToolContext {
+fn context(workspace: &Path, dsn: &str) -> ToolContext {
     let artifact_dir = workspace
         .join(".ledger")
         .join("sessions")
@@ -82,25 +82,15 @@ fn context(workspace: &Path) -> ToolContext {
         credentials: Arc::new(MemoryStore::default()),
         http: reqwest::Client::new(),
         model_settings: ModelSettings::default(),
-        connections: Vec::new(),
+        connections: vec![ConnectionProfile {
+            id: CONNECTION.to_string(),
+            label: String::from("e2e"),
+            driver: DbDriver::Sqlite,
+            read_only: true,
+            endpoint: dsn.to_string(),
+            credential_ref: String::new(),
+        }],
     }
-}
-
-fn write_connection(workspace: &Path, dsn: &str) {
-    let connection = Connection {
-        connection_id: CONNECTION.to_string(),
-        kind: ConnectionKind::Sqlite,
-        label: String::from("e2e"),
-        endpoint: dsn.to_string(),
-        credential_ref: String::new(),
-        read_only: true,
-        created_at: store::now(),
-    };
-    store::write_json(
-        &dataset::connection_file(workspace, CONNECTION).expect("connection path"),
-        &connection,
-    )
-    .expect("connection");
 }
 
 async fn call(
@@ -235,9 +225,8 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let workspace = directory.path();
     let database = workspace.join("source.db");
     seed_database(&database).await;
-    write_connection(workspace, &database.to_string_lossy());
 
-    let ctx = context(workspace);
+    let ctx = context(workspace, &database.to_string_lossy());
     let registry = Registry::with_client(Arc::new(client));
 
     let discovered = call(

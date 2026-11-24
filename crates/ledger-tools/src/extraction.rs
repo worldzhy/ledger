@@ -527,8 +527,8 @@ mod tests {
         ]
     }
 
-    fn connection(workspace: &Path, id: &str) -> Connection {
-        let connection = Connection {
+    fn connection(id: &str) -> Connection {
+        Connection {
             connection_id: id.to_string(),
             kind: ConnectionKind::Sqlite,
             label: String::from("fake"),
@@ -536,13 +536,7 @@ mod tests {
             credential_ref: String::new(),
             read_only: true,
             created_at: store::now(),
-        };
-        store::write_json(
-            &dataset::connection_file(workspace, &connection.connection_id).expect("path"),
-            &connection,
-        )
-        .expect("connection");
-        connection
+        }
     }
 
     fn resource() -> Resource {
@@ -583,7 +577,7 @@ mod tests {
     async fn extraction_commits_a_verified_batch_and_writes_the_cursor() {
         let directory = tempfile::tempdir().expect("temp");
         let workspace = directory.path();
-        let connection = connection(workspace, "fake-abc123");
+        let connection = connection("fake-abc123");
         let resource = resource();
 
         let record = extract(
@@ -626,7 +620,7 @@ mod tests {
     async fn duplicate_keys_leave_a_failed_manifest_without_data() {
         let directory = tempfile::tempdir().expect("temp");
         let workspace = directory.path();
-        let connection = connection(workspace, "fake-def456");
+        let connection = connection("fake-def456");
         let resource = resource();
         let client = FakeClient {
             rows: vec![
@@ -652,7 +646,7 @@ mod tests {
     async fn a_host_file_the_response_does_not_list_fails_the_batch() {
         let directory = tempfile::tempdir().expect("temp");
         let workspace = directory.path();
-        let connection = connection(workspace, "fake-jkl012");
+        let connection = connection("fake-jkl012");
         let resource = resource();
         let client = FakeClient {
             extra_file: true,
@@ -674,7 +668,7 @@ mod tests {
     async fn a_reported_schema_that_disagrees_with_the_request_fails_the_batch() {
         let directory = tempfile::tempdir().expect("temp");
         let workspace = directory.path();
-        let connection = connection(workspace, "fake-mno345");
+        let connection = connection("fake-mno345");
         let resource = resource();
         let client = FakeClient {
             wrong_schema_hash: true,
@@ -699,7 +693,7 @@ mod tests {
     async fn busy_resource_reports_read_busy() {
         let directory = tempfile::tempdir().expect("temp");
         let workspace = directory.path();
-        let connection = connection(workspace, "fake-ghi789");
+        let connection = connection("fake-ghi789");
         let resource = resource();
 
         let guard = dataset::ResourceLocks::global()

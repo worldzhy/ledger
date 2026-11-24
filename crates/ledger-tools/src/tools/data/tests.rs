@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_core::{
-    Catalog, ColumnSchema, DiffStatus, LogicalType, ModelSettings, ResourceKind, ScalarValue,
-    ToolResult, ToolStatus, WriteMode,
+    Catalog, ColumnSchema, ConnectionProfile, DbDriver, DiffStatus, LogicalType, ModelSettings,
+    ResourceKind, ScalarValue, ToolResult, ToolStatus, WriteMode,
 };
 
 use super::*;
@@ -117,6 +117,17 @@ fn fake() -> Arc<dyn ConnectorClient> {
     })
 }
 
+fn profile() -> ConnectionProfile {
+    ConnectionProfile {
+        id: CONNECTION.to_string(),
+        label: String::from("fake"),
+        driver: DbDriver::Sqlite,
+        read_only: true,
+        endpoint: String::from("memory"),
+        credential_ref: String::new(),
+    }
+}
+
 fn context(workspace: &Path) -> ToolContext {
     let artifact_dir = workspace
         .join(".ledger")
@@ -132,26 +143,8 @@ fn context(workspace: &Path) -> ToolContext {
         credentials,
         http: reqwest::Client::new(),
         model_settings: ModelSettings::default(),
-        connections: Vec::new(),
+        connections: vec![profile()],
     }
-}
-
-fn connection(workspace: &Path) -> Connection {
-    let connection = Connection {
-        connection_id: CONNECTION.to_string(),
-        kind: ConnectionKind::Sqlite,
-        label: String::from("fake"),
-        endpoint: String::from("memory"),
-        credential_ref: String::new(),
-        read_only: true,
-        created_at: store::now(),
-    };
-    store::write_json(
-        &dataset::connection_file(workspace, CONNECTION).expect("path"),
-        &connection,
-    )
-    .expect("connection");
-    connection
 }
 
 async fn call(
@@ -230,7 +223,6 @@ fn dataset_tools_are_always_registered() {
 fn discover_without_a_connector_is_rejected() {
     let directory = tempfile::tempdir().expect("temp");
     let workspace = directory.path();
-    connection(workspace);
     let ctx = context(workspace);
     let registry = Registry::builtin();
     let error = registry
@@ -269,7 +261,6 @@ fn table_refs_serialize_with_camel_case_fields() {
 async fn discover_extract_and_diff_run_through_the_tools() {
     let directory = tempfile::tempdir().expect("temp");
     let workspace = directory.path();
-    connection(workspace);
     let ctx = context(workspace);
     let registry = Registry::with_client(fake());
 
