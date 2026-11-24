@@ -15,10 +15,7 @@ import { api } from "@/lib/api";
 
 const AGENT_EVENT = "agent://event";
 
-export type ConversationTab = "chat" | "settings";
-
 export function useConversation({ workspace, disabled }: { workspace: string | null; disabled: boolean }) {
-  const [tab, setTab] = useState<ConversationTab>("chat");
   const [sessions, setSessions] = useState<ConversationSummary[]>([]);
   const [active, setActive] = useState<ConversationSession | null>(null);
   const [streaming, setStreaming] = useState<Record<string, string>>({});
@@ -279,8 +276,6 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   }, [refreshSessions]);
 
   return {
-    tab,
-    setTab,
     sessions,
     active,
     streaming,

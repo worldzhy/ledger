@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Loader2 } from "lucide-react";
+import { Database, Loader2, MessageSquare, Play, Settings2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConversationView } from "@/features/conversation/conversation-view";
 import { DataView } from "@/features/data/data-view";
 import { RunView } from "@/features/run/run-view";
+import { SettingsView } from "@/features/settings/settings-view";
+import { ViewShell } from "@/features/shell/view-shell";
 import type { AppSnapshot, RepeatableTask, RunRecord } from "@/lib/generated";
 import { api } from "@/lib/api";
 
 const DEFAULT_COMMAND = "python3 --version";
+
+const NAV = [
+  { id: "run" as const, label: "执行", icon: Play },
+  { id: "chat" as const, label: "会话", icon: MessageSquare },
+  { id: "data" as const, label: "数据", icon: Database },
+  { id: "settings" as const, label: "设置", icon: Settings2 },
+];
+
+type View = (typeof NAV)[number]["id"];
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
@@ -21,7 +32,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<"run" | "chat" | "data">("run");
+  const [view, setView] = useState<View>("run");
 
   const perform = useCallback(async (label: string, action: () => Promise<AppSnapshot | RunRecord>) => {
     setBusy(label);
@@ -151,26 +162,34 @@ export default function App() {
   }, []);
 
   const disabled = busy !== null;
+  const viewLabel = NAV.find((item) => item.id === view)?.label ?? "";
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b bg-card/60">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div className="flex items-baseline gap-3">
-            <span className="text-base font-semibold tracking-tight">ledger</span>
-            <span className="text-xs text-muted-foreground">数据工作区</span>
+    <div className="flex h-screen overflow-hidden bg-background">
+      <nav className="flex w-14 shrink-0 flex-col items-center gap-1 border-r bg-card/60 py-3">
+        <span className="mb-2 grid size-8 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
+          L
+        </span>
+        {NAV.map(({ id, label, icon: Icon }) => (
+          <Button
+            key={id}
+            size="icon"
+            variant={view === id ? "secondary" : "ghost"}
+            title={label}
+            aria-label={label}
+            onClick={() => setView(id)}
+          >
+            <Icon />
+          </Button>
+        ))}
+      </nav>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b px-4">
+          <div className="flex items-baseline gap-2">
+            <span className="text-sm font-semibold tracking-tight">ledger</span>
+            <span className="text-xs text-muted-foreground">{viewLabel}</span>
           </div>
-          <nav className="flex items-center gap-1">
-            <Button size="sm" variant={view === "run" ? "secondary" : "ghost"} onClick={() => setView("run")}>
-              执行
-            </Button>
-            <Button size="sm" variant={view === "chat" ? "secondary" : "ghost"} onClick={() => setView("chat")}>
-              会话
-            </Button>
-            <Button size="sm" variant={view === "data" ? "secondary" : "ghost"} onClick={() => setView("data")}>
-              数据
-            </Button>
-          </nav>
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             {busy && (
               <span className="flex items-center gap-1.5">
@@ -180,52 +199,72 @@ export default function App() {
             )}
             {snapshot && <Badge variant="outline">执行期默认离线</Badge>}
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-5xl space-y-4 px-6 py-6">
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <div className="shrink-0 border-b border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive">
             {error}
           </div>
         )}
-
         {notice && (
-          <div className="rounded-md border border-success/40 bg-success/5 px-4 py-3 text-sm text-success">
+          <div className="shrink-0 border-b border-success/40 bg-success/5 px-4 py-2 text-sm text-success">
             {notice}
           </div>
         )}
 
-        {view === "chat" ? (
-          loading ? (
-            <p className="text-sm text-muted-foreground">正在读取会话…</p>
+        <div className="min-h-0 flex-1">
+          {view === "chat" ? (
+            loading ? (
+              <p className="p-6 text-sm text-muted-foreground">正在读取会话…</p>
+            ) : (
+              <ConversationView workspace={snapshot?.workspace ?? null} disabled={disabled} />
+            )
+          ) : view === "data" ? (
+            <DataView disabled={disabled} />
+          ) : view === "settings" ? (
+            <ViewShell
+              main={
+                snapshot?.workspace ? (
+                  <SettingsView disabled={disabled} />
+                ) : (
+                  <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                    先在工作区选择一个目录，连接与上下文策略写入该工作区的 .ledger 配置。
+                  </p>
+                )
+              }
+            />
+          ) : loading || !snapshot ? (
+            <p className="p-6 text-sm text-muted-foreground">正在读取本机环境…</p>
           ) : (
-            <ConversationView workspace={snapshot?.workspace ?? null} disabled={disabled} />
-          )
-        ) : view === "data" ? (
-          <DataView disabled={disabled} />
-        ) : loading || !snapshot ? (
-          <p className="text-sm text-muted-foreground">正在读取本机环境…</p>
-        ) : (
-          <RunView
-            snapshot={snapshot}
-            activeRun={activeRun}
-            command={command}
-            allowNetwork={allowNetwork}
-            disabled={disabled}
-            onCommandChange={setCommand}
-            onAllowNetworkChange={setAllowNetwork}
-            onExecute={execute}
-            onRefresh={() => void refresh()}
-            onSelectEngine={(kind) => void perform("正在切换引擎", () => api.selectEngine(kind))}
-            onPrepare={() => void perform("正在构建镜像并自检", () => api.prepareEnvironment())}
-            onPickWorkspace={() => void pickWorkspace()}
-            onRestore={restore}
-            onSelectRun={setActiveRun}
-            onRunTask={runTask}
-          />
-        )}
-      </main>
+            <RunView
+              snapshot={snapshot}
+              activeRun={activeRun}
+              command={command}
+              allowNetwork={allowNetwork}
+              disabled={disabled}
+              onCommandChange={setCommand}
+              onAllowNetworkChange={setAllowNetwork}
+              onExecute={execute}
+              onRefresh={() => void refresh()}
+              onSelectEngine={(kind) => void perform("正在切换引擎", () => api.selectEngine(kind))}
+              onPrepare={() => void perform("正在构建镜像并自检", () => api.prepareEnvironment())}
+              onPickWorkspace={() => void pickWorkspace()}
+              onRestore={restore}
+              onSelectRun={setActiveRun}
+              onRunTask={runTask}
+            />
+          )}
+        </div>
+
+        <footer className="flex h-7 shrink-0 items-center justify-between gap-4 border-t bg-card/60 px-3 text-[11px] text-muted-foreground">
+          <span className="truncate font-mono">{snapshot?.workspace ?? "未选择工作区"}</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span>{viewLabel}</span>
+            <span>·</span>
+            <span>{busy ?? "就绪"}</span>
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }

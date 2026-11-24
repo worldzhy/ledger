@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "ledger",
-        "width": 1280,
-        "height": 860,
-        "minWidth": 1000,
-        "minHeight": 680
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1100,
+        "minHeight": 720
       }
     ],
     "security": {

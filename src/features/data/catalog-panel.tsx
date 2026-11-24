@@ -14,64 +14,48 @@ type Props = {
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-3">
-        <div className="space-y-1">
-          <CardTitle>目录</CardTitle>
-          <CardDescription>
-            {catalog
-              ? `发现于 ${formatTime(catalog.discoveredAt)} · ${catalog.resources.length} 个资源`
-              : "尚未读取目录。"}
-          </CardDescription>
+    <Card className="h-fit">
+      <CardHeader className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-sm">目录</CardTitle>
+          <Button size="sm" variant="outline" disabled={locked || disabled} onClick={onDiscover}>
+            发现
+          </Button>
         </div>
-        <Button size="sm" variant="outline" disabled={locked || disabled} onClick={onDiscover}>
-          发现资源
-        </Button>
+        <CardDescription>
+          {catalog ? `${formatTime(catalog.discoveredAt)} · ${catalog.resources.length} 个资源` : "尚未读取目录。"}
+        </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="space-y-1">
         {!catalog ? (
           <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            点击「发现资源」读取连接暴露的表与对象。
+            点击「发现」读取连接暴露的表与对象。
           </p>
         ) : catalog.resources.length === 0 ? (
           <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">连接没有返回任何资源。</p>
         ) : (
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">资源</th>
-                  <th className="px-3 py-2 font-medium">类型</th>
-                  <th className="px-3 py-2 font-medium">写模式</th>
-                  <th className="px-3 py-2 font-medium">主键</th>
-                </tr>
-              </thead>
-              <tbody>
-                {catalog.resources.map((resource) => {
-                  const current = resource.resource === selectedResource;
-                  return (
-                    <tr key={resource.resource} className={current ? "border-t bg-secondary/60" : "border-t"}>
-                      <td className="px-3 py-2">
-                        <button
-                          type="button"
-                          className="break-all text-left font-mono hover:underline disabled:no-underline"
-                          disabled={locked}
-                          onClick={() => onSelect(current ? null : resource.resource)}
-                        >
-                          {resource.resource}
-                        </button>
-                      </td>
-                      <td className="px-3 py-2">{resourceKindLabel(resource.kind)}</td>
-                      <td className="px-3 py-2">{writeModeLabel(resource.writeMode)}</td>
-                      <td className="px-3 py-2 font-mono">
-                        {resource.primaryKey.length > 0 ? resource.primaryKey.join(", ") : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          catalog.resources.map((resource) => {
+            const current = resource.resource === selectedResource;
+            return (
+              <button
+                key={resource.resource}
+                type="button"
+                className={
+                  current
+                    ? "w-full rounded-md bg-accent px-2 py-2 text-left"
+                    : "w-full rounded-md px-2 py-2 text-left hover:bg-accent"
+                }
+                disabled={locked}
+                onClick={() => onSelect(current ? null : resource.resource)}
+              >
+                <span className="block break-all font-mono text-xs">{resource.resource}</span>
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                  {resourceKindLabel(resource.kind)} · {writeModeLabel(resource.writeMode)}
+                  {resource.primaryKey.length > 0 ? ` · 主键 ${resource.primaryKey.join(", ")}` : ""}
+                </span>
+              </button>
+            );
+          })
         )}
       </CardContent>
     </Card>
