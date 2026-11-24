@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledger_core::{
-    Connection, ConnectionKind, ExtractionStatus, ModelSettings, ToolResult, ToolStatus,
+    Connection, ConnectionKind, ConnectionProfile, DbDriver, ExtractionStatus, ModelSettings,
+    PreviewKind, ToolResult, ToolStatus,
 };
 use ledger_tools::connector_client::{ConnectorClient, StdioConnectorClient};
 use ledger_tools::credentials::MemoryStore;
-use ledger_tools::dataset;
-use ledger_tools::store;
 use ledger_tools::tools::{Registry, ToolContext};
+use ledger_tools::{config, dataset, store, workbench};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;
@@ -154,6 +154,67 @@ fn batch_ref(extraction_id: &str) -> Value {
         "resource": "items",
         "extractionId": extraction_id,
     })
+}
+
+fn write_profile(workspace: &Path, connection_id: &str, dsn: &str) {
+    let mut file = config::ConnectionsFile::default();
+    file.connections.push(ConnectionProfile {
+        id: connection_id.to_string(),
+        label: String::from("e2e"),
+        driver: DbDriver::Sqlite,
+        read_only: true,
+        endpoint: dsn.to_string(),
+        credential_ref: String::new(),
+    });
+    config::save_connections(workspace, &file).expect("connections");
+}
+
+/// The workbench path the desktop UI uses: profile → discovery → extraction →
+/// visible batch list → bounded preview.
+#[tokio::test]
+async fn the_workbench_previews_real_extracted_batches() {
+    let host = match binary("LEDGER_CONNECTOR_HOST_BIN", "ledger-connector-host") {
+        Some(path) => path,
+        None => {
+            eprintln!("skipping end-to-end run: build ledger-connector-host first");
+            return;
+        }
+    };
+    std::env::set_var("LEDGER_CONNECTOR_HOST_BIN", &host);
+
+    let client = StdioConnectorClient::spawn().await.expect("connector host");
+    let directory = tempfile::tempdir().expect("workspace");
+    let workspace = directory.path();
+    let database = workspace.join("source.db");
+    seed_database(&database).await;
+    // Locks are global per connection; keep this id apart from the tool test.
+    let connection = "sqlite-workbench";
+    write_profile(workspace, connection, &database.to_string_lossy());
+
+    let credentials = MemoryStore::default();
+    let catalog = workbench::discover(workspace, connection, &client, &credentials)
+        .await
+        .expect("discover");
+    assert_eq!(catalog.resources.len(), 1);
+    assert_eq!(catalog.resources[0].resource, "items");
+
+    let summary = workbench::extract(workspace, connection, "items", &client, &credentials)
+        .await
+        .expect("extract");
+    assert_eq!(summary.status, ExtractionStatus::Committed);
+    assert_eq!(summary.row_count, 3);
+    assert_eq!(summary.files, 1);
+
+    let batches =
+        dataset::list_extractions(workspace, Some(connection), Some("items"), 50).expect("list");
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].extraction_id, summary.extraction_id);
+
+    let preview = workbench::preview_table(workspace, &summary.table).expect("preview");
+    assert_eq!(preview.kind, PreviewKind::Table);
+    assert_eq!(preview.headers, vec!["id", "name", "score"]);
+    assert_eq!(preview.rows.len(), 3);
+    assert!(!preview.truncated);
 }
 
 #[tokio::test]
