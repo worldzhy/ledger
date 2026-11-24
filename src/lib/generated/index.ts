@@ -37,6 +37,7 @@ export type { DiffRecord } from "./DiffRecord";
 export type { DiffStatus } from "./DiffStatus";
 export type { EngineCandidate } from "./EngineCandidate";
 export type { EngineKind } from "./EngineKind";
+export type { ExtractionBatchSummary } from "./ExtractionBatchSummary";
 export type { ExtractionStatus } from "./ExtractionStatus";
 export type { Initiator } from "./Initiator";
 export type { LogicalType } from "./LogicalType";

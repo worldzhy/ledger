@@ -5,15 +5,20 @@ import type {
   CheckStatus,
   DbDriver,
   DependencyKind,
+  DiffStatus,
   EngineKind,
+  ExtractionStatus,
   NetworkPolicy,
   PolicyAction,
   PreviewKind,
+  ResourceKind,
   ResourceLimits,
   SnapshotGranularity,
+  TableRef,
   ToolCategory,
   ToolStatus,
   TraceEdgeKind,
+  WriteMode,
 } from "@/lib/generated";
 
 export const ENGINE_LABELS: Record<EngineKind, string> = {
@@ -160,6 +165,54 @@ const DRIVER_LABELS: Record<DbDriver, string> = {
 
 export function driverLabel(driver: DbDriver): string {
   return DRIVER_LABELS[driver];
+}
+
+const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {
+  table: "表",
+  objectPrefix: "对象前缀",
+  httpResource: "HTTP 资源",
+};
+
+export function resourceKindLabel(kind: ResourceKind): string {
+  return RESOURCE_KIND_LABELS[kind];
+}
+
+const WRITE_MODE_LABELS: Record<WriteMode, string> = {
+  replace: "全量覆盖",
+  append: "增量追加",
+};
+
+export function writeModeLabel(mode: WriteMode): string {
+  return WRITE_MODE_LABELS[mode];
+}
+
+const EXTRACTION_STATUS_LABELS: Record<ExtractionStatus, string> = {
+  committed: "已提交",
+  failed: "失败",
+};
+
+export function extractionStatusLabel(status: ExtractionStatus): string {
+  return EXTRACTION_STATUS_LABELS[status];
+}
+
+const DIFF_STATUS_LABELS: Record<DiffStatus, string> = {
+  succeeded: "成功",
+  failed: "失败",
+};
+
+export function diffStatusLabel(status: DiffStatus): string {
+  return DIFF_STATUS_LABELS[status];
+}
+
+export function tableRefLabel(table: TableRef): string {
+  switch (table.kind) {
+    case "extractionBatch":
+      return `${table.resource} · ${table.extractionId}`;
+    case "workspaceFile":
+      return table.path;
+    case "queryResult":
+      return `查询结果 ${table.queryId}`;
+  }
 }
 
 const CHECK_STATUS_LABELS: Record<CheckStatus, string> = {

@@ -5,18 +5,22 @@ import type {
   ApprovalAction,
   ApprovalRequest,
   ArtifactPreview,
+  Catalog,
   ConnectionProfile,
   ContextPolicy,
   ContextRecord,
   ConversationSession,
   ConversationSummary,
+  DiffRecord,
   EngineKind,
+  ExtractionBatchSummary,
   ModelSettings,
   PolicyAction,
   ProjectPolicy,
   RepeatableTask,
   RunRecord,
   RunRequest,
+  TableRef,
   TestOutcome,
   ToolCategory,
   TraceGraph,
@@ -55,6 +59,24 @@ export const api = {
     invoke<ConnectionProfile[]>("save_connection", { connection, credential }),
   deleteConnection: (id: string) => invoke<ConnectionProfile[]>("delete_connection", { id }),
   testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
+
+  dataCatalog: (connectionId: string) => invoke<Catalog | null>("data_catalog", { connectionId }),
+  dataDiscover: (connectionId: string) => invoke<Catalog>("data_discover", { connectionId }),
+  dataExtract: (connectionId: string, resource: string) =>
+    invoke<ExtractionBatchSummary>("data_extract", { connectionId, resource }),
+  dataBatches: (connectionId?: string, resource?: string) =>
+    invoke<ExtractionBatchSummary[]>("data_batches", {
+      connectionId: connectionId ?? null,
+      resource: resource ?? null,
+    }),
+  dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
+    invoke<DiffRecord>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
+  dataDiffs: () => invoke<DiffRecord[]>("data_diffs"),
+  dataPreview: (table: TableRef) => invoke<ArtifactPreview>("data_preview", { table }),
+  dataPreviewDiff: (diffId: string) => invoke<ArtifactPreview>("data_preview_diff", { diffId }),
+  dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
+    invoke<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }),
+  dataDeleteDiff: (diffId: string) => invoke<DiffRecord[]>("data_delete_diff", { diffId }),
 
   projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
   saveContextPolicy: (context: ContextPolicy) => invoke<ProjectPolicy>("save_context_policy", { context }),

@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExtractionBatchSummary",
+  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops cursors and file details and\ncarries the [`TableRef`] that preview and diff commands accept.",
+  "type": "object",
+  "properties": {
+    "bytes": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "connectionId": {
+      "type": "string"
+    },
+    "extractionId": {
+      "type": "string"
+    },
+    "files": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "finishedAt": {
+      "type": "string"
+    },
+    "logicalHash": {
+      "type": "string"
+    },
+    "primaryKey": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resource": {
+      "type": "string"
+    },
+    "rowCount": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "startedAt": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ExtractionStatus"
+    },
+    "table": {
+      "$ref": "#/$defs/TableRef"
+    },
+    "writeMode": {
+      "$ref": "#/$defs/WriteMode"
+    }
+  },
+  "required": [
+    "extractionId",
+    "connectionId",
+    "resource",
+    "writeMode",
+    "status",
+    "rowCount",
+    "bytes",
+    "primaryKey",
+    "files",
+    "logicalHash",
+    "startedAt",
+    "finishedAt",
+    "table"
+  ],
+  "$defs": {
+    "ExtractionStatus": {
+      "type": "string",
+      "enum": [
+        "committed",
+        "failed"
+      ]
+    },
+    "TableRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "workspaceFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
+      ]
+    },
+    "WriteMode": {
+      "description": "Whether a resource receives whole snapshots or incremental rows (ADR-011).",
+      "type": "string",
+      "enum": [
+        "replace",
+        "append"
+      ]
+    }
+  }
+}
