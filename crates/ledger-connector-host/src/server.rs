@@ -371,10 +371,10 @@ async fn query(
     })
 }
 
-fn connector<'a>(
-    registry: &'a Registry,
+fn connector(
+    registry: &Registry,
     kind: ConnectionKind,
-) -> Result<&'a Arc<dyn Connector>, ConnectorError> {
+) -> Result<&Arc<dyn Connector>, ConnectorError> {
     registry.find(kind).ok_or_else(|| {
         ConnectorError::new(
             ErrorCode::ConnectorUnavailable,

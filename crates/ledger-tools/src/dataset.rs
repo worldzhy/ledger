@@ -186,7 +186,7 @@ pub fn read_extraction_manifest(directory: &Path) -> Result<ExtractionRecord, To
             "extraction batch has no manifest",
         ));
     }
-    Ok(store::read_json_required(&path)?)
+    store::read_json_required(&path)
 }
 
 pub fn extraction_is_visible(directory: &Path) -> bool {
@@ -207,7 +207,7 @@ pub fn read_diff_manifest(directory: &Path) -> Result<DiffRecord, ToolError> {
             "diff record has no manifest",
         ));
     }
-    Ok(store::read_json_required(&path)?)
+    store::read_json_required(&path)
 }
 
 /// Resolves an input to a concrete file, checking that its content still

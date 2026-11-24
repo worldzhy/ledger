@@ -47,17 +47,12 @@ pub struct EngineCandidate {
 ///
 /// Execution is offline by default (ADR-010); enabling it is an explicit
 /// per-run decision recorded in the run record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum NetworkPolicy {
     Enabled,
+    #[default]
     Disabled,
-}
-
-impl Default for NetworkPolicy {
-    fn default() -> Self {
-        NetworkPolicy::Disabled
-    }
 }
 
 /// Resource ceilings applied to one execution.

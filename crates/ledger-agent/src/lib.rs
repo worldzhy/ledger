@@ -554,7 +554,7 @@ impl AgentRuntime {
 
         if decision.action == ApprovalAction::AllowProject
             && prepared.permanent_allowed
-            && remember(policy, &prepared, connection_key.as_ref())
+            && remember(policy, prepared, connection_key.as_ref())
         {
             policy::save(workspace, policy)?;
         }

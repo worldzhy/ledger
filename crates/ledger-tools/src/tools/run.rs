@@ -137,7 +137,7 @@ impl Tool for RunCommandTool {
             } else {
                 NetworkPolicy::Disabled
             },
-            limits: self.limits.clone(),
+            limits: self.limits,
         };
         let record = self.runner.execute(&ctx.workspace, request).await?;
         let stdout_tail = tail(&record.stdout);

@@ -85,7 +85,7 @@ fn auth_for(ctx: &ToolContext, connection: &Connection) -> Result<String, ToolEr
     if connection.credential_ref.is_empty() {
         return Ok(String::new());
     }
-    Ok(ctx.credentials.get(&connection.credential_ref)?)
+    ctx.credentials.get(&connection.credential_ref)
 }
 
 fn destination(ctx: &ToolContext, connection: &Connection) -> String {

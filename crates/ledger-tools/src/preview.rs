@@ -91,10 +91,11 @@ fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPrev
     })
 }
 
+/// Column names, rows and whether the source was truncated.
+type Table = (Vec<String>, Vec<Vec<String>>, bool);
+
 /// Arrays of objects become tables; anything else is shown as text.
-fn table_from_json(
-    path: &Path,
-) -> Result<Option<(Vec<String>, Vec<Vec<String>>, bool)>, ToolError> {
+fn table_from_json(path: &Path) -> Result<Option<Table>, ToolError> {
     let (data, mut truncated) = read_window(path, TABLE_BYTES)?;
     let value: Value = match serde_json::from_slice(&data) {
         Ok(value) => value,

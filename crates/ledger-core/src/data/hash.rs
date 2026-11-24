@@ -198,7 +198,7 @@ mod tests {
         }
     }
 
-    fn sample_inputs() -> (
+    type SampleInputs = (
         Vec<ColumnSchema>,
         Vec<ColumnSchema>,
         Vec<ColumnSchema>,
@@ -207,7 +207,9 @@ mod tests {
         DiffCounts,
         String,
         String,
-    ) {
+    );
+
+    fn sample_inputs() -> SampleInputs {
         let left = vec![
             column("id", LogicalType::Int64),
             column("name", LogicalType::String),

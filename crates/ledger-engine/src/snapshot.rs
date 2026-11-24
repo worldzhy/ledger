@@ -138,7 +138,7 @@ fn snapshots_directory(root: &Path) -> PathBuf {
 }
 
 fn is_excluded(entry: &DirEntry) -> bool {
-    entry.file_type().is_dir() && is_excluded_name(&entry.file_name())
+    entry.file_type().is_dir() && is_excluded_name(entry.file_name())
 }
 
 fn is_excluded_name(name: &OsStr) -> bool {

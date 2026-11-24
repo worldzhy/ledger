@@ -49,20 +49,11 @@ pub struct ModelEndpoint {
     pub credential_ref: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ModelSettings {
     pub endpoint_id: Option<String>,
     pub endpoints: Vec<ModelEndpoint>,
-}
-
-impl Default for ModelSettings {
-    fn default() -> Self {
-        Self {
-            endpoint_id: None,
-            endpoints: Vec::new(),
-        }
-    }
 }
 
 /// A permanent project-level approval (ADR-007 decision three).

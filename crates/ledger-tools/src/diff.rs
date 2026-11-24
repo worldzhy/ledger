@@ -305,10 +305,7 @@ fn worker_binary() -> Option<PathBuf> {
     let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
     let current = std::env::current_exe().ok()?;
     let directory = current.parent()?;
-    for candidate in [directory.join(&name), directory.parent()?.join(&name)] {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    [directory.join(&name), directory.parent()?.join(&name)]
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
