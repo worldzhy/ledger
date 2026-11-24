@@ -171,7 +171,7 @@ impl Registry {
         vec![
             Arc::new(workspace::WorkspaceReadTool),
             Arc::new(workspace::WorkspaceWriteTool),
-            Arc::new(db::DbQueryTool),
+            Arc::new(db::DbQueryTool::new(client.clone())),
             Arc::new(fetch::DataFetchTool),
             Arc::new(model::ModelInferTool),
             Arc::new(data::DataDiscoverTool::new(client.clone())),

@@ -335,6 +335,7 @@ async fn query(
             &ConnectorQueryRequest {
                 connection: &request.connection,
                 sql: &request.sql,
+                params: request.params.clone(),
                 max_rows,
                 mode,
             },
@@ -854,6 +855,7 @@ mod tests {
             connection: connection(),
             auth: Value::Null,
             sql: String::from("select id, name from orders"),
+            params: Vec::new(),
             output: QueryOutput::Preview {
                 path: result.to_string_lossy().into_owned(),
                 max_rows: 100,
@@ -866,6 +868,7 @@ mod tests {
             connection: connection(),
             auth: Value::Null,
             sql: String::from("select id, name from orders"),
+            params: Vec::new(),
             output: QueryOutput::Materialized {
                 path: result.to_string_lossy().into_owned(),
                 max_rows: 100,

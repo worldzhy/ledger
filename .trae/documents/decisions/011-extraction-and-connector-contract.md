@@ -74,7 +74,7 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 
 ## 决策四：连接器契约
 
-- 能力：`discover` 返回 `Catalog`；`read`（协议命令 `Extract`）处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询
+- 能力：`discover` 返回 `Catalog`；`read`（协议命令 `Extract`）处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询，接受单条只读语句与可选按位绑定的参数（对应 `$1`、`$2`…）
 - 语义：schema → records → state，三段；state 只在批次成功提交后推进
 - 编码：落盘用 Parquet，逻辑类型与规范编码遵循 ADR-015（决策一、决策二、决策四）；连接器在写入前完成类型归一化；内存表示与连接器内部编码由实现 spec 决定
 - 幂等：同一 `(connection, resource, cursor)` 重跑产生新的 `extractionId`；源未变化时内容哈希一致，可直接验证

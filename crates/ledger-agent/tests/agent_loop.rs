@@ -9,16 +9,85 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
+use ledger_connector::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
-    AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, ChatRole,
-    ConnectionProfile, DbDriver, ModelEndpoint, ModelSettings, PolicyAction, ToolStatus,
+    AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, Catalog,
+    ChatRole, ColumnSchema, Connection, ConnectionKind, ConnectionProfile, DbDriver, LogicalType,
+    ModelEndpoint, ModelSettings, PolicyAction, ScalarValue, ToolStatus,
 };
 use ledger_tools::config::{self, ConnectionsFile};
+use ledger_tools::connector_client::{ConnectorClient, HostHealth};
 use ledger_tools::credentials::{CredentialStore, MemoryStore};
 use ledger_tools::tools::{self, ToolContext};
 use ledger_tools::{policy, session, store, ToolError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+
+/// Stands in for the connector host: the loop under test cares that `db.query`
+/// reaches a host and turns its Parquet result into the CSV artifact, not which
+/// database answered.
+struct FakeConnector;
+
+#[async_trait]
+impl ConnectorClient for FakeConnector {
+    fn health(&self) -> HostHealth {
+        HostHealth {
+            protocol_version: 1,
+            connection_kinds: vec![ConnectionKind::Sqlite],
+        }
+    }
+
+    async fn discover(&self, _connection: &Connection, _auth: &str) -> Result<Catalog, ToolError> {
+        Err(ToolError::Protocol(String::from("not used in this test")))
+    }
+
+    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
+        Err(ToolError::Protocol(String::from("not used in this test")))
+    }
+
+    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, ToolError> {
+        let columns = vec![
+            ColumnSchema {
+                name: String::from("region"),
+                logical_type: LogicalType::String,
+                nullable: true,
+            },
+            ColumnSchema {
+                name: String::from("amount"),
+                logical_type: LogicalType::Int64,
+                nullable: true,
+            },
+        ];
+        let rows = vec![
+            vec![
+                Some(ScalarValue::String(String::from("north"))),
+                Some(ScalarValue::Int64(10)),
+            ],
+            vec![
+                Some(ScalarValue::String(String::from("south"))),
+                Some(ScalarValue::Int64(20)),
+            ],
+        ];
+        let path = std::path::Path::new(request.output.path());
+        let mut sink = ledger_batch::BatchSink::create(path, &columns)
+            .map_err(|error| ToolError::Protocol(error.to_string()))?;
+        sink.write(
+            &ledger_batch::record_batch(&columns, &rows)
+                .map_err(|error| ToolError::Protocol(error.to_string()))?,
+        )
+        .map_err(|error| ToolError::Protocol(error.to_string()))?;
+        let summary = sink
+            .finish()
+            .map_err(|error| ToolError::Protocol(error.to_string()))?;
+        Ok(QueryResponse::Preview {
+            columns,
+            row_count: summary.row_count,
+            bytes: summary.bytes,
+            truncated: false,
+            sha256: summary.sha256,
+        })
+    }
+}
 
 #[derive(Default)]
 struct AutoApprove {
@@ -74,7 +143,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
         approval: approvals.clone(),
         events: events.clone(),
         http: reqwest::Client::new(),
-        registry: Arc::new(tools::Registry::builtin()),
+        registry: Arc::new(tools::Registry::with_client(Arc::new(FakeConnector))),
         locks: Default::default(),
         max_steps: 4,
     };

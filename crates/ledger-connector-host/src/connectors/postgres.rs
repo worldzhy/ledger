@@ -20,13 +20,14 @@ use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
     ResourceKind, ScalarValue, WriteMode,
 };
+use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgRow};
 use sqlx::types::BigDecimal;
 use sqlx::{Column, Connection as SqlConnection, Executor, Row as SqlRow, TypeInfo};
 
 use crate::connector::{
-    batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink, ReadOutcome,
-    ResolvedAuth,
+    batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
+    ReadOutcome, ResolvedAuth,
 };
 
 /// Rows buffered between the database and one Parquet write.
@@ -66,10 +67,7 @@ impl Connector for Postgres {
 
             // A dot would make `schema.table` ambiguous when it comes back as
             // the resource name.
-            if schema.is_empty()
-                || table.is_empty()
-                || schema.contains('.')
-                || table.contains('.')
+            if schema.is_empty() || table.is_empty() || schema.contains('.') || table.contains('.')
             {
                 continue;
             }
@@ -81,14 +79,11 @@ impl Connector for Postgres {
                 unsupported.insert(key);
                 continue;
             };
-            tables
-                .entry(key)
-                .or_default()
-                .push(ColumnSchema {
-                    name,
-                    logical_type,
-                    nullable,
-                });
+            tables.entry(key).or_default().push(ColumnSchema {
+                name,
+                logical_type,
+                nullable,
+            });
         }
         for key in unsupported {
             tables.remove(&key);
@@ -110,7 +105,10 @@ impl Connector for Postgres {
         }
 
         let fingerprint = sha256_hex(&serde_json::to_vec(&resources).map_err(|error| {
-            ConnectorError::new(ErrorCode::Internal, format!("catalog encoding failed: {error}"))
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("catalog encoding failed: {error}"),
+            )
         })?);
         Ok(Catalog {
             connection_id: connection.connection_id.clone(),
@@ -173,7 +171,11 @@ impl Connector for Postgres {
         sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError> {
         let mut database = connect(request.connection, auth).await?;
-        let mut rows = sqlx::query(request.sql).fetch(&mut database);
+        let mut query = sqlx::query(request.sql);
+        for param in &request.params {
+            query = bind_param(query, param)?;
+        }
+        let mut rows = query.fetch(&mut database);
         let mut columns: Option<Vec<ColumnSchema>> = None;
         let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
         let mut written = 0u64;
@@ -223,6 +225,38 @@ impl Connector for Postgres {
     }
 }
 
+/// Binds one JSON parameter positionally.
+///
+/// Scalars keep their native type; arrays and objects travel as JSONB and null
+/// as text NULL, which mirrors the previous in-process behavior.
+fn bind_param<'q>(
+    query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    param: &'q Value,
+) -> Result<sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>, ConnectorError> {
+    Ok(match param {
+        Value::Null => query.bind(Option::<String>::None),
+        Value::Bool(value) => query.bind(*value),
+        Value::Number(number) => {
+            if let Some(value) = number.as_i64() {
+                query.bind(value)
+            } else if let Some(value) = number.as_u64() {
+                if value <= i64::MAX as u64 {
+                    query.bind(value as i64)
+                } else {
+                    query.bind(value as f64)
+                }
+            } else {
+                match number.as_f64() {
+                    Some(value) => query.bind(value),
+                    None => return Err(invalid("numeric parameter is not representable")),
+                }
+            }
+        }
+        Value::String(value) => query.bind(value.clone()),
+        other => query.bind(sqlx::types::Json(other.clone())),
+    })
+}
+
 /// Builds the read-only connection a request may use.
 async fn connect(
     connection: &Connection,
@@ -245,13 +279,10 @@ async fn connect(
     let options: PgConnectOptions = dsn
         .parse()
         .map_err(|_| invalid("the PostgreSQL DSN could not be parsed"))?;
-    let mut database =
-        tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options))
-            .await
-            .map_err(|_| {
-                ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out")
-            })?
-            .map_err(db_error)?;
+    let mut database = tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options))
+        .await
+        .map_err(|_| ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out"))?
+        .map_err(db_error)?;
     sqlx::query("SET default_transaction_read_only = on")
         .execute(&mut database)
         .await
@@ -405,7 +436,9 @@ fn decode(
             _ => Err(mismatch()),
         },
         LogicalType::Double => match pg {
-            "float4" => Ok(get_at::<f32>(row, index)?.map(|value| ScalarValue::Double(value.into()))),
+            "float4" => {
+                Ok(get_at::<f32>(row, index)?.map(|value| ScalarValue::Double(value.into())))
+            }
             "float8" => Ok(get_at::<f64>(row, index)?.map(ScalarValue::Double)),
             _ => Err(mismatch()),
         },
@@ -438,8 +471,9 @@ fn decode(
             _ => Err(mismatch()),
         },
         LogicalType::TimestampWithoutTimezone => match pg {
-            "timestamp" => Ok(get_at::<NaiveDateTime>(row, index)?
-                .map(|value| ScalarValue::TimestampWithoutTimezone(value.and_utc().timestamp_micros()))),
+            "timestamp" => Ok(get_at::<NaiveDateTime>(row, index)?.map(|value| {
+                ScalarValue::TimestampWithoutTimezone(value.and_utc().timestamp_micros())
+            })),
             _ => Err(mismatch()),
         },
         LogicalType::TimestampWithTimezone => match pg {
@@ -451,11 +485,7 @@ fn decode(
 }
 
 /// Normalizes a decimal value to the schema's precision and scale.
-fn decimal(
-    value: BigDecimal,
-    precision: u32,
-    scale: i32,
-) -> Result<ScalarValue, ConnectorError> {
+fn decimal(value: BigDecimal, precision: u32, scale: i32) -> Result<ScalarValue, ConnectorError> {
     let rescaled = value.with_scale(scale as i64);
     let (unscaled, _) = rescaled.as_bigint_and_exponent();
     let unscaled = i128::try_from(unscaled).map_err(|_| out_of_range("decimal"))?;
@@ -587,7 +617,13 @@ mod tests {
     #[test]
     fn unconstrained_numeric_stays_outside_the_type_set() {
         assert_eq!(column_type("numeric", -1), None);
-        assert_eq!(column_type("numeric", 4 + (10 << 16) + 2), Some(LogicalType::Decimal { precision: 10, scale: 2 }));
+        assert_eq!(
+            column_type("numeric", 4 + (10 << 16) + 2),
+            Some(LogicalType::Decimal {
+                precision: 10,
+                scale: 2
+            })
+        );
     }
 
     #[test]
@@ -610,7 +646,10 @@ mod tests {
     fn identifiers_are_quoted_and_dots_split_the_resource() {
         assert_eq!(quote("orders"), "\"orders\"");
         assert_eq!(quote("we\"ird"), "\"we\"\"ird\"");
-        assert_eq!(split_resource("public.orders").expect("pair"), ("public", "orders"));
+        assert_eq!(
+            split_resource("public.orders").expect("pair"),
+            ("public", "orders")
+        );
         assert!(split_resource("orders").is_err());
     }
 }

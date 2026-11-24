@@ -365,7 +365,7 @@ pub async fn test_connection(
         .iter()
         .find(|connection| connection.id == id)
         .ok_or_else(|| format!("connection `{id}` not found"))?;
-    Ok(tools::db::test(connection, &KeychainStore::new()).await)
+    Ok(tools::db::test(connection, &KeychainStore::new(), state.connector.as_ref()).await)
 }
 
 #[tauri::command]

@@ -2554,6 +2554,8 @@ name = "ledger-agent"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "ledger-batch",
+ "ledger-connector",
  "ledger-core",
  "ledger-tools",
  "reqwest 0.12.28",
@@ -2670,7 +2672,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

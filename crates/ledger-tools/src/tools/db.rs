@@ -1,23 +1,23 @@
-use std::sync::Once;
-use std::time::Duration;
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use futures_util::TryStreamExt;
+use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, SecondsFormat, Utc};
+use ledger_connector::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
 use ledger_core::{
-    ColumnInfo, ConnectionProfile, DbDriver, TestOutcome, ToolCategory, ToolResult, ToolStatus,
+    ColumnInfo, ColumnSchema, ConnectionKind, ConnectionProfile, DbDriver, LogicalType,
+    ScalarValue, TestOutcome, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::any::AnyPoolOptions;
-use sqlx::{Any, Column, Connection, Row, TypeInfo};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
-use crate::error::ToolError;
+use crate::connector_client::ConnectorClient;
+use crate::credentials::CredentialStore;
+use crate::error::{data_error, ErrorCode, ToolError};
 use crate::store;
 
 const DEFAULT_MAX_ROWS: u32 = 10_000;
 const HARD_MAX_ROWS: u32 = 50_000;
-const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,7 +86,15 @@ impl DbQueryInput {
     }
 }
 
-pub struct DbQueryTool;
+pub struct DbQueryTool {
+    client: Arc<dyn ConnectorClient>,
+}
+
+impl DbQueryTool {
+    pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
+        Self { client }
+    }
+}
 
 #[async_trait]
 impl Tool for DbQueryTool {
@@ -109,11 +117,11 @@ impl Tool for DbQueryTool {
                         },
                         "sql": {
                             "type": "string",
-                            "description": "A single SELECT statement."
+                            "description": "A single SELECT statement. PostgreSQL placeholders use $1, $2, ..."
                         },
                         "params": {
                             "type": "array",
-                            "description": "Positional parameters bound to ? placeholders."
+                            "description": "Positional parameters bound to $1, $2, ... placeholders."
                         },
                         "maxRows": {
                             "type": "integer",
@@ -143,7 +151,88 @@ impl Tool for DbQueryTool {
         call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: DbQueryInput = parse_args(args)?;
-        execute(&input, ctx, call_id).await
+        let connection = find_connection(ctx, &input.connection_id)?;
+        if !connection.read_only {
+            return Err(ToolError::InvalidRequest(String::from(
+                "only read-only connections are supported",
+            )));
+        }
+        let max_rows = input
+            .max_rows
+            .unwrap_or(DEFAULT_MAX_ROWS)
+            .clamp(1, HARD_MAX_ROWS) as u64;
+        let destination = wire_connection(connection);
+        if !self.client.health().serves(destination.kind) {
+            return Err(data_error(
+                ErrorCode::ConnectorUnavailable,
+                format!(
+                    "the connector host does not serve {} connections",
+                    connection.driver.label()
+                ),
+            ));
+        }
+
+        let dsn = ctx.credentials.get(&connection.credential_ref)?;
+        validate_dsn(connection, &dsn)?;
+
+        // The host streams Parquet; the tool keeps its CSV contract by
+        // converting the one file it just read.
+        let parquet = ctx.artifact_file(call_id, "query-result.parquet")?;
+        let artifact = ctx.artifact_file(call_id, "query-result.csv")?;
+        let request = WireQueryRequest {
+            connection: destination,
+            auth: Value::String(dsn),
+            sql: input.sql,
+            params: input.params,
+            output: QueryOutput::Preview {
+                path: parquet.to_string_lossy().into_owned(),
+                max_rows,
+            },
+        };
+        let response = match self.client.query(&request).await {
+            Ok(response) => response,
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&parquet).await;
+                return Err(error);
+            }
+        };
+        let truncated = match &response {
+            QueryResponse::Preview { truncated, .. } => *truncated,
+            QueryResponse::Materialized { .. } => false,
+        };
+        let rows = response.row_count();
+
+        let (columns, values) = ledger_batch::read_table(&parquet).map_err(|error| {
+            ToolError::Protocol(format!("cannot read the query result: {error}"))
+        })?;
+        let _ = tokio::fs::remove_file(&parquet).await;
+        write_csv(&artifact, &columns, &values)?;
+
+        let content_hash = store::hash_file(&artifact)?;
+        let bytes_out = std::fs::metadata(&artifact).map(|m| m.len()).unwrap_or(0);
+        Ok(ToolResult {
+            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            status: ToolStatus::Succeeded,
+            error_code: None,
+            error_message: None,
+            artifact_path: Some(ctx.relative(&artifact)),
+            bytes_in: 0,
+            bytes_out,
+            content_hash: Some(content_hash),
+            row_count: Some(rows),
+            columns: columns
+                .iter()
+                .map(|column| ColumnInfo {
+                    name: column.name.clone(),
+                    kind: String::from(logical_label(&column.logical_type)),
+                })
+                .collect(),
+            truncated,
+            status_code: None,
+            text: None,
+            run: None,
+            duration_ms: 0,
+        })
     }
 }
 
@@ -151,180 +240,126 @@ fn find_connection<'a>(ctx: &'a ToolContext, id: &str) -> Result<&'a ConnectionP
     ctx.connections
         .iter()
         .find(|connection| connection.id == id)
-        .ok_or_else(|| ToolError::InvalidRequest(format!("connection `{id}` not found")))
+        .ok_or_else(|| {
+            ToolError::InvalidRequest(format!(
+                "unknown connection `{id}`; add it to the workspace configuration first"
+            ))
+        })
 }
 
-pub async fn execute(
-    input: &DbQueryInput,
-    ctx: &ToolContext,
-    call_id: &str,
-) -> Result<ToolResult, ToolError> {
-    let connection = find_connection(ctx, &input.connection_id)?;
-    if !connection.read_only {
-        return Err(ToolError::InvalidRequest(String::from(
-            "only read-only connections are supported",
-        )));
+fn wire_connection(profile: &ConnectionProfile) -> ledger_core::Connection {
+    ledger_core::Connection {
+        connection_id: profile.id.clone(),
+        kind: match profile.driver {
+            DbDriver::Sqlite => ConnectionKind::Sqlite,
+            DbDriver::Postgres => ConnectionKind::Postgres,
+        },
+        label: profile.label.clone(),
+        endpoint: String::new(),
+        credential_ref: profile.credential_ref.clone(),
+        read_only: profile.read_only,
+        created_at: String::new(),
     }
-    let dsn = ctx.credentials.get(&connection.credential_ref)?;
-    validate_dsn(connection, &dsn)?;
+}
 
-    install_drivers();
-    let pool = AnyPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(Duration::from_secs(15))
-        .connect(&dsn)
-        .await
-        .map_err(|error| ToolError::Database(sanitize(&error)))?;
-
-    let max_rows = input
-        .max_rows
-        .unwrap_or(DEFAULT_MAX_ROWS)
-        .clamp(1, HARD_MAX_ROWS) as u64;
-
-    let artifact = ctx.artifact_file(call_id, "query-result.csv")?;
-    let run = async {
-        let mut connection_handle = pool
-            .acquire()
-            .await
-            .map_err(|error| ToolError::Database(sanitize(&error)))?;
-
-        if connection.driver == DbDriver::Sqlite {
-            sqlx::query("PRAGMA query_only = ON")
-                .execute(&mut *connection_handle)
-                .await
-                .map_err(|error| ToolError::Database(sanitize(&error)))?;
-        }
-
-        let mut tx = connection_handle
-            .begin()
-            .await
-            .map_err(|error| ToolError::Database(sanitize(&error)))?;
-
-        if connection.driver == DbDriver::Postgres {
-            sqlx::query("SET TRANSACTION READ ONLY")
-                .execute(&mut *tx)
-                .await
-                .map_err(|error| ToolError::Database(sanitize(&error)))?;
-        }
-
-        let mut query = sqlx::query(&input.sql);
-        for param in &input.params {
-            query = bind_json(query, param);
-        }
-
-        let mut writer = csv::WriterBuilder::new()
-            .from_path(&artifact)
-            .map_err(|error| ToolError::Protocol(format!("cannot write result file: {error}")))?;
-
-        let mut rows = 0u64;
-        let mut truncated = false;
-        let mut columns: Vec<ColumnInfo> = Vec::new();
-        let mut bytes_out = 0u64;
-
-        {
-            let mut stream = query.fetch(&mut *tx);
-            while let Some(row) = stream
-                .try_next()
-                .await
-                .map_err(|error| ToolError::Database(sanitize(&error)))?
-            {
-                if rows == 0 {
-                    columns = row
-                        .columns()
-                        .iter()
-                        .map(|column| ColumnInfo {
-                            name: column.name().to_string(),
-                            kind: column.type_info().name().to_string(),
-                        })
-                        .collect();
-                    let header: Vec<&str> =
-                        columns.iter().map(|column| column.name.as_str()).collect();
-                    writer
-                        .write_record(header)
-                        .map_err(|error| ToolError::Protocol(format!("csv error: {error}")))?;
-                    bytes_out += columns
-                        .iter()
-                        .map(|column| column.name.len() as u64)
-                        .sum::<u64>();
-                    bytes_out += columns.len() as u64;
-                }
-
-                if rows >= max_rows {
-                    truncated = true;
-                    break;
-                }
-
-                let mut record = Vec::with_capacity(columns.len());
-                for index in 0..row.columns().len() {
-                    record.push(cell(&row, index));
-                }
-                writer
-                    .write_record(&record)
-                    .map_err(|error| ToolError::Protocol(format!("csv error: {error}")))?;
-                bytes_out += record.iter().map(|value| value.len() as u64).sum::<u64>();
-                bytes_out += record.len() as u64;
-                rows += 1;
-            }
-        }
-
+/// Renders the Parquet result as the CSV artifact the tool has always returned.
+fn write_csv(
+    path: &std::path::Path,
+    columns: &[ColumnSchema],
+    rows: &[Vec<Option<ScalarValue>>],
+) -> Result<(), ToolError> {
+    let mut writer = csv::WriterBuilder::new()
+        .from_path(path)
+        .map_err(|error| ToolError::Protocol(format!("cannot write result file: {error}")))?;
+    writer
+        .write_record(columns.iter().map(|column| column.name.as_str()))
+        .map_err(|error| ToolError::Protocol(format!("csv error: {error}")))?;
+    for row in rows {
+        let record: Vec<String> = row.iter().map(cell).collect();
         writer
-            .flush()
+            .write_record(record)
             .map_err(|error| ToolError::Protocol(format!("csv error: {error}")))?;
-        drop(writer);
+    }
+    writer
+        .flush()
+        .map_err(|error| ToolError::Protocol(format!("csv error: {error}")))
+}
 
-        // A read-only transaction still must be closed explicitly.
-        let _ = tx.rollback().await;
+fn cell(value: &Option<ScalarValue>) -> String {
+    match value {
+        None => String::new(),
+        Some(ScalarValue::Boolean(value)) => value.to_string(),
+        Some(ScalarValue::Int64(value)) => value.to_string(),
+        Some(ScalarValue::Double(value)) => value.to_string(),
+        Some(ScalarValue::Decimal { unscaled, scale }) => decimal_text(*unscaled, *scale),
+        Some(ScalarValue::String(value)) => value.clone(),
+        Some(ScalarValue::Binary(value)) => format!("<{} bytes>", value.len()),
+        Some(ScalarValue::Date(days)) => date_text(*days),
+        Some(ScalarValue::TimestampWithTimezone(micros)) => timestamp_text(*micros, true),
+        Some(ScalarValue::TimestampWithoutTimezone(micros)) => timestamp_text(*micros, false),
+    }
+}
 
-        Ok::<_, ToolError>((rows, columns, truncated, bytes_out))
+fn decimal_text(unscaled: i128, scale: i32) -> String {
+    if scale <= 0 {
+        return 10i128
+            .checked_pow((-scale) as u32)
+            .and_then(|factor| unscaled.checked_mul(factor))
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| unscaled.to_string());
+    }
+    let scale = scale as usize;
+    let digits = unscaled.unsigned_abs().to_string();
+    let (integer, fraction) = if digits.len() > scale {
+        (
+            digits[..digits.len() - scale].to_string(),
+            digits[digits.len() - scale..].to_string(),
+        )
+    } else {
+        (
+            String::from("0"),
+            format!("{digits:0>width$}", width = scale),
+        )
     };
+    let sign = if unscaled < 0 { "-" } else { "" };
+    format!("{sign}{integer}.{fraction}")
+}
 
-    let outcome = tokio::time::timeout(QUERY_TIMEOUT, run).await;
-    pool.close().await;
+fn date_text(days: i32) -> String {
+    NaiveDate::from_ymd_opt(1970, 1, 1)
+        .and_then(|epoch| epoch.checked_add_signed(ChronoDuration::days(days.into())))
+        .map(|date| date.to_string())
+        .unwrap_or_default()
+}
 
-    let (rows, columns, truncated, bytes_out) = match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => return Err(error),
-        Err(_) => {
-            return Err(ToolError::Timeout(format!(
-                "query exceeded {}s",
-                QUERY_TIMEOUT.as_secs()
-            )))
-        }
-    };
+fn timestamp_text(micros: i64, with_timezone: bool) -> String {
+    match DateTime::<Utc>::from_timestamp_micros(micros) {
+        Some(value) if with_timezone => value.to_rfc3339_opts(SecondsFormat::Micros, true),
+        Some(value) => value.naive_utc().to_string(),
+        None => String::new(),
+    }
+}
 
-    let content_hash = store::hash_file(&artifact)?;
-    let bytes_out = bytes_out.max(std::fs::metadata(&artifact).map(|m| m.len()).unwrap_or(0));
-
-    Ok(ToolResult {
-        protocol: String::from(ledger_core::TOOL_PROTOCOL),
-        status: ToolStatus::Succeeded,
-        error_code: None,
-        error_message: None,
-        artifact_path: Some(ctx.relative(&artifact)),
-        bytes_in: 0,
-        bytes_out,
-        content_hash: Some(content_hash),
-        row_count: Some(rows),
-        columns,
-        truncated,
-        status_code: None,
-        text: None,
-        run: None,
-        duration_ms: 0,
-    })
+fn logical_label(logical: &LogicalType) -> &'static str {
+    match logical {
+        LogicalType::Boolean => "boolean",
+        LogicalType::Int64 => "int64",
+        LogicalType::Double => "double",
+        LogicalType::Decimal { .. } => "decimal",
+        LogicalType::String => "string",
+        LogicalType::Binary => "binary",
+        LogicalType::Date => "date",
+        LogicalType::TimestampWithTimezone => "timestampWithTimezone",
+        LogicalType::TimestampWithoutTimezone => "timestampWithoutTimezone",
+    }
 }
 
 fn validate_dsn(connection: &ConnectionProfile, dsn: &str) -> Result<(), ToolError> {
     match connection.driver {
         DbDriver::Sqlite => {
-            if !dsn.starts_with("sqlite:") {
+            if !dsn.starts_with("sqlite:") || !dsn.contains("mode=ro") {
                 return Err(ToolError::InvalidRequest(String::from(
-                    "SQLite DSN must start with `sqlite:`",
-                )));
-            }
-            if !dsn.contains("mode=ro") {
-                return Err(ToolError::InvalidRequest(String::from(
-                    "SQLite DSN must include `mode=ro`",
+                    "SQLite DSN must start with `sqlite:` and include `mode=ro`",
                 )));
             }
         }
@@ -339,100 +374,43 @@ fn validate_dsn(connection: &ConnectionProfile, dsn: &str) -> Result<(), ToolErr
     Ok(())
 }
 
-fn bind_json<'q>(
-    query: sqlx::query::Query<'q, Any, sqlx::any::AnyArguments<'q>>,
-    param: &'q serde_json::Value,
-) -> sqlx::query::Query<'q, Any, sqlx::any::AnyArguments<'q>> {
-    match param {
-        serde_json::Value::Null => query.bind(Option::<String>::None),
-        serde_json::Value::Bool(value) => query.bind(*value),
-        serde_json::Value::Number(number) => {
-            if let Some(value) = number.as_i64() {
-                query.bind(value)
-            } else if let Some(value) = number.as_u64() {
-                if value <= i64::MAX as u64 {
-                    query.bind(value as i64)
-                } else {
-                    query.bind(value as f64)
-                }
-            } else {
-                query.bind(number.as_f64().unwrap_or(0.0))
-            }
-        }
-        serde_json::Value::String(value) => query.bind(value.clone()),
-        other => query.bind(serde_json::to_string(other).unwrap_or_default()),
-    }
-}
-
-/// Renders a cell without depending on the internal `AnyValueKind` enum.
-/// The Any driver narrows every column to a handful of Rust types.
-fn cell(row: &sqlx::any::AnyRow, index: usize) -> String {
-    if let Ok(value) = row.try_get::<Option<i64>, _>(index) {
-        return value.map(|value| value.to_string()).unwrap_or_default();
-    }
-    if let Ok(value) = row.try_get::<Option<f64>, _>(index) {
-        return value.map(|value| value.to_string()).unwrap_or_default();
-    }
-    if let Ok(value) = row.try_get::<Option<bool>, _>(index) {
-        return value.map(|value| value.to_string()).unwrap_or_default();
-    }
-    if let Ok(value) = row.try_get::<Option<String>, _>(index) {
-        return value.unwrap_or_default();
-    }
-    if let Ok(value) = row.try_get::<Option<Vec<u8>>, _>(index) {
-        return value
-            .map(|value| format!("<{} bytes>", value.len()))
-            .unwrap_or_default();
-    }
-    String::from("<unsupported>")
-}
-
-fn install_drivers() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(sqlx::any::install_default_drivers);
-}
-
-/// Removes credentials from driver errors before they leave this module.
-fn sanitize(error: &sqlx::Error) -> String {
-    let mut text = error.to_string();
-    for marker in ["password=", "user="] {
-        if let Some(index) = text.find(marker) {
-            text.truncate(index);
-            text.push('…');
-            break;
-        }
-    }
-    text
-}
-
-/// Connects and runs a trivial read-only statement.
+/// Connects and runs a trivial read-only statement through the connector host.
 pub async fn test(
     connection: &ConnectionProfile,
-    credentials: &dyn crate::credentials::CredentialStore,
+    credentials: &dyn CredentialStore,
+    connector: &dyn ConnectorClient,
 ) -> TestOutcome {
     let result = async {
         let dsn = credentials.get(&connection.credential_ref)?;
         validate_dsn(connection, &dsn)?;
-        install_drivers();
-        let pool = AnyPoolOptions::new()
-            .max_connections(1)
-            .acquire_timeout(Duration::from_secs(8))
-            .connect(&dsn)
-            .await
-            .map_err(|error| ToolError::Database(sanitize(&error)))?;
-        if connection.driver == DbDriver::Sqlite {
-            let mut handle = pool
-                .acquire()
-                .await
-                .map_err(|error| ToolError::Database(sanitize(&error)))?;
-            sqlx::query("PRAGMA query_only = ON")
-                .execute(&mut *handle)
-                .await
-                .map_err(|error| ToolError::Database(sanitize(&error)))?;
+        let wire = wire_connection(connection);
+        if !connector.health().serves(wire.kind) {
+            return Err(data_error(
+                ErrorCode::ConnectorUnavailable,
+                format!(
+                    "the connector host does not serve {} connections",
+                    connection.driver.label()
+                ),
+            ));
         }
-        let value = sqlx::query("SELECT 1").execute(&pool).await;
-        pool.close().await;
-        value.map_err(|error| ToolError::Database(sanitize(&error)))?;
+        let path = std::env::temp_dir().join(format!(
+            "ledger-connection-test-{}-{}.parquet",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let request = WireQueryRequest {
+            connection: wire,
+            auth: Value::String(dsn),
+            sql: String::from("SELECT 1"),
+            params: Vec::new(),
+            output: QueryOutput::Preview {
+                path: path.to_string_lossy().into_owned(),
+                max_rows: 1,
+            },
+        };
+        let outcome = connector.query(&request).await;
+        let _ = tokio::fs::remove_file(&path).await;
+        outcome?;
         Ok::<_, ToolError>(String::from("连接可用，只读查询返回 1"))
     }
     .await;
@@ -449,84 +427,176 @@ pub async fn test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credentials::{CredentialStore, MemoryStore};
-    use ledger_core::ModelSettings;
-    use std::sync::Arc;
+    use crate::connector_client::{ConnectorClient, HostHealth};
+    use crate::credentials::MemoryStore;
+    use async_trait::async_trait;
+    use ledger_batch::{record_batch, BatchSink, Row};
+    use ledger_connector::{ExtractRequest, ExtractResponse};
+    use ledger_core::{Catalog, ModelSettings};
+    use std::sync::Mutex;
 
-    #[tokio::test]
-    async fn sqlite_read_only_query_writes_csv_and_rejects_writes() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path();
-        let database = workspace.join("data.db");
-        install_drivers();
+    struct FakeConnector {
+        columns: Vec<ColumnSchema>,
+        rows: Vec<Row>,
+        seen_params: Mutex<Vec<Vec<Value>>>,
+    }
 
-        let writable = format!("sqlite://{}?mode=rwc", database.display());
-        let pool = AnyPoolOptions::new()
-            .max_connections(1)
-            .connect(&writable)
-            .await
-            .expect("connect");
-        sqlx::query("CREATE TABLE items (id INTEGER, name TEXT)")
-            .execute(&pool)
-            .await
-            .expect("create");
-        sqlx::query("INSERT INTO items VALUES (1, 'a'), (2, 'b')")
-            .execute(&pool)
-            .await
-            .expect("insert");
-        pool.close().await;
+    #[async_trait]
+    impl ConnectorClient for FakeConnector {
+        fn health(&self) -> HostHealth {
+            HostHealth {
+                protocol_version: 1,
+                connection_kinds: vec![ConnectionKind::Postgres],
+            }
+        }
 
-        let credentials = Arc::new(MemoryStore::default());
-        credentials
-            .set(
-                "db-ref",
-                &format!("sqlite://{}?mode=ro", database.display()),
-            )
-            .expect("store dsn");
-        let connection = ConnectionProfile {
-            id: String::from("local"),
-            label: String::from("Local"),
-            driver: DbDriver::Sqlite,
-            read_only: true,
-            credential_ref: String::from("db-ref"),
-        };
+        async fn discover(
+            &self,
+            _connection: &ledger_core::Connection,
+            _auth: &str,
+        ) -> Result<Catalog, ToolError> {
+            Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+        }
+
+        async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
+            Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+        }
+
+        async fn query(&self, request: &WireQueryRequest) -> Result<QueryResponse, ToolError> {
+            self.seen_params
+                .lock()
+                .expect("params")
+                .push(request.params.clone());
+            let path = std::path::PathBuf::from(request.output.path());
+            let mut sink = BatchSink::create(&path, &self.columns)
+                .map_err(|error| ToolError::Protocol(error.to_string()))?;
+            let batch = record_batch(&self.columns, &self.rows)
+                .map_err(|error| ToolError::Protocol(error.to_string()))?;
+            sink.write(&batch)
+                .map_err(|error| ToolError::Protocol(error.to_string()))?;
+            sink.finish()
+                .map_err(|error| ToolError::Protocol(error.to_string()))?;
+            let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            let sha256 = store::hash_file(&path)?;
+            Ok(QueryResponse::Preview {
+                columns: self.columns.clone(),
+                row_count: self.rows.len() as u64,
+                bytes,
+                truncated: false,
+                sha256,
+            })
+        }
+    }
+
+    fn context(workspace: &std::path::Path, driver: DbDriver) -> ToolContext {
         let artifact_dir = workspace
             .join(".ledger")
             .join("sessions")
             .join("test-session")
             .join("artifacts");
         std::fs::create_dir_all(&artifact_dir).expect("artifacts");
-        let context = ToolContext {
+        let credentials = Arc::new(MemoryStore::default());
+        credentials
+            .set("db-ref", "postgres://localhost/ledger")
+            .expect("store dsn");
+        ToolContext {
             workspace: workspace.to_path_buf(),
             session_id: String::from("test-session"),
             artifact_dir,
             credentials,
             http: reqwest::Client::new(),
             model_settings: ModelSettings::default(),
-            connections: vec![connection],
-        };
+            connections: vec![ConnectionProfile {
+                id: String::from("local"),
+                label: String::from("Local"),
+                driver,
+                read_only: true,
+                credential_ref: String::from("db-ref"),
+            }],
+        }
+    }
 
-        let query = DbQueryInput {
-            connection_id: String::from("local"),
-            sql: String::from("SELECT id, name FROM items ORDER BY id"),
-            params: Vec::new(),
-            max_rows: None,
-        };
-        let result = execute(&query, &context, "call-1").await.expect("query");
+    #[tokio::test]
+    async fn a_query_is_forwarded_and_rendered_as_csv() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let context = context(directory.path(), DbDriver::Postgres);
+        let columns = vec![
+            ColumnSchema {
+                name: String::from("id"),
+                logical_type: LogicalType::Int64,
+                nullable: false,
+            },
+            ColumnSchema {
+                name: String::from("name"),
+                logical_type: LogicalType::String,
+                nullable: true,
+            },
+        ];
+        let rows = vec![
+            vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("a"))),
+            ],
+            vec![Some(ScalarValue::Int64(2)), None],
+        ];
+        let connector = Arc::new(FakeConnector {
+            columns,
+            rows,
+            seen_params: Mutex::new(Vec::new()),
+        });
+        let tool = DbQueryTool::new(connector.clone());
+        let args = json!({
+            "connectionId": "local",
+            "sql": "SELECT id, name FROM items WHERE id > $1",
+            "params": [0],
+        });
+        let result = tool
+            .execute(&args, &context, "call-1")
+            .await
+            .expect("query");
         assert_eq!(result.status, ToolStatus::Succeeded);
         assert_eq!(result.row_count, Some(2));
         assert_eq!(result.columns.len(), 2);
-        let artifact = workspace.join(result.artifact_path.as_deref().expect("artifact"));
+        let artifact = directory
+            .path()
+            .join(result.artifact_path.as_deref().expect("artifact"));
         let csv = std::fs::read_to_string(artifact).expect("csv");
         assert!(csv.contains("id,name"));
         assert!(csv.contains("1,a"));
+        assert!(csv.contains("2,"));
+        assert_eq!(
+            connector.seen_params.lock().expect("params").as_slice(),
+            &[vec![json!(0)]]
+        );
+    }
 
-        let write = DbQueryInput {
-            connection_id: String::from("local"),
-            sql: String::from("INSERT INTO items VALUES (3, 'c')"),
-            params: Vec::new(),
-            max_rows: None,
-        };
-        assert!(execute(&write, &context, "call-2").await.is_err());
+    #[tokio::test]
+    async fn a_sqlite_profile_is_refused_without_a_sqlite_connector() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let context = context(directory.path(), DbDriver::Sqlite);
+        let connector = Arc::new(FakeConnector {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            seen_params: Mutex::new(Vec::new()),
+        });
+        let tool = DbQueryTool::new(connector);
+        let args = json!({
+            "connectionId": "local",
+            "sql": "SELECT 1",
+        });
+        let error = tool
+            .execute(&args, &context, "call-1")
+            .await
+            .expect_err("sqlite is not served");
+        assert!(error.to_string().contains("does not serve SQLite"));
+    }
+
+    #[test]
+    fn decimals_render_without_losing_scale() {
+        assert_eq!(decimal_text(1234, 2), "12.34");
+        assert_eq!(decimal_text(-1234, 2), "-12.34");
+        assert_eq!(decimal_text(5, 2), "0.05");
+        assert_eq!(decimal_text(12_000, 2), "120.00");
+        assert_eq!(decimal_text(3, -2), "300");
     }
 }

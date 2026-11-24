@@ -15,9 +15,7 @@ use ledger_connector_host::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
 use ledger_connector_host::connectors::postgres::Postgres;
-use ledger_core::{
-    Connection, ConnectionKind, LogicalType, ScalarValue,
-};
+use ledger_core::{Connection, ConnectionKind, LogicalType, ScalarValue};
 use sqlx::Connection as SqlConnection;
 
 const CONTAINER_PORT: &str = "55432";
@@ -74,7 +72,9 @@ impl TestDatabase {
 impl Drop for TestDatabase {
     fn drop(&mut self) {
         if let Some(container) = &self.container {
-            let _ = Command::new("docker").args(["rm", "-f", container]).status();
+            let _ = Command::new("docker")
+                .args(["rm", "-f", container])
+                .status();
         }
     }
 }
@@ -93,10 +93,7 @@ fn connection(dsn: &str) -> Connection {
 
 fn assert_value(actual: &Option<ScalarValue>, expected: ScalarValue) {
     let actual = actual.as_ref().expect("a non-null value");
-    assert!(
-        actual.value_eq(&expected),
-        "unexpected value: {actual:?}"
-    );
+    assert!(actual.value_eq(&expected), "unexpected value: {actual:?}");
 }
 
 #[ignore = "needs Docker and the postgres:16 image"]
@@ -157,7 +154,13 @@ async fn postgres_contract_discovers_reads_and_queries() {
         vec![
             ("id", LogicalType::Int64),
             ("name", LogicalType::String),
-            ("price", LogicalType::Decimal { precision: 10, scale: 2 }),
+            (
+                "price",
+                LogicalType::Decimal {
+                    precision: 10,
+                    scale: 2
+                }
+            ),
             ("active", LogicalType::Boolean),
             ("happened_at", LogicalType::TimestampWithTimezone),
             ("happened_on", LogicalType::Date),
@@ -202,6 +205,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         sql: &format!("SELECT id, name, price FROM {SCHEMA}.items ORDER BY id"),
         max_rows: 10,
         mode: QueryMode::Preview,
+        params: Vec::new(),
     };
     let outcome = postgres
         .query(&request, &auth, &mut sink)

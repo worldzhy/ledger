@@ -106,6 +106,10 @@ pub struct QueryRequest {
     #[serde(default)]
     pub auth: Value,
     pub sql: String,
+    /// Positional values for `$1`, `$2`, … placeholders. Scalars bind
+    /// natively; arrays and objects bind as JSONB, null binds as text NULL.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<Value>,
     /// What the host does with the rows; the mode is part of the request so the
     /// caller never has to interpret a `truncated` flag after the fact.
     pub output: QueryOutput,

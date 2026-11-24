@@ -150,7 +150,9 @@ impl StdioConnectorClient {
             _child: Mutex::new(child),
         };
 
-        let response = client.call(Request::Health, Some(HEALTH_TIMEOUT_MS)).await?;
+        let response = client
+            .call(Request::Health, Some(HEALTH_TIMEOUT_MS))
+            .await?;
         let health = match response {
             Response::Health(health) if health.protocol_version == PROTOCOL_VERSION => health,
             Response::Health(health) => {
@@ -351,9 +353,7 @@ impl ConnectorClient for StdioConnectorClient {
     }
 
     async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
-        let response = self
-            .call(Request::Extract(request.clone()), None)
-            .await?;
+        let response = self.call(Request::Extract(request.clone()), None).await?;
         match response {
             Response::Extract(body) => Ok(body),
             _ => Err(unexpected_response("an extraction batch")),

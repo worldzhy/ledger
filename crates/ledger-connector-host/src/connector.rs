@@ -48,6 +48,7 @@ pub struct ReadOutcome {
 pub struct QueryRequest<'a> {
     pub connection: &'a Connection,
     pub sql: &'a str,
+    pub params: Vec<Value>,
     pub max_rows: u64,
     /// Preview keeps the first `max_rows` rows; materialized requires a full
     /// result.
