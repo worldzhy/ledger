@@ -137,7 +137,7 @@ pub async fn import_workspace_file(
     scope: Option<ledger_core::SessionScope>,
     session_id: Option<String>,
 ) -> CommandResult<String> {
-    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
     let source = PathBuf::from(source);
     blocking(move || store::import_file(&workspace, &source))
         .await?
@@ -151,7 +151,7 @@ pub async fn workspace_data_files(
     scope: Option<ledger_core::SessionScope>,
     session_id: Option<String>,
 ) -> CommandResult<Vec<ledger_core::WorkspaceDataFile>> {
-    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
     let files = blocking(move || store::list_data_files(&workspace)).await?;
     files.map_err(|error| error.to_string())
 }
@@ -236,7 +236,7 @@ pub async fn read_artifact(
     scope: Option<ledger_core::SessionScope>,
     session_id: Option<String>,
 ) -> CommandResult<ArtifactPreview> {
-    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
     blocking(move || {
         ledger_tools::preview::read_internal(Path::new(&workspace), &path)
             .map_err(|error| error.to_string())
@@ -269,7 +269,7 @@ pub async fn list_tasks(
     scope: Option<ledger_core::SessionScope>,
     session_id: Option<String>,
 ) -> CommandResult<Vec<RepeatableTask>> {
-    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
     blocking(move || {
         ledger_tools::tasks::load(Path::new(&workspace))
             .map(|file| file.tasks)

@@ -11,7 +11,7 @@ use ledger_tools::credentials::KeychainStore;
 use ledger_tools::{dataset, workbench};
 use tauri::{AppHandle, State};
 
-use crate::conversation::workspace_of;
+use crate::workspace::project;
 use crate::AppState;
 
 /// Upper bound of one directory scan; the workbench is not paginated yet.
@@ -22,7 +22,7 @@ pub async fn data_catalog(
     state: State<'_, AppState>,
     connection_id: String,
 ) -> Result<Option<Catalog>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     dataset::read_catalog(&workspace, &connection_id).map_err(|error| error.to_string())
 }
 
@@ -31,7 +31,7 @@ pub async fn data_discover(
     state: State<'_, AppState>,
     connection_id: String,
 ) -> Result<Catalog, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     workbench::discover(
         &workspace,
         &connection_id,
@@ -48,7 +48,7 @@ pub async fn data_extract(
     connection_id: String,
     resource: String,
 ) -> Result<ExtractionBatchSummary, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     workbench::extract(
         &workspace,
         &connection_id,
@@ -66,7 +66,7 @@ pub async fn data_batches(
     connection_id: Option<String>,
     resource: Option<String>,
 ) -> Result<Vec<ExtractionBatchSummary>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     dataset::list_extractions(
         &workspace,
         connection_id.as_deref(),
@@ -83,7 +83,7 @@ pub async fn data_diff(
     right: TableRef,
     key_columns: Option<Vec<String>>,
 ) -> Result<DiffAttempt, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     workbench::diff(&workspace, left, right, key_columns)
         .map(|outcome| DiffAttempt {
             record: outcome.record,
@@ -99,7 +99,7 @@ pub async fn data_diffs(
     scope: Option<ledger_core::SessionScope>,
     session_id: Option<String>,
 ) -> Result<Vec<DiffRecord>, String> {
-    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
     dataset::list_diffs(&workspace, LIST_LIMIT).map_err(|error| error.to_string())
 }
 
@@ -108,7 +108,7 @@ pub async fn data_preview(
     state: State<'_, AppState>,
     table: TableRef,
 ) -> Result<ArtifactPreview, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     workbench::preview_table(&workspace, &table).map_err(|error| error.to_string())
 }
 
@@ -120,7 +120,7 @@ pub async fn data_preview_diff(
     scope: Option<ledger_core::SessionScope>,
     session_id: Option<String>,
 ) -> Result<ArtifactPreview, String> {
-    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
     workbench::preview_diff(&workspace, &diff_id).map_err(|error| error.to_string())
 }
 
@@ -131,7 +131,7 @@ pub async fn data_delete_batch(
     resource: String,
     extraction_id: String,
 ) -> Result<Vec<ExtractionBatchSummary>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     let table = TableRef::ExtractionBatch {
         connection_id: connection_id.clone(),
         resource: resource.clone(),
@@ -153,7 +153,7 @@ pub async fn data_delete_diff(
     state: State<'_, AppState>,
     diff_id: String,
 ) -> Result<Vec<DiffRecord>, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = project(&state)?;
     let _guard = state.workspace_lock.lock().await;
     dataset::delete_diff(&workspace, &diff_id).map_err(|error| error.to_string())?;
     dataset::list_diffs(&workspace, LIST_LIMIT).map_err(|error| error.to_string())

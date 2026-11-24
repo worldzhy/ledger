@@ -4,6 +4,7 @@ mod conversation;
 mod data;
 mod runner;
 mod storage;
+mod workspace;
 
 use std::sync::{Arc, Mutex};
 
