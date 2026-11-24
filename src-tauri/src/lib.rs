@@ -1,6 +1,7 @@
 mod agent;
 mod commands;
 mod conversation;
+mod data;
 mod runner;
 mod storage;
 
@@ -105,6 +106,16 @@ pub fn run() {
             conversation::revoke_grant,
             conversation::revoke_connection_grant,
             conversation::run_model_infer,
+            data::data_catalog,
+            data::data_discover,
+            data::data_extract,
+            data::data_batches,
+            data::data_diff,
+            data::data_diffs,
+            data::data_preview,
+            data::data_preview_diff,
+            data::data_delete_batch,
+            data::data_delete_diff,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ledger");

@@ -13,7 +13,7 @@ use crate::agent;
 use crate::runner::EngineRunner;
 use crate::AppState;
 
-fn workspace_of(state: &State<'_, AppState>) -> Result<PathBuf, String> {
+pub(crate) fn workspace_of(state: &State<'_, AppState>) -> Result<PathBuf, String> {
     let guard = state
         .config
         .lock()
