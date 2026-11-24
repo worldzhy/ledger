@@ -236,7 +236,11 @@ export default function App() {
                 projects={snapshot?.projects ?? []}
                 disabled={disabled}
                 runs={snapshot?.runs ?? []}
-                onSwitchProject={(path) => void perform("正在切换项目", () => api.setWorkspace(path))}
+                onSwitchProject={(path) => {
+                  void (path
+                    ? perform("正在切换项目", () => api.setWorkspace(path))
+                    : perform("正在切换到临时项目", () => api.clearWorkspace()));
+                }}
                 onOpenRun={(runId) => {
                   const run = snapshot?.runs.find((item) => item.id === runId);
                   if (run) {
@@ -288,7 +292,7 @@ export default function App() {
         </div>
 
         <footer className="flex h-7 shrink-0 items-center justify-between gap-4 border-t bg-card/60 px-3 text-[11px] text-muted-foreground">
-          <span className="truncate font-mono">{snapshot?.workspace ?? "未选择工作区"}</span>
+          <span className="truncate font-mono">{snapshot?.workspace ?? "临时项目"}</span>
           <span className="flex shrink-0 items-center gap-2">
             <span>{viewLabel}</span>
             <span>·</span>

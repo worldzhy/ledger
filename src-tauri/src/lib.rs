@@ -103,6 +103,7 @@ pub fn run() {
             commands::select_engine,
             commands::prepare_environment,
             commands::set_workspace,
+            commands::clear_workspace,
             commands::remove_project,
             commands::import_workspace_file,
             commands::workspace_data_files,

@@ -102,6 +102,17 @@ pub async fn set_workspace(
 }
 
 #[tauri::command]
+pub async fn clear_workspace(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let config = update_config(&state, |config| config.workspace = None)?;
+    storage::save(&app, &config)?;
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config, self_check)).await
+}
+
+#[tauri::command]
 pub async fn remove_project(
     path: String,
     app: AppHandle,

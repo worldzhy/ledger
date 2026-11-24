@@ -26,7 +26,7 @@ export function ConversationView({
   disabled: boolean;
   runs: RunRecord[];
   onOpenRun: (runId: string) => void;
-  onSwitchProject: (path: string) => void;
+  onSwitchProject: (path: string | null) => void;
 }) {
   const {
     sessions,
@@ -88,7 +88,14 @@ export function ConversationView({
           onOpenRun={onOpenRun}
           onSwitchProject={onSwitchProject}
           onOpenSession={(session) => void openSession(session.id, session.scope)}
-          onCreateSession={(scope) => void createSession(scope)}
+          onCreateSession={(scope) => {
+            void (async () => {
+              await createSession(scope);
+              if (scope === "temporary" && workspace) {
+                onSwitchProject(null);
+              }
+            })();
+          }}
         />
       }
       main={
@@ -111,8 +118,8 @@ export function ConversationView({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <CardDescription className="max-w-xl">
                   {workspace
-                    ? "项目会话与临时会话并存；上下文只上送工作区元数据与白名单样本，模型请求与会话都会经过审批卡片。"
-                    : "未选择项目时，会话运行在独立的临时工作区，不影响任何项目；模型端点在“设置”页配置，数据连接在左栏“数据源”中管理。"}
+                    ? "只显示当前项目的会话；上下文只上送工作区元数据与白名单样本，模型请求与会话都会经过审批卡片。"
+                    : "临时项目：会话运行在独立临时工作区，不影响任何项目；模型端点在“设置”页配置，数据连接在左栏“数据源”中管理。"}
                 </CardDescription>
                 <div className="flex flex-wrap gap-2">
                   <Button

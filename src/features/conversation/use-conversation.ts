@@ -46,11 +46,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   }, [active]);
 
   const loadSessionList = useCallback(async () => {
-    const [project, temporary] = await Promise.all([
-      workspace ? api.listSessions("project") : Promise.resolve<ConversationSummary[]>([]),
-      api.listSessions("temporary"),
-    ]);
-    return [...project, ...temporary];
+    return api.listSessions(workspace ? "project" : "temporary");
   }, [workspace]);
 
   const refreshSessions = useCallback(async () => {

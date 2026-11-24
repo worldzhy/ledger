@@ -38,14 +38,12 @@ type Props = {
   onImport: () => void;
   onInsert: (text: string) => void;
   onOpenRun: (runId: string) => void;
-  onSwitchProject: (path: string) => void;
+  onSwitchProject: (path: string | null) => void;
   onOpenSession: (session: ConversationSummary) => void;
   onCreateSession: (scope: SessionScope) => void;
 };
 
 export function ConversationSidePanel(props: Props) {
-  const projectSessions = props.sessions.filter((session) => session.scope === "project");
-  const temporarySessions = props.sessions.filter((session) => session.scope === "temporary");
   const locked = props.busy || props.loading;
 
   return (
@@ -54,16 +52,16 @@ export function ConversationSidePanel(props: Props) {
         <select
           className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
           value={props.workspace ?? ""}
-          disabled={locked || props.projects.length === 0}
+          disabled={locked}
           aria-label="切换项目"
           onChange={(event) => {
             const next = event.target.value;
-            if (next && next !== props.workspace) {
-              props.onSwitchProject(next);
+            if (next !== (props.workspace ?? "")) {
+              props.onSwitchProject(next || null);
             }
           }}
         >
-          {!props.workspace && <option value="">未打开项目</option>}
+          <option value="">临时项目</option>
           {props.projects.map((path) => (
             <option key={path} value={path}>
               {projectName(path)}
@@ -100,25 +98,16 @@ export function ConversationSidePanel(props: Props) {
         <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
           {props.sessions.length === 0 ? (
             <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-              还没有会话，点击“新建”或“临时”开始。
+              {props.workspace ? "当前项目还没有会话。" : "还没有临时会话。"}点击“新建”或“临时”开始。
             </p>
           ) : (
-            <>
-              <SessionGroup
-                label="项目会话"
-                sessions={projectSessions}
-                activeId={props.activeSessionId}
-                disabled={locked}
-                onOpen={props.onOpenSession}
-              />
-              <SessionGroup
-                label="临时会话"
-                sessions={temporarySessions}
-                activeId={props.activeSessionId}
-                disabled={locked}
-                onOpen={props.onOpenSession}
-              />
-            </>
+            <SessionGroup
+              label={props.workspace ? "项目会话" : "临时会话"}
+              sessions={props.sessions}
+              activeId={props.activeSessionId}
+              disabled={locked}
+              onOpen={props.onOpenSession}
+            />
           )}
         </div>
       </section>
