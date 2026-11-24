@@ -405,6 +405,33 @@ pub fn read_table_limit(
     path: &Path,
     max_rows: usize,
 ) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
+    read_table_with(path, max_rows, BadRow::Fail)
+}
+
+/// Like [`read_table_limit`], but a malformed delimited record ends the read
+/// instead of failing it. Display and sampling paths use this so one bad row
+/// never hides the rest of a file.
+pub fn read_table_preview(
+    path: &Path,
+    max_rows: usize,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
+    read_table_with(path, max_rows, BadRow::Stop)
+}
+
+/// How a reader treats a malformed delimited record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BadRow {
+    /// Fail the whole read: diff and extraction need every row.
+    Fail,
+    /// Stop at the first bad record and mark the table truncated.
+    Stop,
+}
+
+fn read_table_with(
+    path: &Path,
+    max_rows: usize,
+    bad_row: BadRow,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
     match path.extension().and_then(|ext| ext.to_str()) {
         Some(extension)
             if extension.eq_ignore_ascii_case("csv") || extension.eq_ignore_ascii_case("tsv") =>
@@ -414,7 +441,7 @@ pub fn read_table_limit(
             } else {
                 b','
             };
-            return read_csv_table(path, max_rows, delimiter);
+            return read_csv_table(path, max_rows, delimiter, bad_row);
         }
         Some(extension)
             if extension.eq_ignore_ascii_case("xlsx") || extension.eq_ignore_ascii_case("xls") =>
@@ -458,6 +485,7 @@ fn read_csv_table(
     path: &Path,
     max_rows: usize,
     delimiter: u8,
+    bad_row: BadRow,
 ) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(delimiter)
@@ -489,8 +517,16 @@ fn read_csv_table(
             truncated = true;
             break;
         }
-        let record =
-            record.map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        let record = match record {
+            Ok(record) => record,
+            Err(_) if bad_row == BadRow::Stop => {
+                truncated = true;
+                break;
+            }
+            Err(error) => {
+                return Err(data_error(ErrorCode::UnsupportedFormat, error.to_string()))
+            }
+        };
         let mut row = Vec::with_capacity(columns.len());
         for index in 0..columns.len() {
             let value = record.get(index).unwrap_or_default();

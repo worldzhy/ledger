@@ -2,12 +2,12 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
 
-use calamine::{open_workbook_auto, Data, Reader};
 use ledger_core::{ContextFileDetail, SamplePolicy};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::error::ToolError;
 use crate::store;
+use crate::tools::db::cell as scalar_cell;
 
 const MAX_FILES: usize = 200;
 const MAX_PROFILE_ROWS: u64 = 10_000;
@@ -233,16 +233,12 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
         profile: None,
         note: None,
     };
-    if extension == "csv" {
-        match profile_csv(path) {
-            Ok(profile) => info.profile = Some(profile),
-            Err(note) => info.note = Some(note),
-        }
-    } else if extension == "xlsx" || extension == "xls" {
-        if size > MAX_EXCEL_PROFILE_BYTES {
+    let excel = extension == "xlsx" || extension == "xls";
+    if extension == "csv" || excel {
+        if excel && size > MAX_EXCEL_PROFILE_BYTES {
             info.note = Some("Excel 文件较大，未解析列信息");
         } else {
-            match profile_excel(path) {
+            match profile_table(path) {
                 Ok(profile) => info.profile = Some(profile),
                 Err(note) => info.note = Some(note),
             }
@@ -284,100 +280,51 @@ fn render_file(file: &FileInfo) -> String {
     line
 }
 
-fn profile_csv(path: &Path) -> Result<CsvProfile, &'static str> {
-    let mut reader = csv::ReaderBuilder::new()
-        .flexible(true)
-        .has_headers(true)
-        .from_path(path)
-        .map_err(|_| "CSV 无法读取")?;
-    let headers: Vec<String> = reader
-        .headers()
-        .map_err(|_| "CSV 无表头")?
-        .iter()
-        .map(str::to_string)
+/// Profiles a CSV or Excel worksheet through the shared table reader.
+///
+/// Only headers, a row count, per-column nulls and a few sample values are
+/// kept, so a large file never materializes in the context bundle.
+fn profile_table(path: &Path) -> Result<CsvProfile, &'static str> {
+    let excel = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("xlsx") || extension.eq_ignore_ascii_case("xls")
+        });
+    let unreadable = if excel {
+        "Excel 无法读取"
+    } else {
+        "CSV 无法读取"
+    };
+    let cap = usize::try_from(MAX_PROFILE_ROWS).unwrap_or(usize::MAX);
+    let (columns, rows, capped) =
+        ledger_batch::read_table_preview(path, cap).map_err(|_| unreadable)?;
+
+    let headers: Vec<String> = columns
+        .into_iter()
+        .map(|column| column.name)
         .collect();
     let width = headers.len().min(MAX_COLUMNS);
-
-    let mut rows = 0u64;
+    let mut total = 0u64;
     let mut nulls = vec![0u64; width];
     let mut column_samples = vec![Vec::new(); width];
     let mut row_samples: Vec<Vec<String>> = Vec::new();
 
-    for record in reader.records() {
-        let record = match record {
-            Ok(record) => record,
-            Err(_) => break,
-        };
-        rows += 1;
-        let mut row = Vec::with_capacity(width);
-        for index in 0..width {
-            let value = record.get(index).unwrap_or("").trim();
-            if value.is_empty() {
-                nulls[index] += 1;
-            } else if column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
-                column_samples[index].push(value.to_string());
-            }
-            row.push(value.to_string());
-        }
-        if row_samples.len() < MAX_SAMPLE_ROWS as usize {
-            row_samples.push(row);
-        }
-        if rows >= MAX_PROFILE_ROWS {
-            break;
-        }
-    }
-
-    Ok(CsvProfile {
-        headers,
-        rows,
-        capped: rows >= MAX_PROFILE_ROWS,
-        nulls,
-        column_samples,
-        row_samples,
-    })
-}
-
-fn profile_excel(path: &Path) -> Result<CsvProfile, &'static str> {
-    let mut workbook = open_workbook_auto(path).map_err(|_| "Excel 无法读取")?;
-    let range = workbook
-        .worksheet_range_at(0)
-        .ok_or("Excel 没有工作表")?
-        .map_err(|_| "Excel 工作表无法读取")?;
-
-    let mut sheet_rows = range.rows();
-    let mut headers: Vec<String> = match sheet_rows.next() {
-        Some(row) => row.iter().map(excel_cell).collect(),
-        None => Vec::new(),
-    };
-    while headers
-        .last()
-        .is_some_and(|header| header.trim().is_empty())
-    {
-        headers.pop();
-    }
-    let width = headers.len().min(MAX_COLUMNS);
-    headers.truncate(width);
-
-    let mut rows = 0u64;
-    let mut nulls = vec![0u64; width];
-    let mut column_samples = vec![Vec::new(); width];
-    let mut row_samples: Vec<Vec<String>> = Vec::new();
-
-    for row in sheet_rows {
-        let mut values = Vec::with_capacity(width);
-        for index in 0..width {
-            values.push(
+    for row in &rows {
+        let values: Vec<String> = (0..width)
+            .map(|index| {
                 row.get(index)
-                    .map(excel_cell)
+                    .map(scalar_cell)
                     .unwrap_or_default()
                     .trim()
-                    .to_string(),
-            );
-        }
-        if values.iter().all(|value| value.is_empty()) {
+                    .to_string()
+            })
+            .collect();
+        // Blank worksheet rows are formatting, not data.
+        if excel && values.iter().all(|value| value.is_empty()) {
             continue;
         }
-        rows += 1;
+        total += 1;
         for (index, value) in values.iter().enumerate() {
             if value.is_empty() {
                 nulls[index] += 1;
@@ -388,27 +335,16 @@ fn profile_excel(path: &Path) -> Result<CsvProfile, &'static str> {
         if row_samples.len() < MAX_SAMPLE_ROWS as usize {
             row_samples.push(values);
         }
-        if rows >= MAX_PROFILE_ROWS {
-            break;
-        }
     }
 
     Ok(CsvProfile {
         headers,
-        rows,
-        capped: rows >= MAX_PROFILE_ROWS,
+        rows: total,
+        capped,
         nulls,
         column_samples,
         row_samples,
     })
-}
-
-fn excel_cell(value: &Data) -> String {
-    match value {
-        Data::Empty => String::new(),
-        Data::String(text) => text.clone(),
-        other => other.to_string(),
-    }
 }
 
 fn sample_decision(policy: &SamplePolicy, private_endpoint: bool) -> (bool, Option<String>) {

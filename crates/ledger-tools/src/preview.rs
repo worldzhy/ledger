@@ -5,8 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use calamine::{open_workbook_auto, Data, Reader};
-use ledger_core::{ArtifactPreview, PreviewKind};
+use ledger_core::{ArtifactPreview, PreviewKind, ScalarValue};
 use serde_json::Value;
 
 use crate::error::ToolError;
@@ -42,26 +41,33 @@ fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPrevi
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.to_ascii_lowercase());
     Ok(match extension.as_deref() {
-        Some("csv") => csv_preview(&path, relative, size, b',')?,
-        Some("tsv") => csv_preview(&path, relative, size, b'\t')?,
-        Some("xlsx") | Some("xls") => excel_preview(&path, relative, size)?,
+        Some("csv") | Some("tsv") | Some("xlsx") | Some("xls") | Some("parquet") => {
+            if matches!(extension.as_deref(), Some("xlsx") | Some("xls"))
+                && size > MAX_EXCEL_BYTES
+            {
+                return Err(ToolError::InvalidRequest(format!(
+                    "Excel 文件超过 {} MiB，暂不支持预览",
+                    MAX_EXCEL_BYTES / (1024 * 1024)
+                )));
+            }
+            table_preview(&path, relative, size, MAX_ROWS)?
+        }
         Some("json") => json_preview(&path, relative, size)?,
-        Some("parquet") => read_parquet(&path, relative, MAX_ROWS)?,
         _ => text_preview(&path, relative, size)?,
     })
 }
 
-/// Reads a bounded preview of one Parquet file by absolute path.
+/// Reads a bounded preview of the table at `path` through the shared reader.
 ///
-/// Callers resolve and verify the file first: batches and diff results live
-/// under `.ledger`, so [`read`] and its workspace rules do not apply.
-pub fn read_parquet(
+/// Every tabular format goes through `ledger-batch`, so previews agree with
+/// diffs and extraction on headers, blank handling and truncation.
+fn table_preview(
     path: &Path,
     display: String,
+    size: u64,
     max_rows: usize,
 ) -> Result<ArtifactPreview, ToolError> {
-    let size = fs::metadata(path)?.len();
-    let (columns, rows, truncated) = ledger_batch::read_table_limit(path, max_rows)?;
+    let (columns, rows, truncated) = ledger_batch::read_table_preview(path, max_rows)?;
     let limited = truncated || columns.len() > MAX_COLUMNS;
     let headers = columns
         .iter()
@@ -70,7 +76,7 @@ pub fn read_parquet(
         .collect();
     let rows = rows
         .iter()
-        .map(|row| row.iter().take(MAX_COLUMNS).map(scalar_cell).collect())
+        .map(|row| row.iter().take(MAX_COLUMNS).map(display_cell).collect())
         .collect();
     Ok(ArtifactPreview {
         path: display,
@@ -83,111 +89,25 @@ pub fn read_parquet(
     })
 }
 
-fn csv_preview(
-    path: &Path,
-    relative: String,
-    size: u64,
-    delimiter: u8,
-) -> Result<ArtifactPreview, ToolError> {
-    let (data, truncated) = read_window(path, TABLE_BYTES)?;
-    let mut reader = csv::ReaderBuilder::new()
-        .delimiter(delimiter)
-        .flexible(true)
-        .from_reader(data.as_slice());
-    let headers = match reader.headers() {
-        Ok(headers) => headers.iter().take(MAX_COLUMNS).map(cell).collect(),
-        Err(_) => Vec::new(),
-    };
-
-    let mut rows = Vec::new();
-    let mut truncated = truncated;
-    for record in reader.records() {
-        if rows.len() >= MAX_ROWS {
-            truncated = true;
-            break;
-        }
-        match record {
-            Ok(record) => rows.push(record.iter().take(MAX_COLUMNS).map(cell).collect()),
-            Err(_) => {
-                truncated = true;
-                break;
-            }
-        }
-    }
-
-    Ok(ArtifactPreview {
-        path: relative,
-        kind: PreviewKind::Table,
-        bytes: size,
-        truncated,
-        text: None,
-        headers,
-        rows,
-    })
-}
-
-fn excel_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, ToolError> {
-    if size > MAX_EXCEL_BYTES {
-        return Err(ToolError::InvalidRequest(format!(
-            "Excel 文件超过 {} MiB，暂不支持预览",
-            MAX_EXCEL_BYTES / (1024 * 1024)
-        )));
-    }
-    let mut workbook = open_workbook_auto(path)
-        .map_err(|error| ToolError::InvalidRequest(format!("无法读取 Excel：{error}")))?;
-    let range = workbook
-        .worksheet_range_at(0)
-        .ok_or_else(|| ToolError::InvalidRequest(String::from("Excel 没有可读工作表")))?
-        .map_err(|error| ToolError::InvalidRequest(format!("无法读取 Excel 工作表：{error}")))?;
-
-    let mut sheet_rows = range.rows();
-    let mut headers = match sheet_rows.next() {
-        Some(row) => row.iter().take(MAX_COLUMNS).map(excel_cell).collect(),
-        None => Vec::new(),
-    };
-    while headers
-        .last()
-        .is_some_and(|header| header.trim().is_empty())
-    {
-        headers.pop();
-    }
-    let width = headers.len();
-
-    let mut rows = Vec::new();
-    let mut truncated = false;
-    for row in sheet_rows {
-        if rows.len() >= MAX_ROWS {
-            truncated = true;
-            break;
-        }
-        let mut cells: Vec<String> = row.iter().take(MAX_COLUMNS).map(excel_cell).collect();
-        while cells.last().is_some_and(|cell| cell.trim().is_empty()) {
-            cells.pop();
-        }
-        if cells.len() > width {
-            cells.truncate(width);
-        }
-        cells.resize(width, String::new());
-        rows.push(cells);
-    }
-
-    Ok(ArtifactPreview {
-        path: relative,
-        kind: PreviewKind::Table,
-        bytes: size,
-        truncated,
-        text: None,
-        headers,
-        rows,
-    })
-}
-
-fn excel_cell(value: &Data) -> String {
+/// Formats one cell for display; long text is collapsed and clipped.
+fn display_cell(value: &Option<ScalarValue>) -> String {
     match value {
-        Data::Empty => String::new(),
-        Data::String(text) => text.clone(),
-        other => other.to_string(),
+        Some(ScalarValue::String(text)) => cell(text),
+        other => scalar_cell(other),
     }
+}
+
+/// Reads a bounded preview of one Parquet file by absolute path.
+///
+/// Callers resolve and verify the file first: batches and diff results live
+/// under `.ledger`, so [`read`] and its workspace rules do not apply.
+pub fn read_parquet(
+    path: &Path,
+    display: String,
+    max_rows: usize,
+) -> Result<ArtifactPreview, ToolError> {
+    let size = fs::metadata(path)?.len();
+    table_preview(path, display, size, max_rows)
 }
 
 fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, ToolError> {
