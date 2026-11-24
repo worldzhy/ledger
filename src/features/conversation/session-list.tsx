@@ -24,14 +24,21 @@ export function SessionList({
     <Card className="h-fit">
       <CardHeader className="space-y-2">
         <CardTitle className="text-sm">会话</CardTitle>
-        <Button size="sm" variant="outline" disabled={locked} onClick={onCreate}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={locked}
+          onClick={onCreate}
+        >
           <MessageSquarePlus />
           新建会话
         </Button>
       </CardHeader>
       <CardContent className="space-y-1">
         {loading && <p className="text-xs text-muted-foreground">正在读取…</p>}
-        {!loading && sessions.length === 0 && <p className="text-xs text-muted-foreground">还没有会话。</p>}
+        {!loading && sessions.length === 0 && (
+          <p className="text-xs text-muted-foreground">还没有会话。</p>
+        )}
         {sessions.map((session) => (
           <button
             key={session.id}

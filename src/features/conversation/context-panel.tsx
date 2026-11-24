@@ -3,7 +3,13 @@ import { Badge } from "@/components/ui/badge";
 import type { ContextRecord } from "@/lib/generated";
 import { formatBytes, formatTime } from "@/lib/labels";
 
-export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] | null; onClose: () => void }) {
+export function ContextPanel({
+  contexts,
+  onClose,
+}: {
+  contexts: ContextRecord[] | null;
+  onClose: () => void;
+}) {
   return (
     <div className="space-y-2 rounded-md border bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -14,8 +20,12 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
           收起
         </Button>
       </div>
-      {contexts === null && <p className="text-xs text-muted-foreground">正在读取…</p>}
-      {contexts?.length === 0 && <p className="text-xs text-muted-foreground">还没有模型调用。</p>}
+      {contexts === null && (
+        <p className="text-xs text-muted-foreground">正在读取…</p>
+      )}
+      {contexts?.length === 0 && (
+        <p className="text-xs text-muted-foreground">还没有模型调用。</p>
+      )}
       {contexts?.map((record) => (
         <div
           key={`${record.recordedAt}-${record.hash}`}
@@ -24,11 +34,16 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{record.layers}</Badge>
             <span className="font-medium">{record.endpoint}</span>
-            <span className="font-mono text-muted-foreground">{record.model}</span>
-            <span className="text-muted-foreground">{formatTime(record.recordedAt)}</span>
+            <span className="font-mono text-muted-foreground">
+              {record.model}
+            </span>
+            <span className="text-muted-foreground">
+              {formatTime(record.recordedAt)}
+            </span>
           </div>
           <div className="text-muted-foreground">
-            {record.files} 个文件 · {formatBytes(record.bytes)} · 规则 {record.rulesVersion} · 哈希{" "}
+            {record.files} 个文件 · {formatBytes(record.bytes)} · 规则{" "}
+            {record.rulesVersion} · 哈希{" "}
             <span className="font-mono">{record.hash.slice(0, 12)}</span>
           </div>
         </div>

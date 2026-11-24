@@ -35,7 +35,11 @@ export function InferDialog({
         disabled={locked}
         onChange={(event) => onInstructionChange(event.target.value)}
       />
-      <Button size="sm" disabled={locked || !path.trim() || !instruction.trim()} onClick={onSubmit}>
+      <Button
+        size="sm"
+        disabled={locked || !path.trim() || !instruction.trim()}
+        onClick={onSubmit}
+      >
         发起分析
       </Button>
     </div>

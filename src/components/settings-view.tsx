@@ -3,7 +3,13 @@ import { KeyRound, Plus, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type {
   ConnectionProfile,
@@ -15,7 +21,12 @@ import type {
   ToolCategory,
 } from "@/lib/generated";
 import { api } from "@/lib/api";
-import { categoryLabel, driverLabel, policyActionLabel, toolLabel } from "@/lib/labels";
+import {
+  categoryLabel,
+  driverLabel,
+  policyActionLabel,
+  toolLabel,
+} from "@/lib/labels";
 
 export function SettingsView({ disabled }: { disabled: boolean }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
@@ -98,7 +109,10 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
       setBusy("正在保存数据库连接");
       setError(null);
       try {
-        const next = await api.saveConnection(connection, dsns[connection.id] ?? undefined);
+        const next = await api.saveConnection(
+          connection,
+          dsns[connection.id] ?? undefined,
+        );
         setConnections(next);
         setDsns((current) => ({ ...current, [connection.id]: "" }));
         setNoticeText(setOutcome, "连接已保存，DSN 只保存在系统钥匙串。");
@@ -135,31 +149,39 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
     }
   }, []);
 
-  const revoke = useCallback(async (tool: string, target: string, category: ToolCategory) => {
-    setBusy("正在撤销项目授权");
-    setError(null);
-    try {
-      setPolicy(await api.revokeGrant(tool, target, category));
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const revoke = useCallback(
+    async (tool: string, target: string, category: ToolCategory) => {
+      setBusy("正在撤销项目授权");
+      setError(null);
+      try {
+        setPolicy(await api.revokeGrant(tool, target, category));
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
 
   const locked = disabled || busy !== null;
 
-  const revokeConnection = useCallback(async (connectionId: string, resource: string, action: PolicyAction) => {
-    setBusy("正在撤销连接授权");
-    setError(null);
-    try {
-      setPolicy(await api.revokeConnectionGrant(connectionId, resource, action));
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const revokeConnection = useCallback(
+    async (connectionId: string, resource: string, action: PolicyAction) => {
+      setBusy("正在撤销连接授权");
+      setError(null);
+      try {
+        setPolicy(
+          await api.revokeConnectionGrant(connectionId, resource, action),
+        );
+      } catch (caught) {
+        setError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
 
   return (
     <div className="space-y-4">
@@ -184,13 +206,21 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
         <CardHeader>
           <CardTitle>模型端点</CardTitle>
           <CardDescription>
-            只支持 OpenAI 兼容的 Chat Completions 接口；凭证写入系统钥匙串，绝不进入工作区文件或容器。
+            只支持 OpenAI 兼容的 Chat Completions
+            接口；凭证写入系统钥匙串，绝不进入工作区文件或容器。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">还没有配置模型端点。</p>}
+          {settings?.endpoints.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              还没有配置模型端点。
+            </p>
+          )}
           {settings?.endpoints.map((endpoint, index) => (
-            <div key={`${endpoint.id}-${index}`} className="space-y-2 rounded-md border p-3">
+            <div
+              key={`${endpoint.id}-${index}`}
+              className="space-y-2 rounded-md border p-3"
+            >
               <div className="grid gap-2 md:grid-cols-3">
                 <Input
                   value={endpoint.label}
@@ -262,8 +292,12 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                 >
                   测试
                 </Button>
-                {settings.endpointId === endpoint.id && <Badge variant="secondary">当前默认</Badge>}
-                {endpoint.baseUrl.startsWith("http://") && <Badge variant="destructive">明文 HTTP</Badge>}
+                {settings.endpointId === endpoint.id && (
+                  <Badge variant="secondary">当前默认</Badge>
+                )}
+                {endpoint.baseUrl.startsWith("http://") && (
+                  <Badge variant="destructive">明文 HTTP</Badge>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -274,8 +308,13 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                     }
                     setSettings({
                       ...settings,
-                      endpoints: settings.endpoints.filter((_, i) => i !== index),
-                      endpointId: settings.endpointId === endpoint.id ? null : settings.endpointId,
+                      endpoints: settings.endpoints.filter(
+                        (_, i) => i !== index,
+                      ),
+                      endpointId:
+                        settings.endpointId === endpoint.id
+                          ? null
+                          : settings.endpointId,
                     });
                   }}
                 >
@@ -311,7 +350,11 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
               <Plus />
               添加端点
             </Button>
-            <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
+            <Button
+              size="sm"
+              disabled={locked || !settings}
+              onClick={() => void saveModel()}
+            >
               保存模型设置
             </Button>
           </div>
@@ -321,16 +364,29 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
       <Card>
         <CardHeader>
           <CardTitle>数据库连接</CardTitle>
-          <CardDescription>仅支持只读连接；执行时再次强制只读事务。DSN 只保存在系统钥匙串。</CardDescription>
+          <CardDescription>
+            仅支持只读连接；执行时再次强制只读事务。DSN 只保存在系统钥匙串。
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据库连接。</p>}
+          {connections.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              还没有配置数据库连接。
+            </p>
+          )}
           {connections.map((connection) => (
-            <div key={connection.id} className="space-y-2 rounded-md border p-3">
+            <div
+              key={connection.id}
+              className="space-y-2 rounded-md border p-3"
+            >
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
+                <Badge variant="outline">
+                  {driverLabel(connection.driver)}
+                </Badge>
                 <span className="font-medium">{connection.label}</span>
-                <span className="font-mono text-xs text-muted-foreground">{connection.id}</span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {connection.id}
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Input
@@ -347,7 +403,12 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                     }))
                   }
                 />
-                <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => void saveConnection(connection)}
+                >
                   保存
                 </Button>
                 <Button
@@ -397,13 +458,15 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
         <CardHeader>
           <CardTitle>项目授权</CardTitle>
           <CardDescription>
-            永久允许写入工作区的 .ledger/policy.json；连接授权按（连接、资源、动作）撤销。
+            永久允许写入工作区的
+            .ledger/policy.json；连接授权按（连接、资源、动作）撤销。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
-          {policy?.grants.length === 0 && policy.connectionGrants.length === 0 && (
-            <p className="text-sm text-muted-foreground">没有永久授权。</p>
-          )}
+          {policy?.grants.length === 0 &&
+            policy.connectionGrants.length === 0 && (
+              <p className="text-sm text-muted-foreground">没有永久授权。</p>
+            )}
           {policy?.connectionGrants.map((grant) => (
             <div
               key={`${grant.connectionId}-${grant.resource}-${grant.action}-${grant.fingerprint}`}
@@ -412,14 +475,24 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">连接授权</Badge>
                 <span className="font-mono">{grant.connectionId}</span>
-                <span>{grant.resource === "*" ? "全部资源" : grant.resource}</span>
-                <span className="text-muted-foreground">{policyActionLabel(grant.action)}</span>
+                <span>
+                  {grant.resource === "*" ? "全部资源" : grant.resource}
+                </span>
+                <span className="text-muted-foreground">
+                  {policyActionLabel(grant.action)}
+                </span>
               </span>
               <Button
                 size="sm"
                 variant="ghost"
                 disabled={locked}
-                onClick={() => void revokeConnection(grant.connectionId, grant.resource, grant.action)}
+                onClick={() =>
+                  void revokeConnection(
+                    grant.connectionId,
+                    grant.resource,
+                    grant.action,
+                  )
+                }
               >
                 撤销
               </Button>
@@ -433,13 +506,17 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{toolLabel(grant.tool)}</Badge>
                 <span className="font-mono">{grant.target.split("#")[0]}</span>
-                <span className="text-muted-foreground">{categoryLabel(grant.category)}</span>
+                <span className="text-muted-foreground">
+                  {categoryLabel(grant.category)}
+                </span>
               </span>
               <Button
                 size="sm"
                 variant="ghost"
                 disabled={locked}
-                onClick={() => void revoke(grant.tool, grant.target, grant.category)}
+                onClick={() =>
+                  void revoke(grant.tool, grant.target, grant.category)
+                }
               >
                 撤销
               </Button>
@@ -461,10 +538,15 @@ function updateEndpoint(
   }
   return {
     ...settings,
-    endpoints: settings.endpoints.map((endpoint, i) => (i === index ? { ...endpoint, ...patch } : endpoint)),
+    endpoints: settings.endpoints.map((endpoint, i) =>
+      i === index ? { ...endpoint, ...patch } : endpoint,
+    ),
   };
 }
 
-function setNoticeText(setOutcome: (value: TestOutcome) => void, detail: string) {
+function setNoticeText(
+  setOutcome: (value: TestOutcome) => void,
+  detail: string,
+) {
   setOutcome({ ok: true, detail });
 }

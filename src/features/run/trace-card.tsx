@@ -1,14 +1,26 @@
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { api } from "@/lib/api";
 import type { TraceGraph, TraceNode } from "@/lib/generated";
 import { traceEdgeLabel } from "@/lib/labels";
 
 const EDGE_LIMIT = 40;
 
-export function TraceCard({ workspace, refreshKey }: { workspace: string | null; refreshKey: string | null }) {
+export function TraceCard({
+  workspace,
+  refreshKey,
+}: {
+  workspace: string | null;
+  refreshKey: string | null;
+}) {
   const [graph, setGraph] = useState<TraceGraph | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +54,9 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
     };
   }, [workspace, refreshKey]);
 
-  const labels = new Map<string, TraceNode>((graph?.nodes ?? []).map((node) => [node.id, node]));
+  const labels = new Map<string, TraceNode>(
+    (graph?.nodes ?? []).map((node) => [node.id, node]),
+  );
   const counts = (graph?.nodes ?? []).reduce(
     (total, node) => {
       total[node.kind] += 1;
@@ -67,11 +81,17 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
         )}
 
         {!workspace ? (
-          <p className="text-xs text-muted-foreground">选择工作区后显示观测到的数据流。</p>
+          <p className="text-xs text-muted-foreground">
+            选择工作区后显示观测到的数据流。
+          </p>
         ) : loading && !graph ? (
-          <p className="text-xs text-muted-foreground">正在读取工具调用与运行记录…</p>
+          <p className="text-xs text-muted-foreground">
+            正在读取工具调用与运行记录…
+          </p>
         ) : !graph || graph.edges.length === 0 ? (
-          <p className="text-xs text-muted-foreground">还没有可观测的数据流。先发起一次会话或运行。</p>
+          <p className="text-xs text-muted-foreground">
+            还没有可观测的数据流。先发起一次会话或运行。
+          </p>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -81,14 +101,25 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
             </div>
             <ul className="divide-y rounded-md border">
               {graph.edges.slice(0, EDGE_LIMIT).map((edge, index) => (
-                <li key={`${edge.from}-${edge.to}-${edge.kind}-${index}`} className="px-3 py-2 text-xs">
+                <li
+                  key={`${edge.from}-${edge.to}-${edge.kind}-${index}`}
+                  className="px-3 py-2 text-xs"
+                >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="secondary">{traceEdgeLabel(edge.kind)}</Badge>
-                    <span className="break-all font-mono">{labels.get(edge.from)?.label ?? edge.from}</span>
+                    <Badge variant="secondary">
+                      {traceEdgeLabel(edge.kind)}
+                    </Badge>
+                    <span className="break-all font-mono">
+                      {labels.get(edge.from)?.label ?? edge.from}
+                    </span>
                     <span className="text-muted-foreground">→</span>
-                    <span className="break-all font-mono">{labels.get(edge.to)?.label ?? edge.to}</span>
+                    <span className="break-all font-mono">
+                      {labels.get(edge.to)?.label ?? edge.to}
+                    </span>
                   </div>
-                  <div className="mt-0.5 break-all text-muted-foreground">{edge.detail}</div>
+                  <div className="mt-0.5 break-all text-muted-foreground">
+                    {edge.detail}
+                  </div>
                 </li>
               ))}
             </ul>
