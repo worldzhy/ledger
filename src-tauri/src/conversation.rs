@@ -89,8 +89,10 @@ fn runtime_for(
         config: config_snapshot.clone(),
         self_check,
     });
+    let model_path = crate::storage::model_path(&app)?;
     Ok(agent::runtime(
         workspace,
+        model_path,
         app,
         state.approvals.clone(),
         state.turn_locks.clone(),
@@ -215,25 +217,17 @@ pub async fn pending_approvals(
 }
 
 #[tauri::command]
-pub async fn model_settings(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
-) -> Result<ModelSettings, String> {
-    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
-    config::load_model(&workspace).map_err(|error| error.to_string())
+pub async fn model_settings(app: AppHandle) -> Result<ModelSettings, String> {
+    let path = crate::storage::model_path(&app)?;
+    config::load_model_file(&path).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn save_model_settings(
     app: AppHandle,
-    state: State<'_, AppState>,
     settings: ModelSettings,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
 ) -> Result<ModelSettings, String> {
-    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let path = crate::storage::model_path(&app)?;
     let mut settings = settings;
 
     for endpoint in &mut settings.endpoints {
@@ -289,21 +283,18 @@ pub async fn save_model_settings(
             .map(|endpoint| endpoint.id.clone());
     }
 
-    config::save_model(&workspace, &settings).map_err(|error| error.to_string())?;
+    config::save_model_file(&path, &settings).map_err(|error| error.to_string())?;
     Ok(settings)
 }
 
 #[tauri::command]
 pub async fn save_model_credential(
     app: AppHandle,
-    state: State<'_, AppState>,
     endpoint_id: String,
     api_key: String,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
 ) -> Result<(), String> {
-    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
-    let settings = config::load_model(&workspace).map_err(|error| error.to_string())?;
+    let path = crate::storage::model_path(&app)?;
+    let settings = config::load_model_file(&path).map_err(|error| error.to_string())?;
     let endpoint = settings
         .endpoints
         .iter()
@@ -323,14 +314,12 @@ pub async fn save_model_credential(
 
 #[tauri::command]
 pub async fn test_model(
-    state: State<'_, AppState>,
     app: AppHandle,
+    state: State<'_, AppState>,
     endpoint_id: String,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
 ) -> Result<TestOutcome, String> {
-    let workspace = workspace_for(&app, &state, scope, session_id.as_deref())?;
-    let settings = config::load_model(&workspace).map_err(|error| error.to_string())?;
+    let path = crate::storage::model_path(&app)?;
+    let settings = config::load_model_file(&path).map_err(|error| error.to_string())?;
     let endpoint = settings
         .endpoints
         .iter()

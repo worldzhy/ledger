@@ -8,11 +8,15 @@ import { ContextPolicyCard } from "./context-policy-card";
 import { GrantsCard } from "./grants-card";
 import { ModelEndpointsCard } from "./model-endpoints-card";
 
-export function SettingsView({ disabled }: { disabled: boolean }) {
+export function SettingsView({ disabled, hasWorkspace }: { disabled: boolean; hasWorkspace: boolean }) {
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!hasWorkspace) {
+      setPolicy(null);
+      return;
+    }
     let cancelled = false;
     api
       .projectPolicy()
@@ -29,7 +33,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasWorkspace]);
 
   return (
     <div className="space-y-4">
@@ -39,9 +43,17 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
         </div>
       )}
       <ModelEndpointsCard disabled={disabled} />
-      <ContextPolicyCard disabled={disabled} policy={policy} onChange={setPolicy} />
-      <ConnectionsCard disabled={disabled} />
-      <GrantsCard disabled={disabled} policy={policy} onChange={setPolicy} />
+      {hasWorkspace ? (
+        <>
+          <ContextPolicyCard disabled={disabled} policy={policy} onChange={setPolicy} />
+          <ConnectionsCard disabled={disabled} />
+          <GrantsCard disabled={disabled} policy={policy} onChange={setPolicy} />
+        </>
+      ) : (
+        <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+          模型端点是应用级配置，无需工作区。选择工作区后，可继续配置该项目的连接、上下文策略与授权。
+        </p>
+      )}
     </div>
   );
 }

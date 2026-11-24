@@ -27,6 +27,7 @@ impl Default for ConnectionsFile {
     }
 }
 
+/// Workspace-local model settings path, used by tests and one-off tooling.
 pub fn model_path(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join(MODEL_FILE)
 }
@@ -35,12 +36,14 @@ pub fn connections_path(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join(CONNECTIONS_FILE)
 }
 
-pub fn load_model(workspace: &Path) -> Result<ModelSettings, ToolError> {
-    store::read_json(&model_path(workspace))
+/// Loads model endpoints from an explicit file. Model endpoints are
+/// application-level configuration, so callers pass the app config path.
+pub fn load_model_file(path: &Path) -> Result<ModelSettings, ToolError> {
+    store::read_json(path)
 }
 
-pub fn save_model(workspace: &Path, settings: &ModelSettings) -> Result<(), ToolError> {
-    store::write_json(&model_path(workspace), settings)
+pub fn save_model_file(path: &Path, settings: &ModelSettings) -> Result<(), ToolError> {
+    store::write_json(path, settings)
 }
 
 /// Resolves the configured endpoint, or the explicitly requested one.

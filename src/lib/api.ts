@@ -64,13 +64,11 @@ export const api = {
     invoke<void>("resolve_approval", { sessionId, callId, action }),
   pendingApprovals: (sessionId: string) => invoke<ApprovalRequest[]>("pending_approvals", { sessionId }),
 
-  modelSettings: (ref?: SessionRef) => invoke<ModelSettings>("model_settings", refArgs(ref)),
-  saveModelSettings: (settings: ModelSettings, ref?: SessionRef) =>
-    invoke<ModelSettings>("save_model_settings", { settings, ...refArgs(ref) }),
-  saveModelCredential: (endpointId: string, apiKey: string, ref?: SessionRef) =>
-    invoke<void>("save_model_credential", { endpointId, apiKey, ...refArgs(ref) }),
-  testModel: (endpointId: string, ref?: SessionRef) =>
-    invoke<TestOutcome>("test_model", { endpointId, ...refArgs(ref) }),
+  modelSettings: () => invoke<ModelSettings>("model_settings"),
+  saveModelSettings: (settings: ModelSettings) => invoke<ModelSettings>("save_model_settings", { settings }),
+  saveModelCredential: (endpointId: string, apiKey: string) =>
+    invoke<void>("save_model_credential", { endpointId, apiKey }),
+  testModel: (endpointId: string) => invoke<TestOutcome>("test_model", { endpointId }),
 
   connections: (ref?: SessionRef) => invoke<ConnectionProfile[]>("connections", refArgs(ref)),
   saveConnection: (connection: ConnectionProfile, credential?: string, ref?: SessionRef) =>

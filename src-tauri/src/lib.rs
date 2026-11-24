@@ -59,6 +59,22 @@ pub fn run() {
                     }
                 });
             }
+            // Model endpoints moved from per-workspace `.ledger/model.json` to
+            // the application config; carry the last project's endpoints over
+            // once so an existing setup keeps working.
+            if let Ok(path) = storage::model_path(app.handle()) {
+                if !path.is_file() {
+                    if let Some(workspace) = config.workspace.as_deref() {
+                        let legacy =
+                            ledger_tools::config::model_path(std::path::Path::new(workspace));
+                        if legacy.is_file() {
+                            if let Ok(settings) = ledger_tools::config::load_model_file(&legacy) {
+                                let _ = ledger_tools::config::save_model_file(&path, &settings);
+                            }
+                        }
+                    }
+                }
+            }
             app.manage(AppState {
                 config: Mutex::new(config),
                 self_check: Mutex::new(self_check),

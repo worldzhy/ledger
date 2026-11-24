@@ -139,6 +139,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
     let events = Arc::new(RecordingEvents::default());
     let runtime = AgentRuntime {
         workspace: workspace.path().to_path_buf(),
+        model_path: config::model_path(workspace.path()),
         credentials,
         approval: approvals.clone(),
         events: events.clone(),
@@ -249,6 +250,7 @@ async fn model_infer_records_context_and_annotates_output() {
         session::create(workspace.path(), ledger_core::SessionScope::Project).expect("session");
     let context = ToolContext::load(
         workspace.path(),
+        &config::model_path(workspace.path()),
         &session.id,
         credentials,
         reqwest::Client::new(),
@@ -312,8 +314,8 @@ async fn seed_sqlite(workspace: &Path) -> String {
 }
 
 fn write_settings(workspace: &Path, base_url: &str) {
-    config::save_model(
-        workspace,
+    config::save_model_file(
+        &config::model_path(workspace),
         &ModelSettings {
             endpoint_id: Some(String::from("mock")),
             endpoints: vec![ModelEndpoint {

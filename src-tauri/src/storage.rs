@@ -23,6 +23,12 @@ fn self_check_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(config_dir(app)?.join("self-check.json"))
 }
 
+/// Model endpoints live with the application, shared by every project and
+/// temporary session.
+pub fn model_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(config_dir(app)?.join(ledger_tools::config::MODEL_FILE))
+}
+
 pub fn load(app: &AppHandle) -> Result<AppConfig, String> {
     let path = config_path(app)?;
     if !path.is_file() {

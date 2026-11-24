@@ -33,6 +33,7 @@ pub struct ToolContext {
 impl ToolContext {
     pub fn load(
         workspace: &Path,
+        model_path: &Path,
         session_id: &str,
         credentials: Arc<dyn CredentialStore>,
         http: reqwest::Client,
@@ -40,7 +41,7 @@ impl ToolContext {
         let artifact_dir = session::dir(workspace, session_id)?.join("artifacts");
         store::ensure_dir(&artifact_dir)?;
         let connections = config::load_connections(workspace)?.connections;
-        let model_settings = config::load_model(workspace)?;
+        let model_settings = config::load_model_file(model_path)?;
         Ok(Self {
             workspace: workspace.to_path_buf(),
             session_id: session_id.to_string(),

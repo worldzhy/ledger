@@ -233,17 +233,7 @@ export default function App() {
           ) : view === "data" ? (
             <DataView disabled={disabled} />
           ) : view === "settings" ? (
-            <ViewShell
-              main={
-                snapshot?.workspace ? (
-                  <SettingsView disabled={disabled} />
-                ) : (
-                  <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-                    先在工作区选择一个目录，连接与上下文策略写入该工作区的 .ledger 配置。
-                  </p>
-                )
-              }
-            />
+            <ViewShell main={<SettingsView disabled={disabled} hasWorkspace={Boolean(snapshot?.workspace)} />} />
           ) : loading || !snapshot ? (
             <p className="p-6 text-sm text-muted-foreground">正在读取本机环境…</p>
           ) : (

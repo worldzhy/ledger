@@ -101,6 +101,7 @@ pub struct ToolServices {
 
 pub fn runtime(
     workspace: PathBuf,
+    model_path: PathBuf,
     app: AppHandle,
     pending: PendingApprovals,
     locks: ledger_agent::TurnLocks,
@@ -109,6 +110,7 @@ pub fn runtime(
 ) -> AgentRuntime {
     AgentRuntime {
         workspace,
+        model_path,
         credentials: Arc::new(KeychainStore::new()),
         approval: Arc::new(TauriApproval::new(app.clone(), pending)),
         events: Arc::new(TauriEvents { app }),

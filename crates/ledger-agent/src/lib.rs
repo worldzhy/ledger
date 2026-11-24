@@ -41,6 +41,8 @@ pub trait EventSink: Send + Sync {
 
 pub struct AgentRuntime {
     pub workspace: PathBuf,
+    /// Application-level model settings, shared across projects and sessions.
+    pub model_path: PathBuf,
     pub credentials: Arc<dyn CredentialStore>,
     pub approval: Arc<dyn ApprovalGate>,
     pub events: Arc<dyn EventSink>,
@@ -156,7 +158,7 @@ impl AgentRuntime {
         self.events
             .emit(AgentEvent::message(session_id, &user_message));
 
-        let settings = config::load_model(workspace)?;
+        let settings = config::load_model_file(&self.model_path)?;
         let endpoint = config::resolve_endpoint(&settings, None)?;
         let api_key = if endpoint.credential_ref.is_empty() {
             String::new()
@@ -172,6 +174,7 @@ impl AgentRuntime {
         )?;
         let tool_context = ToolContext::load(
             workspace,
+            &self.model_path,
             session_id,
             self.credentials.clone(),
             self.http.clone(),
@@ -400,6 +403,7 @@ impl AgentRuntime {
         let session_dir = session::dir(workspace, session_id)?;
         let tool_context = ToolContext::load(
             workspace,
+            &self.model_path,
             session_id,
             self.credentials.clone(),
             self.http.clone(),
