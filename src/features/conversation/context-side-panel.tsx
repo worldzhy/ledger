@@ -236,11 +236,14 @@ function DataSources({
             导入
           </Button>
         </div>
+        <p className="text-[11px] text-muted-foreground">
+          模型可见工作区全部文件；这里列出 CSV / Excel / JSON / Parquet 等数据文件。
+        </p>
         {dataFiles === null ? (
           <p className="text-[11px] text-muted-foreground">正在读取文件…</p>
         ) : dataFiles.length === 0 ? (
           <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-            当前会话工作区没有 CSV / JSON / Parquet 等数据文件。
+            当前会话工作区没有 CSV / Excel / JSON / Parquet 等数据文件。
           </p>
         ) : (
           <div className="space-y-0.5">

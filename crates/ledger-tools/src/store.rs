@@ -90,7 +90,9 @@ fn unique_target(directory: &Path, name: &str) -> PathBuf {
 
 /// Largest number of data files returned to the conversation panel.
 const MAX_DATA_FILES: usize = 200;
-const DATA_EXTENSIONS: &[&str] = &["csv", "tsv", "json", "jsonl", "ndjson", "parquet"];
+const DATA_EXTENSIONS: &[&str] = &[
+    "csv", "tsv", "json", "jsonl", "ndjson", "parquet", "xlsx", "xls",
+];
 
 /// Lists data files under the workspace, sorted by relative path.
 ///
