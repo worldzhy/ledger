@@ -6,6 +6,7 @@ import { ConnectionsCard } from "@/features/settings/connections-card";
 import type { SessionRef } from "@/lib/api";
 import type {
   ConversationSummary,
+  DiffRecord,
   ProjectPolicy,
   RepeatableTask,
   RunRecord,
@@ -25,6 +26,7 @@ const TOOLS = [
 
 type Props = {
   dataFiles: WorkspaceDataFile[] | null;
+  diffs: DiffRecord[];
   policy: ProjectPolicy | null;
   tasks: RepeatableTask[];
   runs: RunRecord[];
@@ -38,6 +40,7 @@ type Props = {
   onImport: () => void;
   onInsert: (text: string) => void;
   onPreview: (path: string) => void;
+  onPreviewDiff: (diffId: string) => void;
   onOpenRun: (runId: string) => void;
   onSwitchProject: (path: string | null) => void;
   onOpenSession: (session: ConversationSummary) => void;
@@ -118,11 +121,13 @@ export function ConversationSidePanel(props: Props) {
           <Section title="数据源" defaultOpen>
             <DataSources
               dataFiles={props.dataFiles}
+              diffs={props.diffs}
               target={props.target}
               busy={props.busy}
               onImport={props.onImport}
               onInsert={props.onInsert}
               onPreview={props.onPreview}
+              onPreviewDiff={props.onPreviewDiff}
             />
           </Section>
           <Section title="规则">
@@ -216,20 +221,35 @@ function Section({
   );
 }
 
+function refLabel(ref: DiffRecord["left"]): string {
+  switch (ref.kind) {
+    case "workspaceFile":
+      return ref.path;
+    case "extractionBatch":
+      return `${ref.resource}#${ref.extractionId}`;
+    case "queryResult":
+      return `查询 ${ref.queryId.slice(0, 8)}`;
+  }
+}
+
 function DataSources({
   dataFiles,
+  diffs,
   target,
   busy,
   onImport,
   onInsert,
   onPreview,
+  onPreviewDiff,
 }: {
   dataFiles: WorkspaceDataFile[] | null;
+  diffs: DiffRecord[];
   target: SessionRef;
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
   onPreview: (path: string) => void;
+  onPreviewDiff: (diffId: string) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -278,6 +298,38 @@ function DataSources({
           </div>
         )}
         <p className="text-[11px] text-muted-foreground">点击文件在右侧预览；“引用”把相对路径插入草稿。</p>
+      </section>
+
+      <section className="space-y-1.5">
+        <h3 className="text-xs font-medium">对比结果</h3>
+        {diffs.length === 0 ? (
+          <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
+            还没有对比记录。在会话中让模型对比两个文件后，结果会出现在这里。
+          </p>
+        ) : (
+          <div className="space-y-0.5">
+            {diffs.slice(0, 5).map((diff) => (
+              <button
+                key={diff.diffId}
+                type="button"
+                className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent disabled:opacity-50"
+                disabled={busy}
+                onClick={() => onPreviewDiff(diff.diffId)}
+              >
+                <span className="block break-all font-mono text-[11px]">
+                  {refLabel(diff.left)} ↔ {refLabel(diff.right)}
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {diff.status === "succeeded" && diff.counts
+                    ? `新增 ${diff.counts.added} · 删除 ${diff.counts.removed} · 变更 ${diff.counts.changed}`
+                    : (diff.errorCode ?? diff.status)}
+                  {" · "}
+                  {formatTime(diff.finishedAt)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="space-y-1.5">

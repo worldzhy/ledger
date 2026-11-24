@@ -323,6 +323,14 @@ fn write_within(
 }
 
 fn validate_relative(raw: &str) -> Result<PathBuf, ToolError> {
+    validate_relative_with(raw, false)
+}
+
+/// Validates a workspace-relative path.
+///
+/// `allow_ledger` exists for host-only previews of internal artifacts such as
+/// diff results; tools never set it and `.git` stays blocked either way.
+fn validate_relative_with(raw: &str, allow_ledger: bool) -> Result<PathBuf, ToolError> {
     if raw.trim().is_empty() {
         return Err(ToolError::InvalidRequest(String::from(
             "path must not be empty",
@@ -349,7 +357,12 @@ fn validate_relative(raw: &str) -> Result<PathBuf, ToolError> {
             }
         }
     }
-    if matches!(first.as_deref(), Some(".ledger") | Some(".git")) {
+    let blocked = match first.as_deref() {
+        Some(".git") => true,
+        Some(".ledger") => !allow_ledger,
+        _ => false,
+    };
+    if blocked {
         return Err(ToolError::Denied(format!(
             "{raw} 位于受保护目录，工具不可访问"
         )));
@@ -358,7 +371,23 @@ fn validate_relative(raw: &str) -> Result<PathBuf, ToolError> {
 }
 
 pub(crate) fn resolve_existing(root: &Path, raw: &str) -> Result<(PathBuf, String), ToolError> {
-    let relative = validate_relative(raw)?;
+    resolve_existing_with(root, raw, false)
+}
+
+/// Resolves a host-only preview target; `.ledger` artifacts are readable.
+pub(crate) fn resolve_existing_internal(
+    root: &Path,
+    raw: &str,
+) -> Result<(PathBuf, String), ToolError> {
+    resolve_existing_with(root, raw, true)
+}
+
+fn resolve_existing_with(
+    root: &Path,
+    raw: &str,
+    allow_ledger: bool,
+) -> Result<(PathBuf, String), ToolError> {
+    let relative = validate_relative_with(raw, allow_ledger)?;
     let root = root.canonicalize()?;
     let full = root.join(&relative);
     let canonical = full

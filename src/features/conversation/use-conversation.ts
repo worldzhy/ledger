@@ -11,6 +11,7 @@ import type {
   ContextRecord,
   ConversationSession,
   ConversationSummary,
+  DiffRecord,
   ProjectPolicy,
   RepeatableTask,
   SessionScope,
@@ -39,6 +40,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
+  const [diffs, setDiffs] = useState<DiffRecord[]>([]);
   const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
   const activeId = useRef<string | null>(null);
@@ -84,21 +86,44 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       setDataFiles([]);
       setPolicy(null);
       setTasks([]);
+      setDiffs([]);
       return;
     }
     try {
-      const [files, nextPolicy, nextTasks] = await Promise.all([
+      const [files, nextPolicy, nextTasks, nextDiffs] = await Promise.all([
         api.workspaceDataFiles(contextRef),
         api.projectPolicy(contextRef),
         api.listTasks(contextRef),
+        api.dataDiffs(contextRef),
       ]);
       setDataFiles(files);
       setPolicy(nextPolicy);
       setTasks(nextTasks);
+      setDiffs(nextDiffs);
     } catch (caught) {
       setError(String(caught));
     }
   }, [activeScope, activeSessionId, workspace]);
+
+  const previewDiff = useCallback(
+    async (diffId: string) => {
+      if (!contextRef) {
+        return;
+      }
+      setBusy("正在读取对比结果");
+      setError(null);
+      try {
+        setDiffPreview(await api.dataPreviewDiff(diffId, contextRef));
+        setDiffError(null);
+      } catch (caught) {
+        setDiffPreview(null);
+        setDiffError(String(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [contextRef],
+  );
 
   useEffect(() => {
     void loadContextData();
@@ -430,6 +455,8 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     dataFiles,
     policy,
     tasks,
+    diffs,
+    previewDiff,
     diffPreview,
     clearDiffPreview: () => setDiffPreview(null),
     diffError,

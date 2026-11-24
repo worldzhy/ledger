@@ -238,7 +238,8 @@ pub async fn read_artifact(
 ) -> CommandResult<ArtifactPreview> {
     let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     blocking(move || {
-        ledger_tools::preview::read(Path::new(&workspace), &path).map_err(|error| error.to_string())
+        ledger_tools::preview::read_internal(Path::new(&workspace), &path)
+            .map_err(|error| error.to_string())
     })
     .await?
 }

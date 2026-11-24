@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::error::ToolError;
 use crate::tools::db::cell as scalar_cell;
-use crate::tools::workspace::resolve_existing;
+use crate::tools::workspace::{resolve_existing, resolve_existing_internal};
 
 const TABLE_BYTES: u64 = 256 * 1024;
 const TEXT_BYTES: u64 = 64 * 1024;
@@ -22,7 +22,20 @@ const MAX_CELL_CHARS: usize = 200;
 
 /// Reads a bounded preview of `raw`, which must be a file inside `root`.
 pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, ToolError> {
-    let (path, relative) = resolve_existing(root, raw)?;
+    read_with(root, raw, false)
+}
+
+/// Host-only variant: internal artifacts under `.ledger` are readable.
+pub fn read_internal(root: &Path, raw: &str) -> Result<ArtifactPreview, ToolError> {
+    read_with(root, raw, true)
+}
+
+fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPreview, ToolError> {
+    let (path, relative) = if allow_ledger {
+        resolve_existing_internal(root, raw)?
+    } else {
+        resolve_existing(root, raw)?
+    };
     let size = fs::metadata(&path)?.len();
     let extension = path
         .extension()
@@ -365,6 +378,29 @@ mod tests {
         let preview = read(root.path(), "notes.json").expect("preview");
         assert_eq!(preview.kind, PreviewKind::Text);
         assert_eq!(preview.text.as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn internal_artifacts_preview_only_through_internal_reads() {
+        let directory = workspace();
+        let relative = ".ledger/diffs/demo/result.parquet";
+        let path = directory.path().join(relative);
+        fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        let columns = vec![ledger_core::ColumnSchema {
+            name: String::from("id"),
+            logical_type: ledger_core::LogicalType::Int64,
+            nullable: false,
+        }];
+        let rows = vec![vec![Some(ledger_core::ScalarValue::Int64(1))]];
+        let batch = ledger_batch::record_batch(&columns, &rows).expect("batch");
+        let mut sink = ledger_batch::BatchSink::create(&path, &columns).expect("sink");
+        sink.write(&batch).expect("write");
+        sink.finish().expect("finish");
+
+        assert!(read(directory.path(), relative).is_err());
+        let preview = read_internal(directory.path(), relative).expect("internal");
+        assert_eq!(preview.kind, PreviewKind::Table);
+        assert_eq!(preview.rows, vec![vec![String::from("1")]]);
     }
 
     #[test]

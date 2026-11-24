@@ -90,9 +90,10 @@ export const api = {
     }),
   dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
     invoke<DiffAttempt>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
-  dataDiffs: () => invoke<DiffRecord[]>("data_diffs"),
+  dataDiffs: (ref?: SessionRef) => invoke<DiffRecord[]>("data_diffs", { ...refArgs(ref) }),
   dataPreview: (table: TableRef) => invoke<ArtifactPreview>("data_preview", { table }),
-  dataPreviewDiff: (diffId: string) => invoke<ArtifactPreview>("data_preview_diff", { diffId }),
+  dataPreviewDiff: (diffId: string, ref?: SessionRef) =>
+    invoke<ArtifactPreview>("data_preview_diff", { diffId, ...refArgs(ref) }),
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     invoke<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }),
   dataDeleteDiff: (diffId: string) => invoke<DiffRecord[]>("data_delete_diff", { diffId }),

@@ -93,8 +93,13 @@ pub async fn data_diff(
 }
 
 #[tauri::command]
-pub async fn data_diffs(state: State<'_, AppState>) -> Result<Vec<DiffRecord>, String> {
-    let workspace = workspace_of(&state)?;
+pub async fn data_diffs(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
+) -> Result<Vec<DiffRecord>, String> {
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     dataset::list_diffs(&workspace, LIST_LIMIT).map_err(|error| error.to_string())
 }
 

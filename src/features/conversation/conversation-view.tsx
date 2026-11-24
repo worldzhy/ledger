@@ -53,6 +53,8 @@ export function ConversationView({
     dataFiles,
     policy,
     tasks,
+    diffs,
+    previewDiff,
     diffPreview,
     clearDiffPreview,
     diffError,
@@ -104,6 +106,7 @@ export function ConversationView({
       side={
         <ConversationSidePanel
           dataFiles={dataFiles}
+          diffs={diffs}
           policy={policy}
           tasks={tasks}
           runs={active?.scope === "temporary" ? [] : runs}
@@ -117,6 +120,7 @@ export function ConversationView({
           onImport={() => void importFile()}
           onInsert={insertReference}
           onPreview={(path) => void togglePreview(path)}
+          onPreviewDiff={(diffId) => void previewDiff(diffId)}
           onOpenRun={onOpenRun}
           onSwitchProject={onSwitchProject}
           onOpenSession={(session) => void openSession(session.id, session.scope)}
