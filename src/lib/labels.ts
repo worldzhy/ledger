@@ -150,8 +150,15 @@ export function categoryLabel(category: ToolCategory): string {
   }
 }
 
+const DRIVER_LABELS: Record<DbDriver, string> = {
+  sqlite: "SQLite",
+  postgres: "PostgreSQL",
+  s3: "S3",
+  http: "HTTP",
+};
+
 export function driverLabel(driver: DbDriver): string {
-  return driver === "sqlite" ? "SQLite" : "PostgreSQL";
+  return DRIVER_LABELS[driver];
 }
 
 const CHECK_STATUS_LABELS: Record<CheckStatus, string> = {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ConnectionKind",
-  "description": "Kind of an external connection.",
+  "description": "Kind of an external connection.\n\nDeclared order is the reporting order of `Registry::kinds`, so a host's\n`Health` answer does not depend on registration order.",
   "type": "string",
   "enum": [
     "postgres",

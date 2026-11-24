@@ -332,6 +332,7 @@ fn write_settings(workspace: &Path, base_url: &str) {
                 label: String::from("Local SQLite"),
                 driver: DbDriver::Sqlite,
                 read_only: true,
+                endpoint: String::new(),
                 credential_ref: String::from("dsn"),
             }],
         },

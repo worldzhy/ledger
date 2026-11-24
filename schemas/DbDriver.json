@@ -4,6 +4,8 @@
   "type": "string",
   "enum": [
     "sqlite",
-    "postgres"
+    "postgres",
+    "s3",
+    "http"
   ]
 }

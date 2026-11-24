@@ -176,7 +176,7 @@ impl AgentRuntime {
 
         let chat_prepared = PreparedCall {
             tool: String::from("model.chat"),
-            target: policy::destination_key(&endpoint.id, &endpoint.base_url),
+            target: policy::destination_key(&endpoint.id, "", &endpoint.base_url),
             category: ToolCategory::OutboundWrite,
             summary: format!("向 {} 发送会话与工作区元数据", endpoint.label),
             impact: format!(
@@ -627,9 +627,9 @@ fn tool_message(call: &ledger_core::ModelToolCall, result: ToolResult) -> ChatMe
 
 fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
     let mut text = context.to_string();
-    text.push_str("\n\n## 可用数据库连接\n");
+    text.push_str("\n\n## 可用数据连接\n");
     if connections.is_empty() {
-        text.push_str("（未配置；需要数据库时可提示用户先在会话设置中添加只读连接）\n");
+        text.push_str("（未配置；需要外部数据时可提示用户先在会话设置中添加只读连接）\n");
     } else {
         for connection in connections {
             text.push_str(&format!(

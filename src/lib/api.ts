@@ -50,8 +50,8 @@ export const api = {
   testModel: (endpointId: string) => invoke<TestOutcome>("test_model", { endpointId }),
 
   connections: () => invoke<ConnectionProfile[]>("connections"),
-  saveConnection: (connection: ConnectionProfile, dsn?: string) =>
-    invoke<ConnectionProfile[]>("save_connection", { connection, dsn }),
+  saveConnection: (connection: ConnectionProfile, credential?: string) =>
+    invoke<ConnectionProfile[]>("save_connection", { connection, credential }),
   deleteConnection: (id: string) => invoke<ConnectionProfile[]>("delete_connection", { id }),
   testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
 

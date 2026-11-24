@@ -1,15 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ConnectionProfile",
-  "description": "A database connection without its DSN.",
+  "description": "A connection without its credentials.",
   "type": "object",
   "properties": {
     "credentialRef": {
-      "description": "Keychain account holding the DSN.",
+      "description": "Keychain account holding the DSN or credential JSON.",
       "type": "string"
     },
     "driver": {
       "$ref": "#/$defs/DbDriver"
+    },
+    "endpoint": {
+      "description": "Source address: `s3://bucket/prefix` or an absolute HTTP URL; empty for\nSQL drivers, whose DSN lives in the keychain.",
+      "type": "string",
+      "default": ""
     },
     "id": {
       "type": "string"
@@ -33,7 +38,9 @@
       "type": "string",
       "enum": [
         "sqlite",
-        "postgres"
+        "postgres",
+        "s3",
+        "http"
       ]
     }
   }

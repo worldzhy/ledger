@@ -13,6 +13,8 @@ use crate::tools::ToolCategory;
 pub enum DbDriver {
     Sqlite,
     Postgres,
+    S3,
+    Http,
 }
 
 impl DbDriver {
@@ -20,11 +22,13 @@ impl DbDriver {
         match self {
             DbDriver::Sqlite => "SQLite",
             DbDriver::Postgres => "PostgreSQL",
+            DbDriver::S3 => "S3",
+            DbDriver::Http => "HTTP",
         }
     }
 }
 
-/// A database connection without its DSN.
+/// A connection without its credentials.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionProfile {
@@ -32,7 +36,11 @@ pub struct ConnectionProfile {
     pub label: String,
     pub driver: DbDriver,
     pub read_only: bool,
-    /// Keychain account holding the DSN.
+    /// Source address: `s3://bucket/prefix` or an absolute HTTP URL; empty for
+    /// SQL drivers, whose DSN lives in the keychain.
+    #[serde(default)]
+    pub endpoint: String,
+    /// Keychain account holding the DSN or credential JSON.
     pub credential_ref: String,
 }
 

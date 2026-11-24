@@ -5,8 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import type {
   ConnectionProfile,
+  DbDriver,
   ModelEndpoint,
   ModelSettings,
   PolicyAction,
@@ -17,12 +19,26 @@ import type {
 import { api } from "@/lib/api";
 import { categoryLabel, driverLabel, policyActionLabel, toolLabel } from "@/lib/labels";
 
+const ENDPOINT_PLACEHOLDERS: Record<DbDriver, string> = {
+  sqlite: "",
+  postgres: "",
+  s3: "s3://bucket/prefix",
+  http: "https://api.example.com/v1/orders",
+};
+
+const CREDENTIAL_PLACEHOLDERS: Record<DbDriver, string> = {
+  sqlite: "sqlite:/path/to.db?mode=ro（留空表示不修改）",
+  postgres: "postgres://user:password@host/database（留空表示不修改）",
+  s3: '{"accessKeyId":"…","secretAccessKey":"…","region":"us-east-1"}（留空表示不修改）',
+  http: '{"bearer":"…","dataPath":"data","pagination":{"tokenParam":"cursor","tokenPath":"next"},"primaryKey":["id"]}（留空表示不修改；公开接口可留空）',
+};
+
 export function SettingsView({ disabled }: { disabled: boolean }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
-  const [dsns, setDsns] = useState<Record<string, string>>({});
+  const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
@@ -95,24 +111,24 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
 
   const saveConnection = useCallback(
     async (connection: ConnectionProfile) => {
-      setBusy("正在保存数据库连接");
+      setBusy("正在保存连接");
       setError(null);
       try {
-        const next = await api.saveConnection(connection, dsns[connection.id] ?? undefined);
+        const next = await api.saveConnection(connection, credentials[connection.id] ?? undefined);
         setConnections(next);
-        setDsns((current) => ({ ...current, [connection.id]: "" }));
-        setNoticeText(setOutcome, "连接已保存，DSN 只保存在系统钥匙串。");
+        setCredentials((current) => ({ ...current, [connection.id]: "" }));
+        setNoticeText(setOutcome, "连接已保存，凭证只保存在系统钥匙串。");
       } catch (caught) {
         setError(String(caught));
       } finally {
         setBusy(null);
       }
     },
-    [dsns],
+    [credentials],
   );
 
   const removeConnection = useCallback(async (id: string) => {
-    setBusy("正在删除数据库连接");
+    setBusy("正在删除连接");
     setError(null);
     try {
       setConnections(await api.deleteConnection(id));
@@ -124,7 +140,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
   }, []);
 
   const testConnection = useCallback(async (id: string) => {
-    setBusy("正在测试数据库连接");
+    setBusy("正在测试连接");
     setError(null);
     try {
       setOutcome(await api.testConnection(id));
@@ -148,6 +164,12 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
   }, []);
 
   const locked = disabled || busy !== null;
+
+  const updateConnection = (index: number, patch: Partial<ConnectionProfile>) => {
+    setConnections((current) =>
+      current.map((connection, position) => (position === index ? { ...connection, ...patch } : connection)),
+    );
+  };
 
   const revokeConnection = useCallback(async (connectionId: string, resource: string, action: PolicyAction) => {
     setBusy("正在撤销连接授权");
@@ -320,60 +342,94 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>数据库连接</CardTitle>
-          <CardDescription>仅支持只读连接；执行时再次强制只读事务。DSN 只保存在系统钥匙串。</CardDescription>
+          <CardTitle>数据连接</CardTitle>
+          <CardDescription>
+            只支持只读连接；SQL 填 DSN，S3/HTTP 填连接器约定的 JSON。凭证只保存在系统钥匙串。
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据库连接。</p>}
-          {connections.map((connection) => (
-            <div key={connection.id} className="space-y-2 rounded-md border p-3">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
-                <span className="font-medium">{connection.label}</span>
-                <span className="font-mono text-xs text-muted-foreground">{connection.id}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  type="password"
-                  className="max-w-md"
-                  value={dsns[connection.id] ?? ""}
-                  placeholder="DSN（留空表示不修改）"
+          {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据连接。</p>}
+          {connections.map((connection, index) => {
+            const isNew = connection.id === "";
+            const needsEndpoint = connection.driver === "s3" || connection.driver === "http";
+            return (
+              <div key={connection.id || `new-${index}`} className="space-y-2 rounded-md border p-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  {isNew ? (
+                    <select
+                      className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+                      value={connection.driver}
+                      disabled={locked}
+                      onChange={(event) => updateConnection(index, { driver: event.target.value as DbDriver })}
+                    >
+                      <option value="sqlite">SQLite</option>
+                      <option value="postgres">PostgreSQL</option>
+                      <option value="s3">S3</option>
+                      <option value="http">HTTP</option>
+                    </select>
+                  ) : (
+                    <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
+                  )}
+                  <Input
+                    className="max-w-xs"
+                    value={connection.label}
+                    placeholder="连接名称"
+                    disabled={locked}
+                    onChange={(event) => updateConnection(index, { label: event.target.value })}
+                  />
+                  {!isNew && <span className="font-mono text-xs text-muted-foreground">{connection.id}</span>}
+                </div>
+                {needsEndpoint && (
+                  <Input
+                    value={connection.endpoint}
+                    placeholder={ENDPOINT_PLACEHOLDERS[connection.driver]}
+                    disabled={locked}
+                    spellCheck={false}
+                    onChange={(event) => updateConnection(index, { endpoint: event.target.value })}
+                  />
+                )}
+                <Textarea
+                  className="min-h-16 font-mono text-xs"
+                  value={credentials[connection.id] ?? ""}
+                  placeholder={CREDENTIAL_PLACEHOLDERS[connection.driver]}
                   disabled={locked}
                   spellCheck={false}
                   onChange={(event) =>
-                    setDsns((current) => ({
+                    setCredentials((current) => ({
                       ...current,
                       [connection.id]: event.target.value,
                     }))
                   }
                 />
-                <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
-                  保存
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={locked}
-                  onClick={() => void testConnection(connection.id)}
-                >
-                  测试
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={locked}
-                  onClick={() => void removeConnection(connection.id)}
-                >
-                  <Trash2 />
-                  删除
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
+                    保存
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={locked || isNew}
+                    onClick={() => void testConnection(connection.id)}
+                  >
+                    测试
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={locked || isNew}
+                    onClick={() => void removeConnection(connection.id)}
+                  >
+                    <Trash2 />
+                    删除
+                  </Button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <Button
             size="sm"
             variant="outline"
-            disabled={locked}
+            disabled={locked || connections.some((connection) => connection.id === "")}
             onClick={() =>
               setConnections([
                 ...connections,
@@ -382,6 +438,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                   label: "新连接",
                   driver: "sqlite",
                   readOnly: true,
+                  endpoint: "",
                   credentialRef: "",
                 },
               ])

@@ -27,9 +27,15 @@ pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), ToolError> {
 }
 
 /// Binds a permanent grant to the actual destination, so editing a profile's
-/// address or DSN invalidates existing approvals instead of inheriting them.
-pub fn destination_key(profile: &str, material: &str) -> String {
-    let hash = store::sha256_hex(material.as_bytes());
+/// address, endpoint or credential invalidates existing approvals instead of
+/// inheriting them. SQL profiles keep their old fingerprint because their
+/// endpoint is empty and the DSN alone identifies the destination.
+pub fn destination_key(profile: &str, endpoint: &str, material: &str) -> String {
+    let hash = if endpoint.is_empty() {
+        store::sha256_hex(material.as_bytes())
+    } else {
+        store::sha256_hex(format!("{endpoint}\0{material}").as_bytes())
+    };
     format!("{profile}#{}", &hash[..12])
 }
 
@@ -173,6 +179,19 @@ mod tests {
             "erp",
             ToolCategory::InboundRead
         ));
+    }
+
+    #[test]
+    fn destination_keys_follow_the_endpoint_and_keep_the_sql_shape() {
+        let sql = destination_key("conn", "", "sqlite:/db?mode=ro");
+        assert_eq!(
+            sql,
+            format!("conn#{}", &store::sha256_hex(b"sqlite:/db?mode=ro")[..12])
+        );
+
+        let left = destination_key("conn", "https://example.com/a", "");
+        let right = destination_key("conn", "https://example.com/b", "");
+        assert_ne!(left, right);
     }
 
     #[test]

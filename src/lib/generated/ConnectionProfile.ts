@@ -2,10 +2,15 @@
 import type { DbDriver } from "./DbDriver";
 
 /**
- * A database connection without its DSN.
+ * A connection without its credentials.
  */
 export type ConnectionProfile = { id: string, label: string, driver: DbDriver, readOnly: boolean, 
 /**
- * Keychain account holding the DSN.
+ * Source address: `s3://bucket/prefix` or an absolute HTTP URL; empty for
+ * SQL drivers, whose DSN lives in the keychain.
+ */
+endpoint: string, 
+/**
+ * Keychain account holding the DSN or credential JSON.
  */
 credentialRef: string, };

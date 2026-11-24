@@ -4,8 +4,8 @@ use std::sync::Arc;
 use ledger_agent::{ApprovalGate, EventSink};
 use ledger_core::{
     ApprovalRequest, ChatRole, ConnectionProfile, ConversationSession, ConversationSummary,
-    ModelSettings, PolicyAction, ProjectPolicy, TestOutcome, ToolCallRecord, ToolCategory,
-    ToolStatus,
+    DbDriver, ModelSettings, PolicyAction, ProjectPolicy, TestOutcome, ToolCallRecord,
+    ToolCategory, ToolStatus,
 };
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, policy, session, store, tools};
@@ -285,17 +285,15 @@ pub async fn connections(state: State<'_, AppState>) -> Result<Vec<ConnectionPro
 pub async fn save_connection(
     state: State<'_, AppState>,
     mut connection: ConnectionProfile,
-    dsn: Option<String>,
+    credential: Option<String>,
 ) -> Result<Vec<ConnectionProfile>, String> {
     let workspace = workspace_of(&state)?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
 
     connection.label = connection.label.trim().to_string();
+    connection.endpoint = connection.endpoint.trim().to_string();
     if connection.id.trim().is_empty() {
         connection.id = store::new_id();
-    }
-    if connection.credential_ref.trim().is_empty() {
-        connection.credential_ref = store::new_id();
     }
     if connection.label.is_empty() {
         return Err(String::from("connection label must not be empty"));
@@ -303,13 +301,47 @@ pub async fn save_connection(
     if !connection.read_only {
         return Err(String::from("only read-only connections are supported"));
     }
+    if matches!(connection.driver, DbDriver::Sqlite | DbDriver::Postgres) {
+        // SQL addresses live in the DSN; keep a stale endpoint out of the profile.
+        connection.endpoint.clear();
+    }
+    tools::db::validate_endpoint(&connection).map_err(|error| error.to_string())?;
 
-    let is_new = !file
+    let credential = credential
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    if let Some(value) = credential.as_deref() {
+        tools::db::validate_credential(&connection, value).map_err(|error| error.to_string())?;
+    }
+
+    let existing = file
         .connections
         .iter()
-        .any(|existing| existing.id == connection.id);
-    if is_new && dsn.as_deref().unwrap_or("").trim().is_empty() {
-        return Err(String::from("a DSN is required for a new connection"));
+        .find(|existing| existing.id == connection.id)
+        .map(|existing| (existing.driver, existing.credential_ref.clone()));
+    match &existing {
+        None => {
+            if credential.is_none() && !matches!(connection.driver, DbDriver::Http) {
+                return Err(String::from(
+                    "a new SQL or S3 connection needs its credential",
+                ));
+            }
+        }
+        Some((driver, _)) => {
+            if *driver != connection.driver && credential.is_none() {
+                return Err(String::from(
+                    "changing the connection driver requires a new credential",
+                ));
+            }
+        }
+    }
+
+    // HTTP credentials are optional, so a public endpoint keeps an empty
+    // reference and the connector receives no auth material.
+    if connection.credential_ref.trim().is_empty()
+        && (credential.is_some() || !matches!(connection.driver, DbDriver::Http))
+    {
+        connection.credential_ref = store::new_id();
     }
 
     if let Some(existing) = file
@@ -323,12 +355,10 @@ pub async fn save_connection(
     }
     config::save_connections(&workspace, &file).map_err(|error| error.to_string())?;
 
-    if let Some(dsn) = dsn {
-        if !dsn.trim().is_empty() {
-            KeychainStore::new()
-                .set(&connection.credential_ref, dsn.trim())
-                .map_err(|error| error.to_string())?;
-        }
+    if let Some(credential) = credential {
+        KeychainStore::new()
+            .set(&connection.credential_ref, &credential)
+            .map_err(|error| error.to_string())?;
     }
     Ok(file.connections)
 }
@@ -347,7 +377,7 @@ pub async fn delete_connection(
         .map(|connection| connection.credential_ref.clone());
     file.connections.retain(|connection| connection.id != id);
     config::save_connections(&workspace, &file).map_err(|error| error.to_string())?;
-    if let Some(reference) = credential_ref {
+    if let Some(reference) = credential_ref.filter(|reference| !reference.trim().is_empty()) {
         let _ = KeychainStore::new().delete(&reference);
     }
     Ok(file.connections)

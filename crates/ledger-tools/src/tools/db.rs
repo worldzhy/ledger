@@ -50,6 +50,7 @@ impl DbQueryInput {
             .clamp(1, HARD_MAX_ROWS);
         let destination = crate::policy::destination_key(
             &connection.id,
+            &connection.endpoint,
             &ctx.credentials
                 .get(&connection.credential_ref)
                 .unwrap_or_else(|_| connection.credential_ref.clone()),
@@ -173,7 +174,7 @@ impl Tool for DbQueryTool {
         }
 
         let dsn = ctx.credentials.get(&connection.credential_ref)?;
-        validate_dsn(connection, &dsn)?;
+        validate_credential(connection, &dsn)?;
 
         // The host streams Parquet; the tool keeps its CSV contract by
         // converting the one file it just read.
@@ -247,19 +248,113 @@ fn find_connection<'a>(ctx: &'a ToolContext, id: &str) -> Result<&'a ConnectionP
         })
 }
 
-fn wire_connection(profile: &ConnectionProfile) -> ledger_core::Connection {
+pub(crate) fn wire_connection(profile: &ConnectionProfile) -> ledger_core::Connection {
     ledger_core::Connection {
         connection_id: profile.id.clone(),
         kind: match profile.driver {
             DbDriver::Sqlite => ConnectionKind::Sqlite,
             DbDriver::Postgres => ConnectionKind::Postgres,
+            DbDriver::S3 => ConnectionKind::S3,
+            DbDriver::Http => ConnectionKind::Http,
         },
         label: profile.label.clone(),
-        endpoint: String::new(),
+        endpoint: profile.endpoint.clone(),
         credential_ref: profile.credential_ref.clone(),
         read_only: profile.read_only,
         created_at: String::new(),
     }
+}
+
+/// The connector needs the address; SQL profiles keep it in the DSN instead.
+pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError> {
+    match connection.driver {
+        DbDriver::Sqlite | DbDriver::Postgres => Ok(()),
+        DbDriver::S3 => {
+            let bucket = connection
+                .endpoint
+                .trim()
+                .strip_prefix("s3://")
+                .unwrap_or("");
+            if bucket.trim_matches('/').is_empty() {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "an S3 endpoint must look like `s3://bucket[/prefix]`",
+                )));
+            }
+            Ok(())
+        }
+        DbDriver::Http => {
+            let endpoint = connection.endpoint.trim();
+            if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "an HTTP endpoint must be an absolute http:// or https:// URL",
+                )));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Validates the credential material stored in the keychain.
+///
+/// HTTP credentials are optional, so an empty value is accepted for that
+/// driver; S3 always needs an access key pair.
+pub fn validate_credential(
+    connection: &ConnectionProfile,
+    material: &str,
+) -> Result<(), ToolError> {
+    match connection.driver {
+        DbDriver::Sqlite => {
+            if !material.starts_with("sqlite:") || !material.contains("mode=ro") {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "SQLite DSN must start with `sqlite:` and include `mode=ro`",
+                )));
+            }
+        }
+        DbDriver::Postgres => {
+            if !(material.starts_with("postgres://") || material.starts_with("postgresql://")) {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "PostgreSQL DSN must start with `postgres://` or `postgresql://`",
+                )));
+            }
+        }
+        DbDriver::S3 => {
+            let value: Value = serde_json::from_str(material).map_err(|_| {
+                ToolError::InvalidRequest(String::from(
+                    "S3 credentials must be a JSON object with `accessKeyId` and `secretAccessKey`",
+                ))
+            })?;
+            let object = value.as_object().ok_or_else(|| {
+                ToolError::InvalidRequest(String::from(
+                    "S3 credentials must be a JSON object with `accessKeyId` and `secretAccessKey`",
+                ))
+            })?;
+            for key in ["accessKeyId", "secretAccessKey"] {
+                let present = object
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty());
+                if !present {
+                    return Err(ToolError::InvalidRequest(format!(
+                        "S3 credentials must include a non-empty `{key}`"
+                    )));
+                }
+            }
+        }
+        DbDriver::Http => {
+            if material.trim().is_empty() {
+                return Ok(());
+            }
+            let value: Value = serde_json::from_str(material).map_err(|_| {
+                ToolError::InvalidRequest(String::from("HTTP credentials must be a JSON object"))
+            })?;
+            if !value.is_object() {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "HTTP credentials must be a JSON object",
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Renders the Parquet result as the CSV artifact the tool has always returned.
@@ -354,35 +449,21 @@ fn logical_label(logical: &LogicalType) -> &'static str {
     }
 }
 
-fn validate_dsn(connection: &ConnectionProfile, dsn: &str) -> Result<(), ToolError> {
-    match connection.driver {
-        DbDriver::Sqlite => {
-            if !dsn.starts_with("sqlite:") || !dsn.contains("mode=ro") {
-                return Err(ToolError::InvalidRequest(String::from(
-                    "SQLite DSN must start with `sqlite:` and include `mode=ro`",
-                )));
-            }
-        }
-        DbDriver::Postgres => {
-            if !(dsn.starts_with("postgres://") || dsn.starts_with("postgresql://")) {
-                return Err(ToolError::InvalidRequest(String::from(
-                    "PostgreSQL DSN must start with `postgres://` or `postgresql://`",
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Connects and runs a trivial read-only statement through the connector host.
+/// Connects and runs a trivial check through the connector host: a read-only
+/// query for SQL drivers, metadata discovery for S3 and HTTP.
 pub async fn test(
     connection: &ConnectionProfile,
     credentials: &dyn CredentialStore,
     connector: &dyn ConnectorClient,
 ) -> TestOutcome {
     let result = async {
-        let dsn = credentials.get(&connection.credential_ref)?;
-        validate_dsn(connection, &dsn)?;
+        let material = if connection.credential_ref.trim().is_empty() {
+            String::new()
+        } else {
+            credentials.get(&connection.credential_ref)?
+        };
+        validate_endpoint(connection)?;
+        validate_credential(connection, &material)?;
         let wire = wire_connection(connection);
         if !connector.health().serves(wire.kind) {
             return Err(data_error(
@@ -393,25 +474,34 @@ pub async fn test(
                 ),
             ));
         }
-        let path = std::env::temp_dir().join(format!(
-            "ledger-connection-test-{}-{}.parquet",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        let request = WireQueryRequest {
-            connection: wire,
-            auth: Value::String(dsn),
-            sql: String::from("SELECT 1"),
-            params: Vec::new(),
-            output: QueryOutput::Preview {
-                path: path.to_string_lossy().into_owned(),
-                max_rows: 1,
-            },
-        };
-        let outcome = connector.query(&request).await;
-        let _ = tokio::fs::remove_file(&path).await;
-        outcome?;
-        Ok::<_, ToolError>(String::from("连接可用，只读查询返回 1"))
+
+        match connection.driver {
+            DbDriver::Sqlite | DbDriver::Postgres => {
+                let path = std::env::temp_dir().join(format!(
+                    "ledger-connection-test-{}-{}.parquet",
+                    std::process::id(),
+                    uuid::Uuid::new_v4()
+                ));
+                let request = WireQueryRequest {
+                    connection: wire,
+                    auth: Value::String(material),
+                    sql: String::from("SELECT 1"),
+                    params: Vec::new(),
+                    output: QueryOutput::Preview {
+                        path: path.to_string_lossy().into_owned(),
+                        max_rows: 1,
+                    },
+                };
+                let outcome = connector.query(&request).await;
+                let _ = tokio::fs::remove_file(&path).await;
+                outcome?;
+                Ok(String::from("连接可用，只读查询返回 1"))
+            }
+            DbDriver::S3 | DbDriver::Http => {
+                let catalog = connector.discover(&wire, &material).await?;
+                Ok(format!("连接可用，发现 {} 个资源", catalog.resources.len()))
+            }
+        }
     }
     .await;
 
@@ -432,7 +522,7 @@ mod tests {
     use async_trait::async_trait;
     use ledger_batch::{record_batch, BatchSink, Row};
     use ledger_connector::{ExtractRequest, ExtractResponse};
-    use ledger_core::{Catalog, ModelSettings};
+    use ledger_core::{Catalog, ModelSettings, Resource, ResourceKind, WriteMode};
     use std::sync::Mutex;
 
     struct FakeConnector {
@@ -511,6 +601,7 @@ mod tests {
                 label: String::from("Local"),
                 driver,
                 read_only: true,
+                endpoint: String::new(),
                 credential_ref: String::from("db-ref"),
             }],
         }
@@ -598,5 +689,99 @@ mod tests {
         assert_eq!(decimal_text(5, 2), "0.05");
         assert_eq!(decimal_text(12_000, 2), "120.00");
         assert_eq!(decimal_text(3, -2), "300");
+    }
+
+    fn non_sql_profile(driver: DbDriver, endpoint: &str) -> ConnectionProfile {
+        ConnectionProfile {
+            id: String::from("source"),
+            label: String::from("Source"),
+            driver,
+            read_only: true,
+            endpoint: endpoint.to_string(),
+            credential_ref: String::from("source-ref"),
+        }
+    }
+
+    #[test]
+    fn s3_endpoints_and_credentials_are_validated() {
+        let profile = non_sql_profile(DbDriver::S3, "s3://bucket/prefix");
+        assert!(validate_endpoint(&profile).is_ok());
+        assert!(
+            validate_credential(&profile, r#"{"accessKeyId":"a","secretAccessKey":"b"}"#).is_ok()
+        );
+        assert!(validate_credential(&profile, r#"{"accessKeyId":"a"}"#).is_err());
+        assert!(validate_credential(&profile, "not json").is_err());
+
+        assert!(validate_endpoint(&non_sql_profile(DbDriver::S3, "https://bucket")).is_err());
+    }
+
+    #[test]
+    fn http_endpoints_are_required_and_credentials_are_optional() {
+        let profile = non_sql_profile(DbDriver::Http, "https://api.example.com/v1/orders");
+        assert!(validate_endpoint(&profile).is_ok());
+        assert!(validate_credential(&profile, "").is_ok());
+        assert!(validate_credential(&profile, r#"{"bearer":"token"}"#).is_ok());
+        assert!(validate_credential(&profile, "token").is_err());
+
+        assert!(validate_endpoint(&non_sql_profile(DbDriver::Http, "ftp://example.com")).is_err());
+    }
+
+    struct DiscoveryConnector {
+        kinds: Vec<ConnectionKind>,
+    }
+
+    #[async_trait]
+    impl ConnectorClient for DiscoveryConnector {
+        fn health(&self) -> HostHealth {
+            HostHealth {
+                protocol_version: 1,
+                connection_kinds: self.kinds.clone(),
+            }
+        }
+
+        async fn discover(
+            &self,
+            connection: &ledger_core::Connection,
+            _auth: &str,
+        ) -> Result<Catalog, ToolError> {
+            Ok(Catalog {
+                connection_id: connection.connection_id.clone(),
+                resources: vec![Resource {
+                    resource: String::from("s3://bucket/part.parquet"),
+                    kind: ResourceKind::ObjectPrefix,
+                    write_mode: WriteMode::Replace,
+                    schema: None,
+                    primary_key: Vec::new(),
+                }],
+                discovered_at: String::from("2026-01-01T00:00:00Z"),
+                fingerprint: String::from("fingerprint"),
+            })
+        }
+
+        async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
+            Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+        }
+
+        async fn query(&self, _request: &WireQueryRequest) -> Result<QueryResponse, ToolError> {
+            Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+        }
+    }
+
+    #[tokio::test]
+    async fn testing_a_non_sql_connection_discovers_resources() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let context = context(directory.path(), DbDriver::S3);
+        context
+            .credentials
+            .set("source-ref", r#"{"accessKeyId":"a","secretAccessKey":"b"}"#)
+            .expect("store credentials");
+        let profile = non_sql_profile(DbDriver::S3, "s3://bucket/prefix");
+        let connector = DiscoveryConnector {
+            kinds: vec![ConnectionKind::S3],
+        };
+
+        let outcome = test(&profile, context.credentials.as_ref(), &connector).await;
+        assert!(outcome.ok, "{}", outcome.detail);
+        assert!(outcome.detail.contains("1 个资源"));
     }
 }

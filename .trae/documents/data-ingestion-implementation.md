@@ -59,6 +59,8 @@
 
 S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；不支持实例角色或外部凭证代理。凭证是单个 JSON 对象：`accessKeyId`、`secretAccessKey`、可选 `sessionToken`、`region`（缺省 `us-east-1`）与 `endpoint`（MinIO 等兼容存储；配置后使用 path-style 寻址）。连接 `endpoint` 固定写 `s3://bucket[/prefix]`，环境参数不进入连接标识。
 
+控制面配置：`ConnectionProfile` 与 `Connection` 同形，另存 `endpoint`（SQL 为空，DSN 在钥匙串；S3 为 `s3://bucket[/prefix]`；HTTP 为完整绝对 URL）。S3/HTTP 的凭证以连接器约定的 JSON 存入钥匙串，HTTP 允许空凭证。连接测试对 SQL 执行 `SELECT 1`，对 S3/HTTP 执行 `Discover`。授权指纹包含 endpoint，修改地址会使既有连接授权失效；SQL 的 endpoint 为空，沿用旧指纹。
+
 S3 资源粒度：前缀下每个 `.parquet` 对象是一个资源，规范名为 `s3://bucket/key`，`kind` 为 `object_prefix`、`writeMode` 为 `replace`、`primaryKey` 为空。`discover` 分页列举对象，只用两次 Range GET 读取 Parquet 尾部与 footer 推导 schema，不下载数据；非 `.parquet` 对象跳过，损坏的 Parquet 直接报 `UNSUPPORTED_FORMAT`。`Extract` 下载该对象并把 Arrow 批次原样写入规范 sink，schema 不一致返回 `SCHEMA_MISMATCH`；单对象上限 512 MiB。对象存储不支持 `Query`。
 
 HTTP 认证与资源语义：一个连接对应一个端点，`endpoint` 是完整绝对 URL（不含内嵌凭证与 fragment），资源名为该 URL 的 origin-form 路径与查询串，`kind` 为 `http_resource`。只支持 `GET` 与只读连接。响应必须是 JSON 对象数组，默认在顶层，可用凭证 JSON 的 `dataPath`（点分路径）指向嵌套数组；数组元素必须为对象。凭证是单个 JSON 对象：`bearer`、`username`/`password`、固定 `headers`、`dataPath`、`pagination` 与可选 `primaryKey`；`bearer` 与 `username` 互斥，固定头不得重复声明 `Authorization`。

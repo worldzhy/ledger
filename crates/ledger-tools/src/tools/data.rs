@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_core::{
-    Catalog, ColumnInfo, Connection, ConnectionKind, ConnectionProfile, DbDriver, DiffRecord,
-    DiffStatus, Initiator, RecordKind, RecordRef, Resource, TableRef, ToolCategory, ToolResult,
-    ToolStatus,
+    Catalog, ColumnInfo, Connection, ConnectionKind, DiffRecord, DiffStatus, Initiator, RecordKind,
+    RecordRef, Resource, TableRef, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::db::wire_connection;
 use super::{parse_args, PolicyScope, PreparedCall, Tool, ToolContext};
 use crate::connector_client::ConnectorClient;
 use crate::dataset;
@@ -32,30 +32,13 @@ fn load_connection(ctx: &ToolContext, connection_id: &str) -> Result<Connection,
     ctx.connections
         .iter()
         .find(|profile| profile.id == connection_id)
-        .map(profile_to_connection)
+        .map(wire_connection)
         .ok_or_else(|| {
             data_error(
                 ErrorCode::ResourceNotFound,
                 format!("connection `{connection_id}` not found"),
             )
         })
-}
-
-/// Connections configured in `settings.json` have no stored record yet; the
-/// profile is enough to pick a connector.
-fn profile_to_connection(profile: &ConnectionProfile) -> Connection {
-    Connection {
-        connection_id: profile.id.clone(),
-        kind: match profile.driver {
-            DbDriver::Sqlite => ConnectionKind::Sqlite,
-            DbDriver::Postgres => ConnectionKind::Postgres,
-        },
-        label: profile.label.clone(),
-        endpoint: String::new(),
-        credential_ref: profile.credential_ref.clone(),
-        read_only: profile.read_only,
-        created_at: store::now(),
-    }
 }
 
 fn kind_label(kind: ConnectionKind) -> &'static str {
@@ -93,7 +76,7 @@ fn destination(ctx: &ToolContext, connection: &Connection) -> String {
         .credentials
         .get(&connection.credential_ref)
         .unwrap_or_default();
-    crate::policy::destination_key(&connection.connection_id, &material)
+    crate::policy::destination_key(&connection.connection_id, &connection.endpoint, &material)
 }
 
 fn agent(ctx: &ToolContext, call_id: &str) -> Initiator {
