@@ -47,7 +47,7 @@ export const api = {
     invoke<string>("import_workspace_file", { source, ...refArgs(ref) }),
   workspaceDataFiles: (ref?: SessionRef) => invoke<WorkspaceDataFile[]>("workspace_data_files", refArgs(ref)),
   run: (request: RunRequest) => invoke<RunRecord>("run_command", { request }),
-  readArtifact: (path: string) => invoke<ArtifactPreview>("read_artifact", { path }),
+  readArtifact: (path: string, ref?: SessionRef) => invoke<ArtifactPreview>("read_artifact", { path, ...refArgs(ref) }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
   listTasks: (ref?: SessionRef) => invoke<RepeatableTask[]>("list_tasks", refArgs(ref)),
   saveTask: (runId: string, name: string) => invoke<RepeatableTask[]>("save_task", { runId, name }),

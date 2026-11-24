@@ -1,10 +1,12 @@
+import { useEffect, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { ViewShell } from "@/features/shell/view-shell";
-import type { SessionRef } from "@/lib/api";
-import type { RunRecord } from "@/lib/generated";
+import { api, type SessionRef } from "@/lib/api";
+import type { ArtifactPreview, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { ContextPanel } from "./context-panel";
@@ -67,6 +69,31 @@ export function ConversationView({
     : workspace
       ? { scope: "project" }
       : null;
+  const [preview, setPreview] = useState<ArtifactPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPreview(null);
+    setPreviewError(null);
+  }, [active?.id]);
+
+  async function togglePreview(path: string) {
+    if (preview?.path === path) {
+      setPreview(null);
+      setPreviewError(null);
+      return;
+    }
+    if (!target) {
+      return;
+    }
+    setPreviewError(null);
+    try {
+      setPreview(await api.readArtifact(path, target));
+    } catch (error) {
+      setPreview(null);
+      setPreviewError(String(error));
+    }
+  }
 
   return (
     <ViewShell
@@ -85,6 +112,7 @@ export function ConversationView({
           busy={locked}
           onImport={() => void importFile()}
           onInsert={insertReference}
+          onPreview={(path) => void togglePreview(path)}
           onOpenRun={onOpenRun}
           onSwitchProject={onSwitchProject}
           onOpenSession={(session) => void openSession(session.id, session.scope)}
@@ -176,7 +204,20 @@ export function ConversationView({
           </Card>
         </div>
       }
-      inspector={contextOpen ? <ContextPanel contexts={contexts} onClose={() => setContextOpen(false)} /> : undefined}
+      inspector={
+        contextOpen ? (
+          <ContextPanel contexts={contexts} onClose={() => setContextOpen(false)} />
+        ) : preview ? (
+          <ArtifactPreviewPanel preview={preview} onClose={() => setPreview(null)} />
+        ) : previewError ? (
+          <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+            <p className="break-all">{previewError}</p>
+            <Button size="sm" variant="ghost" onClick={() => setPreviewError(null)}>
+              关闭
+            </Button>
+          </div>
+        ) : undefined
+      }
     />
   );
 }

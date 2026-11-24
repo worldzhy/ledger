@@ -227,16 +227,16 @@ fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
     Ok(directory)
 }
 
-/// Bounded preview of one artifact inside the workspace.
+/// Bounded preview of one artifact inside the session workspace.
 #[tauri::command]
 pub async fn read_artifact(
     path: String,
+    app: AppHandle,
     state: State<'_, AppState>,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
 ) -> CommandResult<ArtifactPreview> {
-    let config = read_config(&state)?;
-    let workspace = config
-        .workspace
-        .ok_or_else(|| String::from("select a workspace first"))?;
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     blocking(move || {
         ledger_tools::preview::read(Path::new(&workspace), &path).map_err(|error| error.to_string())
     })

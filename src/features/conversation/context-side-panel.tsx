@@ -37,6 +37,7 @@ type Props = {
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
+  onPreview: (path: string) => void;
   onOpenRun: (runId: string) => void;
   onSwitchProject: (path: string | null) => void;
   onOpenSession: (session: ConversationSummary) => void;
@@ -121,6 +122,7 @@ export function ConversationSidePanel(props: Props) {
               busy={props.busy}
               onImport={props.onImport}
               onInsert={props.onInsert}
+              onPreview={props.onPreview}
             />
           </Section>
           <Section title="规则">
@@ -220,12 +222,14 @@ function DataSources({
   busy,
   onImport,
   onInsert,
+  onPreview,
 }: {
   dataFiles: WorkspaceDataFile[] | null;
   target: SessionRef;
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
+  onPreview: (path: string) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -248,22 +252,32 @@ function DataSources({
         ) : (
           <div className="space-y-0.5">
             {dataFiles.map((file) => (
-              <button
-                key={file.path}
-                type="button"
-                className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent disabled:opacity-50"
-                disabled={busy}
-                onClick={() => onInsert(`[引用] ${file.path}`)}
-              >
-                <span className="block break-all font-mono text-[11px]">{file.path}</span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {formatBytes(file.bytes)} · {formatTime(file.modifiedAt)}
-                </span>
-              </button>
+              <div key={file.path} className="flex items-center gap-1 rounded-md hover:bg-accent">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 px-2 py-1.5 text-left disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => onPreview(file.path)}
+                >
+                  <span className="block break-all font-mono text-[11px]">{file.path}</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    {formatBytes(file.bytes)} · {formatTime(file.modifiedAt)}
+                  </span>
+                </button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 shrink-0 px-2 text-xs"
+                  disabled={busy}
+                  onClick={() => onInsert(`[引用] ${file.path}`)}
+                >
+                  引用
+                </Button>
+              </div>
             ))}
           </div>
         )}
-        <p className="text-[11px] text-muted-foreground">点击文件把相对路径插入草稿。</p>
+        <p className="text-[11px] text-muted-foreground">点击文件在右侧预览；“引用”把相对路径插入草稿。</p>
       </section>
 
       <section className="space-y-1.5">
