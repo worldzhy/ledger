@@ -1,17 +1,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ledger_agent::{ApprovalGate, EventSink};
 use ledger_core::{
-    ApprovalRequest, ChatRole, ConnectionProfile, ContextPolicy, ConversationSession,
-    ConversationSummary, DbDriver, ModelSettings, PolicyAction, ProjectPolicy, TestOutcome,
-    ToolCallRecord, ToolCategory, ToolStatus,
+    ConnectionProfile, ContextPolicy, ConversationSession, ConversationSummary, DbDriver,
+    ModelSettings, PolicyAction, ProjectPolicy, TestOutcome, ToolCategory,
 };
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, policy, session, store, tools};
 use tauri::{AppHandle, State};
 
-use crate::agent::{self, TauriApproval};
+use crate::agent;
 use crate::runner::EngineRunner;
 use crate::AppState;
 
@@ -34,6 +32,47 @@ fn model_key(endpoint: &ledger_core::ModelEndpoint) -> Result<String, String> {
     KeychainStore::new()
         .get(&endpoint.credential_ref)
         .map_err(|error| error.to_string())
+}
+
+/// Builds the agent runtime over the current workspace, wiring the Tauri
+/// approval gate, event sink and companion processes once for every entry
+/// point that drives the shared loop.
+fn runtime_for(
+    app: AppHandle,
+    state: &State<'_, AppState>,
+) -> Result<ledger_agent::AgentRuntime, String> {
+    let workspace = workspace_of(state)?;
+    let config_snapshot = {
+        state
+            .config
+            .lock()
+            .map_err(|_| String::from("state lock poisoned"))?
+            .clone()
+    };
+    let self_check = {
+        state
+            .self_check
+            .lock()
+            .map_err(|_| String::from("state lock poisoned"))?
+            .clone()
+    };
+    let runner = Arc::new(EngineRunner {
+        app: app.clone(),
+        config: config_snapshot.clone(),
+        self_check,
+    });
+    Ok(agent::runtime(
+        workspace,
+        app,
+        state.approvals.clone(),
+        state.turn_locks.clone(),
+        state.http.clone(),
+        agent::ToolServices {
+            runner,
+            connector: state.connector.clone(),
+            limits: config_snapshot.limits,
+        },
+    ))
 }
 
 #[tauri::command]
@@ -75,38 +114,7 @@ pub async fn send_message(
     session_id: String,
     text: String,
 ) -> Result<ConversationSession, String> {
-    let workspace = workspace_of(&state)?;
-    let config_snapshot = {
-        state
-            .config
-            .lock()
-            .map_err(|_| String::from("state lock poisoned"))?
-            .clone()
-    };
-    let self_check = {
-        state
-            .self_check
-            .lock()
-            .map_err(|_| String::from("state lock poisoned"))?
-            .clone()
-    };
-    let runner = Arc::new(EngineRunner {
-        app: app.clone(),
-        config: config_snapshot.clone(),
-        self_check,
-    });
-    let runtime = agent::runtime(
-        workspace,
-        app,
-        state.approvals.clone(),
-        state.turn_locks.clone(),
-        state.http.clone(),
-        agent::ToolServices {
-            runner,
-            connector: state.connector.clone(),
-            limits: config_snapshot.limits,
-        },
-    );
+    let runtime = runtime_for(app, &state)?;
     runtime
         .send_turn(&session_id, &text)
         .await
@@ -457,137 +465,15 @@ pub async fn run_model_infer(
     input_path: String,
     instruction: String,
 ) -> Result<ConversationSession, String> {
-    // The explicit entry point shares the session transcript with the agent
-    // loop, so it must take the same per-session lock.
-    let _turn = state.turn_locks.acquire(&session_id).await;
-    let workspace = workspace_of(&state)?;
-    let credentials = Arc::new(KeychainStore::new());
-    let context =
-        tools::ToolContext::load(&workspace, &session_id, credentials, state.http.clone())
-            .map_err(|error| error.to_string())?;
-
     let arguments = serde_json::json!({
         "endpointId": endpoint_id,
         "inputPath": input_path,
         "instruction": instruction,
     })
     .to_string();
-    let plan = tools::Registry::builtin()
-        .plan("model.infer", &arguments, &context)
-        .map_err(|error| error.to_string())?;
-    let prepared = plan.prepared().clone();
-    let call_id = store::new_id();
-    let started_at = store::now();
-
-    let approval = TauriApproval::new(app.clone(), state.approvals.clone());
-    let request = ApprovalRequest {
-        id: call_id.clone(),
-        tool: prepared.tool.clone(),
-        target: prepared.target.clone(),
-        category: prepared.category,
-        summary: prepared.summary.clone(),
-        impact: prepared.impact.clone(),
-        reversible: prepared.reversible,
-        fields: prepared.fields.clone(),
-        permanent_allowed: false,
-    };
-    let decision = approval
-        .decide(&session_id, &request)
+    let runtime = runtime_for(app, &state)?;
+    runtime
+        .run_explicit_tool(&session_id, "model.infer", &arguments)
         .await
-        .map_err(|error| error.to_string())?;
-
-    let mut session = session::load(&workspace, &session_id).map_err(|error| error.to_string())?;
-    let events = agent::events(app);
-    if !decision.is_allowed() {
-        let record = ToolCallRecord {
-            id: call_id.clone(),
-            tool: prepared.tool.clone(),
-            target: prepared.target.clone(),
-            category: prepared.category,
-            request_summary: prepared.summary.clone(),
-            request_hash: prepared.request_hash.clone(),
-            approval: Some(decision.clone()),
-            authorization: Some(decision.source()),
-            status: ToolStatus::Denied,
-            bytes_in: 0,
-            bytes_out: 0,
-            artifact_path: None,
-            artifact_hash: None,
-            row_count: None,
-            error_code: Some(String::from("denied")),
-            error_message: Some(String::from("用户拒绝了本次模型分析请求")),
-            started_at: started_at.clone(),
-            finished_at: store::now(),
-            duration_ms: 0,
-            session_id: session_id.clone(),
-            run_id: None,
-        };
-        ledger_tools::audit::append_tool_call(
-            &session::dir(&workspace, &session_id).map_err(|e| e.to_string())?,
-            &record,
-        )
-        .map_err(|error| error.to_string())?;
-
-        let notice = session::new_message(
-            ChatRole::System,
-            "用户拒绝了本次模型分析请求，没有发送文件内容。",
-        );
-        session::append(&mut session, notice.clone());
-        session::save(&workspace, &session).map_err(|error| error.to_string())?;
-        events.emit(ledger_core::AgentEvent::message(&session_id, &notice));
-        events.emit(ledger_core::AgentEvent::tool_finished(&session_id, &record));
-        return Ok(session);
-    }
-
-    let result = plan.execute(&context, &call_id).await;
-    let record = ToolCallRecord {
-        id: call_id.clone(),
-        tool: prepared.tool.clone(),
-        target: prepared.target.clone(),
-        category: prepared.category,
-        request_summary: prepared.summary.clone(),
-        request_hash: prepared.request_hash.clone(),
-        approval: Some(decision.clone()),
-        authorization: Some(decision.source()),
-        status: result.status,
-        bytes_in: result.bytes_in,
-        bytes_out: result.bytes_out,
-        artifact_path: result.artifact_path.clone(),
-        artifact_hash: result.content_hash.clone(),
-        row_count: result.row_count,
-        error_code: result.error_code.clone(),
-        error_message: result.error_message.clone(),
-        started_at: started_at.clone(),
-        finished_at: store::now(),
-        duration_ms: result.duration_ms,
-        session_id: session_id.clone(),
-        run_id: None,
-    };
-    ledger_tools::audit::append_tool_call(
-        &session::dir(&workspace, &session_id).map_err(|e| e.to_string())?,
-        &record,
-    )
-    .map_err(|error| error.to_string())?;
-
-    let content = match result.status {
-        ToolStatus::Succeeded => format!(
-            "模型分析完成：{}",
-            result.artifact_path.clone().unwrap_or_default()
-        ),
-        _ => format!(
-            "模型分析失败：{}",
-            result
-                .error_message
-                .clone()
-                .unwrap_or_else(|| String::from("unknown error"))
-        ),
-    };
-    let mut message = session::new_message(ChatRole::Assistant, content);
-    message.tool_name = Some(String::from("model.infer"));
-    message.tool_result = Some(result);
-    session::append(&mut session, message.clone());
-    session::save(&workspace, &session).map_err(|error| error.to_string())?;
-    events.emit(ledger_core::AgentEvent::message(&session_id, &message));
-    events.emit(ledger_core::AgentEvent::tool_finished(&session_id, &record));
-    Ok(session)
+        .map_err(|error| error.to_string())
 }

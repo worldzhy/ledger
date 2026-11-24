@@ -122,7 +122,3 @@ pub fn runtime(
         max_steps: 12,
     }
 }
-
-pub fn events(app: AppHandle) -> TauriEvents {
-    TauriEvents { app }
-}

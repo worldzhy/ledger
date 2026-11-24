@@ -384,6 +384,133 @@ impl AgentRuntime {
         }
     }
 
+    /// Runs one explicit, user-initiated tool call outside the model loop.
+    ///
+    /// Explicit calls always ask for approval, never consult or write project
+    /// grants, and share the audit and transcript paths with in-loop calls.
+    pub async fn run_explicit_tool(
+        &self,
+        session_id: &str,
+        tool: &str,
+        arguments: &str,
+    ) -> Result<ledger_core::ConversationSession, ToolError> {
+        let workspace = self.workspace.as_path();
+        let _turn = self.locks.acquire(session_id).await;
+        let mut session = session::load(workspace, session_id)?;
+        let session_dir = session::dir(workspace, session_id)?;
+        let tool_context = ToolContext::load(
+            workspace,
+            session_id,
+            self.credentials.clone(),
+            self.http.clone(),
+        )?;
+        let plan = self.registry.plan(tool, arguments, &tool_context)?;
+        let prepared = plan.prepared().clone();
+        let call_id = store::new_id();
+        let started_at = store::now();
+
+        let request = ApprovalRequest {
+            id: call_id.clone(),
+            tool: prepared.tool.clone(),
+            target: prepared.target.clone(),
+            category: prepared.category,
+            summary: prepared.summary.clone(),
+            impact: prepared.impact.clone(),
+            reversible: prepared.reversible,
+            fields: prepared.fields.clone(),
+            permanent_allowed: false,
+        };
+        let decision = self.approval.decide(session_id, &request).await?;
+
+        if !decision.is_allowed() {
+            let record = ToolCallRecord {
+                id: call_id.clone(),
+                tool: prepared.tool.clone(),
+                target: prepared.target.clone(),
+                category: prepared.category,
+                request_summary: prepared.summary.clone(),
+                request_hash: prepared.request_hash.clone(),
+                approval: Some(decision.clone()),
+                authorization: Some(AuthorizationSource::Denied),
+                status: ToolStatus::Denied,
+                bytes_in: 0,
+                bytes_out: 0,
+                artifact_path: None,
+                artifact_hash: None,
+                row_count: None,
+                error_code: Some(String::from("denied")),
+                error_message: Some(String::from("用户拒绝了本次工具调用")),
+                started_at: started_at.clone(),
+                finished_at: store::now(),
+                duration_ms: 0,
+                session_id: session_id.to_string(),
+                run_id: None,
+            };
+            audit::append_tool_call(&session_dir, &record)?;
+            let notice = session::new_message(
+                ChatRole::System,
+                "用户拒绝了本次工具调用，没有发送任何内容。",
+            );
+            session::append(&mut session, notice.clone());
+            session::save(workspace, &session)?;
+            self.events.emit(AgentEvent::message(session_id, &notice));
+            self.events
+                .emit(AgentEvent::tool_finished(session_id, &record));
+            return Ok(session);
+        }
+
+        let result = plan.execute(&tool_context, &call_id).await;
+        let record = ToolCallRecord {
+            id: call_id.clone(),
+            tool: prepared.tool.clone(),
+            target: prepared.target.clone(),
+            category: prepared.category,
+            request_summary: prepared.summary.clone(),
+            request_hash: prepared.request_hash.clone(),
+            approval: Some(decision.clone()),
+            authorization: Some(decision.source()),
+            status: result.status,
+            bytes_in: result.bytes_in,
+            bytes_out: result.bytes_out,
+            artifact_path: result.artifact_path.clone(),
+            artifact_hash: result.content_hash.clone(),
+            row_count: result.row_count,
+            error_code: result.error_code.clone(),
+            error_message: result.error_message.clone(),
+            started_at: started_at.clone(),
+            finished_at: store::now(),
+            duration_ms: result.duration_ms,
+            session_id: session_id.to_string(),
+            run_id: result.run.as_ref().map(|run| run.run_id.clone()),
+        };
+        audit::append_tool_call(&session_dir, &record)?;
+
+        let content = match result.status {
+            ToolStatus::Succeeded => format!(
+                "{} 完成：{}",
+                prepared.tool,
+                result.artifact_path.clone().unwrap_or_default()
+            ),
+            _ => format!(
+                "{} 失败：{}",
+                prepared.tool,
+                result
+                    .error_message
+                    .clone()
+                    .unwrap_or_else(|| String::from("unknown error"))
+            ),
+        };
+        let mut message = session::new_message(ChatRole::Assistant, content);
+        message.tool_name = Some(prepared.tool.clone());
+        message.tool_result = Some(result);
+        session::append(&mut session, message.clone());
+        session::save(workspace, &session)?;
+        self.events.emit(AgentEvent::message(session_id, &message));
+        self.events
+            .emit(AgentEvent::tool_finished(session_id, &record));
+        Ok(session)
+    }
+
     async fn run_tool_call(
         &self,
         session_id: &str,
