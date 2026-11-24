@@ -55,6 +55,8 @@ export function ConversationView({
     tasks,
     diffPreview,
     clearDiffPreview,
+    diffError,
+    clearDiffError,
     bottom,
     locked,
     openSession,
@@ -213,6 +215,13 @@ export function ConversationView({
           <ArtifactPreviewPanel preview={preview} onClose={() => setPreview(null)} />
         ) : diffPreview ? (
           <ArtifactPreviewPanel preview={diffPreview} onClose={clearDiffPreview} />
+        ) : diffError ? (
+          <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+            <p className="break-all">{diffError}</p>
+            <Button size="sm" variant="ghost" onClick={clearDiffError}>
+              关闭
+            </Button>
+          </div>
         ) : previewError ? (
           <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
             <p className="break-all">{previewError}</p>

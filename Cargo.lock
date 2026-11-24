@@ -3266,6 +3266,7 @@ name = "ledger-batch"
 version = "0.1.0"
 dependencies = [
  "arrow",
+ "csv",
  "ledger-codes",
  "ledger-core",
  "parquet",

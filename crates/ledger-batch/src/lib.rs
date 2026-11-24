@@ -404,6 +404,19 @@ pub fn read_table_limit(
     path: &Path,
     max_rows: usize,
 ) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some(extension)
+            if extension.eq_ignore_ascii_case("csv") || extension.eq_ignore_ascii_case("tsv") =>
+        {
+            let delimiter = if extension.eq_ignore_ascii_case("tsv") {
+                b'\t'
+            } else {
+                b','
+            };
+            return read_csv_table(path, max_rows, delimiter);
+        }
+        _ => {}
+    }
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)
         .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
@@ -428,6 +441,65 @@ pub fn read_table_limit(
     }
     let truncated = rows.len() > max_rows;
     rows.truncate(max_rows);
+    Ok((columns, rows, truncated))
+}
+
+/// Reads a delimited text file as a table of text columns.
+///
+/// Diff compares workspace files before they ever enter the batch pipeline, so
+/// CSV/TSV inputs are read with text columns instead of being re-encoded.
+fn read_csv_table(
+    path: &Path,
+    max_rows: usize,
+    delimiter: u8,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(delimiter)
+        .flexible(true)
+        .from_path(path)
+        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+    let headers = reader
+        .headers()
+        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?
+        .clone();
+    let columns = headers
+        .iter()
+        .enumerate()
+        .map(|(index, name)| ColumnSchema {
+            name: if index == 0 {
+                name.trim_start_matches('\u{feff}').to_string()
+            } else {
+                name.to_string()
+            },
+            logical_type: LogicalType::String,
+            nullable: true,
+        })
+        .collect::<Vec<_>>();
+
+    let mut rows = Vec::new();
+    let mut truncated = false;
+    for record in reader.records() {
+        if rows.len() > max_rows {
+            truncated = true;
+            break;
+        }
+        let record =
+            record.map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        let mut row = Vec::with_capacity(columns.len());
+        for index in 0..columns.len() {
+            let value = record.get(index).unwrap_or_default();
+            row.push(if value.is_empty() {
+                None
+            } else {
+                Some(ScalarValue::String(value.to_string()))
+            });
+        }
+        rows.push(row);
+    }
+    if rows.len() > max_rows {
+        truncated = true;
+        rows.truncate(max_rows);
+    }
     Ok((columns, rows, truncated))
 }
 
@@ -712,6 +784,28 @@ mod tests {
         let (_, rows, truncated) = read_table_limit(&path, 10).expect("all");
         assert_eq!(rows.len(), 3);
         assert!(!truncated);
+    }
+
+    #[test]
+    fn reads_delimited_text_as_string_columns() {
+        let directory = tempfile::tempdir().expect("temp");
+        let path = directory.path().join("report.csv");
+        std::fs::write(&path, "region,total\nEast,1650\nNorth,\n").expect("csv");
+
+        let (columns, rows) = read_table(&path).expect("read");
+        assert_eq!(columns.len(), 2);
+        assert_eq!(columns[0].name, "region");
+        assert_eq!(columns[1].logical_type, LogicalType::String);
+        assert_eq!(rows.len(), 2);
+        assert!(matches!(
+            &rows[0][0],
+            Some(ScalarValue::String(value)) if value == "East"
+        ));
+        assert!(rows[1][1].is_none());
+
+        let (_, rows, truncated) = read_table_limit(&path, 1).expect("limit");
+        assert_eq!(rows.len(), 1);
+        assert!(truncated);
     }
 
     #[test]

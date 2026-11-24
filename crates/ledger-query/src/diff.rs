@@ -461,6 +461,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn diffs_delimited_text_files() {
+        let directory = tempfile::tempdir().expect("temp");
+        let left = directory.path().join("left.csv");
+        let right = directory.path().join("right.csv");
+        std::fs::write(&left, "region,total\nEast,1650\nNorth,1200\n").expect("left");
+        std::fs::write(&right, "region,total\nEast,1700\nWest,900\n").expect("right");
+
+        let response = run(DiffRequest {
+            left_path: left.display().to_string(),
+            right_path: right.display().to_string(),
+            key_columns: vec![String::from("region")],
+            result_path: directory
+                .path()
+                .join("result.parquet")
+                .display()
+                .to_string(),
+        })
+        .expect("diff");
+
+        assert_eq!(response.counts.added, 1);
+        assert_eq!(response.counts.removed, 1);
+        assert_eq!(response.counts.changed, 1);
+    }
+
     fn result_rows(path: &Path) -> Vec<(String, i64, Option<String>)> {
         let (_, rows) = read_table(path).expect("read");
         rows.iter()

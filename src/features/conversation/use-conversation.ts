@@ -40,6 +40,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
   const activeId = useRef<string | null>(null);
   const refreshContext = useRef<() => void>(() => {});
   const targetRef = useRef<SessionRef | null>(null);
@@ -75,6 +76,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   useEffect(() => {
     targetRef.current = contextRef;
     setDiffPreview(null);
+    setDiffError(null);
   }, [contextRef?.scope, contextRef?.sessionId, workspace]);
 
   const loadContextData = useCallback(async () => {
@@ -224,17 +226,21 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
           if (payload.record) {
             const record = payload.record;
             setRecords((current) => ({ ...current, [record.id]: record }));
-            if (record.tool === "data.diff" && record.status === "succeeded") {
+            if (record.tool === "data.diff") {
               const target = targetRef.current;
-              if (target) {
+              if (record.status === "succeeded" && target) {
                 void api
                   .latestDiffPreview(target)
                   .then((preview) => {
                     if (preview) {
                       setDiffPreview(preview);
+                      setDiffError(null);
                     }
                   })
-                  .catch(() => undefined);
+                  .catch((caught) => setDiffError(String(caught)));
+              } else if (record.status !== "succeeded") {
+                setDiffPreview(null);
+                setDiffError(record.errorMessage ?? "对比失败");
               }
             }
           }
@@ -428,6 +434,8 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     tasks,
     diffPreview,
     clearDiffPreview: () => setDiffPreview(null),
+    diffError,
+    clearDiffError: () => setDiffError(null),
     bottom,
     locked: disabled || busy !== null,
     openSession,
