@@ -120,7 +120,7 @@ impl Connector for S3 {
         require_read_only(request.connection)?;
         let credentials = Credentials::parse(auth)?;
         let location = Location::parse(&request.connection.endpoint)?;
-        let key = location.key_of(&request.resource)?;
+        let key = location.key_of(request.resource)?;
         let client = credentials.client()?;
 
         let output = client

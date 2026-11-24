@@ -1,7 +1,7 @@
 # 数据接入实现 Spec
 
 - 依据：ADR-011《数据接入：Extraction 与连接器契约》
-- 状态：P1 已完成；P2（PostgreSQL、SQLite 连接器与 `db.query` 切换）已完成
+- 状态：P1–P4 已完成；P5（Snowflake REST SQL API）待定
 - 范围：落地型接入的 v1 实现；不含调度器、CDC、写回外部系统
 
 ## 1. 结论先行
@@ -61,11 +61,17 @@ S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；�
 
 S3 资源粒度：前缀下每个 `.parquet` 对象是一个资源，规范名为 `s3://bucket/key`，`kind` 为 `object_prefix`、`writeMode` 为 `replace`、`primaryKey` 为空。`discover` 分页列举对象，只用两次 Range GET 读取 Parquet 尾部与 footer 推导 schema，不下载数据；非 `.parquet` 对象跳过，损坏的 Parquet 直接报 `UNSUPPORTED_FORMAT`。`Extract` 下载该对象并把 Arrow 批次原样写入规范 sink，schema 不一致返回 `SCHEMA_MISMATCH`；单对象上限 512 MiB。对象存储不支持 `Query`。
 
+HTTP 认证与资源语义：一个连接对应一个端点，`endpoint` 是完整绝对 URL（不含内嵌凭证与 fragment），资源名为该 URL 的 origin-form 路径与查询串，`kind` 为 `http_resource`。只支持 `GET` 与只读连接。响应必须是 JSON 对象数组，默认在顶层，可用凭证 JSON 的 `dataPath`（点分路径）指向嵌套数组；数组元素必须为对象。凭证是单个 JSON 对象：`bearer`、`username`/`password`、固定 `headers`、`dataPath`、`pagination` 与可选 `primaryKey`；`bearer` 与 `username` 互斥，固定头不得重复声明 `Authorization`。
+
+HTTP 分页与水位：分页只支持 next-token。`pagination` 可配置 `tokenParam`（请求参数名，缺省 `cursor`）、`tokenPath`（响应字段，缺省先找 `next` 再找 `nextCursor`）、`limitParam`/`pageSize`（需要页大小的接口）。游标是 `{ "token": "…" }`，`Extract` 从该 token 开始；读到没有 next token 为止，`cursorAfter` 为最后一页使用的 token，未提供过 token 时为空。重放最后一页属于第 6 节允许的重叠。
+
+HTTP 发现与类型：`discover` 请求第一页并据此推断 schema：布尔→`BOOLEAN`、整数→`INT64`、小数→`DOUBLE`、字符串→`STRING`，整数与小数混合宽化为 `DOUBLE`，其余混合、嵌套对象/数组报 `UNSUPPORTED_TYPE`，超出 `INT64` 的整数报 `TYPE_OUT_OF_RANGE`；所有推断列标记可空，空样本页报 `UNSUPPORTED_FORMAT`。`primaryKey` 只来自凭证声明，未声明即 keyless。`writeMode` 固定 `append`；抽取按声明 schema 严格转换，类型漂移报 `TYPE_MISMATCH`。HTTP 资源不支持 `Query`。
+
 ### Resource
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `resource` | string | 连接器定义的规范名，如 `public.orders`、`s3://bucket/prefix/` |
+| `resource` | string | 连接器定义的规范名，如 `public.orders`、`s3://bucket/prefix/`、`/v1/orders?status=open` |
 | `kind` | enum | `table` / `object_prefix` / `http_resource` |
 | `writeMode` | enum | `replace` / `append` |
 | `schema` | `Schema?` | `discover` 得到；对象存储可为空 |
@@ -315,6 +321,8 @@ S3 资源粒度：前缀下每个 `.parquet` 对象是一个资源，规范名�
 
 不自动重试，由编排层或用户决定；错误信息不回传宿主路径与凭证。
 
+HTTP 状态映射：401/403→`UNAUTHORIZED`，404/410→`RESOURCE_NOT_FOUND`，408→`TIMEOUT`，429 与 5xx→`UNREACHABLE`，其余 4xx→`INVALID_REQUEST`；响应不是 JSON 对象数组、分页游标类型非法→`UNSUPPORTED_FORMAT`；传输失败按超时或连接失败映射为 `TIMEOUT`/`UNREACHABLE`。错误信息只带路径，不带查询串、请求头与凭证。
+
 ## 10. 并发与锁
 
 - 按 `(connectionId, resource)` 持有异步互斥锁；并发抽取同一资源直接返回 `READ_BUSY`，不排队
@@ -355,5 +363,5 @@ S3 资源粒度：前缀下每个 `.parquet` 对象是一个资源，规范名�
 | P1（已完成） | 类型、存储布局、`BatchSink`、假连接器、查询工作进程、记录级对比、三个工具入口 | 契约测试通过，无真实网络 |
 | P2（已完成） | PostgreSQL 与 SQLite 连接器；`db.query` 改为走连接器并删除直连实现 | 真实库上的契约测试通过，行为与现状一致 |
 | P3（已完成） | S3 连接器 | 列举、分页、单对象读取、限流处理与静态密钥认证通过 |
-| P4 | HTTP 接口连接器 | 分页、游标、错误映射通过 |
+| P4（已完成） | HTTP 接口连接器 | 分页、游标、错误映射通过 |
 | P5 | Snowflake REST SQL API | 按需启动，原生驱动不进宿主 |

@@ -37,6 +37,8 @@
 
 状态（2026-11-24）：数据集工具面已补齐 `data.discover`、`data.extract`、`data.diff`（P1），协议与编排就位。P2 已把 PostgreSQL 与 SQLite 连接器注册进宿主，控制面通过 `StdioConnectorClient` 接入；`db.query` 与连接测试均改走宿主并删除直连实现，不再保留进程内路径。SQLite 只映射明确的亲和性（INT/REAL/TEXT/BLOB/BOOLEAN），`NUMERIC`/`DECIMAL`、日期时间与无声明类型的表整表跳过。P3 已加入 S3 连接器：前缀下每个 Parquet 对象是一个资源，发现阶段只读 footer，抽取按单对象下载；静态凭证与区域/自定义端点都放在凭证 JSON。控制面目前仍只提供 SQL 连接配置，S3 连接的创建入口尚未接入。
 
+状态（2026-11-24，P4）：HTTP 连接器已注册进宿主。一个连接对应一个端点，资源名为其路径与查询串；响应为 JSON 对象数组（可用 `dataPath` 指向嵌套数组），next-token 分页，游标为 `{"token": ...}`，`writeMode` 固定 `append`；支持 bearer/basic/固定头认证与可配 `primaryKey`。契约测试覆盖分页、游标、认证头、嵌套类型拒绝与状态码映射。控制面仍未提供 HTTP 连接配置入口。
+
 ## 6. 四项预算（暂缓）
 
 ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数四项上限。当前只保留容器已有的内存、CPU、时长上限作为进程级兜底，不升级为项目级配置。
