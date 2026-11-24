@@ -11,6 +11,7 @@ import type {
   ContextRecord,
   ConversationSession,
   ConversationSummary,
+  DiffAttempt,
   DiffRecord,
   EngineKind,
   ExtractionBatchSummary,
@@ -70,7 +71,7 @@ export const api = {
       resource: resource ?? null,
     }),
   dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
-    invoke<DiffRecord>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
+    invoke<DiffAttempt>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
   dataDiffs: () => invoke<DiffRecord[]>("data_diffs"),
   dataPreview: (table: TableRef) => invoke<ArtifactPreview>("data_preview", { table }),
   dataPreviewDiff: (diffId: string) => invoke<ArtifactPreview>("data_preview_diff", { diffId }),

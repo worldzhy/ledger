@@ -4,7 +4,9 @@
 //! manifests record `initiatedBy = manual`. Discovery and extraction rely on
 //! the per-resource locks in `ledger-tools`; deletions take the workspace lock.
 
-use ledger_core::{ArtifactPreview, Catalog, DiffRecord, ExtractionBatchSummary, TableRef};
+use ledger_core::{
+    ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, TableRef,
+};
 use ledger_tools::credentials::KeychainStore;
 use ledger_tools::{dataset, workbench};
 use tauri::State;
@@ -80,10 +82,13 @@ pub async fn data_diff(
     left: TableRef,
     right: TableRef,
     key_columns: Option<Vec<String>>,
-) -> Result<DiffRecord, String> {
+) -> Result<DiffAttempt, String> {
     let workspace = workspace_of(&state)?;
     workbench::diff(&workspace, left, right, key_columns)
-        .map(|outcome| outcome.record)
+        .map(|outcome| DiffAttempt {
+            record: outcome.record,
+            message: outcome.message,
+        })
         .map_err(|error| error.to_string())
 }
 

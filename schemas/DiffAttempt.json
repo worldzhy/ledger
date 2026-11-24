@@ -1,0 +1,450 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DiffAttempt",
+  "description": "One diff attempt as the workbench sees it: the persisted record plus the\nhuman-readable failure detail that manifests do not store.",
+  "type": "object",
+  "properties": {
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "record": {
+      "$ref": "#/$defs/DiffRecord"
+    }
+  },
+  "required": [
+    "record"
+  ],
+  "$defs": {
+    "DiffCounts": {
+      "description": "Row and key counts of a diff. `changed` and `unchanged` count keys; the\nother two count rows (ADR-013 decision five).",
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "changed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "unchanged": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "added",
+        "removed",
+        "changed",
+        "unchanged"
+      ]
+    },
+    "DiffRecord": {
+      "description": "Record of one record-level diff (`manifest.json` under `.ledger/diffs`).",
+      "type": "object",
+      "properties": {
+        "counts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiffCounts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diffId": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "initiatedBy": {
+          "$ref": "#/$defs/Initiator"
+        },
+        "keyColumns": {
+          "description": "Present once the inputs parsed; empty means set comparison.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "left": {
+          "$ref": "#/$defs/TableRef"
+        },
+        "logicalHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resultHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resultRef": {
+          "description": "Relative path of `result.parquet`; success only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryOf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "$ref": "#/$defs/TableRef"
+        },
+        "schemaDelta": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaDelta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/DiffStatus"
+        }
+      },
+      "required": [
+        "diffId",
+        "left",
+        "right",
+        "status",
+        "initiatedBy",
+        "startedAt",
+        "finishedAt"
+      ]
+    },
+    "DiffStatus": {
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "failed"
+      ]
+    },
+    "Initiator": {
+      "description": "Who triggered a data event (ADR-014 decision two).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "agent"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "toolCallId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "sessionId",
+            "toolCallId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "manual"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "LogicalType": {
+      "description": "Logical type of one column (ADR-015 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "int64"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "double"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "precision": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "scale": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "required": [
+            "kind",
+            "precision",
+            "scale"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "binary"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "date"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timestampWithTimezone"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timestampWithoutTimezone"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "RecordKind": {
+      "type": "string",
+      "enum": [
+        "extraction",
+        "diff"
+      ]
+    },
+    "RecordRef": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RecordKind"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "SchemaDelta": {
+      "description": "Columns that exist on one side only, sorted by name.",
+      "type": "object",
+      "properties": {
+        "leftOnly": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SchemaDeltaEntry"
+          }
+        },
+        "rightOnly": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SchemaDeltaEntry"
+          }
+        }
+      }
+    },
+    "SchemaDeltaEntry": {
+      "description": "One side-only column of a diff (ADR-013 decision five).",
+      "type": "object",
+      "properties": {
+        "logicalType": {
+          "$ref": "#/$defs/LogicalType"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "logicalType"
+      ]
+    },
+    "TableRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "workspaceFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
+      ]
+    }
+  }
+}

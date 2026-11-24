@@ -152,10 +152,10 @@ export function useDataWorkbench() {
   const runDiff = useCallback(
     async (left: ExtractionBatchSummary, right: ExtractionBatchSummary, keyColumns: string[]) => {
       await run("正在对比批次", async () => {
-        const record = await api.dataDiff(left.table, right.table, keyColumns.length > 0 ? keyColumns : undefined);
+        const attempt = await api.dataDiff(left.table, right.table, keyColumns.length > 0 ? keyColumns : undefined);
         setDiffs(await api.dataDiffs());
-        if (record.status === "failed") {
-          setError(`对比未成功：${record.errorCode ?? "UNKNOWN"}`);
+        if (attempt.record.status === "failed") {
+          setError(attempt.message ?? `对比未成功：${attempt.record.errorCode ?? "UNKNOWN"}`);
         }
       });
     },

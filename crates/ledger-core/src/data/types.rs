@@ -498,6 +498,16 @@ pub struct DiffRecord {
     pub finished_at: String,
 }
 
+/// One diff attempt as the workbench sees it: the persisted record plus the
+/// human-readable failure detail that manifests do not store.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffAttempt {
+    pub record: DiffRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 /// `_change_type` values written to the diff result (ADR-013 decision five).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "snake_case")]

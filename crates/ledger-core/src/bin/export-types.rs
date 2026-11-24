@@ -44,6 +44,7 @@ const TYPES: &[&str] = &[
     "DbDriver",
     "DependencyInfo",
     "DependencyKind",
+    "DiffAttempt",
     "DiffCounts",
     "DiffRecord",
     "DiffStatus",
@@ -200,6 +201,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SchemaDelta => "SchemaDelta",
         DiffCounts => "DiffCounts",
         DiffRecord => "DiffRecord",
+        DiffAttempt => "DiffAttempt",
         ChangeType => "ChangeType",
     );
 

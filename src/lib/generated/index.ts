@@ -32,6 +32,7 @@ export type { ContextRecord } from "./ContextRecord";
 export type { DbDriver } from "./DbDriver";
 export type { DependencyInfo } from "./DependencyInfo";
 export type { DependencyKind } from "./DependencyKind";
+export type { DiffAttempt } from "./DiffAttempt";
 export type { DiffCounts } from "./DiffCounts";
 export type { DiffRecord } from "./DiffRecord";
 export type { DiffStatus } from "./DiffStatus";
