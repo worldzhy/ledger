@@ -6,28 +6,22 @@ import type {
   AgentEvent,
   ApprovalAction,
   ApprovalRequest,
-  ArtifactPreview,
   ChatMessage,
   ContextRecord,
   ConversationSession,
-  ConversationSummary,
-  DiffRecord,
-  ProjectPolicy,
-  RepeatableTask,
   SessionScope,
   ToolCallRecord,
-  WorkspaceDataFile,
 } from "@/lib/generated";
 import { api, type SessionRef } from "@/lib/api";
+
+import { useAgentStream } from "./use-agent-stream";
+import { useContextData } from "./use-context-data";
+import { useSessionList } from "./use-session-list";
 
 const AGENT_EVENT = "agent://event";
 
 export function useConversation({ workspace, disabled }: { workspace: string | null; disabled: boolean }) {
-  const [sessions, setSessions] = useState<ConversationSummary[]>([]);
   const [active, setActive] = useState<ConversationSession | null>(null);
-  const [streaming, setStreaming] = useState<Record<string, string>>({});
-  const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
-  const [records, setRecords] = useState<Record<string, ToolCallRecord>>({});
   const [draft, setDraft] = useState("");
   const [inferOpen, setInferOpen] = useState(false);
   const [inferPath, setInferPath] = useState("");
@@ -36,168 +30,85 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [contexts, setContexts] = useState<ContextRecord[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
-  const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
-  const [tasks, setTasks] = useState<RepeatableTask[]>([]);
-  const [diffs, setDiffs] = useState<DiffRecord[]>([]);
-  const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
-  const [diffError, setDiffError] = useState<string | null>(null);
   const activeId = useRef<string | null>(null);
-  const refreshContext = useRef<() => void>(() => {});
-  const targetRef = useRef<SessionRef | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    activeId.current = active?.id ?? null;
-  }, [active]);
+  const stream = useAgentStream();
+  const contextData = useContextData({ workspace, active, onError: setError, onBusy: setBusy });
 
-  const loadSessionList = useCallback(async () => {
-    return api.listSessions(workspace ? "project" : "temporary");
-  }, [workspace]);
-
-  const refreshSessions = useCallback(async () => {
-    try {
-      setSessions(await loadSessionList());
-    } catch (caught) {
-      setError(String(caught));
-    }
-  }, [loadSessionList]);
-
-  const activeScope = active?.scope;
-  const activeSessionId = active?.id;
-
-  /** Workspace used by the context panel: the active session, else the project. */
-  const contextRef: SessionRef | null =
-    activeSessionId && activeScope
-      ? { scope: activeScope, sessionId: activeSessionId }
-      : workspace
-        ? { scope: "project" }
-        : null;
-
-  useEffect(() => {
-    targetRef.current = contextRef;
-    setDiffPreview(null);
-    setDiffError(null);
-  }, [contextRef?.scope, contextRef?.sessionId, workspace]);
-
-  const loadContextData = useCallback(async () => {
-    if (!contextRef) {
-      setDataFiles([]);
-      setPolicy(null);
-      setTasks([]);
-      setDiffs([]);
-      return;
-    }
-    try {
-      const [files, nextPolicy, nextTasks, nextDiffs] = await Promise.all([
-        api.workspaceDataFiles(contextRef),
-        api.projectPolicy(contextRef),
-        api.listTasks(contextRef),
-        api.dataDiffs(contextRef),
-      ]);
-      setDataFiles(files);
-      setPolicy(nextPolicy);
-      setTasks(nextTasks);
-      setDiffs(nextDiffs);
-    } catch (caught) {
-      setError(String(caught));
-    }
-  }, [activeScope, activeSessionId, workspace]);
-
-  const previewDiff = useCallback(
-    async (diffId: string) => {
-      if (!contextRef) {
-        return;
-      }
-      setBusy("正在读取对比结果");
-      setError(null);
-      try {
-        setDiffPreview(await api.dataPreviewDiff(diffId, contextRef));
-        setDiffError(null);
-      } catch (caught) {
-        setDiffPreview(null);
-        setDiffError(String(caught));
-      } finally {
-        setBusy(null);
-      }
+  const activate = useCallback(
+    (session: ConversationSession, pending: ApprovalRequest[]) => {
+      activeId.current = session.id;
+      setActive(session);
+      stream.reset(pending);
+      setContexts(null);
     },
-    [contextRef],
+    [stream.reset],
   );
 
-  useEffect(() => {
-    void loadContextData();
-  }, [loadContextData]);
+  const clearActive = useCallback(() => {
+    setActive(null);
+    stream.reset([]);
+  }, [stream.reset]);
 
-  useEffect(() => {
-    refreshContext.current = () => {
-      void loadContextData();
-    };
-  }, [loadContextData]);
+  const {
+    sessions,
+    loading,
+    refresh: refreshSessions,
+  } = useSessionList({
+    workspace,
+    activeId,
+    onOpen: activate,
+    onEmpty: clearActive,
+    onError: setError,
+  });
 
   const insertReference = useCallback((text: string) => {
     setDraft((current) => (current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text}` : text));
   }, []);
 
-  const openSession = useCallback(async (sessionId: string, scope: SessionScope) => {
-    setBusy("正在读取会话");
-    setError(null);
-    try {
-      const session = await api.loadSession(sessionId, scope);
-      const pending = await api.pendingApprovals(sessionId);
-      setActive(session);
-      setStreaming({});
-      setApprovals(pending);
-      setRecords({});
-      setContexts(null);
-    } catch (caught) {
-      setError(String(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      setLoading(true);
+  const openSession = useCallback(
+    async (sessionId: string, scope: SessionScope) => {
+      setBusy("正在读取会话");
+      setError(null);
       try {
-        const list = await loadSessionList();
-        if (cancelled) {
-          return;
-        }
-        setSessions(list);
-        const summary = list.find((item) => item.id === activeId.current) ?? list[0];
-        if (!summary) {
-          setActive(null);
-          setStreaming({});
-          setApprovals([]);
-          return;
-        }
-        const session = await api.loadSession(summary.id, summary.scope);
-        const pending = await api.pendingApprovals(summary.id);
-        if (!cancelled) {
-          setActive(session);
-          activeId.current = session.id;
-          setApprovals(pending);
-          setStreaming({});
-          setRecords({});
-          setContexts(null);
-        }
+        const session = await api.loadSession(sessionId, scope);
+        const pending = await api.pendingApprovals(sessionId);
+        activate(session, pending);
       } catch (caught) {
-        if (!cancelled) {
-          setError(String(caught));
-        }
+        setError(String(caught));
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        setBusy(null);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadSessionList]);
+    },
+    [activate],
+  );
+
+  const handlers = {
+    onMessage: (message: ChatMessage) => {
+      setActive((current) => (current ? { ...current, messages: mergeMessage(current.messages, message) } : current));
+    },
+    onToolFinished: (record: ToolCallRecord | null) => {
+      if (record?.tool === "data.diff") {
+        void contextData.applyDiffRecord(record);
+      }
+      void contextData.reload();
+    },
+    onTurnFinished: () => {
+      setBusy(null);
+      void contextData.reload();
+    },
+    onFailed: (message: string | null) => {
+      setError(message ?? "本轮执行失败");
+      setBusy(null);
+    },
+  };
+  // The listener is registered once, so it reads the latest handlers instead of
+  // capturing the ones from the first render.
+  const handlersRef = useRef(handlers);
+  useEffect(() => {
+    handlersRef.current = handlers;
+  });
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -206,89 +117,18 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       if (payload.sessionId !== activeId.current) {
         return;
       }
-      switch (payload.kind) {
-        case "turnStarted":
-          if (payload.messageId) {
-            setStreaming((current) => ({
-              ...current,
-              [payload.messageId!]: "",
-            }));
-          }
-          break;
-        case "delta":
-          if (payload.messageId) {
-            setStreaming((current) => ({
-              ...current,
-              [payload.messageId!]: (current[payload.messageId!] ?? "") + (payload.text ?? ""),
-            }));
-          }
-          break;
-        case "message":
-          if (payload.message) {
-            const message = payload.message;
-            setActive((current) =>
-              current
-                ? {
-                    ...current,
-                    messages: mergeMessage(current.messages, message),
-                  }
-                : current,
-            );
-            setStreaming((current) => {
-              const next = { ...current };
-              delete next[message.id];
-              return next;
-            });
-          }
-          break;
-        case "approval":
-          if (payload.approval) {
-            const request = payload.approval;
-            setApprovals((current) => [...current.filter((item) => item.id !== request.id), request]);
-          }
-          break;
-        case "toolFinished":
-          if (payload.record) {
-            const record = payload.record;
-            setRecords((current) => ({ ...current, [record.id]: record }));
-            if (record.tool === "data.diff") {
-              const target = targetRef.current;
-              if (record.status === "succeeded" && record.artifactPath && target) {
-                void api
-                  .readArtifact(record.artifactPath, target)
-                  .then((preview) => {
-                    setDiffPreview(preview);
-                    setDiffError(null);
-                  })
-                  .catch((caught) => setDiffError(String(caught)));
-              } else if (record.status !== "succeeded") {
-                setDiffPreview(null);
-                setDiffError(record.errorMessage ?? "对比失败");
-              }
-            }
-          }
-          refreshContext.current();
-          break;
-        case "turnFinished":
-          setBusy(null);
-          refreshContext.current();
-          break;
-        case "failed":
-          setError(payload.error ?? "本轮执行失败");
-          setBusy(null);
-          break;
-      }
+      stream.apply(payload, handlersRef.current);
     }).then((dispose) => {
       unlisten = dispose;
     });
     return () => {
       unlisten?.();
     };
-  }, []);
+  }, [stream.apply]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
-  }, [active?.messages.length, streaming]);
+  }, [active?.messages.length, stream.streaming]);
 
   const loadContexts = useCallback(async () => {
     if (!active) {
@@ -320,7 +160,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
 
   const send = useCallback(async () => {
     const text = draft.trim();
-    if (!text || busy || approvals.length > 0) {
+    if (!text || busy || stream.approvals.length > 0) {
       return;
     }
     setBusy("等待模型响应");
@@ -330,15 +170,14 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       const session = await ensureSession();
       const updated = await api.sendMessage(session.id, text, session.scope);
       setActive(updated);
-      setStreaming({});
-      setApprovals([]);
+      stream.beginTurn();
       await refreshSessions();
     } catch (caught) {
       setError(String(caught));
     } finally {
       setBusy(null);
     }
-  }, [approvals.length, busy, draft, ensureSession, refreshSessions]);
+  }, [busy, draft, ensureSession, refreshSessions, stream.approvals.length, stream.beginTurn]);
 
   const decide = useCallback(
     async (id: string, action: ApprovalAction) => {
@@ -348,12 +187,12 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       setError(null);
       try {
         await api.resolveApproval(active.id, id, action);
-        setApprovals((current) => current.filter((item) => item.id !== id));
+        stream.setApprovals((current) => current.filter((item) => item.id !== id));
       } catch (caught) {
         setError(String(caught));
       }
     },
-    [active],
+    [active, stream.setApprovals],
   );
 
   const infer = useCallback(async () => {
@@ -375,14 +214,14 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       setInferOpen(false);
       setInferPath("");
       setInferInstruction("");
-      setApprovals([]);
+      stream.setApprovals([]);
       await refreshSessions();
     } catch (caught) {
       setError(String(caught));
     } finally {
       setBusy(null);
     }
-  }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions]);
+  }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions, stream.setApprovals]);
 
   const importFile = useCallback(async () => {
     const selected = await open({
@@ -403,13 +242,13 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
           : { scope: "temporary", sessionId: (await ensureSession()).id };
       const relative = await api.importWorkspaceFile(selected, target);
       insertReference(`[引用] ${relative}`);
-      await loadContextData();
+      await contextData.reload();
     } catch (caught) {
       setError(String(caught));
     } finally {
       setBusy(null);
     }
-  }, [active, ensureSession, insertReference, loadContextData, workspace]);
+  }, [active, contextData.reload, ensureSession, insertReference, workspace]);
 
   const createSession = useCallback(
     async (scope: SessionScope) => {
@@ -419,9 +258,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
         const created = await api.createSession(scope);
         activeId.current = created.id;
         setActive(created);
-        setStreaming({});
-        setApprovals([]);
-        setRecords({});
+        stream.reset([]);
         await refreshSessions();
       } catch (caught) {
         setError(String(caught));
@@ -429,15 +266,15 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
         setBusy(null);
       }
     },
-    [refreshSessions],
+    [refreshSessions, stream.reset],
   );
 
   return {
     sessions,
     active,
-    streaming,
-    approvals,
-    records,
+    streaming: stream.streaming,
+    approvals: stream.approvals,
+    records: stream.records,
     draft,
     setDraft,
     inferOpen,
@@ -452,15 +289,15 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     busy,
     error,
     loading,
-    dataFiles,
-    policy,
-    tasks,
-    diffs,
-    previewDiff,
-    diffPreview,
-    clearDiffPreview: () => setDiffPreview(null),
-    diffError,
-    clearDiffError: () => setDiffError(null),
+    dataFiles: contextData.dataFiles,
+    policy: contextData.policy,
+    tasks: contextData.tasks,
+    diffs: contextData.diffs,
+    previewDiff: contextData.previewDiff,
+    diffPreview: contextData.diffPreview,
+    clearDiffPreview: contextData.clearDiffPreview,
+    diffError: contextData.diffError,
+    clearDiffError: contextData.clearDiffError,
     bottom,
     locked: disabled || busy !== null,
     openSession,
