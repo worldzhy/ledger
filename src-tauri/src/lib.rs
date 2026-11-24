@@ -38,6 +38,17 @@ pub fn run() {
         .setup(|app| {
             let config = storage::load(app.handle()).unwrap_or_default();
             let self_check = storage::load_self_check(app.handle());
+            // Staging directories older than 24 hours without a manifest are
+            // invisible leftovers; clean them off the startup path.
+            if let Some(workspace) = config.workspace.clone() {
+                std::thread::spawn(move || {
+                    if let Err(error) =
+                        ledger_tools::dataset::cleanup_stale_staging(std::path::Path::new(&workspace))
+                    {
+                        eprintln!("staging cleanup failed: {error}");
+                    }
+                });
+            }
             app.manage(AppState {
                 config: Mutex::new(config),
                 self_check: Mutex::new(self_check),
@@ -81,6 +92,7 @@ pub fn run() {
             conversation::test_connection,
             conversation::project_policy,
             conversation::revoke_grant,
+            conversation::revoke_connection_grant,
             conversation::run_model_infer,
         ])
         .run(tauri::generate_context!())

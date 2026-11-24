@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChangeType",
+  "description": "`_change_type` values written to the diff result (ADR-013 decision five).",
+  "type": "string",
+  "enum": [
+    "added",
+    "removed",
+    "changed_before",
+    "changed_after"
+  ]
+}

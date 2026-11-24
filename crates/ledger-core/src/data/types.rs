@@ -1,0 +1,471 @@
+//! Dataset records shared by the control plane and the query plane
+//! (ADR-011, ADR-013, ADR-014, ADR-015).
+
+use std::cmp::Ordering;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Result column added by a record-level diff (ADR-013 decision five).
+pub const CHANGE_TYPE_COLUMN: &str = "_change_type";
+
+/// Logical type of one column (ADR-015 decision one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum LogicalType {
+    Boolean,
+    Int64,
+    Double,
+    Decimal { precision: u32, scale: i32 },
+    String,
+    Binary,
+    Date,
+    TimestampWithTimezone,
+    TimestampWithoutTimezone,
+}
+
+impl LogicalType {
+    /// Stable tag used by the canonical encoding (ADR-015 decision four).
+    pub fn tag(&self) -> u8 {
+        match self {
+            LogicalType::Boolean => 1,
+            LogicalType::Int64 => 2,
+            LogicalType::Double => 3,
+            LogicalType::Decimal { .. } => 4,
+            LogicalType::String => 5,
+            LogicalType::Binary => 6,
+            LogicalType::Date => 7,
+            LogicalType::TimestampWithTimezone => 8,
+            LogicalType::TimestampWithoutTimezone => 9,
+        }
+    }
+
+    /// Human label used by manifests and approval cards.
+    pub fn label(&self) -> String {
+        match self {
+            LogicalType::Boolean => String::from("boolean"),
+            LogicalType::Int64 => String::from("int64"),
+            LogicalType::Double => String::from("double"),
+            LogicalType::Decimal { precision, scale } => {
+                format!("decimal({precision},{scale})")
+            }
+            LogicalType::String => String::from("string"),
+            LogicalType::Binary => String::from("binary"),
+            LogicalType::Date => String::from("date"),
+            LogicalType::TimestampWithTimezone => String::from("timestampWithTimezone"),
+            LogicalType::TimestampWithoutTimezone => String::from("timestampWithoutTimezone"),
+        }
+    }
+}
+
+/// One column of a normalized schema.
+///
+/// Nullability is recorded for display but never participates in type equality
+/// or in the schema hash (ADR-015 decision four).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnSchema {
+    pub name: String,
+    pub logical_type: LogicalType,
+    pub nullable: bool,
+}
+
+/// One normalized scalar value in a batch or diff row.
+///
+/// The variant must match the column's [`LogicalType`]; the canonical encoder
+/// enforces that.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum ScalarValue {
+    Boolean(bool),
+    Int64(i64),
+    Double(f64),
+    Decimal { unscaled: i128, scale: i32 },
+    String(String),
+    Binary(Vec<u8>),
+    Date(i32),
+    TimestampWithTimezone(i64),
+    TimestampWithoutTimezone(i64),
+}
+
+impl ScalarValue {
+    /// Equality used for row classification (ADR-015 decision three):
+    /// NaN equals NaN, negative zero equals positive zero.
+    pub fn value_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (ScalarValue::Boolean(a), ScalarValue::Boolean(b)) => a == b,
+            (ScalarValue::Int64(a), ScalarValue::Int64(b)) => a == b,
+            (ScalarValue::Double(a), ScalarValue::Double(b)) => double_bits(*a) == double_bits(*b),
+            (
+                ScalarValue::Decimal {
+                    unscaled: a,
+                    scale: sa,
+                },
+                ScalarValue::Decimal {
+                    unscaled: b,
+                    scale: sb,
+                },
+            ) => a == b && sa == sb,
+            (ScalarValue::String(a), ScalarValue::String(b)) => a == b,
+            (ScalarValue::Binary(a), ScalarValue::Binary(b)) => a == b,
+            (ScalarValue::Date(a), ScalarValue::Date(b)) => a == b,
+            (ScalarValue::TimestampWithTimezone(a), ScalarValue::TimestampWithTimezone(b)) => a == b,
+            (ScalarValue::TimestampWithoutTimezone(a), ScalarValue::TimestampWithoutTimezone(b)) => {
+                a == b
+            }
+            _ => false,
+        }
+    }
+
+    /// Total order within one logical type, used for the deterministic row
+    /// order. NaN sorts after every other double; negative zero equals zero.
+    pub fn canonical_cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (ScalarValue::Boolean(a), ScalarValue::Boolean(b)) => a.cmp(b),
+            (ScalarValue::Int64(a), ScalarValue::Int64(b)) => a.cmp(b),
+            (ScalarValue::Double(a), ScalarValue::Double(b)) => compare_double(*a, *b),
+            (
+                ScalarValue::Decimal {
+                    unscaled: a,
+                    scale: sa,
+                },
+                ScalarValue::Decimal {
+                    unscaled: b,
+                    scale: sb,
+                },
+            ) => compare_decimal(*a, *sa, *b, *sb),
+            (ScalarValue::String(a), ScalarValue::String(b)) => a.as_bytes().cmp(b.as_bytes()),
+            (ScalarValue::Binary(a), ScalarValue::Binary(b)) => a.cmp(b),
+            (ScalarValue::Date(a), ScalarValue::Date(b)) => a.cmp(b),
+            (ScalarValue::TimestampWithTimezone(a), ScalarValue::TimestampWithTimezone(b)) => a.cmp(b),
+            (ScalarValue::TimestampWithoutTimezone(a), ScalarValue::TimestampWithoutTimezone(b)) => {
+                a.cmp(b)
+            }
+            _ => Ordering::Equal,
+        }
+    }
+}
+
+fn double_bits(value: f64) -> u64 {
+    if value.is_nan() {
+        0x7ff8_0000_0000_0000
+    } else if value == 0.0 {
+        0.0f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+fn compare_double(left: f64, right: f64) -> Ordering {
+    match (left.is_nan(), right.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => left
+            .partial_cmp(&right)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| double_bits(left).cmp(&double_bits(right))),
+    }
+}
+
+fn compare_decimal(left: i128, left_scale: i32, right: i128, right_scale: i32) -> Ordering {
+    let scale = left_scale.max(right_scale);
+    match (scale_up(left, left_scale, scale), scale_up(right, right_scale, scale)) {
+        (Some(a), Some(b)) => a.cmp(&b),
+        // Values beyond i128 at the common scale fall back to the declared
+        // scale and unscaled integer; this keeps the order total.
+        _ => left_scale.cmp(&right_scale).then_with(|| left.cmp(&right)),
+    }
+}
+
+fn scale_up(value: i128, from: i32, to: i32) -> Option<i128> {
+    let factor = 10i128.checked_pow(u32::try_from(to - from).ok()?)?;
+    value.checked_mul(factor)
+}
+
+/// Whether a resource receives whole snapshots or incremental rows (ADR-011).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteMode {
+    Replace,
+    Append,
+}
+
+/// Kind of an external connection.
+///
+/// Declared order is the reporting order of `Registry::kinds`, so a host's
+/// `Health` answer does not depend on registration order.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionKind {
+    Postgres,
+    Sqlite,
+    S3,
+    Http,
+    Snowflake,
+}
+
+/// Kind of a catalog resource.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ResourceKind {
+    Table,
+    ObjectPrefix,
+    HttpResource,
+}
+
+/// One declared resource of a connection (ADR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Resource {
+    pub resource: String,
+    pub kind: ResourceKind,
+    pub write_mode: WriteMode,
+    /// Empty when the connector cannot declare a schema, e.g. object storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<Vec<ColumnSchema>>,
+    /// Empty means keyless; only set diff is available (ADR-013).
+    #[serde(default)]
+    pub primary_key: Vec<String>,
+}
+
+/// Output of `discover` (ADR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    pub connection_id: String,
+    pub resources: Vec<Resource>,
+    pub discovered_at: String,
+    pub fingerprint: String,
+}
+
+/// A stored connection; secrets live in the keychain, never here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    pub connection_id: String,
+    pub kind: ConnectionKind,
+    pub label: String,
+    /// DSN, bucket or base URL without secrets.
+    pub endpoint: String,
+    pub credential_ref: String,
+    pub read_only: bool,
+    pub created_at: String,
+}
+
+/// One file of an extraction batch (ADR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchFile {
+    /// Path relative to the batch directory.
+    pub path: String,
+    pub sha256: String,
+    pub row_count: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ExtractionStatus {
+    Committed,
+    Failed,
+}
+
+/// Authority record of one extraction batch (`manifest.json`).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractionRecord {
+    pub extraction_id: String,
+    pub connection_id: String,
+    pub resource: String,
+    pub write_mode: WriteMode,
+    pub status: ExtractionStatus,
+    /// Primary key fixed at write time; empty means keyless.
+    #[serde(default)]
+    pub primary_key: Vec<String>,
+    /// Normalized schema fixed at write time.
+    pub schema: Vec<ColumnSchema>,
+    pub row_count: u64,
+    pub bytes: u64,
+    pub files: Vec<BatchFile>,
+    /// Hash of the canonical row stream (ADR-011).
+    pub logical_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_before: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_after: Option<serde_json::Value>,
+    pub initiated_by: Initiator,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<RecordRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    pub started_at: String,
+    pub finished_at: String,
+}
+
+/// Opaque incremental cursor owned by one connector (ADR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractionCursor {
+    pub connection_id: String,
+    pub resource: String,
+    pub cursor: serde_json::Value,
+    pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_extraction_id: Option<String>,
+}
+
+/// What a diff reads (ADR-013 decision one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+pub enum TableRef {
+    ExtractionBatch {
+        connection_id: String,
+        resource: String,
+        extraction_id: String,
+    },
+    WorkspaceFile {
+        path: String,
+        sha256: String,
+    },
+    QueryResult {
+        query_id: String,
+        sha256: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordKind {
+    Extraction,
+    Diff,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordRef {
+    pub kind: RecordKind,
+    pub id: String,
+}
+
+/// Who triggered a data event (ADR-014 decision two).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+pub enum Initiator {
+    Agent {
+        session_id: String,
+        tool_call_id: String,
+    },
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffStatus {
+    Succeeded,
+    Failed,
+}
+
+/// One side-only column of a diff (ADR-013 decision five).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaDeltaEntry {
+    pub name: String,
+    pub logical_type: LogicalType,
+}
+
+/// Columns that exist on one side only, sorted by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaDelta {
+    #[serde(default)]
+    pub left_only: Vec<SchemaDeltaEntry>,
+    #[serde(default)]
+    pub right_only: Vec<SchemaDeltaEntry>,
+}
+
+impl SchemaDelta {
+    pub fn is_empty(&self) -> bool {
+        self.left_only.is_empty() && self.right_only.is_empty()
+    }
+}
+
+/// Row and key counts of a diff. `changed` and `unchanged` count keys; the
+/// other two count rows (ADR-013 decision five).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffCounts {
+    pub added: u64,
+    pub removed: u64,
+    pub changed: u64,
+    pub unchanged: u64,
+}
+
+/// Record of one record-level diff (`manifest.json` under `.ledger/diffs`).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffRecord {
+    pub diff_id: String,
+    pub left: TableRef,
+    pub right: TableRef,
+    /// Present once the inputs parsed; empty means set comparison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_columns: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_delta: Option<SchemaDelta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<DiffCounts>,
+    /// Relative path of `result.parquet`; success only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logical_hash: Option<String>,
+    pub status: DiffStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    pub initiated_by: Initiator,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<RecordRef>,
+    pub started_at: String,
+    pub finished_at: String,
+}
+
+/// `_change_type` values written to the diff result (ADR-013 decision five).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeType {
+    Added,
+    Removed,
+    ChangedBefore,
+    ChangedAfter,
+}
+
+impl ChangeType {
+    /// Single-byte code used in the canonical row stream.
+    pub fn code(self) -> u8 {
+        match self {
+            ChangeType::Added => 1,
+            ChangeType::Removed => 2,
+            ChangeType::ChangedBefore => 3,
+            ChangeType::ChangedAfter => 4,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ChangeType::Added => "added",
+            ChangeType::Removed => "removed",
+            ChangeType::ChangedBefore => "changed_before",
+            ChangeType::ChangedAfter => "changed_after",
+        }
+    }
+
+    /// Fixed ordering of rows that share a key.
+    pub fn order(self) -> u8 {
+        self.code()
+    }
+}

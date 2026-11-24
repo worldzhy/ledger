@@ -59,7 +59,7 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 - 写入先落 `_staging/<extractionId>`，成功后原子 rename，避免半成品被读到
 - 每个批次记录文件 `sha256`、行数、schema；内容寻址用于去重与一致性校验
 - `logicalHash` 行序：有键批次按规范化后的主键列顺序逐列升序；无键批次按规范化后的列名顺序逐列升序，NULL 排在最后（ADR-015）
-- `logicalHash` 在批次写入完成后由宿主读取 Parquet 计算；Parquet 写入保持流式，manifest 最后写
+- `logicalHash` 在批次写入完成后由控制面读取 Parquet 计算；Parquet 写入保持流式，manifest 最后写
 - 批次 manifest 固化写入时的 `writeMode`、解析后的 `primaryKey` 与规范 schema；diff 只读批次自身声明，不读连接当前配置
 - 提交前校验：键列非空、键唯一、类型符合 ADR-015；违规分别报 `NULL_KEY`、`DUPLICATE_KEY`、`TYPE_MISMATCH`
 - `Dataset` 按资源的 `writeMode` 投影批次，不复制数据；查询默认走 `Dataset`，溯源与重放走 `Extraction`
@@ -74,12 +74,12 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 
 ## 决策四：连接器契约
 
-- 能力：`discover` 返回 `Catalog`；`read` 处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询
+- 能力：`discover` 返回 `Catalog`；`read`（协议命令 `Extract`）处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询
 - 语义：schema → records → state，三段；state 只在批次成功提交后推进
 - 编码：落盘用 Parquet，逻辑类型与规范编码遵循 ADR-015（决策一、决策二、决策四）；连接器在写入前完成类型归一化；内存表示与连接器内部编码由实现 spec 决定
 - 幂等：同一 `(connection, resource, cursor)` 重跑产生新的 `extractionId`；源未变化时内容哈希一致，可直接验证
-- 连接器不挂载工作区，只在宿主侧接收配置与已解析的凭证，返回文件与元数据
-- 不可信的原生驱动不得在宿主进程内加载；本架构不包含外部连接器进程，因此这类源不接入。宿主内只允许经审计的受信实现，纯 Rust 优先
+- 连接器不挂载工作区，只在连接器宿主进程内接收配置与已解析的凭证，返回文件与元数据
+- 不可信的原生驱动不得加载；不引入第三方连接器运行时（Singer、dlt 等）。第一方连接器宿主是架构组成部分，见 ADR-012 决策三
 
 ## 决策五：授权键
 

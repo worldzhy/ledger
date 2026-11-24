@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Connection",
+  "description": "A stored connection; secrets live in the keychain, never here.",
+  "type": "object",
+  "properties": {
+    "connectionId": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "credentialRef": {
+      "type": "string"
+    },
+    "endpoint": {
+      "description": "DSN, bucket or base URL without secrets.",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/ConnectionKind"
+    },
+    "label": {
+      "type": "string"
+    },
+    "readOnly": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "connectionId",
+    "kind",
+    "label",
+    "endpoint",
+    "credentialRef",
+    "readOnly",
+    "createdAt"
+  ],
+  "$defs": {
+    "ConnectionKind": {
+      "description": "Kind of an external connection.",
+      "type": "string",
+      "enum": [
+        "postgres",
+        "sqlite",
+        "s3",
+        "http",
+        "snowflake"
+      ]
+    }
+  }
+}

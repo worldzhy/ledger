@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RecordRef",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/RecordKind"
+    }
+  },
+  "required": [
+    "kind",
+    "id"
+  ],
+  "$defs": {
+    "RecordKind": {
+      "type": "string",
+      "enum": [
+        "extraction",
+        "diff"
+      ]
+    }
+  }
+}

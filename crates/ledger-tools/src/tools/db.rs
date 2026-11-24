@@ -48,14 +48,15 @@ impl DbQueryInput {
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
+        let destination = crate::policy::destination_key(
+            &connection.id,
+            &ctx.credentials
+                .get(&connection.credential_ref)
+                .unwrap_or_else(|_| connection.credential_ref.clone()),
+        );
         Ok(PreparedCall {
             tool: String::from("db.query"),
-            target: crate::policy::destination_key(
-                &connection.id,
-                &ctx.credentials
-                    .get(&connection.credential_ref)
-                    .unwrap_or_else(|_| connection.credential_ref.clone()),
-            ),
+            target: destination.clone(),
             category: ToolCategory::InboundRead,
             summary: format!("在 {} 上执行只读查询", connection.label),
             impact: format!(
@@ -73,6 +74,14 @@ impl DbQueryInput {
             ],
             permanent_allowed: true,
             request_hash: String::new(),
+            // Ad-hoc SQL has no catalogued resource; the grant covers the
+            // whole connection, the same scope as the legacy destination key.
+            policy: Some(super::PolicyScope {
+                connection_id: connection.id.clone(),
+                resource: String::from(ledger_core::ANY_RESOURCE),
+                action: ledger_core::PolicyAction::Read,
+                fingerprint: destination,
+            }),
         })
     }
 }

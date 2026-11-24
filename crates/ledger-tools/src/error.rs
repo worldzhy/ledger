@@ -1,5 +1,16 @@
 use serde::{Serialize, Serializer};
 
+pub use ledger_connector::ErrorCode;
+
+/// Builds a structured dataset failure; ingestion code never passes bare
+/// strings around.
+pub fn data_error(code: ErrorCode, message: impl Into<String>) -> ToolError {
+    ToolError::Data {
+        code,
+        message: message.into(),
+    }
+}
+
 /// Failure of one host-side tool or of the conversation runtime.
 ///
 /// Messages must stay safe to show to the user and to the model: no DSNs, no
@@ -28,6 +39,13 @@ pub enum ToolError {
     Engine(String),
     #[error("credential error: {0}")]
     Credential(String),
+    /// Structured dataset failure; `code` is a data error code from the
+    /// ingestion contract, e.g. `DUPLICATE_KEY`.
+    #[error("{message}")]
+    Data {
+        code: ErrorCode,
+        message: String,
+    },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]
@@ -49,6 +67,7 @@ impl ToolError {
             ToolError::Protocol(_) => "protocol_error",
             ToolError::Engine(_) => "engine_error",
             ToolError::Credential(_) => "unauthorized",
+            ToolError::Data { code, .. } => code.as_str(),
             ToolError::Io(_) => "io_error",
             ToolError::Json(_) => "protocol_error",
         }
@@ -58,5 +77,14 @@ impl ToolError {
 impl Serialize for ToolError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl From<ledger_batch::BatchError> for ToolError {
+    fn from(error: ledger_batch::BatchError) -> Self {
+        match error {
+            ledger_batch::BatchError::Data { code, message } => ToolError::Data { code, message },
+            ledger_batch::BatchError::Io(error) => ToolError::Io(error),
+        }
     }
 }

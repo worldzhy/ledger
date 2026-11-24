@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Resource",
+  "description": "One declared resource of a connection (ADR-011).",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/ResourceKind"
+    },
+    "primaryKey": {
+      "description": "Empty means keyless; only set diff is available (ADR-013).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "resource": {
+      "type": "string"
+    },
+    "schema": {
+      "description": "Empty when the connector cannot declare a schema, e.g. object storage.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/ColumnSchema"
+      }
+    },
+    "writeMode": {
+      "$ref": "#/$defs/WriteMode"
+    }
+  },
+  "required": [
+    "resource",
+    "kind",
+    "writeMode"
+  ],
+  "$defs": {
+    "ColumnSchema": {
+      "description": "One column of a normalized schema.\n\nNullability is recorded for display but never participates in type equality\nor in the schema hash (ADR-015 decision four).",
+      "type": "object",
+      "properties": {
+        "logicalType": {
+          "$ref": "#/$defs/LogicalType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "logicalType",
+        "nullable"
+      ]
+    },
+    "LogicalType": {
+      "description": "Logical type of one column (ADR-015 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "int64"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "double"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "precision": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "scale": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "required": [
+            "kind",
+            "precision",
+            "scale"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "binary"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "date"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timestampWithTimezone"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timestampWithoutTimezone"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "ResourceKind": {
+      "description": "Kind of a catalog resource.",
+      "type": "string",
+      "enum": [
+        "table",
+        "objectPrefix",
+        "httpResource"
+      ]
+    },
+    "WriteMode": {
+      "description": "Whether a resource receives whole snapshots or incremental rows (ADR-011).",
+      "type": "string",
+      "enum": [
+        "replace",
+        "append"
+      ]
+    }
+  }
+}

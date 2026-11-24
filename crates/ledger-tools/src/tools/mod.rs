@@ -1,3 +1,4 @@
+pub mod data;
 pub mod db;
 pub mod fetch;
 pub mod model;
@@ -12,6 +13,7 @@ use ledger_core::{ConnectionProfile, ModelSettings, ResourceLimits, ToolCategory
 use serde_json::Value;
 
 use crate::config;
+use crate::connector_client::{ConnectorClient, UnavailableConnectorClient};
 use crate::credentials::CredentialStore;
 use crate::error::ToolError;
 use crate::session;
@@ -89,6 +91,20 @@ pub struct PreparedCall {
     pub fields: Vec<String>,
     pub permanent_allowed: bool,
     pub request_hash: String,
+    /// Present when the call is authorized per connection resource
+    /// (ADR-011 decision five) instead of by the legacy tool triple.
+    pub policy: Option<PolicyScope>,
+}
+
+/// Connection-level authorization binding of one planned call.
+#[derive(Debug, Clone)]
+pub struct PolicyScope {
+    pub connection_id: String,
+    pub resource: String,
+    pub action: ledger_core::PolicyAction,
+    /// Destination key at planning time; a changed DSN or endpoint voids
+    /// existing grants.
+    pub fingerprint: String,
 }
 
 /// One external capability. Implementations own their schema, argument
@@ -119,28 +135,39 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Tools that need no container engine. Used by tests and by callers that
-    /// only read data into the workspace.
+    /// Tools that need no container engine and no connector host. Used by
+    /// tests and by callers that only read data into the workspace.
     pub fn builtin() -> Self {
-        Self {
-            tools: Self::capability_tools(),
-        }
+        Self::with_client(Arc::new(UnavailableConnectorClient::new()))
     }
 
     /// Adds `container.run`, backed by the host's engine adapter.
     pub fn with_runner(runner: Arc<dyn run::CommandRunner>, limits: ResourceLimits) -> Self {
-        let mut tools = Self::capability_tools();
+        let mut tools = Self::capability_tools(Arc::new(UnavailableConnectorClient::new()));
         tools.push(Arc::new(run::RunCommandTool::new(runner, limits)));
         Self { tools }
     }
 
-    fn capability_tools() -> Vec<Arc<dyn Tool>> {
+    /// Adds the connector client used by `data.discover` and `data.extract`.
+    ///
+    /// All three dataset tools are registered by every constructor; when no
+    /// connector host is available the two remote tools fail explicitly.
+    pub fn with_client(client: Arc<dyn ConnectorClient>) -> Self {
+        Self {
+            tools: Self::capability_tools(client),
+        }
+    }
+
+    fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
         vec![
             Arc::new(workspace::WorkspaceReadTool),
             Arc::new(workspace::WorkspaceWriteTool),
             Arc::new(db::DbQueryTool),
             Arc::new(fetch::DataFetchTool),
             Arc::new(model::ModelInferTool),
+            Arc::new(data::DataDiscoverTool::new(client.clone())),
+            Arc::new(data::DataExtractTool::new(client)),
+            Arc::new(data::DataDiffTool),
         ]
     }
 

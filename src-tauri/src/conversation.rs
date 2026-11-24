@@ -4,7 +4,8 @@ use std::sync::Arc;
 use ledger_agent::{ApprovalGate, EventSink};
 use ledger_core::{
     ApprovalRequest, ChatRole, ConnectionProfile, ConversationSession, ConversationSummary,
-    ModelSettings, ProjectPolicy, TestOutcome, ToolCallRecord, ToolCategory, ToolStatus,
+    ModelSettings, PolicyAction, ProjectPolicy, TestOutcome, ToolCallRecord, ToolCategory,
+    ToolStatus,
 };
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, policy, session, store, tools};
@@ -380,6 +381,20 @@ pub async fn revoke_grant(
     let workspace = workspace_of(&state)?;
     let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
     policy::revoke(&mut project_policy, &tool, &target, category);
+    policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
+    Ok(project_policy)
+}
+
+#[tauri::command]
+pub async fn revoke_connection_grant(
+    state: State<'_, AppState>,
+    connection_id: String,
+    resource: String,
+    action: PolicyAction,
+) -> Result<ProjectPolicy, String> {
+    let workspace = workspace_of(&state)?;
+    let mut project_policy = policy::load(&workspace).map_err(|error| error.to_string())?;
+    policy::revoke_connection(&mut project_policy, &connection_id, &resource, action);
     policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
     Ok(project_policy)
 }

@@ -7,6 +7,7 @@ import type {
   DependencyKind,
   EngineKind,
   NetworkPolicy,
+  PolicyAction,
   PreviewKind,
   ResourceLimits,
   SnapshotGranularity,
@@ -132,6 +133,10 @@ const ACTION_LABELS: Record<ApprovalAction, string> = {
 
 export function actionLabel(action: ApprovalAction): string {
   return ACTION_LABELS[action];
+}
+
+export function policyActionLabel(action: PolicyAction): string {
+  return action === "read" ? "读取" : "写入";
 }
 
 export function categoryLabel(category: ToolCategory): string {

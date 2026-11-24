@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConnectionGrant",
+  "description": "A permanent approval for one connection resource (ADR-011 decision five).\n\n`fingerprint` is the destination key of the connection at grant time, so\nchanging the DSN or endpoint invalidates the grant.",
+  "type": "object",
+  "properties": {
+    "action": {
+      "$ref": "#/$defs/PolicyAction"
+    },
+    "connectionId": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "fingerprint": {
+      "type": "string"
+    },
+    "resource": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "connectionId",
+    "resource",
+    "action",
+    "fingerprint",
+    "createdAt"
+  ],
+  "$defs": {
+    "PolicyAction": {
+      "description": "Which external effect a connection grant covers (ADR-011 decision five).",
+      "type": "string",
+      "enum": [
+        "read",
+        "write"
+      ]
+    }
+  }
+}

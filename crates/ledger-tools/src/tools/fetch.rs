@@ -110,6 +110,7 @@ impl FetchInput {
             fields,
             permanent_allowed: true,
             request_hash: String::new(),
+            policy: None,
         })
     }
 }

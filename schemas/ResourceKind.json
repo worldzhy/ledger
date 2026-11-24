@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ResourceKind",
+  "description": "Kind of a catalog resource.",
+  "type": "string",
+  "enum": [
+    "table",
+    "objectPrefix",
+    "httpResource"
+  ]
+}

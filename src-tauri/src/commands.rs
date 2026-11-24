@@ -87,9 +87,11 @@ pub async fn set_workspace(
     if !root.is_dir() {
         return Err(format!("workspace `{workspace}` is not a directory"));
     }
+    let cleanup_root = root.to_path_buf();
 
     let config = update_config(&state, |config| config.workspace = Some(workspace))?;
     storage::save(&app, &config)?;
+    let _ = blocking(move || ledger_tools::dataset::cleanup_stale_staging(&cleanup_root)).await;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config, self_check)).await
 }

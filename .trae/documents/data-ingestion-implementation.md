@@ -7,9 +7,9 @@
 ## 1. 结论先行
 
 - 四分结构定稿：控制面、连接器宿主、查询工作进程、运行容器（ADR-012）
-- 控制面不嵌入查询引擎、不加载第三方原生驱动；v1 允许受信、纯 Rust 连接器在控制面进程内执行
-- v1 引入独立查询工作进程（内嵌 DuckDB），承担预览、SQL 与记录级对比（ADR-012、ADR-013）
-- 宿主连接器 v1 覆盖三个源：PostgreSQL / SQLite（`sqlx`）、S3（`aws-sdk-s3`）、通用 HTTP（`reqwest`）
+- 控制面不嵌入查询引擎、不加载第三方原生驱动、不加载连接器实现；连接器一律在独立连接器宿主进程执行（ADR-012）
+- v1 引入独立查询工作进程，承担预览、SQL 与记录级对比；P1 的记录级对比由纯 Rust 在 Parquet 上执行，查询引擎可替换（ADR-012）
+- 连接器宿主覆盖四类源：PostgreSQL、SQLite（`sqlx`）、S3（`aws-sdk-s3`）、HTTP（`reqwest`）
 - 落地文件统一写 Parquet，使用 `arrow` + `parquet` crate，流式写入，不在内存中聚合全量
 - 记录级对比是 v1 一等能力；主键进入资源契约，`keyless` 资源只支持集合 diff（ADR-013）
 - 记录模型：`RunRecord`、`Extraction`、`Diff` 为独立聚合，共享 `Initiator` 值对象，`retryOf` 独立记录，运行历史只是投影（ADR-014）
@@ -26,22 +26,22 @@
 | `reqwest`（已有） | HTTP 接口资源 | 纯 Rust（rustls） | 采用 |
 | `arrow` + `parquet` | 批次写入与 schema | 纯 Rust | 采用 |
 | `chrono`、`sha2`、`uuid`（已有） | 时间、哈希、标识 | 纯 Rust | 沿用 |
-| DuckDB | 预览、SQL、记录级对比 | 原生（仅查询工作进程） | 采用：引擎不进控制面 |
+| 查询引擎（P1 纯 Rust，DuckDB 候选） | 预览、SQL、记录级对比 | P1 无原生依赖 | 采用：引擎不进控制面，可替换 |
 | ADBC | Snowflake / BigQuery 驱动 | 原生 | 暂缓：Snowflake 优先走 REST SQL API |
-| Singer / dlt | 长尾源外部进程 | 外部运行时 | 不采用：外部连接器进程不进入架构（ADR-011） |
+| Singer / dlt | 长尾源外部进程 | 第三方运行时 | 不采用：不引入第三方连接器运行时；第一方连接器宿主是架构组成部分（ADR-011、ADR-012） |
 
 ### 2.1 控制面与计算面的分工
 
 | 面 | 职责 | 不做什么 |
 | --- | --- | --- |
-| 控制面（宿主） | 连接、目录、抽取编排、授权、审计、写批次 | 不执行分析 SQL，不加载查询引擎 |
-| 连接器宿主 | 取数与写批次；按次授权 | 不长期持有凭据，不写工作区 |
+| 控制面（主进程） | 连接、目录、抽取编排、授权、审计、校验并提交批次、推进水位 | 不执行分析 SQL，不加载查询引擎，不加载连接器 |
+| 连接器宿主 | 取数并写入控制面给定的暂存目录；按次接收凭证 | 不长期持有凭据，不写工作区，不写 `.ledger` 元数据，不提交批次 |
 | 查询工作进程 | 预览、SQL、记录级对比 | 不常驻凭据，不修改数据集 |
 | 运行容器 | 任意代码、建模 | 不直接访问外部源，不持有凭证 |
 
 数据预览、SQL 与记录级对比由查询工作进程执行；控制面只用 `parquet` crate 读 schema 与元数据。跨源联邦查询将来由同一查询面承担，不进入控制面。
 
-规则：宿主进程不得加载第三方原生驱动；连接器必须是受信、可审计的实现，纯 Rust 优先。外部进程不作为连接器宿主，因此原生驱动类源不接入。
+规则：任何进程不得加载第三方原生驱动；连接器宿主只承载受信、可审计的第一方实现，纯 Rust 优先。第三方连接器运行时与原生驱动类源不接入。
 
 ## 3. 类型定义（`ledger-core`）
 
@@ -83,6 +83,7 @@ S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；�
 | `rowCount`、`bytes` | 行数与字节数 |
 | `files[]` | 每项含相对路径、`sha256`、行数 |
 | `logicalHash` | 行内容规范化后的哈希，用于跨文件一致性校验 |
+| `primaryKey` | 写入时解析并固化的主键列；空数组表示 keyless，diff 只读此处声明 |
 | `cursorBefore`、`cursorAfter` | 水位 |
 | `initiatedBy` | `Initiator`（ADR-014）：`agent` 或 `manual` |
 | `retryOf`、`runId` | 可选的重试来源与容器运行标识 |
@@ -133,6 +134,9 @@ S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；�
 .ledger/extractions/<connectionId>/<resource>/<extractionId>/part-0001.parquet
 .ledger/extractions/_staging/<extractionId>/
 
+.ledger/queries/<queryId>/result.parquet
+.ledger/queries/_staging/<queryId>/
+
 .ledger/diffs/<diffId>/manifest.json
 .ledger/diffs/<diffId>/result.parquet
 .ledger/diffs/_staging/<diffId>/
@@ -140,42 +144,74 @@ S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；�
 
 规则：
 
+- `<resource>` 是编码后的单段目录名：仅保留 ASCII 字母、数字、`.`、`-`、`_`，其余字节写成大写 `%XX`；资源名为 `.` 或 `..` 时整体编码为 `%2E` / `%2E%2E`
 - `connection.json` 只存 `credentialRef`，任何情况下不写密钥
 - 批次先写 `_staging/<extractionId>/`，`manifest.json` 最后写，写完后原子 rename 到正式目录
 - 抽取批次只有含 `manifest.json` 且 `status = committed` 的目录可见；diff 目录含 `manifest.json` 即记录可见，`status = succeeded` 时才有 `result.parquet`；`_staging` 对查询不可见
 - 启动时清理超过 24 小时且无 `manifest.json` 的 `_staging` 目录
 - 已提交批次永不修改；删除前必须检查 DiffRecord 引用，有引用则拒绝；`Dataset` 只是解析结果，不落盘
-- diff 结果同样不可变；输入批次不因 diff 改变；`_staging` 对查询不可见
+- 宿主流式写入结果文件：`preview` 最多写行数上限并报告是否截断；`materialized` 必须完整写入，越限即 `TOO_LARGE` 并删除半成品
+- 查询结果与 diff 结果同样不可变；`_staging` 对查询不可见
 - 清理抽取批次、查询结果或工作区文件前检查 DiffRecord 引用，被引用期间禁止清理（ADR-013、ADR-014）
 
-## 5. 连接器契约
+## 5. 连接器宿主契约
 
-```rust
-#[async_trait]
-pub trait Connector: Send + Sync {
-    fn kind(&self) -> ConnectorKind;
-    async fn discover(&self, conn: &Connection, auth: &ResolvedAuth)
-        -> Result<Catalog, ConnectorError>;
-    async fn read(&self, req: &ExtractionRequest, auth: &ResolvedAuth,
-                  sink: &mut BatchSink)
-        -> Result<ReadOutcome, ConnectorError>;
-    async fn query(&self, req: &QueryRequest, auth: &ResolvedAuth)
-        -> Result<QueryOutcome, ConnectorError>;
-}
-```
+连接器宿主是独立进程，控制面只持有客户端。进程内的 `Connector` trait 是宿主内部实现接口，不是跨进程契约。
 
-约束：
+### 5.1 传输与信封
 
-- 连接器不接触钥匙串，只接收宿主解析后的 `ResolvedAuth`
-- 连接器不写 `.ledger`，只向 `BatchSink` 推送 Arrow 批次；路径、manifest、rename 由宿主负责
-- `BatchSink` 按批写 Parquet，同时累计行数、字节数与 `sha256`；`logicalHash` 由宿主在批次写完后按规范化行序计算
-- `read` 一次只处理一个 `resource`；多资源由编排层拆成多次 `extraction`
-- 失败时返回结构化错误码，不返回宿主堆栈与密钥
+- 标准输入输出上的逐行 JSON：每次请求一行，每次响应一行
+- 信封字段：`version`、`requestId`、`deadlineMs`、`sessionId`、`toolCallId`；命令字段 `command` 与该命令的 `payload` 平铺在同一对象中
+- 请求与响应都是封闭枚举：一个命令只能与自己的载荷配对，无法构造出“命令与载荷不符”的行
+- 失败响应只携带共享错误码与消息；是否可重试由错误码推导，不占线上字段；协议版本不匹配返回 `VERSION_UNSUPPORTED`
+
+### 5.2 命令
+
+| 命令 | 请求 | 响应 |
+| --- | --- | --- |
+| `Discover` | 连接、凭证 | `Catalog`、目录指纹 |
+| `Extract` | 连接、凭证、资源名、规范 schema、水位、暂存目录、文件前缀、行数上限 | 文件列表、总行数、总字节、每文件 `sha256`、实际 schema 哈希、新水位 |
+| `Query` | 连接、凭证、单条只读语句、`output`（`preview` 或 `materialized`，均含结果路径与行数上限） | `preview`：结果文件、列信息、行数、截断标志、`sha256`；`materialized`：结果文件、列信息、行数、`sha256` |
+| `Health` | 无 | 协议版本、支持的连接类型列表；列表不得为空，按连接类型声明顺序输出（与注册顺序无关） |
+| `Cancel` | 请求标识 | 是否已中止 |
+
+`data.fetch` 不在该契约内，仍是独立受控工具；HTTP 类源按连接与资源接入，走 `Extract`。
+
+### 5.3 数据与路径
+
+- 宿主只允许写请求给出的暂存目录与结果路径，其他路径一律拒绝
+- 批次允许多文件，文件名前缀由控制面指定，宿主不得改名
+- 分片命名为 `<前缀>-NNNN.parquet`，序号从 `0001` 起、最多 `9999`；序号越界即 `INVALID_REQUEST`
+- 控制面校验暂存目录中的文件集合与响应文件列表完全一致，多写、少写或重复列出都记 `INTERNAL` 失败记录
+- `Extract` 必须按传入的规范 schema 写 Parquet，无法表达时返回 `TYPE_MISMATCH`
+- 控制面读回 Parquet 元数据计算 schema 哈希，与响应中的实际哈希及本地声明比对，不一致记 `SCHEMA_MISMATCH` 失败记录
+- 行回放、`logicalHash`、manifest、原子改名提交、水位推进与失败记录全部由控制面负责，宿主不参与
+- 超过行数上限的批次整批拒绝（`TOO_LARGE`），宿主删除已写分片，不留半成品
+- `Query` 同样流式写入请求给出的结果路径：`preview` 最多写行数上限并报告是否截断；`materialized` 必须完整写入，越限返回 `TOO_LARGE` 并删除半成品
+
+### 5.4 凭证
+
+- 控制面按次从钥匙串解析，以不透明 JSON 传入；宿主在请求结束即丢弃，不缓存、不落盘、不写日志
+- 宿主不接触钥匙串
+
+### 5.5 并发与故障
+
+- 逐行读取请求，每个合法请求独立任务；响应按 `requestId` 关联，允许乱序
+- 同一连接同时只处理一个请求，`try_lock` 失败返回 `READ_BUSY`，不排队
+- `Cancel` 与 `deadlineMs` 由宿主与请求竞争取消；中止后删除半成品分片或结果文件
+- 单个请求内的 panic 只影响该请求，映射为 `INTERNAL`，宿主继续服务
+- 不再依赖进程内连接器实现：控制面在真实连接器就绪前明确返回 `CONNECTOR_UNAVAILABLE`
+- 宿主崩溃：在途请求失败并标记，暂存目录按无 manifest 清理，不回退为进程内执行
+- 启动时执行 `Health`；失败则 `data.discover`、`data.extract`、`db.query` 返回明确错误，不静默降级；注册表为空或同一连接类型注册了多个实现时宿主拒绝启动，控制面随之启动失败并记录原因（ADR-012 决策三）
 
 ## 6. 幂等与水位
 
+- 起点选择：调用显式传入的 `cursor` 优先；未传时沿用该（连接、资源）上一次成功提交后写入的水位；没有任何已存水位时从头读取
+- 全量重读不是缺省行为：不得因水位缺失、读取失败或参数缺省自动全量；P1 由调用方显式传入连接器定义的起点水位发起
+- 水位仅在批次提交成功（rename + manifest）后推进；失败或崩溃不推进，重跑从旧水位开始
+- 已存水位是恢复点，不是数据快照；重跑读取的外部区间允许重叠，重复由主键唯一性与 `logicalHash` 识别
 - `cursor` 对宿主是不透明 JSON，由连接器解释
-- `read` 返回 `cursorAfter`；宿主先提交批次（rename + manifest），成功后写 `cursors.json`
+- `read` 返回 `cursorAfter`；控制面先提交批次（rename + manifest），成功后写 `cursors.json`
 - 崩溃在提交与写水位之间：批次可见，水位未推进，下次会重复读取该区间；重跑产生新 `extractionId`，`logicalHash` 可判断是否重复
 - 重试由调用方显式发起，写入 `retryOf` 指向原记录，不自动重试
 - `Dataset` 解析：
@@ -183,7 +219,7 @@ pub trait Connector: Send + Sync {
   - `append`：取全部 `committed` 批次，按 `extractionId` 排序 union
 - 同一源、同一水位重跑时，`logicalHash` 应一致；不一致由校验流程报告，不静默覆盖
 - `logicalHash` 行序：有键批次按规范化后的主键列顺序逐列升序；无键批次按规范化后的列名顺序逐列升序，NULL 排在最后
-- `logicalHash` 在批次写入完成后由宿主读取 Parquet 计算；Parquet 写入保持流式，manifest 最后写
+- `logicalHash` 在批次写入完成后由控制面读取 Parquet 计算；Parquet 写入保持流式，manifest 最后写
 
 ### 6.1 记录级对比
 
@@ -218,20 +254,23 @@ pub trait Connector: Send + Sync {
 ## 7. 授权与审批
 
 - 键：`(connectionId, resource, action)`，`action ∈ read | write`
+- `resource = "*"` 表示整连接；`*` 授权覆盖该连接的全部资源，单项资源授权不覆盖 `*` 操作（`discover` 与未声明资源的只读查询使用 `*`）
 - `read` 覆盖 `discover`、`query`、`extract`；`write` 预留给将来写回外部系统的连接器
-- `.ledger/policy.json` 的 grants 结构改为上述三元组，并保留连接指纹；DSN 或端点变化后旧授权失效
+- `.ledger/policy.json` 升级为 version 2：`connectionGrants` 存上述三元组并保留连接指纹；`grants` 保留给非连接工具（`data.fetch`、`container.run`、`workspace.write`、`model.infer`）沿用 ADR-007 三元组
+- 连接指纹是规划时的目标键；DSN 或端点变化后旧连接授权失效
+- `data.diff` 是本地只读：不提供“项目内永久允许”选项，每次一次性确认，审计照常记录
 - 审批卡片四项固定：做什么、对谁做、影响范围、能否撤销
 - `extract` 的影响范围写：资源、起始水位、目标目录、行数未知（完成后回填）
-- 系统未上线，旧 `(tool, target, category)` 授权直接作废，不做迁移
+- 系统未上线，旧 `(tool, target, category)` 授权不再对连接类工具生效，不做迁移；旧 `grants` 仅继续作用于非连接工具
 
 ## 8. 工具面
 
 | 工具 | 输入 | 输出 |
 | --- | --- | --- |
 | `data.discover` | `connectionId` | `catalogFingerprint`、资源数、每个资源的名称与 schema 摘要 |
-| `data.extract` | `connectionId`、`resource`、可选 `cursor` | `extractionId`、`rowCount`、`bytes`、`sha256`、`dataset` |
-| `data.diff` | `left`、`right`（`TableRef`）、可选 `keyColumns` | `diffId`、`keyColumns`、`counts`、`resultRef`；失败时返回 `diffId` 与 `errorCode` |
-| `db.query` | 沿用现有定义 | 沿用现有定义，实现改为走引用型连接器；旧直连实现一次性删除，不保留并存路径 |
+| `data.extract` | `connectionId`、`resource`、可选 `cursor`、可选 `retryOf`（`RecordRef`） | `extractionId`、`rowCount`、`bytes`、`sha256`、`dataset` |
+| `data.diff` | `left`、`right`（`TableRef`）、可选 `keyColumns`、可选 `retryOf`（`RecordRef`） | `diffId`、`keyColumns`、`counts`、`resultRef`；失败时返回 `diffId` 与 `errorCode` |
+| `db.query` | 沿用现有定义 | 沿用现有定义，实现改为经连接器宿主的 `Query` 命令；旧直连实现一次性删除，不保留并存路径 |
 | `data.fetch` | 沿用现有定义 | 保留为原始 HTTP 通道，不参与数据集语义 |
 
 - `data.diff` 的 `keyColumns` 对 `WorkspaceFile` 与 `QueryResult` 是必填，空数组表示集合比较
@@ -245,15 +284,13 @@ pub trait Connector: Send + Sync {
 
 | 码 | 含义 | 可重试 |
 | --- | --- | --- |
-| `AUTH_FAILED` | 凭证无效或过期 | 否 |
+| `INVALID_REQUEST` | 信封或载荷不合法 | 否 |
+| `VERSION_UNSUPPORTED` | 请求的协议版本与宿主不一致 | 否 |
+| `CONNECTOR_UNAVAILABLE` | 没有该连接类型的连接器实现 | 否 |
 | `RESOURCE_NOT_FOUND` | 资源不存在或目录已变 | 否 |
 | `SCHEMA_MISMATCH` | 返回 schema 与目录不一致 | 否 |
-| `CURSOR_INVALID` | 水位无法解析或源不支持 | 否，需重置 |
-| `RATE_LIMITED` | 被源限流 | 是，需退避 |
-| `NETWORK` | 连接或传输失败 | 是 |
-| `TOO_LARGE` | 超过单批上限 | 否，需调小范围 |
-| `READ_BUSY` | 同一资源正在抽取 | 是，稍后重试 |
 | `WRITE_CONFLICT` | 目标批次已存在 | 否 |
+| `READ_BUSY` | 同一连接或资源正在抽取 | 是，稍后重试 |
 | `DUPLICATE_KEY` | 键匹配时一侧主键不唯一 | 否 |
 | `NULL_KEY` | 键列出现 NULL | 否 |
 | `KEY_MISMATCH` | 两侧键不一致，或一侧有键一侧无键 | 否 |
@@ -261,11 +298,18 @@ pub trait Connector: Send + Sync {
 | `TYPE_MISMATCH` | 对应列的逻辑类型不严格相等 | 否 |
 | `TYPE_OUT_OF_RANGE` | 值超出目标逻辑类型范围 | 否 |
 | `UNSUPPORTED_TYPE` | 源类型无法映射到 ADR-015 的逻辑类型 | 否 |
+| `UNSUPPORTED_FORMAT` | 输入不是规范 Parquet | 否 |
 | `INPUT_CHANGED` | 输入文件内容与记录的 `sha256` 不一致 | 否 |
 | `WRITE_MODE_MISMATCH` | 两个批次的 `writeMode` 不同 | 否 |
-| `UNSUPPORTED_FORMAT` | 输入不是规范 Parquet | 否 |
 | `RESERVED_COLUMN` | 输入包含保留列名 `_change_type` | 否 |
+| `TOO_LARGE` | 超过单批或单次查询上限 | 否，需调小范围 |
+| `TIMEOUT` | 超过请求预算 `deadlineMs` | 是 |
+| `UNAUTHORIZED` | 凭证无效或无权访问 | 否 |
+| `UNREACHABLE` | 连接或传输失败 | 是 |
+| `CANCELLED` | 请求被 `Cancel` 中止 | 否 |
 | `INTERNAL` | 宿主内部错误 | 否 |
+
+错误码真源是 `ledger-codes` 的 `ErrorCode` 枚举（`ledger-connector` 直接重导出）；本表与之逐项一致，线上编码即枚举的 `SCREAMING_SNAKE_CASE` 拼写。是否可重试由 `ErrorCode::retryable()` 推导，只有 `READ_BUSY`、`TIMEOUT`、`UNREACHABLE` 标记为可重试。
 
 不自动重试，由编排层或用户决定；错误信息不回传宿主路径与凭证。
 

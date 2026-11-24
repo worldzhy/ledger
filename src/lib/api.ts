@@ -11,6 +11,7 @@ import type {
   ConversationSummary,
   EngineKind,
   ModelSettings,
+  PolicyAction,
   ProjectPolicy,
   RepeatableTask,
   RunRecord,
@@ -73,6 +74,8 @@ export const api = {
   projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
   revokeGrant: (tool: string, target: string, category: ToolCategory) =>
     invoke<ProjectPolicy>("revoke_grant", { tool, target, category }),
+  revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction) =>
+    invoke<ProjectPolicy>("revoke_connection_grant", { connectionId, resource, action }),
 
   runModelInfer: (
     sessionId: string,

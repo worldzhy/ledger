@@ -118,6 +118,7 @@ impl Tool for RunCommandTool {
             ],
             permanent_allowed: false,
             request_hash: String::new(),
+            policy: None,
         })
     }
 

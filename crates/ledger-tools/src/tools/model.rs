@@ -194,6 +194,7 @@ impl ModelInferInput {
             ],
             permanent_allowed: false,
             request_hash: String::new(),
+            policy: None,
         })
     }
 }

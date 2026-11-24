@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_core::{
     AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, ChatRole,
-    ConnectionProfile, DbDriver, ModelEndpoint, ModelSettings, ToolStatus,
+    ConnectionProfile, DbDriver, ModelEndpoint, ModelSettings, PolicyAction, ToolStatus,
 };
 use ledger_tools::config::{self, ConnectionsFile};
 use ledger_tools::credentials::{CredentialStore, MemoryStore};
@@ -127,11 +127,14 @@ async fn conversation_runs_tool_call_and_records_audit() {
     assert_eq!(approved, vec!["model.chat", "db.query"]);
 
     let project_policy = policy::load(workspace.path()).expect("policy");
-    assert_eq!(project_policy.grants.len(), 2);
-    assert!(project_policy
-        .grants
-        .iter()
-        .any(|grant| grant.tool == "db.query" && grant.target.starts_with("local#")));
+    assert_eq!(project_policy.grants.len(), 1);
+    assert!(project_policy.grants.iter().all(|grant| grant.tool == "model.chat"));
+    assert_eq!(project_policy.connection_grants.len(), 1);
+    let grant = &project_policy.connection_grants[0];
+    assert_eq!(grant.connection_id, "local");
+    assert_eq!(grant.resource, "*");
+    assert_eq!(grant.action, PolicyAction::Read);
+    assert!(grant.fingerprint.starts_with("local#"));
 
     let session_dir = session::dir(workspace.path(), &session_id).expect("session dir");
     let calls = std::fs::read_to_string(session_dir.join("tool-calls.jsonl")).expect("audit");

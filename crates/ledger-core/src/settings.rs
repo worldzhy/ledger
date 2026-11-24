@@ -75,18 +75,54 @@ pub struct PolicyGrant {
     pub created_at: String,
 }
 
+/// Which external effect a connection grant covers (ADR-011 decision five).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PolicyAction {
+    Read,
+    Write,
+}
+
+impl PolicyAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            PolicyAction::Read => "读取",
+            PolicyAction::Write => "写入",
+        }
+    }
+}
+
+/// Resource value that covers every resource of a connection.
+pub const ANY_RESOURCE: &str = "*";
+
+/// A permanent approval for one connection resource (ADR-011 decision five).
+///
+/// `fingerprint` is the destination key of the connection at grant time, so
+/// changing the DSN or endpoint invalidates the grant.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionGrant {
+    pub connection_id: String,
+    pub resource: String,
+    pub action: PolicyAction,
+    pub fingerprint: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectPolicy {
     pub version: u32,
     pub grants: Vec<PolicyGrant>,
+    pub connection_grants: Vec<ConnectionGrant>,
 }
 
 impl Default for ProjectPolicy {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             grants: Vec::new(),
+            connection_grants: Vec::new(),
         }
     }
 }
