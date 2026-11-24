@@ -214,6 +214,32 @@ async fn postgres_contract_discovers_reads_and_queries() {
     assert!(!outcome.truncated);
     sink.finish().expect("query finish");
     let (query_columns, query_rows) = read_table(&output).expect("query read back");
-    assert_eq!(query_columns, schema[..3].to_vec());
+    // Query results infer their schema: declared nullability and numeric
+    // precision are not part of the wire metadata, and the decimal scale comes
+    // from the first row.
+    assert_eq!(
+        query_columns
+            .iter()
+            .map(|column| (column.name.as_str(), column.logical_type.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("id", LogicalType::Int64),
+            ("name", LogicalType::String),
+            (
+                "price",
+                LogicalType::Decimal {
+                    precision: 38,
+                    scale: 2
+                }
+            ),
+        ]
+    );
     assert_eq!(query_rows.len(), 2);
+    assert_value(
+        &query_rows[0][2],
+        ScalarValue::Decimal {
+            unscaled: 1234,
+            scale: 2,
+        },
+    );
 }

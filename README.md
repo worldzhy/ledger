@@ -46,7 +46,12 @@ runs can be frozen into repeatable tasks. Decisions are recorded as ADRs under
 
 ```
 crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporter
+crates/ledger-codes/         Shared tool error codes
+crates/ledger-batch/         Parquet batch writer and reader
+crates/ledger-connector/     Connector wire protocol shared by both planes
+crates/ledger-connector-host/ Companion process hosting the PostgreSQL connector
 crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
+crates/ledger-query/         Query engine sidecar
 crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews
 crates/ledger-agent/         Conversation loop, tool orchestration, turn locks
 src/                         React workbench

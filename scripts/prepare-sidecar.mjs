@@ -5,7 +5,7 @@
 // Run through `npm run sidecar:dev` or `npm run sidecar:release`.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -35,11 +35,15 @@ if (!hostTriple) {
 }
 
 const suffix = process.platform === "win32" ? ".exe" : "";
-const destination = join("src-tauri", "binaries");
-mkdirSync(destination, { recursive: true });
+const destinationRoot = join("src-tauri", "binaries");
+mkdirSync(destinationRoot, { recursive: true });
 for (const name of ["ledger-query", "ledger-connector-host"]) {
-  copyFileSync(
-    join("target", profile, `${name}${suffix}`),
-    join(destination, `${name}-${hostTriple}${suffix}`),
-  );
+  const source = join("target", profile, `${name}${suffix}`);
+  const destination = join(destinationRoot, `${name}-${hostTriple}${suffix}`);
+  // Replace through a rename: overwriting an executable in place leaves macOS
+  // with a stale code-signature cache and the next launch is killed.
+  const staged = `${destination}.tmp`;
+  rmSync(staged, { force: true });
+  copyFileSync(source, staged);
+  renameSync(staged, destination);
 }

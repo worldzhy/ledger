@@ -357,7 +357,10 @@ fn schema_of_row(row: &PgRow) -> Result<Vec<ColumnSchema>, ConnectorError> {
             .try_get::<Option<BigDecimal>, _>(index)
             .ok()
             .flatten()
-            .map(|value| value.as_bigint_and_exponent().1 as i32)
+            // sqlx reports decimal scale in multiples of four and keeps
+            // trailing zeros, so the normalized value is the narrowest scale
+            // that still represents the same number exactly.
+            .map(|value| value.normalized().as_bigint_and_exponent().1 as i32)
             .unwrap_or(0);
         scales.push(scale);
     }
@@ -376,8 +379,9 @@ where
     let mut columns = Vec::with_capacity(definitions.len());
     for (index, definition) in definitions.iter().enumerate() {
         let name = definition.name().to_string();
-        let pg = definition.type_info().name();
-        let logical_type = match pg {
+        // `type_info().name()` reports SQL names in upper case (`INT8`).
+        let pg = definition.type_info().name().to_ascii_lowercase();
+        let logical_type = match pg.as_str() {
             "numeric" => LogicalType::Decimal {
                 precision: 38,
                 scale: scale_of(index),
@@ -413,7 +417,8 @@ fn decode(
     expected: &LogicalType,
 ) -> Result<Option<ScalarValue>, ConnectorError> {
     let column = &row.columns()[index];
-    let pg = column.type_info().name();
+    // `type_info().name()` reports SQL names in upper case (`INT8`).
+    let pg = column.type_info().name().to_ascii_lowercase();
     let mismatch = || {
         ConnectorError::new(
             ErrorCode::TypeMismatch,
@@ -425,40 +430,40 @@ fn decode(
         )
     };
     match expected {
-        LogicalType::Boolean => match pg {
+        LogicalType::Boolean => match pg.as_str() {
             "bool" => Ok(get_at::<bool>(row, index)?.map(ScalarValue::Boolean)),
             _ => Err(mismatch()),
         },
-        LogicalType::Int64 => match pg {
+        LogicalType::Int64 => match pg.as_str() {
             "int2" => Ok(get_at::<i16>(row, index)?.map(|value| ScalarValue::Int64(value.into()))),
             "int4" => Ok(get_at::<i32>(row, index)?.map(|value| ScalarValue::Int64(value.into()))),
             "int8" => Ok(get_at::<i64>(row, index)?.map(ScalarValue::Int64)),
             _ => Err(mismatch()),
         },
-        LogicalType::Double => match pg {
+        LogicalType::Double => match pg.as_str() {
             "float4" => {
                 Ok(get_at::<f32>(row, index)?.map(|value| ScalarValue::Double(value.into())))
             }
             "float8" => Ok(get_at::<f64>(row, index)?.map(ScalarValue::Double)),
             _ => Err(mismatch()),
         },
-        LogicalType::Decimal { precision, scale } => match pg {
+        LogicalType::Decimal { precision, scale } => match pg.as_str() {
             "numeric" => Ok(get_at::<BigDecimal>(row, index)?
                 .map(|value| decimal(value, *precision, *scale))
                 .transpose()?),
             _ => Err(mismatch()),
         },
-        LogicalType::String => match pg {
+        LogicalType::String => match pg.as_str() {
             "text" | "varchar" | "bpchar" | "name" => {
                 Ok(get_at::<String>(row, index)?.map(ScalarValue::String))
             }
             _ => Err(mismatch()),
         },
-        LogicalType::Binary => match pg {
+        LogicalType::Binary => match pg.as_str() {
             "bytea" => Ok(get_at::<Vec<u8>>(row, index)?.map(ScalarValue::Binary)),
             _ => Err(mismatch()),
         },
-        LogicalType::Date => match pg {
+        LogicalType::Date => match pg.as_str() {
             "date" => Ok(get_at::<NaiveDate>(row, index)?
                 .map(|value| {
                     let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).expect("epoch date");
@@ -470,13 +475,13 @@ fn decode(
                 .transpose()?),
             _ => Err(mismatch()),
         },
-        LogicalType::TimestampWithoutTimezone => match pg {
+        LogicalType::TimestampWithoutTimezone => match pg.as_str() {
             "timestamp" => Ok(get_at::<NaiveDateTime>(row, index)?.map(|value| {
                 ScalarValue::TimestampWithoutTimezone(value.and_utc().timestamp_micros())
             })),
             _ => Err(mismatch()),
         },
-        LogicalType::TimestampWithTimezone => match pg {
+        LogicalType::TimestampWithTimezone => match pg.as_str() {
             "timestamptz" => Ok(get_at::<DateTime<Utc>>(row, index)?
                 .map(|value| ScalarValue::TimestampWithTimezone(value.timestamp_micros()))),
             _ => Err(mismatch()),
