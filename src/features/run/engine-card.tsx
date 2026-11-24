@@ -54,7 +54,9 @@ export function EngineCard({
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2 text-sm font-medium">
                   {engineLabel(candidate.kind)}
-                  <Badge variant={candidate.available ? "secondary" : "outline"}>
+                  <Badge
+                    variant={candidate.available ? "secondary" : "outline"}
+                  >
                     {candidate.available ? candidate.version : "不可用"}
                   </Badge>
                   {active && <Badge variant="success">已选</Badge>}

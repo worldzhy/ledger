@@ -21,7 +21,12 @@ import type {
   ToolCategory,
 } from "@/lib/generated";
 import { api } from "@/lib/api";
-import { categoryLabel, driverLabel, policyActionLabel, toolLabel } from "@/lib/labels";
+import {
+  categoryLabel,
+  driverLabel,
+  policyActionLabel,
+  toolLabel,
+} from "@/lib/labels";
 
 export function SettingsView({ disabled }: { disabled: boolean }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
@@ -166,7 +171,9 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
       setBusy("正在撤销连接授权");
       setError(null);
       try {
-        setPolicy(await api.revokeConnectionGrant(connectionId, resource, action));
+        setPolicy(
+          await api.revokeConnectionGrant(connectionId, resource, action),
+        );
       } catch (caught) {
         setError(String(caught));
       } finally {
@@ -199,22 +206,32 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
         <CardHeader>
           <CardTitle>模型端点</CardTitle>
           <CardDescription>
-            只支持 OpenAI 兼容的 Chat Completions 接口；凭证写入系统钥匙串，绝不进入工作区文件或容器。
+            只支持 OpenAI 兼容的 Chat Completions
+            接口；凭证写入系统钥匙串，绝不进入工作区文件或容器。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {settings?.endpoints.length === 0 && (
-            <p className="text-sm text-muted-foreground">还没有配置模型端点。</p>
+            <p className="text-sm text-muted-foreground">
+              还没有配置模型端点。
+            </p>
           )}
           {settings?.endpoints.map((endpoint, index) => (
-            <div key={`${endpoint.id}-${index}`} className="space-y-2 rounded-md border p-3">
+            <div
+              key={`${endpoint.id}-${index}`}
+              className="space-y-2 rounded-md border p-3"
+            >
               <div className="grid gap-2 md:grid-cols-3">
                 <Input
                   value={endpoint.label}
                   placeholder="名称"
                   disabled={locked}
                   onChange={(event) =>
-                    setSettings(updateEndpoint(settings, index, { label: event.target.value }))
+                    setSettings(
+                      updateEndpoint(settings, index, {
+                        label: event.target.value,
+                      }),
+                    )
                   }
                 />
                 <Input
@@ -223,7 +240,11 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                   disabled={locked}
                   spellCheck={false}
                   onChange={(event) =>
-                    setSettings(updateEndpoint(settings, index, { baseUrl: event.target.value }))
+                    setSettings(
+                      updateEndpoint(settings, index, {
+                        baseUrl: event.target.value,
+                      }),
+                    )
                   }
                 />
                 <Input
@@ -232,7 +253,11 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                   disabled={locked}
                   spellCheck={false}
                   onChange={(event) =>
-                    setSettings(updateEndpoint(settings, index, { model: event.target.value }))
+                    setSettings(
+                      updateEndpoint(settings, index, {
+                        model: event.target.value,
+                      }),
+                    )
                   }
                 />
               </div>
@@ -283,7 +308,9 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                     }
                     setSettings({
                       ...settings,
-                      endpoints: settings.endpoints.filter((_, i) => i !== index),
+                      endpoints: settings.endpoints.filter(
+                        (_, i) => i !== index,
+                      ),
                       endpointId:
                         settings.endpointId === endpoint.id
                           ? null
@@ -309,7 +336,13 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                   ...settings,
                   endpoints: [
                     ...settings.endpoints,
-                    { id: "", label: "", baseUrl: "", model: "", credentialRef: "" },
+                    {
+                      id: "",
+                      label: "",
+                      baseUrl: "",
+                      model: "",
+                      credentialRef: "",
+                    },
                   ],
                 });
               }}
@@ -317,7 +350,11 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
               <Plus />
               添加端点
             </Button>
-            <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
+            <Button
+              size="sm"
+              disabled={locked || !settings}
+              onClick={() => void saveModel()}
+            >
               保存模型设置
             </Button>
           </div>
@@ -333,12 +370,19 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
         </CardHeader>
         <CardContent className="space-y-3">
           {connections.length === 0 && (
-            <p className="text-sm text-muted-foreground">还没有配置数据库连接。</p>
+            <p className="text-sm text-muted-foreground">
+              还没有配置数据库连接。
+            </p>
           )}
           {connections.map((connection) => (
-            <div key={connection.id} className="space-y-2 rounded-md border p-3">
+            <div
+              key={connection.id}
+              className="space-y-2 rounded-md border p-3"
+            >
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
+                <Badge variant="outline">
+                  {driverLabel(connection.driver)}
+                </Badge>
                 <span className="font-medium">{connection.label}</span>
                 <span className="font-mono text-xs text-muted-foreground">
                   {connection.id}
@@ -414,13 +458,15 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
         <CardHeader>
           <CardTitle>项目授权</CardTitle>
           <CardDescription>
-            永久允许写入工作区的 .ledger/policy.json；连接授权按（连接、资源、动作）撤销。
+            永久允许写入工作区的
+            .ledger/policy.json；连接授权按（连接、资源、动作）撤销。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
-          {policy?.grants.length === 0 && policy.connectionGrants.length === 0 && (
-            <p className="text-sm text-muted-foreground">没有永久授权。</p>
-          )}
+          {policy?.grants.length === 0 &&
+            policy.connectionGrants.length === 0 && (
+              <p className="text-sm text-muted-foreground">没有永久授权。</p>
+            )}
           {policy?.connectionGrants.map((grant) => (
             <div
               key={`${grant.connectionId}-${grant.resource}-${grant.action}-${grant.fingerprint}`}
@@ -429,7 +475,9 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">连接授权</Badge>
                 <span className="font-mono">{grant.connectionId}</span>
-                <span>{grant.resource === "*" ? "全部资源" : grant.resource}</span>
+                <span>
+                  {grant.resource === "*" ? "全部资源" : grant.resource}
+                </span>
                 <span className="text-muted-foreground">
                   {policyActionLabel(grant.action)}
                 </span>
@@ -439,7 +487,11 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                 variant="ghost"
                 disabled={locked}
                 onClick={() =>
-                  void revokeConnection(grant.connectionId, grant.resource, grant.action)
+                  void revokeConnection(
+                    grant.connectionId,
+                    grant.resource,
+                    grant.action,
+                  )
                 }
               >
                 撤销
@@ -453,9 +505,7 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
             >
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{toolLabel(grant.tool)}</Badge>
-                <span className="font-mono">
-                  {grant.target.split("#")[0]}
-                </span>
+                <span className="font-mono">{grant.target.split("#")[0]}</span>
                 <span className="text-muted-foreground">
                   {categoryLabel(grant.category)}
                 </span>
@@ -464,7 +514,9 @@ export function SettingsView({ disabled }: { disabled: boolean }) {
                 size="sm"
                 variant="ghost"
                 disabled={locked}
-                onClick={() => void revoke(grant.tool, grant.target, grant.category)}
+                onClick={() =>
+                  void revoke(grant.tool, grant.target, grant.category)
+                }
               >
                 撤销
               </Button>

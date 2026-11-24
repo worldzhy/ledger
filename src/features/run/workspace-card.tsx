@@ -42,7 +42,12 @@ export function WorkspaceCard({
             </p>
           )}
         </div>
-        <Button variant="outline" size="sm" onClick={onPick} disabled={disabled}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onPick}
+          disabled={disabled}
+        >
           <FolderOpen />
           选择目录
         </Button>

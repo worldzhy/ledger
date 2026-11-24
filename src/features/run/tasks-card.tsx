@@ -94,7 +94,8 @@ export function TasksCard({
       <CardHeader>
         <CardTitle>可重复任务</CardTitle>
         <CardDescription>
-          把通过校验的成功运行固化为任务，保存在工作区的 .ledger/tasks.json，随时按原命令重跑。
+          把通过校验的成功运行固化为任务，保存在工作区的
+          .ledger/tasks.json，随时按原命令重跑。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -126,9 +127,7 @@ export function TasksCard({
         )}
 
         {tasks.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            还没有已保存的任务。
-          </p>
+          <p className="text-xs text-muted-foreground">还没有已保存的任务。</p>
         ) : (
           <ul className="divide-y rounded-md border">
             {tasks.map((task) => (

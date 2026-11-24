@@ -1,12 +1,7 @@
 import { MessageSquarePlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ConversationSummary } from "@/lib/generated";
 import { formatTime } from "@/lib/labels";
 
@@ -29,7 +24,12 @@ export function SessionList({
     <Card className="h-fit">
       <CardHeader className="space-y-2">
         <CardTitle className="text-sm">会话</CardTitle>
-        <Button size="sm" variant="outline" disabled={locked} onClick={onCreate}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={locked}
+          onClick={onCreate}
+        >
           <MessageSquarePlus />
           新建会话
         </Button>

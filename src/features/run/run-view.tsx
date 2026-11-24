@@ -85,7 +85,8 @@ export function RunView({
         <CardHeader>
           <CardTitle>执行</CardTitle>
           <CardDescription>
-            执行期默认无网络；需要联网时在本次运行显式开启。每次执行前对整个工作区做快照，检测到 Python 清单时先自动装配依赖。
+            执行期默认无网络；需要联网时在本次运行显式开启。每次执行前对整个工作区做快照，检测到
+            Python 清单时先自动装配依赖。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -99,14 +100,17 @@ export function RunView({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="flex flex-wrap items-center gap-3">
               <span>
-                {limitSummary(snapshot.limits)} · 工作区 {snapshot.workspace ?? "未选择"}
+                {limitSummary(snapshot.limits)} · 工作区{" "}
+                {snapshot.workspace ?? "未选择"}
               </span>
               <label className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
                   className="size-3.5 accent-foreground"
                   checked={allowNetwork}
-                  onChange={(event) => onAllowNetworkChange(event.target.checked)}
+                  onChange={(event) =>
+                    onAllowNetworkChange(event.target.checked)
+                  }
                   disabled={disabled}
                 />
                 本次运行允许联网

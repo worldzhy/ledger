@@ -23,10 +23,7 @@ export default function App() {
   const [view, setView] = useState<"run" | "chat">("run");
 
   const perform = useCallback(
-    async (
-      label: string,
-      action: () => Promise<AppSnapshot | RunRecord>,
-    ) => {
+    async (label: string, action: () => Promise<AppSnapshot | RunRecord>) => {
       setBusy(label);
       setError(null);
       setNotice(null);
@@ -164,7 +161,9 @@ export default function App() {
       <header className="border-b bg-card/60">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <div className="flex items-baseline gap-3">
-            <span className="text-base font-semibold tracking-tight">ledger</span>
+            <span className="text-base font-semibold tracking-tight">
+              ledger
+            </span>
             <span className="text-xs text-muted-foreground">数据工作区</span>
           </div>
           <nav className="flex items-center gap-1">

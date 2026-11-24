@@ -44,9 +44,12 @@ export function ToolCallBlock({
         <div className="mt-1 space-y-1 text-xs text-muted-foreground">
           <div className="flex flex-wrap gap-3">
             {result.rowCount !== null && <span>{result.rowCount} 行</span>}
-            {result.statusCode !== null && <span>HTTP {result.statusCode}</span>}
+            {result.statusCode !== null && (
+              <span>HTTP {result.statusCode}</span>
+            )}
             <span>
-              入 {formatBytes(result.bytesIn)} · 出 {formatBytes(result.bytesOut)}
+              入 {formatBytes(result.bytesIn)} · 出{" "}
+              {formatBytes(result.bytesOut)}
             </span>
             {result.truncated && <span>已截断</span>}
           </div>
@@ -80,7 +83,9 @@ export function ToolCallBlock({
               </div>
               {result.run.artifacts.length > 0 && (
                 <div className="break-all font-mono">
-                  {result.run.artifacts.map((artifact) => artifact.path).join("、")}
+                  {result.run.artifacts
+                    .map((artifact) => artifact.path)
+                    .join("、")}
                 </div>
               )}
               {result.run.stdoutTail && (

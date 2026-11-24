@@ -114,7 +114,10 @@ export function useConversation({
       switch (payload.kind) {
         case "turnStarted":
           if (payload.messageId) {
-            setStreaming((current) => ({ ...current, [payload.messageId!]: "" }));
+            setStreaming((current) => ({
+              ...current,
+              [payload.messageId!]: "",
+            }));
           }
           break;
         case "delta":
@@ -227,7 +230,14 @@ export function useConversation({
     } finally {
       setBusy(null);
     }
-  }, [approvals.length, busy, draft, ensureSession, refreshSessions, workspace]);
+  }, [
+    approvals.length,
+    busy,
+    draft,
+    ensureSession,
+    refreshSessions,
+    workspace,
+  ]);
 
   const decide = useCallback(
     async (id: string, action: ApprovalAction) => {

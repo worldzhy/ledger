@@ -20,7 +20,9 @@ export function ApprovalCard({
         <ShieldCheck className="size-4 text-amber-600" />
         <span className="font-medium">{toolLabel(request.tool)}需要确认</span>
         <Badge variant="outline">{categoryLabel(request.category)}</Badge>
-        <Badge variant="outline">{request.reversible ? "可撤销" : "不可撤销"}</Badge>
+        <Badge variant="outline">
+          {request.reversible ? "可撤销" : "不可撤销"}
+        </Badge>
       </div>
       <p className="mt-2">{request.summary}</p>
       <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
@@ -39,7 +41,11 @@ export function ApprovalCard({
         ))}
       </ul>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" disabled={disabled} onClick={() => onDecide("allowOnce")}>
+        <Button
+          size="sm"
+          disabled={disabled}
+          onClick={() => onDecide("allowOnce")}
+        >
           {actionLabel("allowOnce")}
         </Button>
         {request.permanentAllowed && (

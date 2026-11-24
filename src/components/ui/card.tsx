@@ -16,10 +16,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
 
 function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
-      className={cn("flex flex-col gap-1 px-5", className)}
-      {...props}
-    />
+    <div className={cn("flex flex-col gap-1 px-5", className)} {...props} />
   );
 }
 
@@ -46,9 +43,14 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div className={cn("flex items-center px-5", className)} {...props} />
-  );
+  return <div className={cn("flex items-center px-5", className)} {...props} />;
 }
 
-export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle };
+export {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+};

@@ -106,7 +106,9 @@ export function TraceCard({
                   className="px-3 py-2 text-xs"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="secondary">{traceEdgeLabel(edge.kind)}</Badge>
+                    <Badge variant="secondary">
+                      {traceEdgeLabel(edge.kind)}
+                    </Badge>
                     <span className="break-all font-mono">
                       {labels.get(edge.from)?.label ?? edge.from}
                     </span>

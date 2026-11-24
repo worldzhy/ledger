@@ -28,8 +28,7 @@ export const api = {
   prepareEnvironment: () => invoke<AppSnapshot>("prepare_environment"),
   setWorkspace: (workspace: string) =>
     invoke<AppSnapshot>("set_workspace", { workspace }),
-  run: (request: RunRequest) =>
-    invoke<RunRecord>("run_command", { request }),
+  run: (request: RunRequest) => invoke<RunRecord>("run_command", { request }),
   readArtifact: (path: string) =>
     invoke<ArtifactPreview>("read_artifact", { path }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
@@ -69,13 +68,22 @@ export const api = {
     invoke<ConnectionProfile[]>("save_connection", { connection, dsn }),
   deleteConnection: (id: string) =>
     invoke<ConnectionProfile[]>("delete_connection", { id }),
-  testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
+  testConnection: (id: string) =>
+    invoke<TestOutcome>("test_connection", { id }),
 
   projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
   revokeGrant: (tool: string, target: string, category: ToolCategory) =>
     invoke<ProjectPolicy>("revoke_grant", { tool, target, category }),
-  revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction) =>
-    invoke<ProjectPolicy>("revoke_connection_grant", { connectionId, resource, action }),
+  revokeConnectionGrant: (
+    connectionId: string,
+    resource: string,
+    action: PolicyAction,
+  ) =>
+    invoke<ProjectPolicy>("revoke_connection_grant", {
+      connectionId,
+      resource,
+      action,
+    }),
 
   runModelInfer: (
     sessionId: string,

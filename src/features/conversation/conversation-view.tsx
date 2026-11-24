@@ -115,7 +115,8 @@ export function ConversationView({
                 <div className="space-y-1">
                   <CardTitle>{active?.title ?? "新会话"}</CardTitle>
                   <CardDescription>
-                    上下文只上送工作区元数据与 CSV 结构；模型请求与会话都会经过审批卡片。
+                    上下文只上送工作区元数据与 CSV
+                    结构；模型请求与会话都会经过审批卡片。
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">

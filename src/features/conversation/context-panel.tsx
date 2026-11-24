@@ -34,7 +34,9 @@ export function ContextPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{record.layers}</Badge>
             <span className="font-medium">{record.endpoint}</span>
-            <span className="font-mono text-muted-foreground">{record.model}</span>
+            <span className="font-mono text-muted-foreground">
+              {record.model}
+            </span>
             <span className="text-muted-foreground">
               {formatTime(record.recordedAt)}
             </span>

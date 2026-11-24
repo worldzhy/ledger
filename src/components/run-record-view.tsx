@@ -229,25 +229,43 @@ export function RunRecordView({
         {record.verification && !record.verification.passed && (
           <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
             本次运行有{" "}
-            {record.verification.rules.filter((rule) => rule.status !== "passed").length}{" "}
+            {
+              record.verification.rules.filter(
+                (rule) => rule.status !== "passed",
+              ).length
+            }{" "}
             条对账规则未通过，结果不可作为可信结论使用。
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Field label="引擎">{engineLabel(record.engine)} {record.engineVersion}</Field>
+          <Field label="引擎">
+            {engineLabel(record.engine)} {record.engineVersion}
+          </Field>
           <Field label="网络">{networkLabel(record.network)}</Field>
           <Field label="资源上限">{limitSummary(record.limits)}</Field>
-          <Field label="工作目录" mono>{record.workingDirectory}</Field>
-          <Field label="镜像" mono>{record.image}</Field>
-          <Field label="镜像摘要" mono>{shortHash(record.imageDigest)}</Field>
-          <Field label="内容哈希" mono>{shortHash(record.contentHash)}</Field>
+          <Field label="工作目录" mono>
+            {record.workingDirectory}
+          </Field>
+          <Field label="镜像" mono>
+            {record.image}
+          </Field>
+          <Field label="镜像摘要" mono>
+            {shortHash(record.imageDigest)}
+          </Field>
+          <Field label="内容哈希" mono>
+            {shortHash(record.contentHash)}
+          </Field>
           <Field label="依赖锁哈希" mono>
-            {record.dependencyLockHash ? shortHash(record.dependencyLockHash) : "未发现锁文件"}
+            {record.dependencyLockHash
+              ? shortHash(record.dependencyLockHash)
+              : "未发现锁文件"}
           </Field>
         </div>
 
-        <Field label="命令" mono>{record.command}</Field>
+        <Field label="命令" mono>
+          {record.command}
+        </Field>
         <Field label="挂载" mono>
           {record.mounts
             .map(
@@ -256,7 +274,9 @@ export function RunRecordView({
             )
             .join("\n")}
         </Field>
-        <Field label="运行目录" mono>{record.runDirectory}</Field>
+        <Field label="运行目录" mono>
+          {record.runDirectory}
+        </Field>
 
         <Separator />
 
@@ -294,8 +314,12 @@ export function RunRecordView({
                       <td className="break-all px-3 py-2 font-mono">
                         {artifact.path}
                       </td>
-                      <td className="px-3 py-2">{changeLabel(artifact.change)}</td>
-                      <td className="px-3 py-2">{formatBytes(artifact.sizeBytes)}</td>
+                      <td className="px-3 py-2">
+                        {changeLabel(artifact.change)}
+                      </td>
+                      <td className="px-3 py-2">
+                        {formatBytes(artifact.sizeBytes)}
+                      </td>
                       <td className="px-3 py-2 font-mono">
                         {shortHash(artifact.contentHash)}
                       </td>
@@ -338,7 +362,9 @@ export function RunRecordView({
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium">对账校验</div>
                 <Badge
-                  variant={record.verification.passed ? "success" : "destructive"}
+                  variant={
+                    record.verification.passed ? "success" : "destructive"
+                  }
                 >
                   {record.verification.passed
                     ? `全部 ${record.verification.rules.length} 条通过`
@@ -346,14 +372,18 @@ export function RunRecordView({
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <Field label="规则文件" mono>{record.verification.rulesPath}</Field>
+                <Field label="规则文件" mono>
+                  {record.verification.rulesPath}
+                </Field>
                 <Field label="规则哈希" mono>
                   {shortHash(record.verification.rulesHash)}
                 </Field>
                 <Field label="评估时间">
                   {formatTime(record.verification.evaluatedAt)}
                 </Field>
-                <Field label="评估耗时">{record.verification.durationMs} ms</Field>
+                <Field label="评估耗时">
+                  {record.verification.durationMs} ms
+                </Field>
               </div>
               <div className="overflow-hidden rounded-md border">
                 <table className="w-full text-left text-xs">
@@ -368,7 +398,10 @@ export function RunRecordView({
                   </thead>
                   <tbody>
                     {record.verification.rules.map((rule) => (
-                      <tr key={`${rule.index}-${rule.rule}`} className="border-t">
+                      <tr
+                        key={`${rule.index}-${rule.rule}`}
+                        className="border-t"
+                      >
                         <td className="px-3 py-2">{rule.index + 1}</td>
                         <td className="px-3 py-2">{rule.rule}</td>
                         <td className="break-all px-3 py-2 font-mono">
@@ -407,20 +440,38 @@ export function RunRecordView({
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium">依赖装配</div>
                 <Badge
-                  variant={record.dependencies.cacheHit ? "secondary" : "success"}
+                  variant={
+                    record.dependencies.cacheHit ? "secondary" : "success"
+                  }
                 >
                   {cacheStateLabel(record.dependencies.cacheHit)}
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <Field label="类型">{dependencyLabel(record.dependencies.kind)}</Field>
-                <Field label="清单" mono>{record.dependencies.manifestPath}</Field>
-                <Field label="锁文件" mono>{record.dependencies.lockPath}</Field>
-                <Field label="平台" mono>{record.dependencies.platform}</Field>
-                <Field label="包源" mono>{record.dependencies.packageIndex}</Field>
-                <Field label="锁哈希" mono>{shortHash(record.dependencies.lockHash)}</Field>
-                <Field label="缓存键" mono>{shortHash(record.dependencies.cacheKey)}</Field>
-                <Field label="装配耗时">{record.dependencies.durationMs} ms</Field>
+                <Field label="类型">
+                  {dependencyLabel(record.dependencies.kind)}
+                </Field>
+                <Field label="清单" mono>
+                  {record.dependencies.manifestPath}
+                </Field>
+                <Field label="锁文件" mono>
+                  {record.dependencies.lockPath}
+                </Field>
+                <Field label="平台" mono>
+                  {record.dependencies.platform}
+                </Field>
+                <Field label="包源" mono>
+                  {record.dependencies.packageIndex}
+                </Field>
+                <Field label="锁哈希" mono>
+                  {shortHash(record.dependencies.lockHash)}
+                </Field>
+                <Field label="缓存键" mono>
+                  {shortHash(record.dependencies.cacheKey)}
+                </Field>
+                <Field label="装配耗时">
+                  {record.dependencies.durationMs} ms
+                </Field>
               </div>
               {record.dependencies.cacheHit && (
                 <p className="text-xs text-muted-foreground">
@@ -459,12 +510,15 @@ export function RunRecordView({
                   {record.snapshot.fileCount} 个文件 ·{" "}
                   {formatBytes(record.snapshot.totalBytes)}
                 </Field>
-                <Field label="快照目录" mono>{record.snapshot.path}</Field>
+                <Field label="快照目录" mono>
+                  {record.snapshot.path}
+                </Field>
               </div>
               {confirming ? (
                 <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
                   <p className="text-xs text-destructive">
-                    当前工作区内容会被删除并替换为快照内容（保留 .ledger 与 .git），此操作不可撤销。
+                    当前工作区内容会被删除并替换为快照内容（保留 .ledger 与
+                    .git），此操作不可撤销。
                   </p>
                   <div className="flex gap-2">
                     <Button

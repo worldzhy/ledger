@@ -1,0 +1,10 @@
+# Dependencies and build output
+node_modules/
+dist/
+target/
+src-tauri/target/
+
+# Generated from Rust by `npm run types:generate` (ts-rs / schemars).
+# Formatting these would be undone the next time the generator runs.
+src/lib/generated/
+schemas/
