@@ -57,7 +57,9 @@
 | `readOnly` | bool | 连接级只读约束 |
 | `createdAt` | timestamp | 创建时间 |
 
-S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；不支持实例角色或外部凭证代理。
+S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；不支持实例角色或外部凭证代理。凭证是单个 JSON 对象：`accessKeyId`、`secretAccessKey`、可选 `sessionToken`、`region`（缺省 `us-east-1`）与 `endpoint`（MinIO 等兼容存储；配置后使用 path-style 寻址）。连接 `endpoint` 固定写 `s3://bucket[/prefix]`，环境参数不进入连接标识。
+
+S3 资源粒度：前缀下每个 `.parquet` 对象是一个资源，规范名为 `s3://bucket/key`，`kind` 为 `object_prefix`、`writeMode` 为 `replace`、`primaryKey` 为空。`discover` 分页列举对象，只用两次 Range GET 读取 Parquet 尾部与 footer 推导 schema，不下载数据；非 `.parquet` 对象跳过，损坏的 Parquet 直接报 `UNSUPPORTED_FORMAT`。`Extract` 下载该对象并把 Arrow 批次原样写入规范 sink，schema 不一致返回 `SCHEMA_MISMATCH`；单对象上限 512 MiB。对象存储不支持 `Query`。
 
 ### Resource
 
@@ -352,6 +354,6 @@ S3 认证：接受静态访问密钥与可选会话令牌，存于钥匙串；�
 | --- | --- | --- |
 | P1（已完成） | 类型、存储布局、`BatchSink`、假连接器、查询工作进程、记录级对比、三个工具入口 | 契约测试通过，无真实网络 |
 | P2（已完成） | PostgreSQL 与 SQLite 连接器；`db.query` 改为走连接器并删除直连实现 | 真实库上的契约测试通过，行为与现状一致 |
-| P3 | S3 连接器 | 列举、分页、单对象读取、限流处理与静态密钥认证通过 |
+| P3（已完成） | S3 连接器 | 列举、分页、单对象读取、限流处理与静态密钥认证通过 |
 | P4 | HTTP 接口连接器 | 分页、游标、错误映射通过 |
 | P5 | Snowflake REST SQL API | 按需启动，原生驱动不进宿主 |
