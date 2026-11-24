@@ -2,13 +2,7 @@ import { Loader2, Settings2, Sparkles } from "lucide-react";
 
 import { SettingsView } from "@/components/settings-view";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { Composer } from "./composer";
 import { ContextPanel } from "./context-panel";
@@ -17,13 +11,7 @@ import { MessageList } from "./message-list";
 import { SessionList } from "./session-list";
 import { useConversation } from "./use-conversation";
 
-export function ConversationView({
-  workspace,
-  disabled,
-}: {
-  workspace: string | null;
-  disabled: boolean;
-}) {
+export function ConversationView({ workspace, disabled }: { workspace: string | null; disabled: boolean }) {
   const {
     tab,
     setTab,
@@ -65,11 +53,7 @@ export function ConversationView({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant={tab === "chat" ? "secondary" : "ghost"}
-            onClick={() => setTab("chat")}
-          >
+          <Button size="sm" variant={tab === "chat" ? "secondary" : "ghost"} onClick={() => setTab("chat")}>
             会话
           </Button>
           <Button
@@ -115,8 +99,7 @@ export function ConversationView({
                 <div className="space-y-1">
                   <CardTitle>{active?.title ?? "新会话"}</CardTitle>
                   <CardDescription>
-                    上下文只上送工作区元数据与 CSV
-                    结构；模型请求与会话都会经过审批卡片。
+                    上下文只上送工作区元数据与 CSV 结构；模型请求与会话都会经过审批卡片。
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -141,12 +124,7 @@ export function ConversationView({
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              {contextOpen && (
-                <ContextPanel
-                  contexts={contexts}
-                  onClose={() => setContextOpen(false)}
-                />
-              )}
+              {contextOpen && <ContextPanel contexts={contexts} onClose={() => setContextOpen(false)} />}
 
               {inferOpen && (
                 <InferDialog

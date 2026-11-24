@@ -20,9 +20,7 @@ export function ApprovalCard({
         <ShieldCheck className="size-4 text-amber-600" />
         <span className="font-medium">{toolLabel(request.tool)}需要确认</span>
         <Badge variant="outline">{categoryLabel(request.category)}</Badge>
-        <Badge variant="outline">
-          {request.reversible ? "可撤销" : "不可撤销"}
-        </Badge>
+        <Badge variant="outline">{request.reversible ? "可撤销" : "不可撤销"}</Badge>
       </div>
       <p className="mt-2">{request.summary}</p>
       <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
@@ -41,36 +39,20 @@ export function ApprovalCard({
         ))}
       </ul>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          disabled={disabled}
-          onClick={() => onDecide("allowOnce")}
-        >
+        <Button size="sm" disabled={disabled} onClick={() => onDecide("allowOnce")}>
           {actionLabel("allowOnce")}
         </Button>
         {request.permanentAllowed && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => onDecide("allowProject")}
-          >
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => onDecide("allowProject")}>
             {actionLabel("allowProject")}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          onClick={() => onDecide("deny")}
-        >
+        <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onDecide("deny")}>
           {actionLabel("deny")}
         </Button>
       </div>
       {!request.permanentAllowed && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          该动作必须每次确认，不提供永久允许。
-        </p>
+        <p className="mt-2 text-xs text-muted-foreground">该动作必须每次确认，不提供永久允许。</p>
       )}
     </div>
   );
