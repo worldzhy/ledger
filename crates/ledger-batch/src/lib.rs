@@ -393,11 +393,25 @@ fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<Arra
 }
 
 pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), BatchError> {
+    let (columns, rows, _) = read_table_limit(path, usize::MAX)?;
+    Ok((columns, rows))
+}
+
+/// Reads at most `max_rows` rows and reports whether the file held more.
+///
+/// Previews use this so a large batch never materializes in memory.
+pub fn read_table_limit(
+    path: &Path,
+    max_rows: usize,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)
         .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     let columns = columns_from_arrow(builder.schema())?;
+    // One extra row distinguishes "exactly max_rows" from "truncated".
+    let bound = max_rows.saturating_add(1);
     let reader = builder
+        .with_limit(bound)
         .build()
         .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     let mut rows = Vec::new();
@@ -412,7 +426,9 @@ pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), BatchErr
             rows.push(row);
         }
     }
-    Ok((columns, rows))
+    let truncated = rows.len() > max_rows;
+    rows.truncate(max_rows);
+    Ok((columns, rows, truncated))
 }
 
 fn scalar_at(
@@ -670,6 +686,32 @@ mod tests {
         let hash_second =
             compute_logical_hash(&second, &columns(), &[String::from("id")]).expect("hash");
         assert_eq!(hash_first, hash_second);
+    }
+
+    #[test]
+    fn limited_reads_report_truncation() {
+        let directory = tempfile::tempdir().expect("temp");
+        let path = directory.path().join("limited.parquet");
+        write_rows(
+            &path,
+            vec![
+                batch(vec![1, 2], vec![Some("a"), Some("b")]),
+                batch(vec![3], vec![Some("c")]),
+            ],
+        );
+
+        let (columns, rows, truncated) = read_table_limit(&path, 2).expect("truncated");
+        assert_eq!(columns.len(), 2);
+        assert_eq!(rows.len(), 2);
+        assert!(truncated);
+
+        let (_, rows, truncated) = read_table_limit(&path, 3).expect("exact");
+        assert_eq!(rows.len(), 3);
+        assert!(!truncated);
+
+        let (_, rows, truncated) = read_table_limit(&path, 10).expect("all");
+        assert_eq!(rows.len(), 3);
+        assert!(!truncated);
     }
 
     #[test]

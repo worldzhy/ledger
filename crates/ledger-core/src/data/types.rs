@@ -349,6 +349,53 @@ pub enum TableRef {
     },
 }
 
+/// Read model of one extraction batch for the workbench list and for picking
+/// diff inputs.
+///
+/// The manifest stays authoritative; this drops cursors and file details and
+/// carries the [`TableRef`] that preview and diff commands accept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractionBatchSummary {
+    pub extraction_id: String,
+    pub connection_id: String,
+    pub resource: String,
+    pub write_mode: WriteMode,
+    pub status: ExtractionStatus,
+    pub row_count: u64,
+    pub bytes: u64,
+    pub primary_key: Vec<String>,
+    pub files: u64,
+    pub logical_hash: String,
+    pub started_at: String,
+    pub finished_at: String,
+    pub table: TableRef,
+}
+
+impl ExtractionBatchSummary {
+    pub fn from_record(record: &ExtractionRecord) -> Self {
+        Self {
+            extraction_id: record.extraction_id.clone(),
+            connection_id: record.connection_id.clone(),
+            resource: record.resource.clone(),
+            write_mode: record.write_mode,
+            status: record.status,
+            row_count: record.row_count,
+            bytes: record.bytes,
+            primary_key: record.primary_key.clone(),
+            files: record.files.len() as u64,
+            logical_hash: record.logical_hash.clone(),
+            started_at: record.started_at.clone(),
+            finished_at: record.finished_at.clone(),
+            table: TableRef::ExtractionBatch {
+                connection_id: record.connection_id.clone(),
+                resource: record.resource.clone(),
+                extraction_id: record.extraction_id.clone(),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RecordKind {
