@@ -4,12 +4,14 @@
 //! manifests record `initiatedBy = manual`. Discovery and extraction rely on
 //! the per-resource locks in `ledger-tools`; deletions take the workspace lock.
 
+use std::path::Path;
+
 use ledger_core::{
     ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, TableRef,
 };
 use ledger_tools::credentials::KeychainStore;
 use ledger_tools::{dataset, workbench};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::conversation::workspace_of;
 use crate::AppState;
@@ -109,11 +111,33 @@ pub async fn data_preview(
 
 #[tauri::command]
 pub async fn data_preview_diff(
+    app: AppHandle,
     state: State<'_, AppState>,
     diff_id: String,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
 ) -> Result<ArtifactPreview, String> {
-    let workspace = workspace_of(&state)?;
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
     workbench::preview_diff(&workspace, &diff_id).map_err(|error| error.to_string())
+}
+
+/// Preview of the newest diff in the session workspace, if any.
+#[tauri::command]
+pub async fn latest_diff_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Option<ledger_core::SessionScope>,
+    session_id: Option<String>,
+) -> Result<Option<ArtifactPreview>, String> {
+    let workspace = crate::conversation::workspace_for(&app, &state, scope, session_id.as_deref())?;
+    let root = Path::new(&workspace);
+    let diffs = dataset::list_diffs(root, 1).map_err(|error| error.to_string())?;
+    match diffs.first() {
+        Some(record) => workbench::preview_diff(root, &record.diff_id)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+        None => Ok(None),
+    }
 }
 
 #[tauri::command]

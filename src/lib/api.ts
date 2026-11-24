@@ -93,6 +93,7 @@ export const api = {
   dataDiffs: () => invoke<DiffRecord[]>("data_diffs"),
   dataPreview: (table: TableRef) => invoke<ArtifactPreview>("data_preview", { table }),
   dataPreviewDiff: (diffId: string) => invoke<ArtifactPreview>("data_preview_diff", { diffId }),
+  latestDiffPreview: (ref?: SessionRef) => invoke<ArtifactPreview | null>("latest_diff_preview", { ...refArgs(ref) }),
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     invoke<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }),
   dataDeleteDiff: (diffId: string) => invoke<DiffRecord[]>("data_delete_diff", { diffId }),

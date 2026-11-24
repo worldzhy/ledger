@@ -6,6 +6,7 @@ import type {
   AgentEvent,
   ApprovalAction,
   ApprovalRequest,
+  ArtifactPreview,
   ChatMessage,
   ContextRecord,
   ConversationSession,
@@ -38,8 +39,10 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
+  const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
   const activeId = useRef<string | null>(null);
   const refreshContext = useRef<() => void>(() => {});
+  const targetRef = useRef<SessionRef | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -68,6 +71,11 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       : workspace
         ? { scope: "project" }
         : null;
+
+  useEffect(() => {
+    targetRef.current = contextRef;
+    setDiffPreview(null);
+  }, [contextRef?.scope, contextRef?.sessionId, workspace]);
 
   const loadContextData = useCallback(async () => {
     if (!contextRef) {
@@ -216,6 +224,19 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
           if (payload.record) {
             const record = payload.record;
             setRecords((current) => ({ ...current, [record.id]: record }));
+            if (record.tool === "data.diff" && record.status === "succeeded") {
+              const target = targetRef.current;
+              if (target) {
+                void api
+                  .latestDiffPreview(target)
+                  .then((preview) => {
+                    if (preview) {
+                      setDiffPreview(preview);
+                    }
+                  })
+                  .catch(() => undefined);
+              }
+            }
           }
           refreshContext.current();
           break;
@@ -405,6 +426,8 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     dataFiles,
     policy,
     tasks,
+    diffPreview,
+    clearDiffPreview: () => setDiffPreview(null),
     bottom,
     locked: disabled || busy !== null,
     openSession,

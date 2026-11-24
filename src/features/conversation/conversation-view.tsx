@@ -53,6 +53,8 @@ export function ConversationView({
     dataFiles,
     policy,
     tasks,
+    diffPreview,
+    clearDiffPreview,
     bottom,
     locked,
     openSession,
@@ -209,6 +211,8 @@ export function ConversationView({
           <ContextPanel contexts={contexts} onClose={() => setContextOpen(false)} />
         ) : preview ? (
           <ArtifactPreviewPanel preview={preview} onClose={() => setPreview(null)} />
+        ) : diffPreview ? (
+          <ArtifactPreviewPanel preview={diffPreview} onClose={clearDiffPreview} />
         ) : previewError ? (
           <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
             <p className="break-all">{previewError}</p>
