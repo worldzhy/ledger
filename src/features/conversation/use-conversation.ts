@@ -7,7 +7,6 @@ import type {
   ApprovalAction,
   ApprovalRequest,
   ChatMessage,
-  ConnectionProfile,
   ContextRecord,
   ConversationSession,
   ConversationSummary,
@@ -37,7 +36,6 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
-  const [connections, setConnections] = useState<ConnectionProfile[]>([]);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const activeId = useRef<string | null>(null);
@@ -77,20 +75,17 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const loadContextData = useCallback(async () => {
     if (!contextRef) {
       setDataFiles([]);
-      setConnections([]);
       setPolicy(null);
       setTasks([]);
       return;
     }
     try {
-      const [files, nextConnections, nextPolicy, nextTasks] = await Promise.all([
+      const [files, nextPolicy, nextTasks] = await Promise.all([
         api.workspaceDataFiles(contextRef),
-        api.connections(contextRef),
         api.projectPolicy(contextRef),
         api.listTasks(contextRef),
       ]);
       setDataFiles(files);
-      setConnections(nextConnections);
       setPolicy(nextPolicy);
       setTasks(nextTasks);
     } catch (caught) {
@@ -403,7 +398,6 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     error,
     loading,
     dataFiles,
-    connections,
     policy,
     tasks,
     bottom,

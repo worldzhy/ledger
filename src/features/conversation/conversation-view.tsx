@@ -46,7 +46,6 @@ export function ConversationView({
     error,
     loading,
     dataFiles,
-    connections,
     policy,
     tasks,
     bottom,
@@ -74,7 +73,6 @@ export function ConversationView({
         target ? (
           <ConversationSidePanel
             dataFiles={dataFiles}
-            connections={connections}
             policy={policy}
             tasks={tasks}
             runs={active?.scope === "temporary" ? [] : runs}

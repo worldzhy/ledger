@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronRight, XCircle } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConnectionsCard } from "@/features/settings/connections-card";
 import type { SessionRef } from "@/lib/api";
-import type { ConnectionProfile, ProjectPolicy, RepeatableTask, RunRecord, WorkspaceDataFile } from "@/lib/generated";
-import { driverLabel, formatBytes, formatTime } from "@/lib/labels";
+import type { ProjectPolicy, RepeatableTask, RunRecord, WorkspaceDataFile } from "@/lib/generated";
+import { formatBytes, formatTime } from "@/lib/labels";
 
 const TOOLS = [
   { name: "workspace.read / write", usage: "读取或写入工作区文本文件" },
@@ -19,7 +18,6 @@ const TOOLS = [
 
 type Props = {
   dataFiles: WorkspaceDataFile[] | null;
-  connections: ConnectionProfile[];
   policy: ProjectPolicy | null;
   tasks: RepeatableTask[];
   runs: RunRecord[];
@@ -44,9 +42,6 @@ export function ConversationSidePanel(props: Props) {
       </Section>
       <Section title="记录">
         <Runs runs={props.runs} onOpenRun={props.onOpenRun} />
-      </Section>
-      <Section title="配置" defaultOpen>
-        <Config target={props.target} busy={props.busy} />
       </Section>
     </div>
   );
@@ -85,21 +80,7 @@ function Section({
   );
 }
 
-function Config({ target, busy }: { target: SessionRef; busy: boolean }) {
-  return (
-    <div className="space-y-4">
-      <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-        {target.scope === "temporary"
-          ? "数据连接写入临时会话自己的临时工作区，不会影响任何项目。"
-          : "数据连接写入当前项目工作区。"}
-        模型端点是应用级配置，在“设置”页统一管理。
-      </p>
-      <ConnectionsCard disabled={busy} target={target} />
-    </div>
-  );
-}
-
-function DataSources({ dataFiles, connections, busy, onImport, onInsert }: Props) {
+function DataSources({ dataFiles, target, busy, onImport, onInsert }: Props) {
   return (
     <div className="space-y-4">
       <section className="space-y-1.5">
@@ -137,31 +118,12 @@ function DataSources({ dataFiles, connections, busy, onImport, onInsert }: Props
       </section>
 
       <section className="space-y-1.5">
-        <h3 className="text-xs font-medium">数据库连接</h3>
-        {connections.length === 0 ? (
-          <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-            还没有配置连接，可在设置页添加。
-          </p>
-        ) : (
-          <div className="space-y-1">
-            {connections.map((connection) => (
-              <div key={connection.id} className="rounded-md border px-2 py-1.5">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs">{connection.label}</span>
-                  {connection.readOnly && (
-                    <Badge variant="outline" className="text-[10px]">
-                      只读
-                    </Badge>
-                  )}
-                </span>
-                <span className="block truncate text-[11px] text-muted-foreground">
-                  {driverLabel(connection.driver)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        <p className="text-[11px] text-muted-foreground">会话中可让模型通过 db.query 读取只读连接。</p>
+        <p className="text-[11px] text-muted-foreground">
+          {target.scope === "temporary"
+            ? "连接保存在临时会话自己的工作区，不影响任何项目。"
+            : "连接保存在当前项目工作区；会话中可让模型通过 db.query 读取只读连接。"}
+        </p>
+        <ConnectionsCard disabled={busy} target={target} />
       </section>
     </div>
   );
