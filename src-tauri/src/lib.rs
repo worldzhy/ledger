@@ -1,8 +1,12 @@
 mod agent;
 mod commands;
+mod connections;
 mod conversation;
 mod data;
+mod model;
+mod policy;
 mod runner;
+mod runtime;
 mod storage;
 mod workspace;
 
@@ -122,18 +126,18 @@ pub fn run() {
             conversation::send_message,
             conversation::resolve_approval,
             conversation::pending_approvals,
-            conversation::model_settings,
-            conversation::save_model_settings,
-            conversation::save_model_credential,
-            conversation::test_model,
-            conversation::connections,
-            conversation::save_connection,
-            conversation::delete_connection,
-            conversation::test_connection,
-            conversation::project_policy,
-            conversation::save_context_policy,
-            conversation::revoke_grant,
-            conversation::revoke_connection_grant,
+            model::model_settings,
+            model::save_model_settings,
+            model::save_model_credential,
+            model::test_model,
+            connections::connections,
+            connections::save_connection,
+            connections::delete_connection,
+            connections::test_connection,
+            policy::project_policy,
+            policy::save_context_policy,
+            policy::revoke_grant,
+            policy::revoke_connection_grant,
             conversation::run_model_infer,
             data::data_catalog,
             data::data_discover,
