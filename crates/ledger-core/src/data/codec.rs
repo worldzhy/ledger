@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{ChangeType, ColumnSchema, LogicalType, ScalarValue, SchemaDelta, SchemaDeltaEntry};
+use super::types::{
+    ChangeType, ColumnSchema, LogicalType, ScalarValue, SchemaDelta, SchemaDeltaEntry,
+};
 
 /// Version of the canonical byte layout.
 pub const ENCODING_VERSION: u32 = 1;
@@ -133,7 +135,10 @@ pub fn union_schema(
 }
 
 /// Columns present on one side only, each list sorted by name.
-pub fn schema_delta(left: &[ColumnSchema], right: &[ColumnSchema]) -> Result<SchemaDelta, EncodingError> {
+pub fn schema_delta(
+    left: &[ColumnSchema],
+    right: &[ColumnSchema],
+) -> Result<SchemaDelta, EncodingError> {
     let left_names: BTreeMap<&str, &LogicalType> = left
         .iter()
         .map(|column| (column.name.as_str(), &column.logical_type))
@@ -195,10 +200,9 @@ fn value_bytes(column: &LogicalType, value: &ScalarValue) -> Result<Vec<u8>, Enc
         (LogicalType::TimestampWithTimezone, ScalarValue::TimestampWithTimezone(value)) => {
             value.to_be_bytes().to_vec()
         }
-        (
-            LogicalType::TimestampWithoutTimezone,
-            ScalarValue::TimestampWithoutTimezone(value),
-        ) => value.to_be_bytes().to_vec(),
+        (LogicalType::TimestampWithoutTimezone, ScalarValue::TimestampWithoutTimezone(value)) => {
+            value.to_be_bytes().to_vec()
+        }
         _ => return Err(EncodingError::TypeMismatch),
     };
     Ok(bytes)
@@ -432,8 +436,8 @@ mod tests {
         let null = encode_value(&column, None).expect("null");
         assert_eq!(null, vec![5, 0]);
 
-        let present = encode_value(&column, Some(&ScalarValue::String(String::from("ab"))))
-            .expect("present");
+        let present =
+            encode_value(&column, Some(&ScalarValue::String(String::from("ab")))).expect("present");
         assert_eq!(present, vec![5, 1, 0, 0, 0, 2, b'a', b'b']);
     }
 

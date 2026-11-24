@@ -154,7 +154,8 @@ impl DatasetHasher {
         columns: &[LogicalType],
         values: &[Option<&ScalarValue>],
     ) -> Result<(), EncodingError> {
-        self.hasher.update(frame_row(&super::codec::encode_row(columns, values)?));
+        self.hasher
+            .update(frame_row(&super::codec::encode_row(columns, values)?));
         Ok(())
     }
 
@@ -227,7 +228,9 @@ mod tests {
         };
         let left_hash = schema_hash(&left).expect("hash");
         let right_hash = schema_hash(&right).expect("hash");
-        (left, right, union, keys, delta, counts, left_hash, right_hash)
+        (
+            left, right, union, keys, delta, counts, left_hash, right_hash,
+        )
     }
 
     #[test]
@@ -300,20 +303,11 @@ mod tests {
         let repeated = hash_rows(&hash, &types, &row).expect("hash");
         assert_eq!(one, repeated);
 
-        let two = hash_rows(
-            &hash,
-            &types,
-            &[row[0].clone(), row[0].clone()],
-        )
-        .expect("hash");
+        let two = hash_rows(&hash, &types, &[row[0].clone(), row[0].clone()]).expect("hash");
         assert_ne!(one, two);
 
-        let different = hash_rows(
-            &hash,
-            &types,
-            &[vec![Some(ScalarValue::Int64(2))]],
-        )
-        .expect("hash");
+        let different =
+            hash_rows(&hash, &types, &[vec![Some(ScalarValue::Int64(2))]]).expect("hash");
         assert_ne!(one, different);
     }
 

@@ -50,10 +50,8 @@ pub fn probe(kind: EngineKind) -> EngineCandidate {
 
 /// Returns the server version of a running engine daemon.
 pub fn engine_version(kind: EngineKind) -> Result<String, EngineError> {
-    server_version(kind).map_err(|detail| EngineError::EngineUnavailable(format!(
-        "{}: {detail}",
-        kind.label()
-    )))
+    server_version(kind)
+        .map_err(|detail| EngineError::EngineUnavailable(format!("{}: {detail}", kind.label())))
 }
 
 fn server_version(kind: EngineKind) -> Result<String, String> {

@@ -505,7 +505,10 @@ mod tests {
             &self,
             _request: &ledger_connector::QueryRequest,
         ) -> Result<ledger_connector::QueryResponse, ToolError> {
-            Err(data_error(ErrorCode::Internal, "fake client does not query"))
+            Err(data_error(
+                ErrorCode::Internal,
+                "fake client does not query",
+            ))
         }
     }
 

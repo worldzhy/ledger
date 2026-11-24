@@ -256,7 +256,10 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
             }
             let path = store::resolve_within(workspace, path)?;
             if !path.is_file() || path.symlink_metadata()?.file_type().is_symlink() {
-                return Err(data_error(ErrorCode::ResourceNotFound, "workspace file missing"));
+                return Err(data_error(
+                    ErrorCode::ResourceNotFound,
+                    "workspace file missing",
+                ));
             }
             if store::hash_file(&path)? != *sha256 {
                 return Err(data_error(
@@ -409,7 +412,10 @@ mod tests {
 
     #[test]
     fn resources_are_encoded_into_one_safe_segment() {
-        assert_eq!(encode_resource("public.orders").expect("encoded"), "public.orders");
+        assert_eq!(
+            encode_resource("public.orders").expect("encoded"),
+            "public.orders"
+        );
         let encoded = encode_resource("s3://bucket/a b/").expect("encoded");
         assert!(!encoded.contains('/'));
         assert!(encoded.starts_with("s3%3A%2F%2Fbucket%2Fa%20b%2F"));
@@ -420,8 +426,13 @@ mod tests {
     #[test]
     fn extraction_paths_follow_the_layout() {
         let workspace = Path::new("/tmp/work");
-        let path = extraction_dir(workspace, "fake-abc123", "orders", "20260101T000000Z-abcdef")
-            .expect("path");
+        let path = extraction_dir(
+            workspace,
+            "fake-abc123",
+            "orders",
+            "20260101T000000Z-abcdef",
+        )
+        .expect("path");
         assert_eq!(
             path,
             Path::new("/tmp/work/.ledger/extractions/fake-abc123/orders/20260101T000000Z-abcdef")
@@ -435,12 +446,17 @@ mod tests {
     fn commit_moves_staging_and_refuses_existing_target() {
         let directory = tempfile::tempdir().expect("temp");
         let workspace = directory.path();
-        let staging = extraction_staging_dir(workspace, "20260101T000000Z-abcdef").expect("staging");
+        let staging =
+            extraction_staging_dir(workspace, "20260101T000000Z-abcdef").expect("staging");
         store::ensure_dir(&staging).expect("dir");
         fs::write(staging.join("part-0001.parquet"), b"data").expect("file");
-        let target =
-            extraction_dir(workspace, "fake-abc123", "orders", "20260101T000000Z-abcdef")
-                .expect("target");
+        let target = extraction_dir(
+            workspace,
+            "fake-abc123",
+            "orders",
+            "20260101T000000Z-abcdef",
+        )
+        .expect("target");
         commit_staging(&staging, &target).expect("commit");
         assert!(target.join("part-0001.parquet").is_file());
         assert!(!staging.exists());

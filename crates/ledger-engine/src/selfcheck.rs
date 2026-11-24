@@ -55,7 +55,9 @@ pub fn run_self_check(
                     .map(|content| content == "ledger")
                     .unwrap_or(false);
                 if exit_code == Some(0) && written && output.contains("/workspace") {
-                    Ok(String::from("workspace is mounted read-write with working directory /workspace"))
+                    Ok(String::from(
+                        "workspace is mounted read-write with working directory /workspace",
+                    ))
                 } else {
                     Err(format!(
                         "mount probe failed (exit code {exit_code:?}): {}",
@@ -138,7 +140,10 @@ pub fn run_self_check(
     )
     .and_then(|(exit_code, output)| {
         if exit_code == Some(0) {
-            Ok(format!("memory and cpu limits are enforced ({})", tail(&output, 200)))
+            Ok(format!(
+                "memory and cpu limits are enforced ({})",
+                tail(&output, 200)
+            ))
         } else {
             Err(format!(
                 "resource limit probe failed (exit code {exit_code:?}): {}",
@@ -148,8 +153,8 @@ pub fn run_self_check(
     });
     steps.push(step_from("resource-limits", limits));
 
-    let exit_code_step = run_step(engine, image, "exit-code", &[], None, "exit 7")
-        .and_then(|(exit_code, output)| {
+    let exit_code_step = run_step(engine, image, "exit-code", &[], None, "exit 7").and_then(
+        |(exit_code, output)| {
             if exit_code == Some(7) {
                 Ok(String::from("container exit code is propagated"))
             } else {
@@ -158,7 +163,8 @@ pub fn run_self_check(
                     tail(&output, 500)
                 ))
             }
-        });
+        },
+    );
     steps.push(step_from("exit-code", exit_code_step));
 
     let _ = fs::remove_dir_all(&probe_root);
@@ -226,7 +232,11 @@ fn run_step(
         .map_err(|error| error.to_string())?;
     Ok((
         out.status.code(),
-        format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
     ))
 }
 

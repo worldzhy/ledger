@@ -42,9 +42,9 @@ pub fn run() {
             // invisible leftovers; clean them off the startup path.
             if let Some(workspace) = config.workspace.clone() {
                 std::thread::spawn(move || {
-                    if let Err(error) =
-                        ledger_tools::dataset::cleanup_stale_staging(std::path::Path::new(&workspace))
-                    {
+                    if let Err(error) = ledger_tools::dataset::cleanup_stale_staging(
+                        std::path::Path::new(&workspace),
+                    ) {
                         eprintln!("staging cleanup failed: {error}");
                     }
                 });

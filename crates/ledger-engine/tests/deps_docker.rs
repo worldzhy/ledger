@@ -39,10 +39,18 @@ fn python_dependency_install_is_cached_between_runs() {
     assert!(info.lock_log.is_some(), "lock was generated");
     assert!(info.install_log.is_some(), "first run must install");
     assert_eq!(info.lock_hash.len(), 64);
-    assert_eq!(first.dependency_lock_hash.as_deref(), Some(info.lock_hash.as_str()));
+    assert_eq!(
+        first.dependency_lock_hash.as_deref(),
+        Some(info.lock_hash.as_str())
+    );
     assert!(workspace.path().join("requirements.lock").is_file());
 
-    assert_eq!(first.exit_code, Some(0), "stderr: {:?}", first.stderr.inline);
+    assert_eq!(
+        first.exit_code,
+        Some(0),
+        "stderr: {:?}",
+        first.stderr.inline
+    );
     assert!(first
         .stdout
         .inline
@@ -71,7 +79,12 @@ fn python_dependency_install_is_cached_between_runs() {
     assert_eq!(cached.lock_hash, info.lock_hash);
     assert!(cached.lock_log.is_none());
     assert!(cached.install_log.is_none());
-    assert_eq!(second.exit_code, Some(0), "stderr: {:?}", second.stderr.inline);
+    assert_eq!(
+        second.exit_code,
+        Some(0),
+        "stderr: {:?}",
+        second.stderr.inline
+    );
     assert!(second
         .stdout
         .inline
@@ -138,7 +151,12 @@ fn pyproject_dependency_install_uses_uv_lock() {
     assert_eq!(info.lock_path, "uv.lock");
     assert!(!info.cache_hit);
     assert!(workspace.path().join("uv.lock").is_file());
-    assert_eq!(first.exit_code, Some(0), "stderr: {:?}", first.stderr.inline);
+    assert_eq!(
+        first.exit_code,
+        Some(0),
+        "stderr: {:?}",
+        first.stderr.inline
+    );
     assert!(first
         .stdout
         .inline
@@ -155,5 +173,10 @@ fn pyproject_dependency_install_uses_uv_lock() {
     let cached = second.dependencies.expect("dependencies");
     assert!(cached.cache_hit);
     assert!(cached.install_log.is_none());
-    assert_eq!(second.exit_code, Some(0), "stderr: {:?}", second.stderr.inline);
+    assert_eq!(
+        second.exit_code,
+        Some(0),
+        "stderr: {:?}",
+        second.stderr.inline
+    );
 }

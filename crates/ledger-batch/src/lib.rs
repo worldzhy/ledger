@@ -321,7 +321,12 @@ fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<Arra
         })?;
         values.push(value.as_ref());
     }
-    let type_mismatch = || data_error(ErrorCode::TypeMismatch, "value does not match the column type");
+    let type_mismatch = || {
+        data_error(
+            ErrorCode::TypeMismatch,
+            "value does not match the column type",
+        )
+    };
 
     macro_rules! primitive {
         ($builder:expr, $variant:ident) => {{
@@ -454,16 +459,18 @@ fn downcast<T: 'static>(array: &ArrayRef) -> Result<&T, BatchError> {
 
 fn encoding_error(error: EncodingError) -> BatchError {
     match error {
-        EncodingError::DuplicateColumn(name) => {
-            data_error(ErrorCode::SchemaMismatch, format!("duplicate column `{name}`"))
-        }
+        EncodingError::DuplicateColumn(name) => data_error(
+            ErrorCode::SchemaMismatch,
+            format!("duplicate column `{name}`"),
+        ),
         EncodingError::DuplicateKeyColumn(name) => data_error(
             ErrorCode::DuplicateKey,
             format!("duplicate key column `{name}`"),
         ),
-        EncodingError::TypeMismatch | EncodingError::ScaleMismatch => {
-            data_error(ErrorCode::TypeMismatch, "value does not match the column type")
-        }
+        EncodingError::TypeMismatch | EncodingError::ScaleMismatch => data_error(
+            ErrorCode::TypeMismatch,
+            "value does not match the column type",
+        ),
         EncodingError::RowWidth => data_error(ErrorCode::SchemaMismatch, "row width mismatch"),
         EncodingError::InvalidSchemaHash => data_error(ErrorCode::Internal, "invalid schema hash"),
     }

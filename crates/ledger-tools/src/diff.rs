@@ -125,10 +125,10 @@ fn attempt(
         }
     }
 
-    let left_path = dataset::resolve_table_ref(workspace, &params.left)
-        .map_err(AttemptError::from_tool)?;
-    let right_path = dataset::resolve_table_ref(workspace, &params.right)
-        .map_err(AttemptError::from_tool)?;
+    let left_path =
+        dataset::resolve_table_ref(workspace, &params.left).map_err(AttemptError::from_tool)?;
+    let right_path =
+        dataset::resolve_table_ref(workspace, &params.right).map_err(AttemptError::from_tool)?;
     let result_path = staging.join(dataset::RESULT_FILE);
 
     let request = WorkerDiffRequest {
@@ -176,7 +176,8 @@ fn batch_manifest(
             resource,
             extraction_id,
         } => {
-            let directory = dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
+            let directory =
+                dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
             Ok(Some(dataset::read_extraction_manifest(&directory)?))
         }
         _ => Ok(None),
@@ -233,15 +234,13 @@ fn resolve_keys(
                         key_columns: Some(batch_keys),
                     })
                 }
-                None => {
-                    return Err(AttemptError {
-                        code: ErrorCode::InvalidRequest.to_string(),
-                        message: String::from(
-                            "keyColumns is required when a workspace file or query result is compared",
-                        ),
-                        key_columns: None,
-                    })
-                }
+                None => return Err(AttemptError {
+                    code: ErrorCode::InvalidRequest.to_string(),
+                    message: String::from(
+                        "keyColumns is required when a workspace file or query result is compared",
+                    ),
+                    key_columns: None,
+                }),
             }
         }
         (None, None) => match explicit {
@@ -273,12 +272,11 @@ fn run_worker(request: &WorkerDiffRequest) -> Result<WorkerDiffResponse, WorkerE
             message: format!("failed to start query worker: {error}"),
         })?;
 
-    let payload = serde_json::to_vec(&WorkerRequest::Diff(request.clone())).map_err(|error| {
-        WorkerError {
+    let payload =
+        serde_json::to_vec(&WorkerRequest::Diff(request.clone())).map_err(|error| WorkerError {
             code: ErrorCode::Internal.to_string(),
             message: error.to_string(),
-        }
-    })?;
+        })?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(&payload).map_err(|error| WorkerError {
             code: ErrorCode::Internal.to_string(),

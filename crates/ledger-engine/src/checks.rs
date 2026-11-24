@@ -529,7 +529,10 @@ fn load_xlsx(path: &Path) -> Result<Table, RuleFailure> {
         Some(row) => row.iter().map(xlsx_cell).collect::<Vec<_>>(),
         None => Vec::new(),
     };
-    while headers.last().is_some_and(|header| header.trim().is_empty()) {
+    while headers
+        .last()
+        .is_some_and(|header| header.trim().is_empty())
+    {
         headers.pop();
     }
     let width = headers.len();

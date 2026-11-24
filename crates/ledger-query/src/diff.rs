@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ledger_core::{
-    encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeType,
-    ColumnSchema, DiffCounts, DiffHasher, DiffHashHeader, EncodingError, LogicalType, ScalarValue,
-    CHANGE_TYPE_COLUMN,
-};
 use ledger_batch::{read_table, record_batch, BatchError, BatchSink, Row};
 use ledger_codes::ErrorCode;
+use ledger_core::{
+    encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeType,
+    ColumnSchema, DiffCounts, DiffHashHeader, DiffHasher, EncodingError, LogicalType, ScalarValue,
+    CHANGE_TYPE_COLUMN,
+};
 
 use crate::protocol::{DiffRequest, DiffResponse};
 
@@ -37,12 +37,14 @@ fn failure(error: BatchError) -> DiffFailure {
 
 fn encoding_failure(error: EncodingError) -> DiffFailure {
     match error {
-        EncodingError::DuplicateKeyColumn(name) => {
-            DiffFailure::new(ErrorCode::DuplicateKey, format!("duplicate key column `{name}`"))
-        }
-        EncodingError::DuplicateColumn(name) => {
-            DiffFailure::new(ErrorCode::ReservedColumn, format!("duplicate column `{name}`"))
-        }
+        EncodingError::DuplicateKeyColumn(name) => DiffFailure::new(
+            ErrorCode::DuplicateKey,
+            format!("duplicate key column `{name}`"),
+        ),
+        EncodingError::DuplicateColumn(name) => DiffFailure::new(
+            ErrorCode::ReservedColumn,
+            format!("duplicate column `{name}`"),
+        ),
         EncodingError::TypeMismatch | EncodingError::ScaleMismatch => {
             DiffFailure::new(ErrorCode::TypeMismatch, "column types do not match")
         }
@@ -165,9 +167,7 @@ pub fn run(request: DiffRequest) -> Result<DiffResponse, DiffFailure> {
         let mut remaining = vec![true; left_rows.len()];
         for row in &right_rows {
             let key = encode_set_key(row, &shared, false)?;
-            let matched = left_buckets
-                .get_mut(&key)
-                .and_then(|bucket| bucket.pop());
+            let matched = left_buckets.get_mut(&key).and_then(|bucket| bucket.pop());
             match matched {
                 Some(index) => remaining[index] = false,
                 None => {
@@ -197,7 +197,8 @@ pub fn run(request: DiffRequest) -> Result<DiffResponse, DiffFailure> {
         (0..union.len()).collect::<Vec<usize>>()
     };
     output.sort_by(|left, right| {
-        compare_rows(&left.1, &right.1, &order_indices).then_with(|| left.0.order().cmp(&right.0.order()))
+        compare_rows(&left.1, &right.1, &order_indices)
+            .then_with(|| left.0.order().cmp(&right.0.order()))
     });
 
     let mut result_columns = Vec::with_capacity(union.len() + 1);
@@ -241,8 +242,7 @@ pub fn run(request: DiffRequest) -> Result<DiffResponse, DiffFailure> {
         .map(|column| column.logical_type.clone())
         .collect();
     for (change, row) in &output {
-        let values: Vec<Option<&ScalarValue>> =
-            row.iter().map(|value| value.as_ref()).collect();
+        let values: Vec<Option<&ScalarValue>> = row.iter().map(|value| value.as_ref()).collect();
         hasher
             .push_row(*change, &union_types, &values)
             .map_err(encoding_failure)?;
@@ -263,12 +263,24 @@ fn validate_key_columns(
     right: &[ColumnSchema],
 ) -> Result<(), DiffFailure> {
     for key in keys {
-        let left_column = left.iter().find(|column| &column.name == key).ok_or_else(|| {
-            DiffFailure::new(ErrorCode::MissingKeyColumn, format!("key column `{key}` is missing on the left"))
-        })?;
-        let right_column = right.iter().find(|column| &column.name == key).ok_or_else(|| {
-            DiffFailure::new(ErrorCode::MissingKeyColumn, format!("key column `{key}` is missing on the right"))
-        })?;
+        let left_column = left
+            .iter()
+            .find(|column| &column.name == key)
+            .ok_or_else(|| {
+                DiffFailure::new(
+                    ErrorCode::MissingKeyColumn,
+                    format!("key column `{key}` is missing on the left"),
+                )
+            })?;
+        let right_column = right
+            .iter()
+            .find(|column| &column.name == key)
+            .ok_or_else(|| {
+                DiffFailure::new(
+                    ErrorCode::MissingKeyColumn,
+                    format!("key column `{key}` is missing on the right"),
+                )
+            })?;
         if left_column.logical_type != right_column.logical_type {
             return Err(DiffFailure::new(
                 ErrorCode::TypeMismatch,
@@ -329,25 +341,30 @@ fn types_at(columns: &[ColumnSchema], indices: &[usize]) -> Vec<LogicalType> {
 fn validate_key_values(rows: &[Row], indices: &[usize]) -> Result<(), DiffFailure> {
     for row in rows {
         if indices.iter().any(|index| row[*index].is_none()) {
-            return Err(DiffFailure::new(ErrorCode::NullKey, "key column contains NULL"));
+            return Err(DiffFailure::new(
+                ErrorCode::NullKey,
+                "key column contains NULL",
+            ));
         }
     }
     Ok(())
 }
 
-fn encode_key(
-    row: &Row,
-    indices: &[usize],
-    types: &[LogicalType],
-) -> Result<Vec<u8>, DiffFailure> {
+fn encode_key(row: &Row, indices: &[usize], types: &[LogicalType]) -> Result<Vec<u8>, DiffFailure> {
     let mut bytes = Vec::new();
     for (index, logical_type) in indices.iter().zip(types) {
-        bytes.extend_from_slice(&encode_value(logical_type, row[*index].as_ref()).map_err(encoding_failure)?);
+        bytes.extend_from_slice(
+            &encode_value(logical_type, row[*index].as_ref()).map_err(encoding_failure)?,
+        );
     }
     Ok(bytes)
 }
 
-fn encode_set_key(row: &Row, shared: &[SharedColumn], left_side: bool) -> Result<Vec<u8>, DiffFailure> {
+fn encode_set_key(
+    row: &Row,
+    shared: &[SharedColumn],
+    left_side: bool,
+) -> Result<Vec<u8>, DiffFailure> {
     let mut bytes = Vec::new();
     for column in shared {
         let index = if left_side { column.left } else { column.right };
@@ -436,7 +453,11 @@ mod tests {
             left_path: directory.path().join("left.parquet").display().to_string(),
             right_path: directory.path().join("right.parquet").display().to_string(),
             key_columns: keys.iter().map(|key| key.to_string()).collect(),
-            result_path: directory.path().join("result.parquet").display().to_string(),
+            result_path: directory
+                .path()
+                .join("result.parquet")
+                .display()
+                .to_string(),
         }
     }
 
@@ -469,18 +490,36 @@ mod tests {
             &directory.path().join("left.parquet"),
             &columns,
             vec![
-                vec![Some(ScalarValue::Int64(1)), Some(ScalarValue::String(String::from("a")))],
-                vec![Some(ScalarValue::Int64(2)), Some(ScalarValue::String(String::from("b")))],
-                vec![Some(ScalarValue::Int64(3)), Some(ScalarValue::String(String::from("c")))],
+                vec![
+                    Some(ScalarValue::Int64(1)),
+                    Some(ScalarValue::String(String::from("a"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(2)),
+                    Some(ScalarValue::String(String::from("b"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(3)),
+                    Some(ScalarValue::String(String::from("c"))),
+                ],
             ],
         );
         write(
             &directory.path().join("right.parquet"),
             &columns,
             vec![
-                vec![Some(ScalarValue::Int64(2)), Some(ScalarValue::String(String::from("b")))],
-                vec![Some(ScalarValue::Int64(3)), Some(ScalarValue::String(String::from("z")))],
-                vec![Some(ScalarValue::Int64(4)), Some(ScalarValue::String(String::from("d")))],
+                vec![
+                    Some(ScalarValue::Int64(2)),
+                    Some(ScalarValue::String(String::from("b"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(3)),
+                    Some(ScalarValue::String(String::from("z"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(4)),
+                    Some(ScalarValue::String(String::from("d"))),
+                ],
             ],
         );
 
@@ -514,12 +553,29 @@ mod tests {
         let second = tempfile::tempdir().expect("temp");
         let columns = columns();
         let left_rows = vec![
-            vec![Some(ScalarValue::Int64(1)), Some(ScalarValue::String(String::from("a")))],
-            vec![Some(ScalarValue::Int64(2)), Some(ScalarValue::String(String::from("b")))],
+            vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("a"))),
+            ],
+            vec![
+                Some(ScalarValue::Int64(2)),
+                Some(ScalarValue::String(String::from("b"))),
+            ],
         ];
-        write(&first.path().join("left.parquet"), &columns, left_rows.clone());
-        write(&second.path().join("left.parquet"), &columns, left_rows.into_iter().rev().collect());
-        let right_rows = vec![vec![Some(ScalarValue::Int64(2)), Some(ScalarValue::String(String::from("b")))]];
+        write(
+            &first.path().join("left.parquet"),
+            &columns,
+            left_rows.clone(),
+        );
+        write(
+            &second.path().join("left.parquet"),
+            &columns,
+            left_rows.into_iter().rev().collect(),
+        );
+        let right_rows = vec![vec![
+            Some(ScalarValue::Int64(2)),
+            Some(ScalarValue::String(String::from("b"))),
+        ]];
 
         let first_right = first.path().join("right.parquet");
         write(&first_right, &columns, right_rows.clone());
@@ -539,16 +595,28 @@ mod tests {
             &directory.path().join("left.parquet"),
             &columns,
             vec![
-                vec![Some(ScalarValue::Int64(1)), Some(ScalarValue::String(String::from("a")))],
-                vec![Some(ScalarValue::Int64(2)), Some(ScalarValue::String(String::from("b")))],
+                vec![
+                    Some(ScalarValue::Int64(1)),
+                    Some(ScalarValue::String(String::from("a"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(2)),
+                    Some(ScalarValue::String(String::from("b"))),
+                ],
             ],
         );
         write(
             &directory.path().join("right.parquet"),
             &columns,
             vec![
-                vec![Some(ScalarValue::Int64(2)), Some(ScalarValue::String(String::from("b")))],
-                vec![Some(ScalarValue::Int64(3)), Some(ScalarValue::String(String::from("c")))],
+                vec![
+                    Some(ScalarValue::Int64(2)),
+                    Some(ScalarValue::String(String::from("b"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(3)),
+                    Some(ScalarValue::String(String::from("c"))),
+                ],
             ],
         );
 
@@ -577,7 +645,10 @@ mod tests {
         write(
             &directory.path().join("left.parquet"),
             &left,
-            vec![vec![Some(ScalarValue::Int64(1)), Some(ScalarValue::String(String::from("a")))]] ,
+            vec![vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("a"))),
+            ]],
         );
         write(
             &directory.path().join("right.parquet"),
@@ -647,12 +718,18 @@ mod tests {
         write(
             &directory.path().join("left.parquet"),
             &columns,
-            vec![vec![Some(ScalarValue::Int64(1)), Some(ScalarValue::String(String::from("added")))]] ,
+            vec![vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("added"))),
+            ]],
         );
         write(
             &directory.path().join("right.parquet"),
             &columns,
-            vec![vec![Some(ScalarValue::Int64(1)), Some(ScalarValue::String(String::from("added")))]] ,
+            vec![vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("added"))),
+            ]],
         );
         let error = run(request(&directory, &["id"])).expect_err("reserved");
         assert_eq!(error.code, ErrorCode::ReservedColumn.to_string());

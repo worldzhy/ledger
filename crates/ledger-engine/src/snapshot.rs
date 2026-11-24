@@ -43,9 +43,8 @@ pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, EngineError> {
 /// `.ledger` and `.git` are preserved, so run records and the snapshot itself
 /// survive a restore.
 pub fn restore(root: &Path, info: &SnapshotInfo) -> Result<(), EngineError> {
-    let snapshot_root = fs::canonicalize(&info.path).map_err(|error| {
-        EngineError::InvalidSnapshot(format!("`{}`: {error}", info.path))
-    })?;
+    let snapshot_root = fs::canonicalize(&info.path)
+        .map_err(|error| EngineError::InvalidSnapshot(format!("`{}`: {error}", info.path)))?;
     let allowed = fs::canonicalize(snapshots_directory(root)).map_err(|error| {
         EngineError::InvalidSnapshot(format!(
             "`{}`: {error}",
@@ -85,9 +84,11 @@ fn copy_tree(source: &Path, target: &Path) -> Result<Copied, EngineError> {
         .filter_entry(|entry| !is_excluded(entry))
     {
         let entry = item.map_err(|error| {
-            EngineError::Io(error.into_io_error().unwrap_or_else(|| {
-                std::io::Error::other("failed to walk the workspace")
-            }))
+            EngineError::Io(
+                error
+                    .into_io_error()
+                    .unwrap_or_else(|| std::io::Error::other("failed to walk the workspace")),
+            )
         })?;
 
         let file_type = entry.file_type();
@@ -95,9 +96,10 @@ fn copy_tree(source: &Path, target: &Path) -> Result<Copied, EngineError> {
             continue;
         }
 
-        let relative = entry.path().strip_prefix(source).map_err(|error| {
-            EngineError::InvalidSnapshot(error.to_string())
-        })?;
+        let relative = entry
+            .path()
+            .strip_prefix(source)
+            .map_err(|error| EngineError::InvalidSnapshot(error.to_string()))?;
         let destination = target.join(relative);
 
         if file_type.is_dir() {

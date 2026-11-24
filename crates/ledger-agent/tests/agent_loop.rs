@@ -128,7 +128,10 @@ async fn conversation_runs_tool_call_and_records_audit() {
 
     let project_policy = policy::load(workspace.path()).expect("policy");
     assert_eq!(project_policy.grants.len(), 1);
-    assert!(project_policy.grants.iter().all(|grant| grant.tool == "model.chat"));
+    assert!(project_policy
+        .grants
+        .iter()
+        .all(|grant| grant.tool == "model.chat"));
     assert_eq!(project_policy.connection_grants.len(), 1);
     let grant = &project_policy.connection_grants[0];
     assert_eq!(grant.connection_id, "local");

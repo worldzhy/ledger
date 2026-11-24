@@ -208,9 +208,8 @@ pub enum QueryResponse {
 impl QueryResponse {
     pub fn columns(&self) -> &[ColumnSchema] {
         match self {
-            QueryResponse::Preview { columns, .. } | QueryResponse::Materialized { columns, .. } => {
-                columns
-            }
+            QueryResponse::Preview { columns, .. }
+            | QueryResponse::Materialized { columns, .. } => columns,
         }
     }
 
@@ -508,9 +507,10 @@ mod tests {
         assert_eq!(preview.path(), "/tmp/r.parquet");
         assert_eq!(preview.max_rows(), 10);
 
-        let materialized: QueryOutput =
-            serde_json::from_value(json!({ "mode": "materialized", "path": "/tmp/r.parquet", "maxRows": 10 }))
-                .expect("parsed");
+        let materialized: QueryOutput = serde_json::from_value(
+            json!({ "mode": "materialized", "path": "/tmp/r.parquet", "maxRows": 10 }),
+        )
+        .expect("parsed");
         assert_eq!(materialized.mode(), QueryMode::Materialized);
     }
 
@@ -519,7 +519,9 @@ mod tests {
         let request = RequestEnvelope::new("req-1", Request::Health);
         assert_eq!(
             serde_json::to_string(&request).expect("serialized"),
-            format!("{{\"version\":{PROTOCOL_VERSION},\"requestId\":\"req-1\",\"command\":\"health\"}}")
+            format!(
+                "{{\"version\":{PROTOCOL_VERSION},\"requestId\":\"req-1\",\"command\":\"health\"}}"
+            )
         );
 
         let response = ResponseEnvelope::succeeded(

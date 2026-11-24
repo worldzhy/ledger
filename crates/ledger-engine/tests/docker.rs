@@ -13,7 +13,11 @@ use ledger_engine::selfcheck::run_self_check;
 #[ignore]
 fn docker_end_to_end() {
     let candidate = probe(ledger_core::EngineKind::Docker);
-    assert!(candidate.available, "docker is not available: {}", candidate.detail);
+    assert!(
+        candidate.available,
+        "docker is not available: {}",
+        candidate.detail
+    );
 
     let image = ensure_image(ledger_core::EngineKind::Docker).expect("image");
     let report = run_self_check(
@@ -30,7 +34,9 @@ fn docker_end_to_end() {
         workspace: workspace.path().to_string_lossy().to_string(),
         // The second statement tries to erase the ledger directory, which is
         // mounted read-only and must survive.
-        command: String::from("printf 'hello' > result.txt && rm -rf /workspace/.ledger; printf 'done'"),
+        command: String::from(
+            "printf 'hello' > result.txt && rm -rf /workspace/.ledger; printf 'done'",
+        ),
         network: ledger_core::NetworkPolicy::Disabled,
         limits: ledger_core::ResourceLimits::default(),
     };
@@ -44,7 +50,12 @@ fn docker_end_to_end() {
     )
     .expect("execute");
 
-    assert_eq!(record.exit_code, Some(0), "stderr: {:?}", record.stderr.inline);
+    assert_eq!(
+        record.exit_code,
+        Some(0),
+        "stderr: {:?}",
+        record.stderr.inline
+    );
     assert_eq!(record.artifacts.len(), 1);
     assert_eq!(record.artifacts[0].path, "result.txt");
     assert!(workspace.path().join("result.txt").is_file());

@@ -146,7 +146,8 @@ fn validate_extraction_retry(
         ));
     }
     let extraction_id = target.id.as_str();
-    let directory = dataset::extraction_dir(&ctx.workspace, connection_id, resource, extraction_id)?;
+    let directory =
+        dataset::extraction_dir(&ctx.workspace, connection_id, resource, extraction_id)?;
     if !directory.join(dataset::MANIFEST_FILE).is_file() {
         return Err(data_error(
             ErrorCode::ResourceNotFound,
@@ -250,14 +251,22 @@ pub struct DiscoverInput {
 }
 
 impl DiscoverInput {
-    fn prepare(&self, ctx: &ToolContext, client: &dyn ConnectorClient) -> Result<PreparedCall, ToolError> {
+    fn prepare(
+        &self,
+        ctx: &ToolContext,
+        client: &dyn ConnectorClient,
+    ) -> Result<PreparedCall, ToolError> {
         let connection = load_connection(ctx, &self.connection_id)?;
         require_client(client, connection.kind)?;
         Ok(PreparedCall {
             tool: String::from("data.discover"),
             target: destination(ctx, &connection),
             category: ToolCategory::InboundRead,
-            summary: format!("发现 {}（{}）的资源目录", connection.label, kind_label(connection.kind)),
+            summary: format!(
+                "发现 {}（{}）的资源目录",
+                connection.label,
+                kind_label(connection.kind)
+            ),
             impact: format!(
                 "只读取源端元数据，写入 .ledger/connections/{}/catalog.json，不抽取数据",
                 connection.connection_id
@@ -407,7 +416,11 @@ pub struct ExtractInput {
 }
 
 impl ExtractInput {
-    fn prepare(&self, ctx: &ToolContext, client: &dyn ConnectorClient) -> Result<PreparedCall, ToolError> {
+    fn prepare(
+        &self,
+        ctx: &ToolContext,
+        client: &dyn ConnectorClient,
+    ) -> Result<PreparedCall, ToolError> {
         let connection = load_connection(ctx, &self.connection_id)?;
         require_client(client, connection.kind)?;
         let resource = catalog_resource(ctx, &self.connection_id, &self.resource)?;
@@ -432,10 +445,7 @@ impl ExtractInput {
             tool: String::from("data.extract"),
             target: destination(ctx, &connection),
             category: ToolCategory::InboundRead,
-            summary: format!(
-                "从 {} 抽取资源 {}",
-                connection.label, resource.resource
-            ),
+            summary: format!("从 {} 抽取资源 {}", connection.label, resource.resource),
             impact: format!(
                 "写入 .ledger/extractions/{}/{}/{}/，行数未知（完成后回填），不改动源端",
                 connection.connection_id,
@@ -444,7 +454,11 @@ impl ExtractInput {
             ),
             reversible: true,
             fields: vec![
-                format!("连接：{}（{}）", connection.label, kind_label(connection.kind)),
+                format!(
+                    "连接：{}（{}）",
+                    connection.label,
+                    kind_label(connection.kind)
+                ),
                 format!("资源：{}（{} 列）", resource.resource, columns),
                 format!("写入模式：{:?}", resource.write_mode),
                 format!(
@@ -564,7 +578,8 @@ impl Tool for DataExtractTool {
             retry_of: input.retry_of.clone(),
             run_id: None,
         };
-        let record = extraction::extract(&ctx.workspace, self.client.as_ref(), &auth, &params).await?;
+        let record =
+            extraction::extract(&ctx.workspace, self.client.as_ref(), &auth, &params).await?;
 
         let directory = dataset::extraction_dir(
             &ctx.workspace,
@@ -652,11 +667,7 @@ impl DiffInput {
             tool: String::from("data.diff"),
             target: String::from("workspace"),
             category: ToolCategory::InboundRead,
-            summary: format!(
-                "比较{}与{}",
-                explain(&self.left),
-                explain(&self.right)
-            ),
+            summary: format!("比较{}与{}", explain(&self.left), explain(&self.right)),
             impact: String::from(
                 "只读两侧本地输入，结果写入 .ledger/diffs/<diffId>/result.parquet，不改动输入",
             ),
@@ -794,7 +805,9 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
             }
         }
         DiffStatus::Failed => {
-            let code = record.error_code.unwrap_or_else(|| ErrorCode::Internal.to_string());
+            let code = record
+                .error_code
+                .unwrap_or_else(|| ErrorCode::Internal.to_string());
             let (text, truncated) = bounded_text(&json!({
                 "diffId": record.diff_id,
                 "status": "failed",
@@ -912,15 +925,17 @@ mod tests {
                 }],
                 row_count: summary.row_count,
                 bytes: summary.bytes,
-                schema_hash: ledger_core::schema_hash(&schema()).map_err(|error| {
-                    data_error(ErrorCode::SchemaMismatch, error.to_string())
-                })?,
+                schema_hash: ledger_core::schema_hash(&schema())
+                    .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?,
                 cursor_after: Some(json!({ "offset": index + 1 })),
             })
         }
 
         async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, ToolError> {
-            Err(data_error(ErrorCode::Internal, "fake connector does not query"))
+            Err(data_error(
+                ErrorCode::Internal,
+                "fake connector does not query",
+            ))
         }
     }
 
@@ -935,7 +950,11 @@ mod tests {
     }
 
     fn context(workspace: &Path) -> ToolContext {
-        let artifact_dir = workspace.join(".ledger").join("sessions").join("test").join("artifacts");
+        let artifact_dir = workspace
+            .join(".ledger")
+            .join("sessions")
+            .join("test")
+            .join("artifacts");
         store::ensure_dir(&artifact_dir).expect("artifacts");
         let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryStore::default());
         ToolContext {
@@ -967,7 +986,13 @@ mod tests {
         connection
     }
 
-    async fn call(registry: &Registry, ctx: &ToolContext, tool: &str, args: Value, id: &str) -> ToolResult {
+    async fn call(
+        registry: &Registry,
+        ctx: &ToolContext,
+        tool: &str,
+        args: Value,
+        id: &str,
+    ) -> ToolResult {
         let plan = registry
             .plan(tool, &args.to_string(), ctx)
             .unwrap_or_else(|error| panic!("{tool} plan failed: {error}"));
@@ -987,7 +1012,12 @@ mod tests {
             id,
         )
         .await;
-        assert_eq!(result.status, ToolStatus::Succeeded, "{:?}", result.error_message);
+        assert_eq!(
+            result.status,
+            ToolStatus::Succeeded,
+            "{:?}",
+            result.error_message
+        );
         text_of(&result)["extractionId"]
             .as_str()
             .expect("extraction id")
@@ -1133,14 +1163,22 @@ mod tests {
         )
         .await;
         assert_eq!(failed.status, ToolStatus::Failed);
-        assert_eq!(failed.error_code.as_deref(), Some(ErrorCode::KeyMismatch.as_str()));
-        let diff_id = text_of(&failed)["diffId"].as_str().expect("diff id").to_string();
-        let record = dataset::read_diff_manifest(
-            &dataset::diff_dir(workspace, &diff_id).expect("diff dir"),
-        )
-        .expect("manifest");
+        assert_eq!(
+            failed.error_code.as_deref(),
+            Some(ErrorCode::KeyMismatch.as_str())
+        );
+        let diff_id = text_of(&failed)["diffId"]
+            .as_str()
+            .expect("diff id")
+            .to_string();
+        let record =
+            dataset::read_diff_manifest(&dataset::diff_dir(workspace, &diff_id).expect("diff dir"))
+                .expect("manifest");
         assert_eq!(record.status, DiffStatus::Failed);
-        assert_eq!(record.error_code.as_deref(), Some(ErrorCode::KeyMismatch.as_str()));
+        assert_eq!(
+            record.error_code.as_deref(),
+            Some(ErrorCode::KeyMismatch.as_str())
+        );
 
         if !prepare_worker() {
             eprintln!("skipping worker diff: build ledger-query or set LEDGER_QUERY_BIN");
@@ -1155,7 +1193,12 @@ mod tests {
             "call-diff",
         )
         .await;
-        assert_eq!(diff.status, ToolStatus::Succeeded, "{:?}", diff.error_message);
+        assert_eq!(
+            diff.status,
+            ToolStatus::Succeeded,
+            "{:?}",
+            diff.error_message
+        );
         let summary = text_of(&diff);
         assert_eq!(summary["counts"]["added"], 1);
         assert_eq!(summary["counts"]["removed"], 1);
@@ -1163,10 +1206,12 @@ mod tests {
         assert_eq!(summary["counts"]["unchanged"], 0);
         assert_eq!(diff.row_count, Some(4));
 
-        let artifact = workspace
-            .join(diff.artifact_path.as_deref().expect("artifact path"));
+        let artifact = workspace.join(diff.artifact_path.as_deref().expect("artifact path"));
         assert!(artifact.is_file());
-        assert!(diff.content_hash.as_deref().is_some_and(|hash| hash.len() == 64));
+        assert!(diff
+            .content_hash
+            .as_deref()
+            .is_some_and(|hash| hash.len() == 64));
 
         let succeeded_id = summary["diffId"].as_str().expect("diff id").to_string();
         let retried = call(
@@ -1231,8 +1276,7 @@ mod tests {
             kind: RecordKind::Diff,
             id: String::from("20260101T000000Z-abcdef"),
         };
-        let error =
-            validate_diff_retry(&ctx, Some(&missing)).expect_err("missing diff");
+        let error = validate_diff_retry(&ctx, Some(&missing)).expect_err("missing diff");
         assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
 
         let wrong_kind = RecordRef {

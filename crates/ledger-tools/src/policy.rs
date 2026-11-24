@@ -209,8 +209,14 @@ mod tests {
         assert!(!grant_connection(&mut policy, &orders));
         assert!(is_connection_granted(&policy, &orders));
 
-        assert!(!is_connection_granted(&policy, &key("customers", "sqlite-abc123#aaaa")));
-        assert!(!is_connection_granted(&policy, &key("orders", "sqlite-abc123#bbbb")));
+        assert!(!is_connection_granted(
+            &policy,
+            &key("customers", "sqlite-abc123#aaaa")
+        ));
+        assert!(!is_connection_granted(
+            &policy,
+            &key("orders", "sqlite-abc123#bbbb")
+        ));
         assert!(!is_connection_granted(
             &policy,
             &ConnectionKey {
@@ -224,12 +230,21 @@ mod tests {
     fn a_whole_connection_grant_covers_named_resources_only_one_way() {
         let mut wide = ProjectPolicy::default();
         grant_connection(&mut wide, &key(ANY_RESOURCE, "sqlite-abc123#aaaa"));
-        assert!(is_connection_granted(&wide, &key("orders", "sqlite-abc123#aaaa")));
-        assert!(is_connection_granted(&wide, &key(ANY_RESOURCE, "sqlite-abc123#aaaa")));
+        assert!(is_connection_granted(
+            &wide,
+            &key("orders", "sqlite-abc123#aaaa")
+        ));
+        assert!(is_connection_granted(
+            &wide,
+            &key(ANY_RESOURCE, "sqlite-abc123#aaaa")
+        ));
 
         let mut narrow = ProjectPolicy::default();
         grant_connection(&mut narrow, &key("orders", "sqlite-abc123#aaaa"));
-        assert!(!is_connection_granted(&narrow, &key(ANY_RESOURCE, "sqlite-abc123#aaaa")));
+        assert!(!is_connection_granted(
+            &narrow,
+            &key(ANY_RESOURCE, "sqlite-abc123#aaaa")
+        ));
     }
 
     #[test]
@@ -242,7 +257,10 @@ mod tests {
             "orders",
             PolicyAction::Read
         ));
-        assert!(!is_connection_granted(&policy, &key("orders", "sqlite-abc123#aaaa")));
+        assert!(!is_connection_granted(
+            &policy,
+            &key("orders", "sqlite-abc123#aaaa")
+        ));
         assert!(!revoke_connection(
             &mut policy,
             "sqlite-abc123",

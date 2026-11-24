@@ -42,10 +42,7 @@ pub enum ToolError {
     /// Structured dataset failure; `code` is a data error code from the
     /// ingestion contract, e.g. `DUPLICATE_KEY`.
     #[error("{message}")]
-    Data {
-        code: ErrorCode,
-        message: String,
-    },
+    Data { code: ErrorCode, message: String },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]

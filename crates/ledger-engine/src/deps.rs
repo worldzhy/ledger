@@ -103,7 +103,13 @@ pub fn ensure(
 
     let platform = image_platform(engine, image)?;
     let package_index = package_index();
-    let key = cache_key(INSTALLER_VERSION, &lock_hash, image_digest, &platform, &package_index);
+    let key = cache_key(
+        INSTALLER_VERSION,
+        &lock_hash,
+        image_digest,
+        &platform,
+        &package_index,
+    );
 
     let mut install_log = None;
     let cache_hit = entry_is_ready(deps_root, &key);
@@ -151,7 +157,10 @@ fn detect_manifest(root: &Path) -> Result<Option<ManifestKind>, EngineError> {
         }
     }
 
-    if root.join(ManifestKind::Requirements.manifest_file()).is_file() {
+    if root
+        .join(ManifestKind::Requirements.manifest_file())
+        .is_file()
+    {
         return Ok(Some(ManifestKind::Requirements));
     }
     Ok(None)
@@ -161,7 +170,10 @@ fn detect_manifest(root: &Path) -> Result<Option<ManifestKind>, EngineError> {
 fn lock_is_fresh(root: &Path, manifest: ManifestKind) -> bool {
     let lock = fs::metadata(root.join(manifest.lock_file()));
     let source = fs::metadata(root.join(manifest.manifest_file()));
-    match (lock.and_then(|meta| meta.modified()), source.and_then(|meta| meta.modified())) {
+    match (
+        lock.and_then(|meta| meta.modified()),
+        source.and_then(|meta| meta.modified()),
+    ) {
         (Ok(lock), Ok(source)) => lock >= source,
         _ => false,
     }
@@ -433,7 +445,13 @@ fn cache_key(
     package_index: &str,
 ) -> String {
     let mut hasher = Sha256::new();
-    for field in [installer_version, lock_hash, image_digest, platform, package_index] {
+    for field in [
+        installer_version,
+        lock_hash,
+        image_digest,
+        platform,
+        package_index,
+    ] {
         hasher.update(field.as_bytes());
         hasher.update(b"\n");
     }
@@ -518,8 +536,11 @@ mod tests {
     #[test]
     fn assembly_source_contains_only_manifests_and_lock() {
         let directory = workspace_with_requirements();
-        fs::write(directory.path().join("customers.csv"), "id,name\n1,secret\n")
-            .expect("business data");
+        fs::write(
+            directory.path().join("customers.csv"),
+            "id,name\n1,secret\n",
+        )
+        .expect("business data");
         fs::write(directory.path().join(".env"), "TOKEN=secret\n").expect("secrets");
         let source = tempfile::tempdir().expect("source");
 
@@ -532,11 +553,7 @@ mod tests {
         .expect("prepare");
         assert_eq!(entry_names(source.path()), vec!["requirements.txt"]);
 
-        fs::write(
-            directory.path().join("requirements.lock"),
-            "six==1.16.0\n",
-        )
-        .expect("lock");
+        fs::write(directory.path().join("requirements.lock"), "six==1.16.0\n").expect("lock");
         prepare_source(
             directory.path(),
             source.path(),
@@ -580,15 +597,51 @@ mod tests {
 
     #[test]
     fn cache_key_reacts_to_every_field() {
-        let base = cache_key("v1", "lock", "sha256:a", "linux/arm64", "https://pypi.org/simple");
+        let base = cache_key(
+            "v1",
+            "lock",
+            "sha256:a",
+            "linux/arm64",
+            "https://pypi.org/simple",
+        );
         assert_eq!(base.len(), 64);
 
         for changed in [
-            cache_key("v2", "lock", "sha256:a", "linux/arm64", "https://pypi.org/simple"),
-            cache_key("v1", "lock2", "sha256:a", "linux/arm64", "https://pypi.org/simple"),
-            cache_key("v1", "lock", "sha256:b", "linux/arm64", "https://pypi.org/simple"),
-            cache_key("v1", "lock", "sha256:a", "linux/amd64", "https://pypi.org/simple"),
-            cache_key("v1", "lock", "sha256:a", "linux/arm64", "https://mirror/simple"),
+            cache_key(
+                "v2",
+                "lock",
+                "sha256:a",
+                "linux/arm64",
+                "https://pypi.org/simple",
+            ),
+            cache_key(
+                "v1",
+                "lock2",
+                "sha256:a",
+                "linux/arm64",
+                "https://pypi.org/simple",
+            ),
+            cache_key(
+                "v1",
+                "lock",
+                "sha256:b",
+                "linux/arm64",
+                "https://pypi.org/simple",
+            ),
+            cache_key(
+                "v1",
+                "lock",
+                "sha256:a",
+                "linux/amd64",
+                "https://pypi.org/simple",
+            ),
+            cache_key(
+                "v1",
+                "lock",
+                "sha256:a",
+                "linux/arm64",
+                "https://mirror/simple",
+            ),
         ] {
             assert_ne!(base, changed);
         }
@@ -599,8 +652,7 @@ mod tests {
         let directory = workspace_with_requirements();
         assert!(!lock_is_fresh(directory.path(), ManifestKind::Requirements));
 
-        fs::write(directory.path().join("requirements.lock"), "six==1.16.0\n")
-            .expect("lock");
+        fs::write(directory.path().join("requirements.lock"), "six==1.16.0\n").expect("lock");
         assert!(lock_is_fresh(directory.path(), ManifestKind::Requirements));
     }
 

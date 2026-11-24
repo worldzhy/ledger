@@ -29,17 +29,21 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, FileFingerprint>, EngineErro
         .filter_entry(|entry| !is_excluded(entry))
     {
         let entry = item.map_err(|error| {
-            EngineError::Io(error.into_io_error().unwrap_or_else(|| {
-                std::io::Error::other("failed to walk workspace")
-            }))
+            EngineError::Io(
+                error
+                    .into_io_error()
+                    .unwrap_or_else(|| std::io::Error::other("failed to walk workspace")),
+            )
         })?;
         if !entry.file_type().is_file() {
             continue;
         }
         let metadata = entry.metadata().map_err(|error| {
-            EngineError::Io(error.into_io_error().unwrap_or_else(|| {
-                std::io::Error::other("failed to read file metadata")
-            }))
+            EngineError::Io(
+                error
+                    .into_io_error()
+                    .unwrap_or_else(|| std::io::Error::other("failed to read file metadata")),
+            )
         })?;
         let modified_nanos = metadata
             .modified()

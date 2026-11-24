@@ -110,10 +110,13 @@ impl ScalarValue {
             (ScalarValue::String(a), ScalarValue::String(b)) => a == b,
             (ScalarValue::Binary(a), ScalarValue::Binary(b)) => a == b,
             (ScalarValue::Date(a), ScalarValue::Date(b)) => a == b,
-            (ScalarValue::TimestampWithTimezone(a), ScalarValue::TimestampWithTimezone(b)) => a == b,
-            (ScalarValue::TimestampWithoutTimezone(a), ScalarValue::TimestampWithoutTimezone(b)) => {
+            (ScalarValue::TimestampWithTimezone(a), ScalarValue::TimestampWithTimezone(b)) => {
                 a == b
             }
+            (
+                ScalarValue::TimestampWithoutTimezone(a),
+                ScalarValue::TimestampWithoutTimezone(b),
+            ) => a == b,
             _ => false,
         }
     }
@@ -138,10 +141,13 @@ impl ScalarValue {
             (ScalarValue::String(a), ScalarValue::String(b)) => a.as_bytes().cmp(b.as_bytes()),
             (ScalarValue::Binary(a), ScalarValue::Binary(b)) => a.cmp(b),
             (ScalarValue::Date(a), ScalarValue::Date(b)) => a.cmp(b),
-            (ScalarValue::TimestampWithTimezone(a), ScalarValue::TimestampWithTimezone(b)) => a.cmp(b),
-            (ScalarValue::TimestampWithoutTimezone(a), ScalarValue::TimestampWithoutTimezone(b)) => {
+            (ScalarValue::TimestampWithTimezone(a), ScalarValue::TimestampWithTimezone(b)) => {
                 a.cmp(b)
             }
+            (
+                ScalarValue::TimestampWithoutTimezone(a),
+                ScalarValue::TimestampWithoutTimezone(b),
+            ) => a.cmp(b),
             _ => Ordering::Equal,
         }
     }
@@ -171,7 +177,10 @@ fn compare_double(left: f64, right: f64) -> Ordering {
 
 fn compare_decimal(left: i128, left_scale: i32, right: i128, right_scale: i32) -> Ordering {
     let scale = left_scale.max(right_scale);
-    match (scale_up(left, left_scale, scale), scale_up(right, right_scale, scale)) {
+    match (
+        scale_up(left, left_scale, scale),
+        scale_up(right, right_scale, scale),
+    ) {
         (Some(a), Some(b)) => a.cmp(&b),
         // Values beyond i128 at the common scale fall back to the declared
         // scale and unscaled integer; this keeps the order total.
@@ -319,7 +328,11 @@ pub struct ExtractionCursor {
 
 /// What a diff reads (ADR-013 decision one).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
 pub enum TableRef {
     ExtractionBatch {
         connection_id: String,
@@ -352,7 +365,11 @@ pub struct RecordRef {
 
 /// Who triggered a data event (ADR-014 decision two).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
 pub enum Initiator {
     Agent {
         session_id: String,
