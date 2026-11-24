@@ -70,6 +70,7 @@ export function useDataWorkbench() {
     let cancelled = false;
     void (async () => {
       setBusy("正在读取目录");
+      setError(null);
       try {
         const [nextCatalog, nextBatches] = await Promise.all([
           api.dataCatalog(selectedConnectionId),
