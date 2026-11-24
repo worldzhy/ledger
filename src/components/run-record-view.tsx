@@ -3,13 +3,7 @@ import { Eye, RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { api } from "@/lib/api";
 import type { ArtifactPreview, OutputStream, RunRecord } from "@/lib/generated";
@@ -28,32 +22,16 @@ import {
   shortHash,
 } from "@/lib/labels";
 
-function Field({
-  label,
-  children,
-  mono = false,
-}: {
-  label: string;
-  children: React.ReactNode;
-  mono?: boolean;
-}) {
+function Field({ label, children, mono = false }: { label: string; children: React.ReactNode; mono?: boolean }) {
   return (
     <div className="space-y-1">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={mono ? "break-all font-mono text-xs" : "text-sm"}>
-        {children}
-      </div>
+      <div className={mono ? "break-all font-mono text-xs" : "text-sm"}>{children}</div>
     </div>
   );
 }
 
-function StreamBlock({
-  title,
-  stream,
-}: {
-  title: string;
-  stream: OutputStream;
-}) {
+function StreamBlock({ title, stream }: { title: string; stream: OutputStream }) {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -74,13 +52,7 @@ function StreamBlock({
   );
 }
 
-function PreviewPanel({
-  preview,
-  onClose,
-}: {
-  preview: ArtifactPreview;
-  onClose: () => void;
-}) {
+function PreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="flex items-start justify-between gap-3">
@@ -109,10 +81,7 @@ function PreviewPanel({
               <thead className="sticky top-0 bg-muted text-muted-foreground">
                 <tr>
                   {preview.headers.map((header, index) => (
-                    <th
-                      key={`${header}-${index}`}
-                      className="whitespace-nowrap px-3 py-2 font-medium"
-                    >
+                    <th key={`${header}-${index}`} className="whitespace-nowrap px-3 py-2 font-medium">
                       {header}
                     </th>
                   ))}
@@ -122,10 +91,7 @@ function PreviewPanel({
                 {preview.rows.map((row, rowIndex) => (
                   <tr key={rowIndex} className="border-t">
                     {preview.headers.map((_, cellIndex) => (
-                      <td
-                        key={cellIndex}
-                        className="whitespace-nowrap px-3 py-2 font-mono"
-                      >
+                      <td key={cellIndex} className="whitespace-nowrap px-3 py-2 font-mono">
                         {row[cellIndex] ?? ""}
                       </td>
                     ))}
@@ -160,9 +126,7 @@ export function RunRecordView({
   const [confirming, setConfirming] = React.useState(false);
   const [preview, setPreview] = React.useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = React.useState<string | null>(
-    null,
-  );
+  const [previewLoading, setPreviewLoading] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     setConfirming(false);
@@ -228,12 +192,7 @@ export function RunRecordView({
       <CardContent className="space-y-4">
         {record.verification && !record.verification.passed && (
           <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-            本次运行有{" "}
-            {
-              record.verification.rules.filter(
-                (rule) => rule.status !== "passed",
-              ).length
-            }{" "}
+            本次运行有 {record.verification.rules.filter((rule) => rule.status !== "passed").length}{" "}
             条对账规则未通过，结果不可作为可信结论使用。
           </div>
         )}
@@ -257,9 +216,7 @@ export function RunRecordView({
             {shortHash(record.contentHash)}
           </Field>
           <Field label="依赖锁哈希" mono>
-            {record.dependencyLockHash
-              ? shortHash(record.dependencyLockHash)
-              : "未发现锁文件"}
+            {record.dependencyLockHash ? shortHash(record.dependencyLockHash) : "未发现锁文件"}
           </Field>
         </div>
 
@@ -268,10 +225,7 @@ export function RunRecordView({
         </Field>
         <Field label="挂载" mono>
           {record.mounts
-            .map(
-              (mount) =>
-                `${mount.hostPath} → ${mount.containerPath}${mount.readOnly ? "（只读）" : ""}`,
-            )
+            .map((mount) => `${mount.hostPath} → ${mount.containerPath}${mount.readOnly ? "（只读）" : ""}`)
             .join("\n")}
         </Field>
         <Field label="运行目录" mono>
@@ -293,9 +247,7 @@ export function RunRecordView({
             <Badge variant="outline">{record.artifacts.length} 个文件</Badge>
           </div>
           {record.artifacts.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              本次运行没有新增或修改工作区文件。
-            </p>
+            <p className="text-xs text-muted-foreground">本次运行没有新增或修改工作区文件。</p>
           ) : (
             <div className="overflow-hidden rounded-md border">
               <table className="w-full text-left text-xs">
@@ -311,18 +263,10 @@ export function RunRecordView({
                 <tbody>
                   {record.artifacts.map((artifact) => (
                     <tr key={artifact.path} className="border-t">
-                      <td className="break-all px-3 py-2 font-mono">
-                        {artifact.path}
-                      </td>
-                      <td className="px-3 py-2">
-                        {changeLabel(artifact.change)}
-                      </td>
-                      <td className="px-3 py-2">
-                        {formatBytes(artifact.sizeBytes)}
-                      </td>
-                      <td className="px-3 py-2 font-mono">
-                        {shortHash(artifact.contentHash)}
-                      </td>
+                      <td className="break-all px-3 py-2 font-mono">{artifact.path}</td>
+                      <td className="px-3 py-2">{changeLabel(artifact.change)}</td>
+                      <td className="px-3 py-2">{formatBytes(artifact.sizeBytes)}</td>
+                      <td className="px-3 py-2 font-mono">{shortHash(artifact.contentHash)}</td>
                       <td className="px-3 py-2">
                         <Button
                           size="sm"
@@ -349,9 +293,7 @@ export function RunRecordView({
               预览失败：{previewError}
             </p>
           )}
-          {preview && (
-            <PreviewPanel preview={preview} onClose={() => setPreview(null)} />
-          )}
+          {preview && <PreviewPanel preview={preview} onClose={() => setPreview(null)} />}
         </div>
 
         {record.verification && (
@@ -361,14 +303,8 @@ export function RunRecordView({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium">对账校验</div>
-                <Badge
-                  variant={
-                    record.verification.passed ? "success" : "destructive"
-                  }
-                >
-                  {record.verification.passed
-                    ? `全部 ${record.verification.rules.length} 条通过`
-                    : "未通过"}
+                <Badge variant={record.verification.passed ? "success" : "destructive"}>
+                  {record.verification.passed ? `全部 ${record.verification.rules.length} 条通过` : "未通过"}
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -378,12 +314,8 @@ export function RunRecordView({
                 <Field label="规则哈希" mono>
                   {shortHash(record.verification.rulesHash)}
                 </Field>
-                <Field label="评估时间">
-                  {formatTime(record.verification.evaluatedAt)}
-                </Field>
-                <Field label="评估耗时">
-                  {record.verification.durationMs} ms
-                </Field>
+                <Field label="评估时间">{formatTime(record.verification.evaluatedAt)}</Field>
+                <Field label="评估耗时">{record.verification.durationMs} ms</Field>
               </div>
               <div className="overflow-hidden rounded-md border">
                 <table className="w-full text-left text-xs">
@@ -398,15 +330,10 @@ export function RunRecordView({
                   </thead>
                   <tbody>
                     {record.verification.rules.map((rule) => (
-                      <tr
-                        key={`${rule.index}-${rule.rule}`}
-                        className="border-t"
-                      >
+                      <tr key={`${rule.index}-${rule.rule}`} className="border-t">
                         <td className="px-3 py-2">{rule.index + 1}</td>
                         <td className="px-3 py-2">{rule.rule}</td>
-                        <td className="break-all px-3 py-2 font-mono">
-                          {rule.target}
-                        </td>
+                        <td className="break-all px-3 py-2 font-mono">{rule.target}</td>
                         <td className="px-3 py-2">
                           <Badge
                             variant={
@@ -420,9 +347,7 @@ export function RunRecordView({
                             {checkStatusLabel(rule.status)}
                           </Badge>
                         </td>
-                        <td className="break-words px-3 py-2 text-muted-foreground">
-                          {rule.detail}
-                        </td>
+                        <td className="break-words px-3 py-2 text-muted-foreground">{rule.detail}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -439,18 +364,12 @@ export function RunRecordView({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium">依赖装配</div>
-                <Badge
-                  variant={
-                    record.dependencies.cacheHit ? "secondary" : "success"
-                  }
-                >
+                <Badge variant={record.dependencies.cacheHit ? "secondary" : "success"}>
                   {cacheStateLabel(record.dependencies.cacheHit)}
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <Field label="类型">
-                  {dependencyLabel(record.dependencies.kind)}
-                </Field>
+                <Field label="类型">{dependencyLabel(record.dependencies.kind)}</Field>
                 <Field label="清单" mono>
                   {record.dependencies.manifestPath}
                 </Field>
@@ -469,26 +388,14 @@ export function RunRecordView({
                 <Field label="缓存键" mono>
                   {shortHash(record.dependencies.cacheKey)}
                 </Field>
-                <Field label="装配耗时">
-                  {record.dependencies.durationMs} ms
-                </Field>
+                <Field label="装配耗时">{record.dependencies.durationMs} ms</Field>
               </div>
               {record.dependencies.cacheHit && (
-                <p className="text-xs text-muted-foreground">
-                  命中缓存，本次未重新安装依赖。
-                </p>
+                <p className="text-xs text-muted-foreground">命中缓存，本次未重新安装依赖。</p>
               )}
-              {record.dependencies.lockLog && (
-                <StreamBlock
-                  title="锁文件日志"
-                  stream={record.dependencies.lockLog}
-                />
-              )}
+              {record.dependencies.lockLog && <StreamBlock title="锁文件日志" stream={record.dependencies.lockLog} />}
               {record.dependencies.installLog && (
-                <StreamBlock
-                  title="安装日志"
-                  stream={record.dependencies.installLog}
-                />
+                <StreamBlock title="安装日志" stream={record.dependencies.installLog} />
               )}
             </div>
           </>
@@ -501,14 +408,11 @@ export function RunRecordView({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium">运行前快照</div>
-                <Badge variant="outline">
-                  {granularityLabel(record.snapshot.granularity)}
-                </Badge>
+                <Badge variant="outline">{granularityLabel(record.snapshot.granularity)}</Badge>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
                 <Field label="快照体量">
-                  {record.snapshot.fileCount} 个文件 ·{" "}
-                  {formatBytes(record.snapshot.totalBytes)}
+                  {record.snapshot.fileCount} 个文件 · {formatBytes(record.snapshot.totalBytes)}
                 </Field>
                 <Field label="快照目录" mono>
                   {record.snapshot.path}
@@ -517,8 +421,7 @@ export function RunRecordView({
               {confirming ? (
                 <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
                   <p className="text-xs text-destructive">
-                    当前工作区内容会被删除并替换为快照内容（保留 .ledger 与
-                    .git），此操作不可撤销。
+                    当前工作区内容会被删除并替换为快照内容（保留 .ledger 与 .git），此操作不可撤销。
                   </p>
                   <div className="flex gap-2">
                     <Button
@@ -532,20 +435,14 @@ export function RunRecordView({
                     >
                       确认恢复
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setConfirming(false)}
-                    >
+                    <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
                       取消
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-muted-foreground">
-                    恢复会把工作区还原到本次运行开始前的状态。
-                  </p>
+                  <p className="text-xs text-muted-foreground">恢复会把工作区还原到本次运行开始前的状态。</p>
                   <Button
                     size="sm"
                     variant="outline"

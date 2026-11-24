@@ -32,20 +32,12 @@ export function Composer({
       />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>⌘/Ctrl + Enter 发送 · 工具结果只回传路径与结构</span>
-        <Button
-          size="sm"
-          disabled={locked || hasApprovals || draft.trim().length === 0}
-          onClick={onSend}
-        >
+        <Button size="sm" disabled={locked || hasApprovals || draft.trim().length === 0} onClick={onSend}>
           <Send />
           发送
         </Button>
       </div>
-      {hasApprovals && (
-        <p className="text-xs text-muted-foreground">
-          有待处理的审批请求；处理后会继续本轮执行。
-        </p>
-      )}
+      {hasApprovals && <p className="text-xs text-muted-foreground">有待处理的审批请求；处理后会继续本轮执行。</p>}
     </div>
   );
 }

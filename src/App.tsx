@@ -22,31 +22,28 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<"run" | "chat">("run");
 
-  const perform = useCallback(
-    async (label: string, action: () => Promise<AppSnapshot | RunRecord>) => {
-      setBusy(label);
-      setError(null);
-      setNotice(null);
-      try {
-        const result = await action();
-        if (isRunRecord(result)) {
-          const next = await api.snapshot();
-          setSnapshot(next);
-          setActiveRun(result);
-        } else {
-          setSnapshot(result);
-          if (result.runs.length > 0) {
-            setActiveRun((current) => current ?? result.runs[0]);
-          }
+  const perform = useCallback(async (label: string, action: () => Promise<AppSnapshot | RunRecord>) => {
+    setBusy(label);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await action();
+      if (isRunRecord(result)) {
+        const next = await api.snapshot();
+        setSnapshot(next);
+        setActiveRun(result);
+      } else {
+        setSnapshot(result);
+        if (result.runs.length > 0) {
+          setActiveRun((current) => current ?? result.runs[0]);
         }
-      } catch (caught) {
-        setError(String(caught));
-      } finally {
-        setBusy(null);
       }
-    },
-    [],
-  );
+    } catch (caught) {
+      setError(String(caught));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,9 +139,7 @@ export default function App() {
       try {
         const next = await api.restoreSnapshot(runId);
         setSnapshot(next);
-        setActiveRun(
-          next.runs.find((run) => run.id === runId) ?? next.runs[0] ?? null,
-        );
+        setActiveRun(next.runs.find((run) => run.id === runId) ?? next.runs[0] ?? null);
         setNotice(`已恢复到运行 ${runId} 之前的工作区状态。`);
       } catch (caught) {
         setError(String(caught));
@@ -161,24 +156,14 @@ export default function App() {
       <header className="border-b bg-card/60">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <div className="flex items-baseline gap-3">
-            <span className="text-base font-semibold tracking-tight">
-              ledger
-            </span>
+            <span className="text-base font-semibold tracking-tight">ledger</span>
             <span className="text-xs text-muted-foreground">数据工作区</span>
           </div>
           <nav className="flex items-center gap-1">
-            <Button
-              size="sm"
-              variant={view === "run" ? "secondary" : "ghost"}
-              onClick={() => setView("run")}
-            >
+            <Button size="sm" variant={view === "run" ? "secondary" : "ghost"} onClick={() => setView("run")}>
               执行
             </Button>
-            <Button
-              size="sm"
-              variant={view === "chat" ? "secondary" : "ghost"}
-              onClick={() => setView("chat")}
-            >
+            <Button size="sm" variant={view === "chat" ? "secondary" : "ghost"} onClick={() => setView("chat")}>
               会话
             </Button>
           </nav>
@@ -211,10 +196,7 @@ export default function App() {
           loading ? (
             <p className="text-sm text-muted-foreground">正在读取会话…</p>
           ) : (
-            <ConversationView
-              workspace={snapshot?.workspace ?? null}
-              disabled={disabled}
-            />
+            <ConversationView workspace={snapshot?.workspace ?? null} disabled={disabled} />
           )
         ) : loading || !snapshot ? (
           <p className="text-sm text-muted-foreground">正在读取本机环境…</p>
@@ -229,12 +211,8 @@ export default function App() {
             onAllowNetworkChange={setAllowNetwork}
             onExecute={execute}
             onRefresh={() => void refresh()}
-            onSelectEngine={(kind) =>
-              void perform("正在切换引擎", () => api.selectEngine(kind))
-            }
-            onPrepare={() =>
-              void perform("正在构建镜像并自检", () => api.prepareEnvironment())
-            }
+            onSelectEngine={(kind) => void perform("正在切换引擎", () => api.selectEngine(kind))}
+            onPrepare={() => void perform("正在构建镜像并自检", () => api.prepareEnvironment())}
             onPickWorkspace={() => void pickWorkspace()}
             onRestore={restore}
             onSelectRun={setActiveRun}

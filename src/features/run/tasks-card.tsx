@@ -3,13 +3,7 @@ import { Play, Save, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { RepeatableTask, RunRecord } from "@/lib/generated";
@@ -94,8 +88,7 @@ export function TasksCard({
       <CardHeader>
         <CardTitle>可重复任务</CardTitle>
         <CardDescription>
-          把通过校验的成功运行固化为任务，保存在工作区的
-          .ledger/tasks.json，随时按原命令重跑。
+          把通过校验的成功运行固化为任务，保存在工作区的 .ledger/tasks.json，随时按原命令重跑。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -131,39 +124,23 @@ export function TasksCard({
         ) : (
           <ul className="divide-y rounded-md border">
             {tasks.map((task) => (
-              <li
-                key={task.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-xs"
-              >
+              <li key={task.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-xs">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">{task.name}</span>
-                    <Badge variant="outline">
-                      {task.network === "enabled" ? "联网" : "离线"}
-                    </Badge>
+                    <Badge variant="outline">{task.network === "enabled" ? "联网" : "离线"}</Badge>
                   </div>
-                  <div className="break-all font-mono text-muted-foreground">
-                    {task.command}
-                  </div>
+                  <div className="break-all font-mono text-muted-foreground">{task.command}</div>
                   <div className="text-muted-foreground">
                     来源运行 {task.originRunId} · {networkLabel(task.network)}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    disabled={disabled || busy}
-                    onClick={() => onRun(task)}
-                  >
+                  <Button size="sm" disabled={disabled || busy} onClick={() => onRun(task)}>
                     <Play />
                     重跑
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={disabled || busy}
-                    onClick={() => void remove(task.id)}
-                  >
+                  <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => void remove(task.id)}>
                     <Trash2 />
                   </Button>
                 </div>

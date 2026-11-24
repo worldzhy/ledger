@@ -33,11 +33,7 @@ export function MessageList({
 }) {
   return (
     <div className="max-h-[calc(100vh-380px)] min-h-[320px] space-y-3 overflow-y-auto rounded-md border bg-muted/20 p-3">
-      {!active && (
-        <p className="text-sm text-muted-foreground">
-          新建会话后，用自然语言描述你想完成的数据工作。
-        </p>
-      )}
+      {!active && <p className="text-sm text-muted-foreground">新建会话后，用自然语言描述你想完成的数据工作。</p>}
       {active?.messages.map((message) => (
         <MessageBubble
           key={message.id}
@@ -51,9 +47,7 @@ export function MessageList({
             <span>模型</span>
             <Loader2 className="size-3 animate-spin" />
           </div>
-          <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
-            {text || "…"}
-          </div>
+          <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">{text || "…"}</div>
         </div>
       ))}
       {approvals.map((request) => (
@@ -69,13 +63,7 @@ export function MessageList({
   );
 }
 
-function MessageBubble({
-  message,
-  record,
-}: {
-  message: ChatMessage;
-  record?: ToolCallRecord;
-}) {
+function MessageBubble({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -92,17 +80,13 @@ function MessageBubble({
 
   if (message.role === "system") {
     return (
-      <div className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-        {message.content}
-      </div>
+      <div className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">{message.content}</div>
     );
   }
 
   return (
     <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">
-        {roleLabel(message.role)}
-      </div>
+      <div className="text-xs text-muted-foreground">{roleLabel(message.role)}</div>
       <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
         {message.content || "（无文本输出）"}
       </div>

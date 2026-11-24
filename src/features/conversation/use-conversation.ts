@@ -17,13 +17,7 @@ const AGENT_EVENT = "agent://event";
 
 export type ConversationTab = "chat" | "settings";
 
-export function useConversation({
-  workspace,
-  disabled,
-}: {
-  workspace: string | null;
-  disabled: boolean;
-}) {
+export function useConversation({ workspace, disabled }: { workspace: string | null; disabled: boolean }) {
   const [tab, setTab] = useState<ConversationTab>("chat");
   const [sessions, setSessions] = useState<ConversationSummary[]>([]);
   const [active, setActive] = useState<ConversationSession | null>(null);
@@ -124,8 +118,7 @@ export function useConversation({
           if (payload.messageId) {
             setStreaming((current) => ({
               ...current,
-              [payload.messageId!]:
-                (current[payload.messageId!] ?? "") + (payload.text ?? ""),
+              [payload.messageId!]: (current[payload.messageId!] ?? "") + (payload.text ?? ""),
             }));
           }
           break;
@@ -150,10 +143,7 @@ export function useConversation({
         case "approval":
           if (payload.approval) {
             const request = payload.approval;
-            setApprovals((current) => [
-              ...current.filter((item) => item.id !== request.id),
-              request,
-            ]);
+            setApprovals((current) => [...current.filter((item) => item.id !== request.id), request]);
           }
           break;
         case "toolFinished":
@@ -230,14 +220,7 @@ export function useConversation({
     } finally {
       setBusy(null);
     }
-  }, [
-    approvals.length,
-    busy,
-    draft,
-    ensureSession,
-    refreshSessions,
-    workspace,
-  ]);
+  }, [approvals.length, busy, draft, ensureSession, refreshSessions, workspace]);
 
   const decide = useCallback(
     async (id: string, action: ApprovalAction) => {
@@ -263,11 +246,7 @@ export function useConversation({
     setError(null);
     try {
       const session = await ensureSession();
-      const updated = await api.runModelInfer(
-        session.id,
-        inferPath.trim(),
-        inferInstruction.trim(),
-      );
+      const updated = await api.runModelInfer(session.id, inferPath.trim(), inferInstruction.trim());
       setActive(updated);
       setInferOpen(false);
       setInferPath("");
@@ -279,14 +258,7 @@ export function useConversation({
     } finally {
       setBusy(null);
     }
-  }, [
-    busy,
-    ensureSession,
-    inferInstruction,
-    inferPath,
-    refreshSessions,
-    workspace,
-  ]);
+  }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions, workspace]);
 
   const createSession = useCallback(async () => {
     setBusy("正在新建会话");
@@ -340,10 +312,7 @@ export function useConversation({
 
 export type ConversationState = ReturnType<typeof useConversation>;
 
-function mergeMessage(
-  messages: ChatMessage[],
-  incoming: ChatMessage,
-): ChatMessage[] {
+function mergeMessage(messages: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
   const index = messages.findIndex((message) => message.id === incoming.id);
   if (index === -1) {
     return [...messages, incoming];
