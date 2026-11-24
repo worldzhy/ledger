@@ -26,6 +26,65 @@ pub fn ensure_dir(path: &Path) -> Result<(), ToolError> {
     Ok(())
 }
 
+/// Largest file accepted by [`import_file`]; imports are copied whole.
+const MAX_IMPORT_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Copies an external file into `<workspace>/imports` and returns its
+/// workspace-relative path. Existing names receive a numeric suffix.
+pub fn import_file(workspace: &Path, source: &Path) -> Result<String, ToolError> {
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty() && *value != "." && *value != "..")
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("source file has no usable name")))?;
+    let metadata = fs::metadata(source)?;
+    if !metadata.is_file() {
+        return Err(ToolError::InvalidRequest(String::from(
+            "source path is not a file",
+        )));
+    }
+    if metadata.len() > MAX_IMPORT_BYTES {
+        return Err(ToolError::TooLarge(format!(
+            "file exceeds the 512 MiB import cap: {} bytes",
+            metadata.len()
+        )));
+    }
+
+    let directory = workspace.join("imports");
+    ensure_dir(&directory)?;
+    let target = unique_target(&directory, name);
+    fs::copy(source, &target)?;
+    let target_name = target
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or(name);
+    Ok(format!("imports/{target_name}"))
+}
+
+fn unique_target(directory: &Path, name: &str) -> PathBuf {
+    let direct = directory.join(name);
+    if !direct.exists() {
+        return direct;
+    }
+    let path = Path::new(name);
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or(name);
+    let extension = path.extension().and_then(|value| value.to_str());
+    let mut index = 1;
+    loop {
+        let candidate = match extension {
+            Some(extension) => directory.join(format!("{stem}-{index}.{extension}")),
+            None => directory.join(format!("{stem}-{index}")),
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
 /// Reads a JSON document, falling back to the default when the file is absent
 /// or empty.
 pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, ToolError> {
@@ -226,5 +285,24 @@ mod tests {
             Sample { value: 7 }
         );
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn import_file_copies_into_imports_and_suffixes_collisions() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let outside = tempfile::tempdir().expect("source");
+        let source = outside.path().join("sales.csv");
+        std::fs::write(&source, "id,amount\n1,10\n").expect("source");
+
+        let first = import_file(workspace.path(), &source).expect("first import");
+        assert_eq!(first, "imports/sales.csv");
+        assert_eq!(
+            std::fs::read_to_string(workspace.path().join(&first)).expect("copy"),
+            "id,amount\n1,10\n"
+        );
+
+        let second = import_file(workspace.path(), &source).expect("second import");
+        assert_eq!(second, "imports/sales-1.csv");
+        assert!(workspace.path().join(second).is_file());
     }
 }

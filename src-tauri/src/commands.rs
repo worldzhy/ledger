@@ -8,6 +8,7 @@ use ledger_core::{
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
 };
+use ledger_tools::store;
 use tauri::{AppHandle, Manager, State};
 
 use crate::{storage, AppConfig, AppState};
@@ -94,6 +95,18 @@ pub async fn set_workspace(
     let _ = blocking(move || ledger_tools::dataset::cleanup_stale_staging(&cleanup_root)).await;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config, self_check)).await
+}
+
+#[tauri::command]
+pub async fn import_workspace_file(
+    source: String,
+    state: State<'_, AppState>,
+) -> CommandResult<String> {
+    let workspace = crate::conversation::workspace_of(&state)?;
+    let source = PathBuf::from(source);
+    blocking(move || store::import_file(&workspace, &source))
+        .await?
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
   AgentEvent,
@@ -257,6 +258,33 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     }
   }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions, workspace]);
 
+  const importFile = useCallback(async () => {
+    if (!workspace) {
+      return;
+    }
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      title: "选择要引用的数据文件",
+    });
+    if (typeof selected !== "string") {
+      return;
+    }
+    setBusy("正在导入文件");
+    setError(null);
+    try {
+      const relative = await api.importWorkspaceFile(selected);
+      setDraft((current) => {
+        const reference = `[引用] ${relative}`;
+        return current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${reference}` : reference;
+      });
+    } catch (caught) {
+      setError(String(caught));
+    } finally {
+      setBusy(null);
+    }
+  }, [workspace]);
+
   const createSession = useCallback(async () => {
     setBusy("正在新建会话");
     setError(null);
@@ -301,6 +329,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     send,
     decide,
     infer,
+    importFile,
     createSession,
   };
 }

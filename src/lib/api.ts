@@ -32,6 +32,7 @@ export const api = {
   selectEngine: (kind: EngineKind) => invoke<AppSnapshot>("select_engine", { kind }),
   prepareEnvironment: () => invoke<AppSnapshot>("prepare_environment"),
   setWorkspace: (workspace: string) => invoke<AppSnapshot>("set_workspace", { workspace }),
+  importWorkspaceFile: (source: string) => invoke<string>("import_workspace_file", { source }),
   run: (request: RunRequest) => invoke<RunRecord>("run_command", { request }),
   readArtifact: (path: string) => invoke<ArtifactPreview>("read_artifact", { path }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),

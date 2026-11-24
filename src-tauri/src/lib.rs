@@ -79,6 +79,7 @@ pub fn run() {
             commands::select_engine,
             commands::prepare_environment,
             commands::set_workspace,
+            commands::import_workspace_file,
             commands::run_command,
             commands::read_artifact,
             commands::trace_graph,

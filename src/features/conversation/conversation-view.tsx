@@ -38,6 +38,7 @@ export function ConversationView({ workspace, disabled }: { workspace: string | 
     send,
     decide,
     infer,
+    importFile,
     createSession,
   } = useConversation({ workspace, disabled });
 
@@ -135,6 +136,7 @@ export function ConversationView({ workspace, disabled }: { workspace: string | 
                   hasApprovals={approvals.length > 0}
                   onChange={setDraft}
                   onSend={() => void send()}
+                  onImportFile={() => void importFile()}
                 />
               </CardContent>
             </Card>
