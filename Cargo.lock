@@ -3352,6 +3352,7 @@ dependencies = [
 name = "ledger-query"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "ledger-batch",
  "ledger-codes",
  "ledger-core",

@@ -213,6 +213,10 @@ async fn extract_returns_a_summary_and_advances_the_cursor() {
         vec![None, Some(json!({ "offset": 1 }))]
     );
 
+    assert!(
+        prepare_worker(),
+        "build ledger-query or set LEDGER_QUERY_BIN before running workbench tests"
+    );
     let preview = preview_table(workspace, &first.table).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
     assert_eq!(preview.headers, vec!["id", "name"]);

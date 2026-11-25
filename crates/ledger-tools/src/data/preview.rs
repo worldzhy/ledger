@@ -5,11 +5,11 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use ledger_core::{ArtifactPreview, PreviewKind, ScalarValue};
+use ledger_core::{ArtifactPreview, PreviewKind, WorkerPreviewRequest};
 use serde_json::Value;
 
-use crate::data::scalar::cell as scalar_cell;
-use crate::error::ToolError;
+use crate::data::query_worker;
+use crate::error::{ErrorCode, ToolError};
 use crate::workspace::paths::{resolve_existing, resolve_existing_internal};
 
 const TABLE_BYTES: u64 = 256 * 1024;
@@ -49,51 +49,31 @@ fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPrevi
                     MAX_EXCEL_BYTES / (1024 * 1024)
                 )));
             }
-            table_preview(&path, relative, size, MAX_ROWS)?
+            table_preview(&path, relative, MAX_ROWS)?
         }
         Some("json") => json_preview(&path, relative, size)?,
         _ => text_preview(&path, relative, size)?,
     })
 }
 
-/// Reads a bounded preview of the table at `path` through the shared reader.
+/// Reads a bounded preview through the query worker.
 ///
-/// Every tabular format goes through `ledger-batch`, so previews agree with
-/// diffs and extraction on headers, blank handling and truncation.
+/// The worker uses `ledger-batch`, so previews agree with diffs and extraction
+/// on headers, blank handling and truncation without parsing tables here.
 fn table_preview(
     path: &Path,
     display: String,
-    size: u64,
     max_rows: usize,
 ) -> Result<ArtifactPreview, ToolError> {
-    let (columns, rows, truncated) = ledger_batch::read_table_preview(path, max_rows)?;
-    let limited = truncated || columns.len() > MAX_COLUMNS;
-    let headers = columns
-        .iter()
-        .take(MAX_COLUMNS)
-        .map(|column| column.name.clone())
-        .collect();
-    let rows = rows
-        .iter()
-        .map(|row| row.iter().take(MAX_COLUMNS).map(display_cell).collect())
-        .collect();
-    Ok(ArtifactPreview {
-        path: display,
-        kind: PreviewKind::Table,
-        bytes: size,
-        truncated: limited,
-        text: None,
-        headers,
-        rows,
+    let request = WorkerPreviewRequest {
+        path: path.display().to_string(),
+        display,
+        max_rows,
+    };
+    query_worker::preview(&request).map_err(|error| ToolError::Data {
+        code: error.code.parse().unwrap_or(ErrorCode::Internal),
+        message: error.message,
     })
-}
-
-/// Formats one cell for display; long text is collapsed and clipped.
-fn display_cell(value: &Option<ScalarValue>) -> String {
-    match value {
-        Some(ScalarValue::String(text)) => cell(text),
-        other => scalar_cell(other),
-    }
 }
 
 /// Reads a bounded preview of one Parquet file by absolute path.
@@ -105,8 +85,7 @@ pub fn read_parquet(
     display: String,
     max_rows: usize,
 ) -> Result<ArtifactPreview, ToolError> {
-    let size = fs::metadata(path)?.len();
-    table_preview(path, display, size, max_rows)
+    table_preview(path, display, max_rows)
 }
 
 fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, ToolError> {
@@ -243,8 +222,24 @@ mod tests {
         tempfile::tempdir().expect("temp dir")
     }
 
+    fn prepare_worker() {
+        if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
+            return;
+        }
+        let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+        let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/debug")
+            .join(name);
+        assert!(
+            candidate.is_file(),
+            "build ledger-query or set LEDGER_QUERY_BIN before running preview tests"
+        );
+        std::env::set_var("LEDGER_QUERY_BIN", candidate);
+    }
+
     #[test]
     fn csv_becomes_a_bounded_table() {
+        prepare_worker();
         let root = workspace();
         let contents = "month,amount\n2026-01,10\n2026-02,20\n";
         fs::write(root.path().join("out.csv"), contents).expect("write");
@@ -261,6 +256,7 @@ mod tests {
 
     #[test]
     fn xlsx_becomes_a_bounded_table() {
+        prepare_worker();
         let root = workspace();
         let mut book = rust_xlsxwriter::Workbook::new();
         let sheet = book.add_worksheet();
@@ -301,6 +297,7 @@ mod tests {
 
     #[test]
     fn internal_artifacts_preview_only_through_internal_reads() {
+        prepare_worker();
         let directory = workspace();
         let relative = ".ledger/diffs/demo/result.parquet";
         let path = directory.path().join(relative);
@@ -324,6 +321,7 @@ mod tests {
 
     #[test]
     fn parquet_files_preview_as_bounded_tables() {
+        prepare_worker();
         let directory = workspace();
         let path = directory.path().join("result.parquet");
         let columns = vec![

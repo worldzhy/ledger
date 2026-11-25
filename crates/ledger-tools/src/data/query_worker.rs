@@ -8,19 +8,24 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ledger_core::{
-    WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerRequest,
+    ArtifactPreview, WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError,
+    WorkerPreviewRequest, WorkerRequest,
 };
 use serde::de::DeserializeOwned;
 
 use crate::error::ErrorCode;
 
-const DIFF_TIMEOUT: Duration = Duration::from_secs(300);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 pub(crate) fn diff(request: &WorkerDiffRequest) -> Result<WorkerDiffResponse, WorkerError> {
-    run(&WorkerRequest::Diff(request.clone()), DIFF_TIMEOUT)
+    run(&WorkerRequest::Diff(request.clone()), REQUEST_TIMEOUT)
+}
+
+pub(crate) fn preview(request: &WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError> {
+    run(&WorkerRequest::Preview(request.clone()), REQUEST_TIMEOUT)
 }
 
 fn run<T: DeserializeOwned>(request: &WorkerRequest, timeout: Duration) -> Result<T, WorkerError> {

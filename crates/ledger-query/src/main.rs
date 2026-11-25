@@ -1,7 +1,6 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use ledger_core::ArtifactPreview;
 use ledger_query::{run, DiffError, DiffResponse, Envelope, QueryResponse, Request};
 use serde::Serialize;
 
@@ -27,10 +26,7 @@ fn main() -> ExitCode {
             code: error.code,
             message: error.message,
         })),
-        Request::Preview(_) => respond(Err::<ArtifactPreview, _>(failure(
-            "INVALID_REQUEST",
-            "preview command is not available",
-        ))),
+        Request::Preview(request) => respond(ledger_query::preview::run(request)),
         Request::Query(_) => respond(Err::<QueryResponse, _>(failure(
             "INVALID_REQUEST",
             "query command is not available",
