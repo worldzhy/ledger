@@ -16,7 +16,7 @@ use super::{
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Batches kept for one connection resource before older ones are pruned.
-pub const RETAINED_BATCHES_PER_RESOURCE: usize = 20;
+pub const RETAINED_BATCHES_PER_RESOURCE: usize = 50;
 
 /// Query results kept for one project before older ones are pruned.
 pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
