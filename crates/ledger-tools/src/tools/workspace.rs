@@ -77,7 +77,7 @@ impl Tool for WorkspaceReadTool {
         Ok(PreparedCall {
             tool: String::from("workspace.read"),
             target: relative.clone(),
-            category: ToolCategory::InboundRead,
+            category: ToolCategory::LocalRead,
             summary: format!("读取工作区文件 {relative}"),
             impact: format!("{size} 字节内容进入会话上下文；不会修改文件"),
             reversible: true,
@@ -186,7 +186,7 @@ impl Tool for WorkspaceWriteTool {
         Ok(PreparedCall {
             tool: String::from("workspace.write"),
             target: relative.to_string_lossy().to_string(),
-            category: ToolCategory::OutboundWrite,
+            category: ToolCategory::LocalWrite,
             summary: format!("写入工作区文件 {}", relative.display()),
             impact: if exists {
                 format!(

@@ -157,7 +157,7 @@ pub struct ProjectPolicy {
 impl Default for ProjectPolicy {
     fn default() -> Self {
         Self {
-            version: 3,
+            version: 4,
             grants: Vec::new(),
             connection_grants: Vec::new(),
             context: ContextPolicy::default(),

@@ -15,6 +15,10 @@ pub enum ToolCategory {
     InboundRead,
     /// Writing to an external system or sending data out.
     OutboundWrite,
+    /// Reading a file that already lives in the workspace.
+    LocalRead,
+    /// Creating or changing a file inside the workspace.
+    LocalWrite,
     /// Running code inside the workspace container.
     Execute,
 }
@@ -24,6 +28,8 @@ impl ToolCategory {
         match self {
             ToolCategory::InboundRead => "入站读取",
             ToolCategory::OutboundWrite => "出站写入",
+            ToolCategory::LocalRead => "本地读取",
+            ToolCategory::LocalWrite => "本地写入",
             ToolCategory::Execute => "容器执行",
         }
     }

@@ -155,6 +155,10 @@ export function categoryLabel(category: ToolCategory): string {
       return "入站读取";
     case "outboundWrite":
       return "出站写入";
+    case "localRead":
+      return "本地读取";
+    case "localWrite":
+      return "本地写入";
     case "execute":
       return "容器执行";
   }

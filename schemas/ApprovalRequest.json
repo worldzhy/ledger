@@ -68,6 +68,16 @@
           "const": "outboundWrite"
         },
         {
+          "description": "Reading a file that already lives in the workspace.",
+          "type": "string",
+          "const": "localRead"
+        },
+        {
+          "description": "Creating or changing a file inside the workspace.",
+          "type": "string",
+          "const": "localWrite"
+        },
+        {
           "description": "Running code inside the workspace container.",
           "type": "string",
           "const": "execute"

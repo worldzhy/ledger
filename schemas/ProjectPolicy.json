@@ -31,7 +31,7 @@
     "version": {
       "type": "integer",
       "format": "uint32",
-      "default": 3,
+      "default": 4,
       "minimum": 0
     }
   },
@@ -152,6 +152,16 @@
           "description": "Writing to an external system or sending data out.",
           "type": "string",
           "const": "outboundWrite"
+        },
+        {
+          "description": "Reading a file that already lives in the workspace.",
+          "type": "string",
+          "const": "localRead"
+        },
+        {
+          "description": "Creating or changing a file inside the workspace.",
+          "type": "string",
+          "const": "localWrite"
         },
         {
           "description": "Running code inside the workspace container.",

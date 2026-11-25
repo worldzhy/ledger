@@ -8,7 +8,7 @@ use crate::error::ToolError;
 use crate::store;
 
 pub const POLICY_FILE: &str = "policy.json";
-pub const POLICY_VERSION: u32 = 3;
+pub const POLICY_VERSION: u32 = 4;
 
 pub fn path(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join(POLICY_FILE)
@@ -17,9 +17,23 @@ pub fn path(workspace: &Path) -> PathBuf {
 pub fn load(workspace: &Path) -> Result<ProjectPolicy, ToolError> {
     let mut policy: ProjectPolicy = store::read_json(&path(workspace))?;
     if policy.version < POLICY_VERSION {
+        migrate_grants(&mut policy);
         policy.version = POLICY_VERSION;
     }
     Ok(policy)
+}
+
+/// Workspace tools were recorded with the external categories before v4. A
+/// stored grant must follow its tool to the new local category, otherwise the
+/// user is asked again for an approval they already gave.
+fn migrate_grants(policy: &mut ProjectPolicy) {
+    for grant in &mut policy.grants {
+        grant.category = match (grant.tool.as_str(), grant.category) {
+            ("workspace.read", ToolCategory::InboundRead) => ToolCategory::LocalRead,
+            ("workspace.write", ToolCategory::OutboundWrite) => ToolCategory::LocalWrite,
+            (_, category) => category,
+        };
+    }
 }
 
 pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), ToolError> {
@@ -209,6 +223,41 @@ mod tests {
         let loaded = load(workspace).expect("load");
         assert_eq!(loaded.grants.len(), 1);
         assert_eq!(loaded.version, POLICY_VERSION);
+    }
+
+    #[test]
+    fn loading_a_v3_policy_moves_workspace_grants_to_local_categories() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        let mut legacy = ProjectPolicy::default();
+        legacy.version = 3;
+        for (tool, target, category) in [
+            ("workspace.read", "data/in.csv", ToolCategory::InboundRead),
+            (
+                "workspace.write",
+                "scripts/build.py",
+                ToolCategory::OutboundWrite,
+            ),
+            (
+                "data.fetch",
+                "https://example.com",
+                ToolCategory::OutboundWrite,
+            ),
+        ] {
+            legacy.grants.push(PolicyGrant {
+                tool: String::from(tool),
+                target: String::from(target),
+                category,
+                created_at: String::from("2026-01-01T00:00:00Z"),
+            });
+        }
+        save(workspace, &legacy).expect("save");
+
+        let loaded = load(workspace).expect("load");
+        assert_eq!(loaded.version, POLICY_VERSION);
+        assert_eq!(loaded.grants[0].category, ToolCategory::LocalRead);
+        assert_eq!(loaded.grants[1].category, ToolCategory::LocalWrite);
+        assert_eq!(loaded.grants[2].category, ToolCategory::OutboundWrite);
     }
 
     fn key(resource: &str, fingerprint: &str) -> ConnectionKey {
