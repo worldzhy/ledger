@@ -256,10 +256,10 @@ async fn two_batches_diff_with_the_expected_counts() {
         .await
         .expect("right");
 
-    if !prepare_worker() {
-        eprintln!("skipping diff: build ledger-query or set LEDGER_QUERY_BIN");
-        return;
-    }
+    assert!(
+        prepare_worker(),
+        "build ledger-query or set LEDGER_QUERY_BIN before running workbench tests"
+    );
 
     let outcome = diff(
         workspace,

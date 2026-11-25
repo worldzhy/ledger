@@ -8,4 +8,7 @@ pub mod diff;
 pub mod protocol;
 
 pub use diff::{run, DiffFailure};
-pub use protocol::{DiffError, DiffRequest, DiffResponse, Envelope, Request};
+pub use protocol::{
+    DiffError, DiffRequest, DiffResponse, Envelope, PreviewRequest, QueryInput, QueryRequest,
+    QueryResponse, Request,
+};

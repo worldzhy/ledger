@@ -3,15 +3,14 @@
 //! The control plane resolves immutable inputs and records the result; the
 //! query worker compares rows (ADR-012).
 
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 
 use ledger_core::{
     normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef,
-    TableRef, WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerRequest,
+    TableRef, WorkerDiffRequest,
 };
 
+use super::query_worker;
 use crate::dataset;
 use crate::error::{ErrorCode, ToolError};
 use crate::store;
@@ -137,7 +136,7 @@ fn attempt(
         key_columns: keys.clone(),
         result_path: result_path.display().to_string(),
     };
-    let response = run_worker(&request).map_err(|error| AttemptError {
+    let response = query_worker::diff(&request).map_err(|error| AttemptError {
         code: error.code,
         message: error.message,
         key_columns: Some(keys.clone()),
@@ -255,57 +254,4 @@ fn resolve_keys(
     };
 
     declared.ok_or_else(|| AttemptError::new(ErrorCode::KeyMismatch, "key columns are unresolved"))
-}
-
-fn run_worker(request: &WorkerDiffRequest) -> Result<WorkerDiffResponse, WorkerError> {
-    let binary = worker_binary().ok_or_else(|| WorkerError {
-        code: ErrorCode::Internal.to_string(),
-        message: String::from("query worker binary not found; set LEDGER_QUERY_BIN"),
-    })?;
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| WorkerError {
-            code: ErrorCode::Internal.to_string(),
-            message: format!("failed to start query worker: {error}"),
-        })?;
-
-    let payload =
-        serde_json::to_vec(&WorkerRequest::Diff(request.clone())).map_err(|error| WorkerError {
-            code: ErrorCode::Internal.to_string(),
-            message: error.to_string(),
-        })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(&payload).map_err(|error| WorkerError {
-            code: ErrorCode::Internal.to_string(),
-            message: error.to_string(),
-        })?;
-    }
-    let output = child.wait_with_output().map_err(|error| WorkerError {
-        code: ErrorCode::Internal.to_string(),
-        message: error.to_string(),
-    })?;
-    let envelope: WorkerEnvelope =
-        serde_json::from_slice(&output.stdout).map_err(|error| WorkerError {
-            code: ErrorCode::Internal.to_string(),
-            message: format!("invalid query worker response: {error}"),
-        })?;
-    match envelope {
-        WorkerEnvelope::Succeeded(response) => Ok(response),
-        WorkerEnvelope::Failed(error) => Err(error),
-    }
-}
-
-fn worker_binary() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("LEDGER_QUERY_BIN") {
-        return Some(PathBuf::from(path));
-    }
-    let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
-    let current = std::env::current_exe().ok()?;
-    let directory = current.parent()?;
-    [directory.join(&name), directory.parent()?.join(&name)]
-        .into_iter()
-        .find(|candidate| candidate.is_file())
 }

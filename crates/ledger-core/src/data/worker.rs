@@ -5,12 +5,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{DiffCounts, SchemaDelta};
+use super::{ColumnSchema, DiffCounts, SchemaDelta};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "command")]
 pub enum WorkerRequest {
     Diff(WorkerDiffRequest),
+    Preview(WorkerPreviewRequest),
+    Query(WorkerQueryRequest),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +38,39 @@ pub struct WorkerDiffResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkerPreviewRequest {
+    pub path: String,
+    pub display: String,
+    pub max_rows: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerQueryInput {
+    pub alias: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerQueryRequest {
+    pub sql: String,
+    pub inputs: Vec<WorkerQueryInput>,
+    pub result_path: String,
+    pub max_rows: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerQueryResponse {
+    pub schema: Vec<ColumnSchema>,
+    pub row_count: u64,
+    pub bytes: u64,
+    pub result_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkerError {
     pub code: String,
     pub message: String,
@@ -43,7 +78,54 @@ pub struct WorkerError {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "status")]
-pub enum WorkerEnvelope {
-    Succeeded(WorkerDiffResponse),
+pub enum WorkerEnvelope<T = WorkerDiffResponse> {
+    Succeeded(T),
     Failed(WorkerError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_request_wire_format_is_stable() {
+        let request = WorkerRequest::Diff(WorkerDiffRequest {
+            left_path: String::from("/tmp/left.parquet"),
+            right_path: String::from("/tmp/right.parquet"),
+            key_columns: vec![String::from("id")],
+            result_path: String::from("/tmp/result.parquet"),
+        });
+        assert_eq!(
+            serde_json::to_value(request).expect("serialize"),
+            serde_json::json!({
+                "command": "diff",
+                "leftPath": "/tmp/left.parquet",
+                "rightPath": "/tmp/right.parquet",
+                "keyColumns": ["id"],
+                "resultPath": "/tmp/result.parquet"
+            })
+        );
+    }
+
+    #[test]
+    fn diff_response_wire_format_is_stable() {
+        let envelope = WorkerEnvelope::Succeeded(WorkerDiffResponse {
+            key_columns: vec![String::from("id")],
+            schema_delta: SchemaDelta::default(),
+            counts: DiffCounts::default(),
+            logical_hash: String::from("logical"),
+            result_hash: String::from("result"),
+        });
+        assert_eq!(
+            serde_json::to_value(envelope).expect("serialize"),
+            serde_json::json!({
+                "status": "succeeded",
+                "keyColumns": ["id"],
+                "schemaDelta": { "leftOnly": [], "rightOnly": [] },
+                "counts": { "added": 0, "removed": 0, "changed": 0, "unchanged": 0 },
+                "logicalHash": "logical",
+                "resultHash": "result"
+            })
+        );
+    }
 }
