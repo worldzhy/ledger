@@ -106,6 +106,35 @@ pub async fn save_model_credential(
     }
 }
 
+/// Masked hints for stored keys, so the interface can show that a credential
+/// already exists without revealing it.
+#[tauri::command]
+pub async fn model_key_hints(
+    app: AppHandle,
+) -> CommandResult<std::collections::HashMap<String, String>> {
+    let path = crate::storage::model_path(&app)?;
+    let settings = config::load_model_file(&path).map_err(AppError::from)?;
+    let store = KeychainStore::new();
+    let mut hints = std::collections::HashMap::new();
+    for endpoint in &settings.endpoints {
+        if endpoint.credential_ref.is_empty() {
+            continue;
+        }
+        if let Ok(key) = store.get(&endpoint.credential_ref) {
+            if !key.is_empty() {
+                hints.insert(endpoint.id.clone(), mask_key(&key));
+            }
+        }
+    }
+    Ok(hints)
+}
+
+fn mask_key(key: &str) -> String {
+    let chars: Vec<char> = key.chars().collect();
+    let tail: String = chars.iter().skip(chars.len().saturating_sub(4)).collect();
+    format!("••••{tail}")
+}
+
 #[tauri::command]
 pub async fn test_model(
     app: AppHandle,

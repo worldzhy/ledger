@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import type { ModelEndpoint, ModelSettings, TestOutcome } from "@/lib/generated";
@@ -13,13 +12,18 @@ import { Notice } from "./notice";
 export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
+  const [hints, setHints] = useState<Record<string, string>>({});
+  const [savedState, setSavedState] = useState<string>("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setSettings(await api.modelSettings());
+      const [saved, keyHints] = await Promise.all([api.modelSettings(), api.modelKeyHints()]);
+      setSettings(saved);
+      setHints(keyHints);
+      setSavedState(JSON.stringify({ settings: saved, keys: {} }));
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -29,142 +33,140 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
     void load();
   }, [load]);
 
-  const saveModel = useCallback(async () => {
+  /**
+   * Persists endpoints and every typed key in one action. New endpoints get
+   * their identifier when added, so keys can be stored in the same pass.
+   */
+  const persist = useCallback(async (): Promise<ModelSettings | null> => {
     if (!settings) {
-      return;
+      return null;
     }
+    const saved = await api.saveModelSettings(settings);
+    const pending = saved.endpoints
+      .map((endpoint) => ({ id: endpoint.id, key: (keys[endpoint.id] ?? "").trim() }))
+      .filter((item) => item.key.length > 0);
+    for (const item of pending) {
+      await api.saveModelCredential(item.id, item.key);
+    }
+    setSettings(saved);
+    setHints(await api.modelKeyHints());
+    setSavedState(JSON.stringify({ settings: saved, keys }));
+    return saved;
+  }, [settings, keys]);
+
+  const saveModel = useCallback(async () => {
     setBusy("正在保存模型设置");
     setError(null);
     setOutcome(null);
     try {
-      setSettings(await api.saveModelSettings(settings));
-      setOutcome({ ok: true, detail: "模型设置已保存。" });
+      await persist();
+      setOutcome({ ok: true, detail: "模型设置与密钥已保存。" });
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [settings]);
+  }, [persist]);
 
-  const saveKey = useCallback(
+  const testModel = useCallback(
     async (endpoint: ModelEndpoint) => {
-      setBusy("正在写入钥匙串");
+      setBusy("正在测试模型端点");
       setError(null);
+      setOutcome(null);
       try {
-        await api.saveModelCredential(endpoint.id, keys[endpoint.id] ?? "");
-        setKeys((current) => ({ ...current, [endpoint.id]: "" }));
-        setOutcome({ ok: true, detail: "凭证已写入系统钥匙串。" });
+        const saved = await persist();
+        if (!saved) {
+          return;
+        }
+        setOutcome(await api.testModel(endpoint.id));
       } catch (caught) {
         setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
     },
-    [keys],
+    [persist],
   );
 
-  const testModel = useCallback(async (endpoint: ModelEndpoint) => {
-    setBusy("正在测试模型端点");
-    setError(null);
-    try {
-      setOutcome(await api.testModel(endpoint.id));
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
-
   const locked = disabled || busy !== null;
+  const dirty = savedState !== "" && JSON.stringify({ settings, keys }) !== savedState;
 
   return (
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
-      <Card>
-        <CardHeader>
-          <CardTitle>模型端点</CardTitle>
-          <CardDescription>
-            应用级配置，所有项目共享。只支持 OpenAI 兼容的 Chat Completions
-            接口；凭证写入系统钥匙串，绝不进入工作区文件或容器。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">还没有配置模型端点。</p>}
-          {settings?.endpoints.map((endpoint, index) => (
-            <div key={`${endpoint.id}-${index}`} className="space-y-2 rounded-md border p-3">
-              <div className="grid gap-2 md:grid-cols-3">
-                <Input
-                  value={endpoint.label}
-                  placeholder="名称"
-                  disabled={locked}
-                  onChange={(event) =>
-                    setSettings(
-                      updateEndpoint(settings, index, {
-                        label: event.target.value,
-                      }),
-                    )
-                  }
-                />
-                <Input
-                  value={endpoint.baseUrl}
-                  placeholder="https://127.0.0.1:11434/v1"
-                  disabled={locked}
-                  spellCheck={false}
-                  onChange={(event) =>
-                    setSettings(
-                      updateEndpoint(settings, index, {
-                        baseUrl: event.target.value,
-                      }),
-                    )
-                  }
-                />
-                <Input
-                  value={endpoint.model}
-                  placeholder="模型名"
-                  disabled={locked}
-                  spellCheck={false}
-                  onChange={(event) =>
-                    setSettings(
-                      updateEndpoint(settings, index, {
-                        model: event.target.value,
-                      }),
-                    )
-                  }
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  type="password"
-                  className="max-w-xs"
-                  value={keys[endpoint.id] ?? ""}
-                  placeholder="API Key（留空表示无密钥）"
-                  disabled={locked || !endpoint.id}
-                  onChange={(event) =>
-                    setKeys((current) => ({
-                      ...current,
-                      [endpoint.id]: event.target.value,
-                    }))
-                  }
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={locked || !endpoint.id}
-                  onClick={() => void saveKey(endpoint)}
-                >
-                  <KeyRound />
-                  保存密钥
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={locked || !endpoint.id}
-                  onClick={() => void testModel(endpoint)}
-                >
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          应用级配置，所有项目共享。只支持 OpenAI 兼容的 Chat Completions 接口；密钥只写入系统钥匙串。
+        </p>
+        {dirty && (
+          <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
+            保存修改
+          </Button>
+        )}
+      </div>
+      {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">还没有配置模型端点。</p>}
+      {settings?.endpoints.map((endpoint, index) => {
+        const hint = hints[endpoint.id];
+        return (
+          <div key={endpoint.id}>
+            <div className="grid items-center gap-2 lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+              <Input
+                value={endpoint.label}
+                placeholder="名称"
+                disabled={locked}
+                onChange={(event) =>
+                  setSettings(
+                    updateEndpoint(settings, index, {
+                      label: event.target.value,
+                    }),
+                  )
+                }
+              />
+              <Input
+                value={endpoint.baseUrl}
+                placeholder="https://api.deepseek.com"
+                disabled={locked}
+                spellCheck={false}
+                onChange={(event) =>
+                  setSettings(
+                    updateEndpoint(settings, index, {
+                      baseUrl: event.target.value,
+                    }),
+                  )
+                }
+              />
+              <Input
+                value={endpoint.model}
+                placeholder="模型名"
+                disabled={locked}
+                spellCheck={false}
+                onChange={(event) =>
+                  setSettings(
+                    updateEndpoint(settings, index, {
+                      model: event.target.value,
+                    }),
+                  )
+                }
+              />
+              <Input
+                type="password"
+                value={keys[endpoint.id] ?? ""}
+                placeholder={hint ? `已保存 ${hint}` : "API Key"}
+                disabled={locked}
+                autoComplete="off"
+                onChange={(event) =>
+                  setKeys((current) => ({
+                    ...current,
+                    [endpoint.id]: event.target.value,
+                  }))
+                }
+              />
+              <div className="flex items-center justify-end gap-1">
+                {settings.endpointId === endpoint.id && <Badge variant="secondary">默认</Badge>}
+                {endpoint.baseUrl.startsWith("http://") && <Badge variant="destructive">HTTP</Badge>}
+                <Button size="sm" variant="outline" disabled={locked} onClick={() => void testModel(endpoint)}>
                   测试
                 </Button>
-                {settings.endpointId === endpoint.id && <Badge variant="secondary">当前默认</Badge>}
-                {endpoint.baseUrl.startsWith("http://") && <Badge variant="destructive">明文 HTTP</Badge>}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -184,40 +186,37 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
                 </Button>
               </div>
             </div>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={locked}
-              onClick={() => {
-                if (!settings) {
-                  return;
-                }
-                setSettings({
-                  ...settings,
-                  endpoints: [
-                    ...settings.endpoints,
-                    {
-                      id: "",
-                      label: "",
-                      baseUrl: "",
-                      model: "",
-                      credentialRef: "",
-                    },
-                  ],
-                });
-              }}
-            >
-              <Plus />
-              添加端点
-            </Button>
-            <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
-              保存模型设置
-            </Button>
           </div>
-        </CardContent>
-      </Card>
+        );
+      })}
+      <div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={locked}
+          onClick={() => {
+            if (!settings) {
+              return;
+            }
+            setSettings({
+              ...settings,
+              endpoints: [
+                ...settings.endpoints,
+                {
+                  id: crypto.randomUUID(),
+                  label: "",
+                  baseUrl: "",
+                  model: "",
+                  credentialRef: "",
+                },
+              ],
+            });
+          }}
+        >
+          <Plus />
+          添加端点
+        </Button>
+      </div>
     </div>
   );
 }

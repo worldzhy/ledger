@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { EngineCandidate, EngineKind } from "@/lib/generated";
 import { engineLabel } from "@/lib/labels";
+import { cn } from "@/lib/utils";
 
 export function EngineCard({
   engines,
@@ -18,24 +18,28 @@ export function EngineCard({
   onRefresh: () => void;
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <CardTitle>容器引擎</CardTitle>
-            <CardDescription>复用本机已安装的 Podman 或 Docker Desktop。</CardDescription>
-          </div>
-          <Button variant="ghost" size="sm" onClick={onRefresh} disabled={disabled}>
-            重新探测
-          </Button>
+    <div className="space-y-2">
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-1">
+          <h4 className="text-xs font-semibold">容器引擎</h4>
+          <p className="text-xs text-muted-foreground">复用本机已安装的 Podman 或 Docker Desktop。</p>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-2">
+        <Button variant="ghost" size="sm" onClick={onRefresh} disabled={disabled}>
+          重新探测
+        </Button>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
         {engines.map((candidate) => {
           const active = selected === candidate.kind;
           return (
-            <div key={candidate.kind} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-              <div className="min-w-0 space-y-0.5">
+            <div
+              key={candidate.kind}
+              className={cn(
+                "flex items-center gap-2 rounded-md bg-muted/40 px-3 py-2",
+                active && "ring-1 ring-primary/40",
+              )}
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center gap-2 text-sm font-medium">
                   {engineLabel(candidate.kind)}
                   <Badge variant={candidate.available ? "secondary" : "outline"}>
@@ -43,22 +47,25 @@ export function EngineCard({
                   </Badge>
                   {active && <Badge variant="success">已选</Badge>}
                 </div>
-                <p className="break-words text-xs text-muted-foreground">
+                <p className="truncate text-xs text-muted-foreground" title={candidate.detail}>
                   {candidate.detail.length > 0 ? candidate.detail : "未提供更多信息"}
                 </p>
               </div>
-              <Button
-                size="sm"
-                variant={active ? "secondary" : "outline"}
-                disabled={disabled || !candidate.available || active}
-                onClick={() => onSelect(candidate.kind)}
-              >
-                {active ? "当前" : "使用"}
-              </Button>
+              {candidate.available && !active && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  disabled={disabled}
+                  onClick={() => onSelect(candidate.kind)}
+                >
+                  使用
+                </Button>
+              )}
             </div>
           );
         })}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

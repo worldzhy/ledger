@@ -1,6 +1,7 @@
 import { Wrench } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { ErrorNotice } from "@/components/ui/error-notice";
 import type { ChatMessage, ToolCallRecord } from "@/lib/generated";
 import { formatBytes, toolLabel, toolStatusLabel } from "@/lib/labels";
 
@@ -85,7 +86,7 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
               </pre>
             </details>
           )}
-          {result.errorMessage && <div className="text-destructive">{result.errorMessage}</div>}
+          {result.errorMessage && <ErrorNotice variant="compact" message={result.errorMessage} />}
         </div>
       )}
     </div>

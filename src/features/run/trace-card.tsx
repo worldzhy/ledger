@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorNotice } from "@/components/ui/error-notice";
 import { api, errorMessage } from "@/lib/api";
 import type { TraceGraph, TraceNode } from "@/lib/generated";
 import { traceEdgeLabel } from "@/lib/labels";
@@ -60,11 +61,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {error && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice variant="compact" message={error} />}
 
         {!workspace ? (
           <p className="text-xs text-muted-foreground">选择工作区后显示观测到的数据流。</p>

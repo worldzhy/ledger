@@ -133,6 +133,7 @@ pub fn run() {
             model::model_settings,
             model::save_model_settings,
             model::save_model_credential,
+            model::model_key_hints,
             model::test_model,
             connections::connections,
             connections::save_connection,

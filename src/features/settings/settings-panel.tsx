@@ -18,7 +18,7 @@ type Props = {
   hasWorkspace: boolean;
   onRefresh: () => void;
   onSelectEngine: (kind: EngineKind) => void;
-  onPrepareEnvironment: () => void;
+  onPrepareEnvironment: () => Promise<string | null>;
 };
 
 export function SettingsPanel({
@@ -66,7 +66,7 @@ export function SettingsPanel({
               {hasWorkspace ? (
                 <ConnectionsCard disabled={disabled} />
               ) : (
-                <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                <div className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
                   请先在左侧项目选择器中选择一个项目目录，然后在这里配置该项目的数据连接。
                 </div>
               )}
@@ -88,7 +88,7 @@ export function SettingsPanel({
 
             <Section title="容器与自检" description="复用本机已安装的容器引擎；自检通过才会标记就绪。">
               {snapshot ? (
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="space-y-6">
                   <EngineCard
                     engines={snapshot.engines}
                     selected={snapshot.selectedEngine}
@@ -104,7 +104,7 @@ export function SettingsPanel({
             </Section>
 
             {snapshot && (
-              <Section title="快照与磁盘" description="快照是运行前的完整工作区副本，数量受上限约束。">
+              <Section title="工作区快照" description="运行前完整复制工作区，仅保留最近 20 次，更早的自动清理。">
                 <SnapshotUsageCard workspace={snapshot.workspace} />
               </Section>
             )}
@@ -128,5 +128,5 @@ function Section({ title, description, children }: { title: string; description?
 }
 
 function Placeholder({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-md border border-dashed p-4 text-xs text-muted-foreground">{children}</div>;
+  return <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{children}</div>;
 }

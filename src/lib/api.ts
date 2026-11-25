@@ -56,6 +56,21 @@ export function errorMessage(caught: unknown): string {
   return String(caught);
 }
 
+/** Normalizes anything thrown by `invoke` into the structured error shape. */
+export function commandError(caught: unknown): CommandError {
+  if (caught && typeof caught === "object") {
+    const value = caught as Partial<CommandError>;
+    if (typeof value.message === "string" && value.message.length > 0) {
+      return {
+        code: typeof value.code === "string" ? value.code : "command_failed",
+        message: value.message,
+        retryable: value.retryable === true,
+      };
+    }
+  }
+  return { code: "command_failed", message: errorMessage(caught), retryable: false };
+}
+
 /** Whether repeating the failed command may succeed. */
 export function isRetryable(caught: unknown): boolean {
   return (
@@ -107,6 +122,7 @@ export const api = {
   saveModelCredential: (endpointId: string, apiKey: string) =>
     invoke<void>("save_model_credential", { endpointId, apiKey }),
   testModel: (endpointId: string) => invoke<TestOutcome>("test_model", { endpointId }),
+  modelKeyHints: () => invoke<Record<string, string>>("model_key_hints"),
 
   connections: (ref?: SessionRef) => invoke<ConnectionProfile[]>("connections", refArgs(ref)),
   saveConnection: (connection: ConnectionProfile, credential?: string, ref?: SessionRef) =>

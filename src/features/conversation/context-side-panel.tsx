@@ -17,6 +17,7 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/ui/error-notice";
 import { Textarea } from "@/components/ui/textarea";
 import { TasksCard } from "@/features/run/tasks-card";
 import type { SessionRef } from "@/lib/api";
@@ -717,7 +718,7 @@ function ConnectionRow({
             </div>
           )}
           {catalogEntry?.loading && <p className="text-[11px] text-muted-foreground">正在发现资源…</p>}
-          {catalogEntry?.error && <p className="break-all text-[11px] text-destructive">{catalogEntry.error}</p>}
+          {catalogEntry?.error && <ErrorNotice variant="compact" message={catalogEntry.error} />}
           {catalogEntry?.catalog?.resources && catalogEntry.catalog.resources.length > 0 ? (
             <>
               <div className="space-y-0.5">

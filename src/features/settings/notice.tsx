@@ -1,24 +1,16 @@
+import { ErrorNotice } from "@/components/ui/error-notice";
 import type { TestOutcome } from "@/lib/generated";
 
 export function Notice({ error, outcome }: { error: string | null; outcome: TestOutcome | null }) {
   return (
     <>
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-      {outcome && (
-        <div
-          className={
-            outcome.ok
-              ? "rounded-md border border-success/40 bg-success/5 px-4 py-3 text-sm text-success"
-              : "rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
-          }
-        >
-          {outcome.detail}
-        </div>
-      )}
+      {error && <ErrorNotice message={error} />}
+      {outcome &&
+        (outcome.ok ? (
+          <div className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">{outcome.detail}</div>
+        ) : (
+          <ErrorNotice message={outcome.detail} />
+        ))}
     </>
   );
 }

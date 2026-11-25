@@ -3,6 +3,7 @@ import { ArrowLeft, RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/ui/error-notice";
 import { errorMessage } from "@/lib/api";
 import type { OutputStream, RunRecord } from "@/lib/generated";
 import {
@@ -254,7 +255,12 @@ export function RunDetail({
         ) : (
           <p className="text-muted-foreground">该运行没有快照（旧记录）。</p>
         )}
-        {notice && <p className={notice.tone === "error" ? "text-destructive" : "text-success"}>{notice.text}</p>}
+        {notice &&
+          (notice.tone === "error" ? (
+            <ErrorNotice variant="compact" message={notice.text} />
+          ) : (
+            <p className="text-success">{notice.text}</p>
+          ))}
       </Section>
 
       <Section title="输出">

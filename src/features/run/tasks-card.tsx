@@ -3,6 +3,7 @@ import { Play, Save, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/ui/error-notice";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
@@ -113,11 +114,7 @@ export function TasksCard({
           </div>
         )}
 
-        {error && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice variant="compact" message={error} />}
 
         {tasks.length === 0 ? (
           <p className="text-xs text-muted-foreground">还没有已保存的任务。</p>

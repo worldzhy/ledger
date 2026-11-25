@@ -3,7 +3,6 @@ import { Plus, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage, type SessionRef } from "@/lib/api";
@@ -109,117 +108,112 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
   return (
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
-      <Card>
-        <CardHeader>
-          <CardTitle>数据连接</CardTitle>
-          <CardDescription>
-            只支持只读连接；SQL 填 DSN，S3/HTTP 填连接器约定的 JSON。凭证只保存在系统钥匙串。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据连接。</p>}
-          {connections.map((connection, index) => {
-            const isNew = connection.id === "";
-            const needsEndpoint =
-              connection.driver === "s3" || connection.driver === "http" || connection.driver === "snowflake";
-            return (
-              <div key={connection.id || `new-${index}`} className="space-y-2 rounded-md border p-3">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  {isNew ? (
-                    <select
-                      className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                      value={connection.driver}
-                      disabled={locked}
-                      onChange={(event) => updateConnection(index, { driver: event.target.value as DbDriver })}
-                    >
-                      <option value="sqlite">SQLite</option>
-                      <option value="postgres">PostgreSQL</option>
-                      <option value="s3">S3</option>
-                      <option value="http">HTTP</option>
-                      <option value="snowflake">Snowflake</option>
-                    </select>
-                  ) : (
-                    <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
-                  )}
-                  <Input
-                    className="max-w-xs"
-                    value={connection.label}
-                    placeholder="连接名称"
+      <div className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          只支持只读连接；SQL 填 DSN，S3/HTTP 填连接器约定的 JSON。凭证只保存在系统钥匙串。
+        </p>
+        {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据连接。</p>}
+        {connections.map((connection, index) => {
+          const isNew = connection.id === "";
+          const needsEndpoint =
+            connection.driver === "s3" || connection.driver === "http" || connection.driver === "snowflake";
+          return (
+            <div key={connection.id || `new-${index}`} className="space-y-2 border-t pt-3">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                {isNew ? (
+                  <select
+                    className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+                    value={connection.driver}
                     disabled={locked}
-                    onChange={(event) => updateConnection(index, { label: event.target.value })}
-                  />
-                  {!isNew && <span className="font-mono text-xs text-muted-foreground">{connection.id}</span>}
-                </div>
-                {needsEndpoint && (
-                  <Input
-                    value={connection.endpoint}
-                    placeholder={ENDPOINT_PLACEHOLDERS[connection.driver]}
-                    disabled={locked}
-                    spellCheck={false}
-                    onChange={(event) => updateConnection(index, { endpoint: event.target.value })}
-                  />
+                    onChange={(event) => updateConnection(index, { driver: event.target.value as DbDriver })}
+                  >
+                    <option value="sqlite">SQLite</option>
+                    <option value="postgres">PostgreSQL</option>
+                    <option value="s3">S3</option>
+                    <option value="http">HTTP</option>
+                    <option value="snowflake">Snowflake</option>
+                  </select>
+                ) : (
+                  <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
                 )}
-                <Textarea
-                  className="min-h-16 font-mono text-xs"
-                  value={credentials[connection.id] ?? ""}
-                  placeholder={CREDENTIAL_PLACEHOLDERS[connection.driver]}
+                <Input
+                  className="max-w-xs"
+                  value={connection.label}
+                  placeholder="连接名称"
+                  disabled={locked}
+                  onChange={(event) => updateConnection(index, { label: event.target.value })}
+                />
+                {!isNew && <span className="font-mono text-xs text-muted-foreground">{connection.id}</span>}
+              </div>
+              {needsEndpoint && (
+                <Input
+                  value={connection.endpoint}
+                  placeholder={ENDPOINT_PLACEHOLDERS[connection.driver]}
                   disabled={locked}
                   spellCheck={false}
-                  onChange={(event) =>
-                    setCredentials((current) => ({
-                      ...current,
-                      [connection.id]: event.target.value,
-                    }))
-                  }
+                  onChange={(event) => updateConnection(index, { endpoint: event.target.value })}
                 />
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
-                    保存
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={locked || isNew}
-                    onClick={() => void testConnection(connection.id)}
-                  >
-                    测试
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={locked || isNew}
-                    onClick={() => void removeConnection(connection.id)}
-                  >
-                    <Trash2 />
-                    删除
-                  </Button>
-                </div>
+              )}
+              <Textarea
+                className="min-h-16 font-mono text-xs"
+                value={credentials[connection.id] ?? ""}
+                placeholder={CREDENTIAL_PLACEHOLDERS[connection.driver]}
+                disabled={locked}
+                spellCheck={false}
+                onChange={(event) =>
+                  setCredentials((current) => ({
+                    ...current,
+                    [connection.id]: event.target.value,
+                  }))
+                }
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
+                  保存
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={locked || isNew}
+                  onClick={() => void testConnection(connection.id)}
+                >
+                  测试
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={locked || isNew}
+                  onClick={() => void removeConnection(connection.id)}
+                >
+                  <Trash2 />
+                  删除
+                </Button>
               </div>
-            );
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={locked || connections.some((connection) => connection.id === "")}
-            onClick={() =>
-              setConnections([
-                ...connections,
-                {
-                  id: "",
-                  label: "新连接",
-                  driver: "sqlite",
-                  readOnly: true,
-                  endpoint: "",
-                  credentialRef: "",
-                },
-              ])
-            }
-          >
-            <Plus />
-            添加连接
-          </Button>
-        </CardContent>
-      </Card>
+            </div>
+          );
+        })}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={locked || connections.some((connection) => connection.id === "")}
+          onClick={() =>
+            setConnections([
+              ...connections,
+              {
+                id: "",
+                label: "新连接",
+                driver: "sqlite",
+                readOnly: true,
+                endpoint: "",
+                credentialRef: "",
+              },
+            ])
+          }
+        >
+          <Plus />
+          添加连接
+        </Button>
+      </div>
     </div>
   );
 }

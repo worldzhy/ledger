@@ -286,6 +286,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     contexts,
     busy,
     error,
+    clearError: () => setError(null),
     loading,
     dataFiles: contextData.dataFiles,
     refreshContext: contextData.reload,

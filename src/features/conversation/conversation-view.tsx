@@ -13,6 +13,7 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/ui/error-notice";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
@@ -68,7 +69,7 @@ export function ConversationView({
   onSwitchProject: (path: string) => void;
   onRefreshSnapshot: () => void;
   onSelectEngine: (kind: EngineKind) => void;
-  onPrepareEnvironment: () => void;
+  onPrepareEnvironment: () => Promise<string | null>;
   onRunTask: (task: RepeatableTask) => void;
 }) {
   const {
@@ -80,6 +81,7 @@ export function ConversationView({
     draft,
     setDraft,
     error,
+    clearError,
     loading,
     dataFiles,
     policy,
@@ -143,6 +145,8 @@ export function ConversationView({
     if (!target) {
       return;
     }
+    // Opening a file also brings the inspector forward on the preview tab.
+    onInspectorTabChange("preview");
     setPreviewError(null);
     try {
       setPreview(await api.readArtifact(path, target));
@@ -167,15 +171,17 @@ export function ConversationView({
         <div className="flex h-full min-h-0 flex-col">
           {/* Left header: project selector + settings button */}
           <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-            <ProjectSelector
-              projects={projects}
-              value={workspace}
-              disabled={disabled}
-              onCreate={async (path) => {
-                await api.createProject(path);
-              }}
-              onSelect={(path) => onSwitchProject(path)}
-            />
+            <div className="min-w-0 flex-1">
+              <ProjectSelector
+                projects={projects}
+                value={workspace}
+                disabled={disabled}
+                onCreate={async (path) => {
+                  await api.createProject(path);
+                }}
+                onSelect={(path) => onSwitchProject(path)}
+              />
+            </div>
             <Button
               size="icon"
               variant={settingsTab ? "secondary" : "ghost"}
@@ -249,11 +255,7 @@ export function ConversationView({
               }}
             />
           </div>
-          <SideFooter
-            disabled={disabled}
-            onOpenSystemSettings={() => onSettingsTabChange("system")}
-            onOpenProjectSettings={() => onSettingsTabChange("project")}
-          />
+          <SideFooter disabled={disabled} onOpenSystemSettings={() => onSettingsTabChange("system")} />
         </div>
       }
       main={
@@ -296,12 +298,6 @@ export function ConversationView({
 
             {/* Middle: messages scroll */}
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-              {error && (
-                <div className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-                  {error}
-                </div>
-              )}
-
               <MessageList
                 active={active}
                 streaming={streaming}
@@ -315,6 +311,7 @@ export function ConversationView({
 
             {/* Bottom: composer fixed */}
             <div className="shrink-0 border-t bg-background/40 px-6 py-3">
+              {error && <ErrorNotice className="mb-2" message={error} onDismiss={clearError} />}
               <Composer
                 draft={draft}
                 locked={locked}
@@ -382,15 +379,7 @@ export function ConversationView({
 
 type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "runs";
 
-function SideFooter({
-  disabled,
-  onOpenSystemSettings,
-  onOpenProjectSettings,
-}: {
-  disabled: boolean;
-  onOpenSystemSettings: () => void;
-  onOpenProjectSettings: () => void;
-}) {
+function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="shrink-0 border-t">
@@ -405,19 +394,6 @@ function SideFooter({
           >
             <User className="size-3.5" />
             账户
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-xs"
-            disabled={disabled}
-            onClick={() => {
-              onOpenProjectSettings();
-              setOpen(false);
-            }}
-          >
-            <Settings2 className="size-3.5" />
-            项目设置
           </Button>
           <Button
             variant="ghost"
@@ -696,19 +672,9 @@ function InspectorPanel({
         ) : workbench.preview ? (
           <ArtifactPreviewPanel preview={workbench.preview.value} onClose={() => void workbench.closePreview()} />
         ) : diffError ? (
-          <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-            <p className="break-all">{diffError}</p>
-            <Button size="sm" variant="ghost" onClick={onClearDiff}>
-              关闭
-            </Button>
-          </div>
+          <ErrorNotice message={diffError} onDismiss={onClearDiff} />
         ) : previewError ? (
-          <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-            <p className="break-all">{previewError}</p>
-            <Button size="sm" variant="ghost" onClick={onClearPreview}>
-              关闭
-            </Button>
-          </div>
+          <ErrorNotice message={previewError} onDismiss={onClearPreview} />
         ) : (
           <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
             点击文件、批次、查询或 Diff 结果来预览表格内容。
