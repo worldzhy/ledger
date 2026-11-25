@@ -523,9 +523,7 @@ fn read_csv_table(
                 truncated = true;
                 break;
             }
-            Err(error) => {
-                return Err(data_error(ErrorCode::UnsupportedFormat, error.to_string()))
-            }
+            Err(error) => return Err(data_error(ErrorCode::UnsupportedFormat, error.to_string())),
         };
         let mut row = Vec::with_capacity(columns.len());
         for index in 0..columns.len() {

@@ -19,10 +19,8 @@ pub async fn list_sessions(
         SessionScope::Project => {
             session::list(&workspace::project(&state)?, 50).map_err(|error| error.to_string())
         }
-        SessionScope::Temporary => {
-            session::list_temporary(&workspace::scratch_root(&app)?, 50)
-                .map_err(|error| error.to_string())
-        }
+        SessionScope::Temporary => session::list_temporary(&workspace::scratch_root(&app)?, 50)
+            .map_err(|error| error.to_string()),
     }
 }
 
@@ -33,12 +31,12 @@ pub async fn create_session(
     scope: Option<SessionScope>,
 ) -> Result<ConversationSession, String> {
     match scope.unwrap_or_default() {
-        SessionScope::Project => session::create(&workspace::project(&state)?, SessionScope::Project)
-            .map_err(|error| error.to_string()),
-        SessionScope::Temporary => {
-            session::create_temporary(&workspace::scratch_root(&app)?)
+        SessionScope::Project => {
+            session::create(&workspace::project(&state)?, SessionScope::Project)
                 .map_err(|error| error.to_string())
         }
+        SessionScope::Temporary => session::create_temporary(&workspace::scratch_root(&app)?)
+            .map_err(|error| error.to_string()),
     }
 }
 
