@@ -10,8 +10,9 @@ use ledger_core::{
 };
 use ledger_tools::credentials::KeychainStore;
 use ledger_tools::{dataset, workbench};
-use tauri::{AppHandle, State};
+use tauri::State;
 
+use crate::error::{AppError, CommandResult};
 use crate::workspace::project;
 use crate::AppState;
 
@@ -22,16 +23,16 @@ const LIST_LIMIT: usize = 50;
 pub async fn data_catalog(
     state: State<'_, AppState>,
     connection_id: String,
-) -> Result<Option<Catalog>, String> {
+) -> CommandResult<Option<Catalog>> {
     let workspace = project(&state)?;
-    dataset::read_catalog(&workspace, &connection_id).map_err(|error| error.to_string())
+    dataset::read_catalog(&workspace, &connection_id).map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn data_discover(
     state: State<'_, AppState>,
     connection_id: String,
-) -> Result<Catalog, String> {
+) -> CommandResult<Catalog> {
     let workspace = project(&state)?;
     workbench::discover(
         &workspace,
@@ -40,7 +41,7 @@ pub async fn data_discover(
         &KeychainStore::new(),
     )
     .await
-    .map_err(|error| error.to_string())
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -48,7 +49,7 @@ pub async fn data_extract(
     state: State<'_, AppState>,
     connection_id: String,
     resource: String,
-) -> Result<ExtractionBatchSummary, String> {
+) -> CommandResult<ExtractionBatchSummary> {
     let workspace = project(&state)?;
     workbench::extract(
         &workspace,
@@ -58,7 +59,7 @@ pub async fn data_extract(
         &KeychainStore::new(),
     )
     .await
-    .map_err(|error| error.to_string())
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -66,7 +67,7 @@ pub async fn data_batches(
     state: State<'_, AppState>,
     connection_id: Option<String>,
     resource: Option<String>,
-) -> Result<Vec<ExtractionBatchSummary>, String> {
+) -> CommandResult<Vec<ExtractionBatchSummary>> {
     let workspace = project(&state)?;
     dataset::list_extractions(
         &workspace,
@@ -74,7 +75,7 @@ pub async fn data_batches(
         resource.as_deref(),
         LIST_LIMIT,
     )
-    .map_err(|error| error.to_string())
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -83,7 +84,7 @@ pub async fn data_query(
     sql: String,
     inputs: Vec<QueryInput>,
     max_rows: Option<u64>,
-) -> Result<QueryAttempt, String> {
+) -> CommandResult<QueryAttempt> {
     let workspace = project(&state)?;
     crate::commands::blocking(move || {
         workbench::query(&workspace, sql, inputs, max_rows)
@@ -91,7 +92,7 @@ pub async fn data_query(
                 record: outcome.record,
                 message: outcome.message,
             })
-            .map_err(|error| error.to_string())
+            .map_err(AppError::from)
     })
     .await?
 }
@@ -102,46 +103,38 @@ pub async fn data_diff(
     left: TableRef,
     right: TableRef,
     key_columns: Option<Vec<String>>,
-) -> Result<DiffAttempt, String> {
+) -> CommandResult<DiffAttempt> {
     let workspace = project(&state)?;
     workbench::diff(&workspace, left, right, key_columns)
         .map(|outcome| DiffAttempt {
             record: outcome.record,
             message: outcome.message,
         })
-        .map_err(|error| error.to_string())
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
-pub async fn data_diffs(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: Option<ledger_core::SessionScope>,
-    session_id: Option<String>,
-) -> Result<Vec<DiffRecord>, String> {
-    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
-    dataset::list_diffs(&workspace, LIST_LIMIT).map_err(|error| error.to_string())
+pub async fn data_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRecord>> {
+    let workspace = crate::workspace::resolve(&state)?;
+    dataset::list_diffs(&workspace, LIST_LIMIT).map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn data_preview(
     state: State<'_, AppState>,
     table: TableRef,
-) -> Result<ArtifactPreview, String> {
+) -> CommandResult<ArtifactPreview> {
     let workspace = project(&state)?;
-    workbench::preview_table(&workspace, &table).map_err(|error| error.to_string())
+    workbench::preview_table(&workspace, &table).map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn data_preview_diff(
-    app: AppHandle,
     state: State<'_, AppState>,
     diff_id: String,
-    scope: Option<ledger_core::SessionScope>,
-    session_id: Option<String>,
-) -> Result<ArtifactPreview, String> {
-    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
-    workbench::preview_diff(&workspace, &diff_id).map_err(|error| error.to_string())
+) -> CommandResult<ArtifactPreview> {
+    let workspace = crate::workspace::resolve(&state)?;
+    workbench::preview_diff(&workspace, &diff_id).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -150,7 +143,7 @@ pub async fn data_delete_batch(
     connection_id: String,
     resource: String,
     extraction_id: String,
-) -> Result<Vec<ExtractionBatchSummary>, String> {
+) -> CommandResult<Vec<ExtractionBatchSummary>> {
     let workspace = project(&state)?;
     let table = TableRef::ExtractionBatch {
         connection_id: connection_id.clone(),
@@ -158,23 +151,23 @@ pub async fn data_delete_batch(
         extraction_id,
     };
     let _guard = state.workspace_lock.lock().await;
-    dataset::delete_extraction(&workspace, &table).map_err(|error| error.to_string())?;
+    dataset::delete_extraction(&workspace, &table).map_err(AppError::from)?;
     dataset::list_extractions(
         &workspace,
         Some(&connection_id),
         Some(&resource),
         LIST_LIMIT,
     )
-    .map_err(|error| error.to_string())
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn data_delete_diff(
     state: State<'_, AppState>,
     diff_id: String,
-) -> Result<Vec<DiffRecord>, String> {
+) -> CommandResult<Vec<DiffRecord>> {
     let workspace = project(&state)?;
     let _guard = state.workspace_lock.lock().await;
-    dataset::delete_diff(&workspace, &diff_id).map_err(|error| error.to_string())?;
-    dataset::list_diffs(&workspace, LIST_LIMIT).map_err(|error| error.to_string())
+    dataset::delete_diff(&workspace, &diff_id).map_err(AppError::from)?;
+    dataset::list_diffs(&workspace, LIST_LIMIT).map_err(AppError::from)
 }

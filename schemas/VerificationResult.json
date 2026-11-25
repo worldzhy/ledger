@@ -4,6 +4,11 @@
   "description": "Trust verdict for one run, produced only by executing the check list.",
   "type": "object",
   "properties": {
+    "applicable": {
+      "description": "False when the run produced no artifacts, so checks were not applied.",
+      "type": "boolean",
+      "default": true
+    },
     "durationMs": {
       "type": "integer",
       "format": "uint64",

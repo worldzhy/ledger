@@ -1,18 +1,32 @@
-import type { ReactNode } from "react";
-
 /**
- * Three-pane workspace: a context column on the left, the main surface in the
- * middle and an optional inspector on the right. Panes scroll independently so
- * tables and previews can stay side by side.
+ * Three-pane shell for ledger's conversation view: fixed left side, fluid
+ * middle, optional right inspector. All three panes sit inside a padded
+ * gap so they render as rounded cards with consistent styling.
  */
-export function ViewShell({ side, main, inspector }: { side?: ReactNode; main: ReactNode; inspector?: ReactNode }) {
+export function ViewShell({
+  side,
+  main,
+  inspector,
+}: {
+  side?: React.ReactNode;
+  main: React.ReactNode;
+  inspector?: React.ReactNode;
+}) {
   return (
-    <div className="flex h-full min-h-0">
+    <div className="flex h-full min-h-0 gap-3 p-3">
       {side && (
-        <aside className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-r bg-card/40 p-4">{side}</aside>
+        <aside className="flex h-full w-72 shrink-0 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm">
+          {side}
+        </aside>
       )}
-      <section className="min-w-0 flex-1 overflow-y-auto p-6">{main}</section>
-      {inspector && <aside className="w-[420px] shrink-0 overflow-y-auto border-l bg-card/40 p-4">{inspector}</aside>}
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm">
+        {main}
+      </section>
+      {inspector && (
+        <aside className="flex h-full w-[420px] shrink-0 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm">
+          {inspector}
+        </aside>
+      )}
     </div>
   );
 }

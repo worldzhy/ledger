@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type SessionRef } from "@/lib/api";
+import { api, errorMessage, type SessionRef } from "@/lib/api";
 import type { ConnectionProfile, DbDriver, TestOutcome } from "@/lib/generated";
 import { driverLabel } from "@/lib/labels";
 
@@ -43,7 +43,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
     try {
       setConnections(await api.connections(scope ? { scope, sessionId } : undefined));
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     }
   }, [scope, sessionId]);
 
@@ -60,7 +60,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
         setCredentials((current) => ({ ...current, [connection.id]: "" }));
         setOutcome({ ok: true, detail: "连接已保存，凭证只保存在系统钥匙串。" });
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
@@ -75,7 +75,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
       try {
         setConnections(await api.deleteConnection(id, ref));
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
@@ -90,7 +90,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
       try {
         setOutcome(await api.testConnection(id, ref));
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }

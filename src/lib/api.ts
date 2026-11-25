@@ -24,6 +24,7 @@ import type {
   RunRecord,
   RunRequest,
   SessionScope,
+  SnapshotUsage,
   WorkspaceDataFile,
   TableRef,
   TestOutcome,
@@ -38,28 +39,61 @@ function refArgs(ref?: SessionRef) {
   return { scope: ref?.scope ?? null, sessionId: ref?.sessionId ?? null };
 }
 
+/** Structured error returned by every Tauri command. */
+export type CommandError = { code: string; message: string; retryable: boolean };
+
+/** Message to display for an error thrown by `invoke`. */
+export function errorMessage(caught: unknown): string {
+  if (typeof caught === "string") {
+    return caught;
+  }
+  if (caught && typeof caught === "object" && "message" in caught) {
+    const { message } = caught as { message?: unknown };
+    if (typeof message === "string" && message.length > 0) {
+      return message;
+    }
+  }
+  return String(caught);
+}
+
+/** Whether repeating the failed command may succeed. */
+export function isRetryable(caught: unknown): boolean {
+  return (
+    !!caught &&
+    typeof caught === "object" &&
+    "retryable" in caught &&
+    (caught as { retryable?: unknown }).retryable === true
+  );
+}
+
 export const api = {
   snapshot: () => invoke<AppSnapshot>("app_snapshot"),
   selectEngine: (kind: EngineKind) => invoke<AppSnapshot>("select_engine", { kind }),
   prepareEnvironment: () => invoke<AppSnapshot>("prepare_environment"),
   setWorkspace: (workspace: string) => invoke<AppSnapshot>("set_workspace", { workspace }),
+  createProject: (workspace: string) => invoke<AppSnapshot>("create_project", { workspace }),
   clearWorkspace: () => invoke<AppSnapshot>("clear_workspace"),
   removeProject: (path: string) => invoke<AppSnapshot>("remove_project", { path }),
   importWorkspaceFile: (source: string, ref?: SessionRef) =>
     invoke<string>("import_workspace_file", { source, ...refArgs(ref) }),
   workspaceDataFiles: (ref?: SessionRef) => invoke<WorkspaceDataFile[]>("workspace_data_files", refArgs(ref)),
   run: (request: RunRequest) => invoke<RunRecord>("run_command", { request }),
+  runTask: (id: string) => invoke<RunRecord>("run_task", { id }),
   readArtifact: (path: string, ref?: SessionRef) => invoke<ArtifactPreview>("read_artifact", { path, ...refArgs(ref) }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
   listTasks: (ref?: SessionRef) => invoke<RepeatableTask[]>("list_tasks", refArgs(ref)),
   saveTask: (runId: string, name: string) => invoke<RepeatableTask[]>("save_task", { runId, name }),
   deleteTask: (id: string) => invoke<RepeatableTask[]>("delete_task", { id }),
   restoreSnapshot: (runId: string) => invoke<AppSnapshot>("restore_snapshot", { runId }),
+  snapshotUsage: () => invoke<SnapshotUsage>("snapshot_usage"),
 
   listSessions: (scope: SessionScope = "project") => invoke<ConversationSummary[]>("list_sessions", { scope }),
   createSession: (scope: SessionScope = "project") => invoke<ConversationSession>("create_session", { scope }),
   loadSession: (sessionId: string, scope: SessionScope = "project") =>
     invoke<ConversationSession>("load_session", { sessionId, scope }),
+  renameSession: (sessionId: string, title: string) =>
+    invoke<ConversationSession>("rename_session", { sessionId, title }),
+  toggleSessionPinned: (sessionId: string) => invoke<ConversationSession>("toggle_session_pinned", { sessionId }),
   contextRecords: (sessionId: string, scope: SessionScope = "project") =>
     invoke<ContextRecord[]>("context_records", { sessionId, scope }),
   sendMessage: (sessionId: string, text: string, scope: SessionScope = "project") =>

@@ -1,35 +1,57 @@
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronRight, Plus, XCircle } from "lucide-react";
 
+import {
+  Archive,
+  CheckCircle2,
+  ChevronRight,
+  Database,
+  FolderOpen,
+  Globe,
+  MoreVertical,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  XCircle,
+} from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConnectionsCard } from "@/features/settings/connections-card";
+import { Textarea } from "@/components/ui/textarea";
+import { TasksCard } from "@/features/run/tasks-card";
 import type { SessionRef } from "@/lib/api";
 import type {
+  ConnectionProfile,
   ConversationSummary,
   DiffRecord,
+  ExtractionBatchSummary,
+  QueryAttempt,
+  QueryInput,
   ProjectPolicy,
   RepeatableTask,
   RunRecord,
   SessionScope,
   WorkspaceDataFile,
 } from "@/lib/generated";
-import { formatBytes, formatTime, projectName } from "@/lib/labels";
+import { formatBytes, formatTime } from "@/lib/labels";
 
-const TOOLS = [
-  { name: "workspace.read / write", usage: "读取或写入工作区文本文件" },
-  { name: "db.query", usage: "在只读连接上执行 SQL" },
-  { name: "data.fetch", usage: "HTTP 请求结果写入工作区" },
-  { name: "data.discover / extract", usage: "发现资源并抽取为 Parquet 批次" },
-  { name: "data.diff", usage: "对两个批次做记录级对比" },
-  { name: "model.infer", usage: "对单个文件做结构化提取" },
-];
+type CatalogMap = Record<
+  string,
+  {
+    catalog: { resources: { resource: string; rowEstimate?: number }[] } | null;
+    batches: ExtractionBatchSummary[];
+    loading: boolean;
+    loaded: boolean;
+    error: string | null;
+  }
+>;
+type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
 
 type Props = {
   dataFiles: WorkspaceDataFile[] | null;
   diffs: DiffRecord[];
   policy: ProjectPolicy | null;
-  tasks: RepeatableTask[];
-  runs: RunRecord[];
+  activeRun: RunRecord | null;
   target: SessionRef | null;
   workspace: string | null;
   projects: string[];
@@ -37,14 +59,30 @@ type Props = {
   activeSessionId: string | null;
   loading: boolean;
   busy: boolean;
+  connections: ConnectionProfile[];
+  catalogs: CatalogMap;
+  batches: ExtractionBatchSummary[];
+  queryAttempt: QueryAttempt | null;
+  testResults: TestMap;
+  dataLoaded: boolean;
+  onRefreshConnections: () => void;
+  onDiscoverOne: (connectionId: string) => void;
+  onTestConnection: (connectionId: string) => void;
+  onExtractOne: (connectionId: string, resource: string) => void;
+  onRunQuery: (sql: string, inputs: QueryInput[]) => void;
+  onPreviewBatch: (batch: ExtractionBatchSummary) => void;
+  onPreviewQuery: () => void;
   onImport: () => void;
   onInsert: (text: string) => void;
   onPreview: (path: string) => void;
   onPreviewDiff: (diffId: string) => void;
-  onOpenRun: (runId: string) => void;
-  onSwitchProject: (path: string | null) => void;
+  onRunTask: (task: RepeatableTask) => void;
+  onSwitchProject: (path: string) => void;
   onOpenSession: (session: ConversationSummary) => void;
   onCreateSession: (scope: SessionScope) => void;
+  onOpenSettings: () => void;
+  onRenameSession: (sessionId: string, title: string) => void;
+  onToggleSessionPinned: (sessionId: string) => void;
 };
 
 export function ConversationSidePanel(props: Props) {
@@ -52,242 +90,394 @@ export function ConversationSidePanel(props: Props) {
 
   return (
     <div className="space-y-2">
-      <div className="space-y-2 rounded-md border p-2">
-        <select
-          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
-          value={props.workspace ?? ""}
-          disabled={locked}
-          aria-label="切换项目"
-          onChange={(event) => {
-            const next = event.target.value;
-            if (next !== (props.workspace ?? "")) {
-              props.onSwitchProject(next || null);
-            }
-          }}
-        >
-          <option value="">临时项目</option>
-          {props.projects.map((path) => (
-            <option key={path} value={path}>
-              {projectName(path)}
-            </option>
-          ))}
-        </select>
-        <div className="flex gap-1">
-          <Button
-            size="sm"
-            variant="outline"
-            className="flex-1"
-            disabled={locked || !props.workspace}
-            title="在当前项目新建会话"
-            onClick={() => props.onCreateSession("project")}
-          >
-            <Plus />
-            新建
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="flex-1"
-            disabled={locked}
-            title="新建不属于任何项目的临时会话"
-            onClick={() => props.onCreateSession("temporary")}
-          >
-            临时
-          </Button>
-        </div>
-      </div>
-
-      <section className="space-y-1">
-        <h3 className="px-1 text-[11px] font-medium text-muted-foreground">会话</h3>
-        <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
-          {props.sessions.length === 0 ? (
-            <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-              {props.workspace ? "当前项目还没有会话。" : "还没有临时会话。"}点击“新建”或“临时”开始。
-            </p>
-          ) : (
-            <SessionGroup
-              label={props.workspace ? "项目会话" : "临时会话"}
-              sessions={props.sessions}
-              activeId={props.activeSessionId}
-              disabled={locked}
-              onOpen={props.onOpenSession}
-            />
-          )}
-        </div>
-      </section>
-
       {props.target ? (
         <>
+          <Section
+            title="会话"
+            defaultOpen
+            action={
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-[11px]"
+                disabled={locked || !props.workspace}
+                onClick={() => props.onCreateSession("project")}
+              >
+                <Plus className="size-3" />
+                新建
+              </Button>
+            }
+          >
+            <SessionList
+              sessions={props.sessions}
+              activeSessionId={props.activeSessionId}
+              loading={props.loading}
+              busy={locked}
+              onOpenSession={props.onOpenSession}
+              onRename={props.onRenameSession}
+              onTogglePinned={props.onToggleSessionPinned}
+            />
+          </Section>
+
           <Section title="数据源" defaultOpen>
             <DataSources
               dataFiles={props.dataFiles}
               diffs={props.diffs}
-              target={props.target}
-              busy={props.busy}
+              connections={props.connections}
+              catalogs={props.catalogs}
+              batches={props.batches}
+              testResults={props.testResults}
+              busy={locked}
               onImport={props.onImport}
               onInsert={props.onInsert}
               onPreview={props.onPreview}
               onPreviewDiff={props.onPreviewDiff}
+              onRefreshConnections={props.onRefreshConnections}
+              onDiscoverOne={props.onDiscoverOne}
+              onTestConnection={props.onTestConnection}
+              onExtractOne={props.onExtractOne}
+              onPreviewBatch={props.onPreviewBatch}
+              onOpenSettings={props.onOpenSettings}
             />
           </Section>
+
+          <Section title="SQL 查询">
+            <SqlSection
+              batches={props.batches}
+              queryAttempt={props.queryAttempt}
+              busy={locked}
+              onRunQuery={props.onRunQuery}
+              onPreviewQuery={props.onPreviewQuery}
+            />
+          </Section>
+
           <Section title="规则">
             <Rules policy={props.policy} />
           </Section>
+
           <Section title="技能">
-            <Skills tasks={props.tasks} busy={props.busy} onInsert={props.onInsert} />
-          </Section>
-          <Section title="记录">
-            <Runs runs={props.runs} onOpenRun={props.onOpenRun} />
+            <TasksCard
+              record={props.activeRun}
+              workspace={props.workspace}
+              disabled={props.busy}
+              onRun={props.onRunTask}
+            />
           </Section>
         </>
       ) : (
-        <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-          新建或选择会话后，这里显示数据源、规则、技能与记录。
-        </p>
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">新建或选择会话后，这里显示数据源、规则与技能。</p>
       )}
     </div>
   );
 }
 
-function SessionGroup({
-  label,
+function SessionList({
   sessions,
-  activeId,
-  disabled,
-  onOpen,
+  activeSessionId,
+  loading,
+  busy,
+  onOpenSession,
+  onRename,
+  onTogglePinned,
 }: {
-  label: string;
   sessions: ConversationSummary[];
-  activeId: string | null;
-  disabled: boolean;
-  onOpen: (session: ConversationSummary) => void;
+  activeSessionId: string | null;
+  loading: boolean;
+  busy: boolean;
+  onOpenSession: (session: ConversationSummary) => void;
+  onRename: (sessionId: string, title: string) => void;
+  onTogglePinned: (sessionId: string) => void;
 }) {
+  if (loading) return <p className="text-[11px] text-muted-foreground">正在读取会话…</p>;
   if (sessions.length === 0) {
-    return null;
+    return <p className="px-2 py-1 text-[11px] text-muted-foreground">还没有会话，点击上方"新建"开始。</p>;
   }
+
+  const pinned = sessions.filter((s) => s.pinned);
+  const unpinned = sessions.filter((s) => !s.pinned);
+
   return (
-    <div className="space-y-0.5">
-      <p className="px-1 text-[10px] text-muted-foreground">{label}</p>
-      {sessions.map((session) => (
-        <button
-          key={session.id}
-          type="button"
-          className={
-            session.id === activeId
-              ? "w-full rounded-md border border-primary/40 bg-primary/5 px-2 py-1 text-left"
-              : "w-full rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
-          }
-          disabled={disabled}
-          onClick={() => onOpen(session)}
-        >
-          <span className="block truncate text-xs">{session.title}</span>
-          <span className="block text-[10px] text-muted-foreground">{formatTime(session.updatedAt)}</span>
-        </button>
-      ))}
+    <div className="space-y-2">
+      {pinned.length > 0 && (
+        <div className="space-y-0.5">
+          <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">置顶</p>
+          {pinned.map((session) => (
+            <SessionRow
+              key={session.id}
+              session={session}
+              active={activeSessionId === session.id}
+              busy={busy}
+              onOpen={() => onOpenSession(session)}
+              onRename={(title) => onRename(session.id, title)}
+              onTogglePinned={() => onTogglePinned(session.id)}
+            />
+          ))}
+        </div>
+      )}
+      {unpinned.length > 0 && (
+        <div className="space-y-0.5">
+          {pinned.length > 0 && (
+            <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
+              最近
+            </p>
+          )}
+          {unpinned.map((session) => (
+            <SessionRow
+              key={session.id}
+              session={session}
+              active={activeSessionId === session.id}
+              busy={busy}
+              onOpen={() => onOpenSession(session)}
+              onRename={(title) => onRename(session.id, title)}
+              onTogglePinned={() => onTogglePinned(session.id)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-/** Collapsible block of the context column; sections stack vertically. */
+function SessionRow({
+  session,
+  active,
+  busy,
+  onOpen,
+  onRename,
+  onTogglePinned,
+}: {
+  session: ConversationSummary;
+  active: boolean;
+  busy: boolean;
+  onOpen: () => void;
+  onRename: (title: string) => void;
+  onTogglePinned: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(session.title);
+
+  function startRename() {
+    setDraft(session.title);
+    setMenuOpen(false);
+    setEditing(true);
+  }
+
+  function commitRename() {
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== session.title) {
+      onRename(trimmed);
+    }
+    setEditing(false);
+  }
+
+  return (
+    <div
+      className={`relative group flex items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-accent ${active ? "bg-accent" : ""}`}
+    >
+      <button type="button" className="min-w-0 flex-1" onClick={onOpen}>
+        {editing ? (
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitRename();
+              if (e.key === "Escape") setEditing(false);
+            }}
+            className="h-6 w-full rounded border border-input bg-background px-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-ring"
+            onClick={(e) => e.stopPropagation()}
+          />
+        ) : (
+          <>
+            <div className="flex items-center gap-1">
+              {session.pinned && <Pin className="size-2.5 shrink-0 text-muted-foreground" />}
+              <span className="block truncate text-[11px]">{session.title || "(空会话)"}</span>
+            </div>
+          </>
+        )}
+      </button>
+
+      {!editing && (
+        <button
+          type="button"
+          title="会话操作"
+          aria-label="会话操作"
+          disabled={busy}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMenuOpen((current) => !current);
+          }}
+          className={`h-6 w-6 shrink-0 rounded p-1 text-muted-foreground hover:bg-accent-foreground/10 hover:text-foreground ${menuOpen ? "bg-accent-foreground/10 text-foreground" : "opacity-0 group-hover:opacity-100"}`}
+        >
+          <MoreVertical className="size-4" />
+        </button>
+      )}
+
+      {menuOpen && (
+        <SessionRowMenu
+          pinned={session.pinned}
+          onClose={() => setMenuOpen(false)}
+          onRename={startRename}
+          onTogglePinned={onTogglePinned}
+        />
+      )}
+    </div>
+  );
+}
+
+type SessionRowMenuProps = {
+  pinned: boolean;
+  onClose: () => void;
+  onRename: () => void;
+  onTogglePinned: () => void;
+};
+
+function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRowMenuProps) {
+  return (
+    <div className="absolute right-1 top-full z-50 mt-1 w-36 rounded-md border bg-popover p-0.5 shadow-md" role="menu">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[11px] hover:bg-accent"
+        onClick={() => {
+          onClose();
+          onRename();
+        }}
+      >
+        <Pencil className="size-3" />
+        重命名
+      </button>
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[11px] hover:bg-accent"
+        onClick={() => {
+          onClose();
+          onTogglePinned();
+        }}
+      >
+        {pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
+        {pinned ? "取消置顶" : "置顶会话"}
+      </button>
+    </div>
+  );
+}
+
 function Section({
   title,
-  defaultOpen = false,
+  defaultOpen,
+  action,
   children,
 }: {
   title: string;
   defaultOpen?: boolean;
+  action?: ReactNode;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen ?? false);
   return (
-    <section className="overflow-hidden rounded-md border">
-      <button
-        type="button"
-        className="flex w-full items-center justify-between gap-2 bg-muted/40 px-2 py-1.5 text-xs font-medium hover:bg-accent"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span>{title}</span>
-        <ChevronRight
-          className={
-            open
-              ? "size-3.5 shrink-0 rotate-90 text-muted-foreground transition-transform"
-              : "size-3.5 shrink-0 text-muted-foreground transition-transform"
-          }
-        />
-      </button>
-      {open && <div className="border-t px-2 py-2">{children}</div>}
-    </section>
+    <div>
+      <div className="flex items-center">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-1 px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={() => setOpen((current) => !current)}
+        >
+          <ChevronRight className={`size-3 transition-transform ${open ? "rotate-90" : ""}`} />
+          <span className="truncate">{title}</span>
+        </button>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
+      {open && <div className="space-y-1 px-1 pb-1">{children}</div>}
+    </div>
   );
-}
-
-function refLabel(ref: DiffRecord["left"]): string {
-  switch (ref.kind) {
-    case "workspaceFile":
-      return ref.path;
-    case "extractionBatch":
-      return `${ref.resource}#${ref.extractionId}`;
-    case "queryResult":
-      return `查询 ${ref.queryId.slice(0, 8)}`;
-  }
 }
 
 function DataSources({
   dataFiles,
   diffs,
-  target,
+  connections,
+  catalogs,
+  batches,
+  testResults,
   busy,
   onImport,
   onInsert,
   onPreview,
   onPreviewDiff,
+  onDiscoverOne,
+  onTestConnection,
+  onExtractOne,
+  onPreviewBatch,
+  onOpenSettings,
 }: {
   dataFiles: WorkspaceDataFile[] | null;
   diffs: DiffRecord[];
-  target: SessionRef;
+  connections: ConnectionProfile[];
+  catalogs: CatalogMap;
+  batches: ExtractionBatchSummary[];
+  testResults: TestMap;
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
   onPreview: (path: string) => void;
   onPreviewDiff: (diffId: string) => void;
+  onRefreshConnections: () => void;
+  onDiscoverOne: (connectionId: string) => void;
+  onTestConnection: (connectionId: string) => void;
+  onExtractOne: (connectionId: string, resource: string) => void;
+  onPreviewBatch: (batch: ExtractionBatchSummary) => void;
+  onOpenSettings: () => void;
 }) {
+  const databaseConns = connections.filter(
+    (c) => c.driver === "postgres" || c.driver === "sqlite" || c.driver === "snowflake",
+  );
+  const storageConns = connections.filter((c) => c.driver === "s3");
+  const apiConns = connections.filter((c) => c.driver === "http");
+
   return (
     <div className="space-y-4">
       <section className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-medium">工作区文件</h3>
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy} onClick={onImport}>
+          <div className="flex items-center gap-1.5 text-xs font-medium">
+            <FolderOpen className="size-3.5" />
+            本地文件
+            {dataFiles && dataFiles.length > 0 && (
+              <Badge variant="outline" className="h-5 px-1 text-[10px]">
+                {dataFiles.length}
+              </Badge>
+            )}
+          </div>
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={onImport}>
+            <Plus className="size-3" />
             导入
           </Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">
-          模型可见工作区全部文件；这里列出 CSV / Excel / JSON / Parquet 等数据文件。
-        </p>
         {dataFiles === null ? (
           <p className="text-[11px] text-muted-foreground">正在读取文件…</p>
         ) : dataFiles.length === 0 ? (
-          <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-            当前会话工作区没有 CSV / Excel / JSON / Parquet 等数据文件。
+          <p className="px-2 py-1 text-[11px] text-muted-foreground">
+            还没有 CSV / Excel / JSON / Parquet 等数据文件。点"导入"从本地选择。
           </p>
         ) : (
           <div className="space-y-0.5">
-            {dataFiles.map((file) => (
+            {dataFiles.slice(0, 6).map((file) => (
               <div key={file.path} className="flex items-center gap-1 rounded-md hover:bg-accent">
                 <button
                   type="button"
-                  className="min-w-0 flex-1 px-2 py-1.5 text-left disabled:opacity-50"
+                  className="min-w-0 flex-1 px-2 py-1 text-left disabled:opacity-50"
                   disabled={busy}
                   onClick={() => onPreview(file.path)}
                 >
                   <span className="block break-all font-mono text-[11px]">{file.path}</span>
-                  <span className="block text-[11px] text-muted-foreground">
+                  <span className="block text-[10px] text-muted-foreground">
                     {formatBytes(file.bytes)} · {formatTime(file.modifiedAt)}
                   </span>
                 </button>
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 shrink-0 px-2 text-xs"
+                  className="h-6 shrink-0 px-2 text-[10px]"
                   disabled={busy}
                   onClick={() => onInsert(`[引用] ${file.path}`)}
                 >
@@ -297,57 +487,286 @@ function DataSources({
             ))}
           </div>
         )}
-        <p className="text-[11px] text-muted-foreground">点击文件在右侧预览；“引用”把相对路径插入草稿。</p>
       </section>
 
-      <section className="space-y-1.5">
-        <h3 className="text-xs font-medium">对比结果</h3>
-        {diffs.length === 0 ? (
-          <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-            还没有对比记录。在会话中让模型对比两个文件后，结果会出现在这里。
-          </p>
-        ) : (
+      <ConnectionsGroup
+        title="数据库"
+        icon={<Database className="size-3.5" />}
+        connections={databaseConns}
+        catalogs={catalogs}
+        testResults={testResults}
+        busy={busy}
+        action={
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={onOpenSettings}>
+            <Plus className="size-3" />
+            连接
+          </Button>
+        }
+        onDiscoverOne={onDiscoverOne}
+        onTestConnection={onTestConnection}
+        onExtractOne={onExtractOne}
+        onPreviewBatch={onPreviewBatch}
+      />
+
+      <ConnectionsGroup
+        title="对象存储"
+        icon={<Archive className="size-3.5" />}
+        connections={storageConns}
+        catalogs={catalogs}
+        testResults={testResults}
+        busy={busy}
+        onDiscoverOne={onDiscoverOne}
+        onTestConnection={onTestConnection}
+        onExtractOne={onExtractOne}
+        onPreviewBatch={onPreviewBatch}
+      />
+
+      <ConnectionsGroup
+        title="API"
+        icon={<Globe className="size-3.5" />}
+        connections={apiConns}
+        catalogs={catalogs}
+        testResults={testResults}
+        busy={busy}
+        onDiscoverOne={onDiscoverOne}
+        onTestConnection={onTestConnection}
+        onExtractOne={onExtractOne}
+        onPreviewBatch={onPreviewBatch}
+      />
+
+      {connections.length === 0 && (
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">
+          还没有数据连接。在项目设置（左栏顶部齿轮图标）里添加 PostgreSQL / Snowflake / S3 / HTTP / SQLite
+          连接，保存后自动出现在这里。
+        </p>
+      )}
+
+      {batches.length > 0 && (
+        <section className="space-y-1">
+          <h3 className="text-[11px] font-medium text-muted-foreground">已抽取批次（{batches.length}）</h3>
           <div className="space-y-0.5">
-            {diffs.slice(0, 5).map((diff) => (
+            {batches.slice(0, 8).map((batch) => (
               <button
-                key={diff.diffId}
+                key={batch.extractionId}
                 type="button"
-                className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent disabled:opacity-50"
-                disabled={busy}
-                onClick={() => onPreviewDiff(diff.diffId)}
+                className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
+                disabled={busy || batch.status !== "committed"}
+                onClick={() => onPreviewBatch(batch)}
               >
-                <span className="block break-all font-mono text-[11px]">
-                  {refLabel(diff.left)} ↔ {refLabel(diff.right)}
-                </span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {diff.status === "succeeded" && diff.counts
-                    ? `新增 ${diff.counts.added} · 删除 ${diff.counts.removed} · 变更 ${diff.counts.changed}`
-                    : (diff.errorCode ?? diff.status)}
-                  {" · "}
-                  {formatTime(diff.finishedAt)}
+                <CheckCircle2 className="size-3 shrink-0 text-success" />
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{batch.resource}</span>
+                <span className="shrink-0 text-[10px] text-muted-foreground">
+                  {batch.rowCount.toLocaleString("zh-CN")} 行
                 </span>
               </button>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section className="space-y-1.5">
-        <p className="text-[11px] text-muted-foreground">
-          {target.scope === "temporary"
-            ? "连接保存在临时会话自己的工作区，不影响任何项目。"
-            : "连接保存在当前项目工作区；会话中可让模型通过 db.query 读取只读连接。"}
-        </p>
-        <ConnectionsCard disabled={busy} target={target} />
-      </section>
+      {diffs.length > 0 && (
+        <section className="space-y-1">
+          <h3 className="text-[11px] font-medium text-muted-foreground">对比结果（{diffs.length}）</h3>
+          <div className="space-y-0.5">
+            {diffs.slice(0, 3).map((diff) => (
+              <button
+                key={diff.diffId}
+                type="button"
+                className="w-full rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
+                disabled={busy}
+                onClick={() => onPreviewDiff(diff.diffId)}
+              >
+                <span className="block break-all font-mono text-[10px]">
+                  {refLabel(diff.left)} ↔ {refLabel(diff.right)}
+                </span>
+                <span className="block text-[10px] text-muted-foreground">
+                  {diff.status === "succeeded" && diff.counts
+                    ? `+${diff.counts.added} −${diff.counts.removed} ~${diff.counts.changed}`
+                    : (diff.errorCode ?? diff.status)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ConnectionsGroup({
+  title,
+  icon,
+  connections,
+  catalogs,
+  testResults,
+  busy,
+  action,
+  onDiscoverOne,
+  onTestConnection,
+  onExtractOne,
+  onPreviewBatch,
+}: {
+  title: string;
+  icon: ReactNode;
+  connections: ConnectionProfile[];
+  catalogs: CatalogMap;
+  testResults: TestMap;
+  busy: boolean;
+  action?: ReactNode;
+  onDiscoverOne: (id: string) => void;
+  onTestConnection: (id: string) => void;
+  onExtractOne: (connectionId: string, resource: string) => void;
+  onPreviewBatch: (batch: ExtractionBatchSummary) => void;
+}) {
+  if (connections.length === 0 && !action) return null;
+  return (
+    <section className="space-y-1">
+      <div className="flex items-center gap-1.5 text-xs font-medium">
+        {icon}
+        {title}
+        <Badge variant="outline" className="h-5 px-1 text-[10px]">
+          {connections.length}
+        </Badge>
+        <div className="ml-auto">{action}</div>
+      </div>
+      <div className="space-y-0.5">
+        {connections.map((conn) => (
+          <ConnectionRow
+            key={conn.id}
+            connection={conn}
+            catalogEntry={catalogs[conn.id]}
+            testResult={testResults[conn.id]}
+            busy={busy}
+            onDiscover={() => onDiscoverOne(conn.id)}
+            onTest={() => onTestConnection(conn.id)}
+            onExtract={(resource) => onExtractOne(conn.id, resource)}
+            onPreviewBatch={onPreviewBatch}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ConnectionRow({
+  connection,
+  catalogEntry,
+  testResult,
+  busy,
+  onDiscover,
+  onTest,
+  onExtract,
+  onPreviewBatch,
+}: {
+  connection: ConnectionProfile;
+  catalogEntry: CatalogMap[string] | undefined;
+  testResult: { ok: boolean; detail: string } | undefined;
+  busy: boolean;
+  onDiscover: () => void;
+  onTest: () => void;
+  onExtract: (resource: string) => void;
+  onPreviewBatch: (batch: ExtractionBatchSummary) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const statusBadge = () => {
+    if (testResult?.ok)
+      return (
+        <Badge variant="outline" className="h-5 border-success/60 bg-success/5 text-[10px] text-success">
+          ✅
+        </Badge>
+      );
+    if (testResult && !testResult.ok)
+      return (
+        <Badge variant="outline" className="h-5 border-destructive/60 bg-destructive/5 text-[10px] text-destructive">
+          ⚠️
+        </Badge>
+      );
+    return (
+      <Badge variant="outline" className="h-5 text-[10px] text-muted-foreground">
+        未测试
+      </Badge>
+    );
+  };
+
+  return (
+    <div>
+      <button
+        type="button"
+        className="flex w-full items-center gap-1 px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
+        disabled={busy}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        <span className="min-w-0 flex-1 truncate text-[11px]">
+          {connection.label || connection.id}
+          <span className="ml-1 font-mono text-[10px] text-muted-foreground">{connection.driver}</span>
+        </span>
+        {statusBadge()}
+      </button>
+      {open && (
+        <div className="space-y-1 px-2 py-1.5">
+          {!catalogEntry && (
+            <div className="flex gap-1">
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onDiscover}>
+                发现表
+              </Button>
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onTest}>
+                测试连接
+              </Button>
+            </div>
+          )}
+          {catalogEntry?.loading && <p className="text-[11px] text-muted-foreground">正在发现资源…</p>}
+          {catalogEntry?.error && <p className="break-all text-[11px] text-destructive">{catalogEntry.error}</p>}
+          {catalogEntry?.catalog?.resources && catalogEntry.catalog.resources.length > 0 ? (
+            <>
+              <div className="space-y-0.5">
+                {catalogEntry.catalog.resources.map((resource) => {
+                  const existingBatch = catalogEntry.batches.find((b) => b.resource === resource.resource);
+                  return (
+                    <div key={resource.resource} className="flex items-center gap-1">
+                      <span className="min-w-0 flex-1 truncate font-mono text-[10px]">{resource.resource}</span>
+                      {existingBatch ? (
+                        <button
+                          type="button"
+                          className="shrink-0 text-[10px] text-muted-foreground hover:text-foreground"
+                          disabled={busy || existingBatch.status !== "committed"}
+                          onClick={() => onPreviewBatch(existingBatch)}
+                        >
+                          已抽 {existingBatch.rowCount}行
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="shrink-0 text-[10px] text-primary hover:underline"
+                          disabled={busy}
+                          onClick={() => onExtract(resource.resource)}
+                        >
+                          抽取
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex gap-1 pt-1">
+                <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onDiscover}>
+                  刷新
+                </Button>
+                <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onTest}>
+                  测试
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
 
 function Rules({ policy }: { policy: ProjectPolicy | null }) {
-  if (!policy) {
-    return <p className="text-[11px] text-muted-foreground">正在读取策略…</p>;
-  }
+  if (!policy) return <p className="text-[11px] text-muted-foreground">正在读取策略…</p>;
   const samples = policy.context.samples;
   const rows: [string, string][] = [
     ["采样", samples.enabled ? `${samples.rows} 行` : "关闭"],
@@ -367,97 +786,135 @@ function Rules({ policy }: { policy: ProjectPolicy | null }) {
         ))}
       </dl>
       <p className="text-[11px] text-muted-foreground">
-        策略 v{policy.version}。采样只上送白名单列，原始数据不出设备；在设置页调整上下文策略与授权。
+        连接与工具的默认授权规则。编辑：在项目设置（齿轮图标）里改，或让 agent 在会话中调整。
       </p>
     </div>
   );
 }
 
-function Skills({
-  tasks,
-  busy,
-  onInsert,
-}: {
-  tasks: RepeatableTask[];
+function SqlSection(props: {
+  batches: ExtractionBatchSummary[];
+  queryAttempt: QueryAttempt | null;
   busy: boolean;
-  onInsert: (text: string) => void;
+  onRunQuery: (sql: string, inputs: QueryInput[]) => void;
+  onPreviewQuery: () => void;
 }) {
+  const { batches, queryAttempt, busy } = props;
+  const [sql, setSql] = useState("SELECT * FROM input1 LIMIT 100");
+  const [aliases, setAliases] = useState<Record<string, string>>({});
+
+  const committed = batches.filter((b) => b.status === "committed");
+  const inputs = committed
+    .filter((b) => aliases[b.extractionId])
+    .map((b) => ({ alias: aliases[b.extractionId]!.trim(), table: b.table }));
+
+  const toggleBatch = (extractionId: string, checked: boolean) => {
+    setAliases((current) => {
+      const next = { ...current };
+      if (!checked) {
+        delete next[extractionId];
+        return next;
+      }
+      const used = new Set(Object.values(next));
+      let i = 1;
+      while (used.has(`input${i}`)) i += 1;
+      next[extractionId] = `input${i}`;
+      return next;
+    });
+  };
+
+  const runDisabled = busy || !sql.trim() || inputs.length === 0;
+
   return (
-    <div className="space-y-4">
-      <section className="space-y-1.5">
-        <h3 className="text-xs font-medium">可复用任务</h3>
-        {tasks.length === 0 ? (
-          <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-            暂无任务，可在执行页把成功的运行保存为任务。
-          </p>
-        ) : (
-          <div className="space-y-0.5">
-            {tasks.map((task) => (
-              <button
-                key={task.id}
-                type="button"
-                className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent disabled:opacity-50"
-                disabled={busy}
-                onClick={() => onInsert(`[任务] ${task.name}\n\`\`\`\n${task.command}\n\`\`\``)}
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs">{task.name}</span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
-                    {task.network === "enabled" ? "联网" : "离线"}
-                  </span>
-                </span>
-                <span className="block truncate font-mono text-[11px] text-muted-foreground">{task.command}</span>
-              </button>
-            ))}
+    <div className="space-y-3">
+      {committed.length === 0 ? (
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">
+          先在"数据源"里抽取至少一个表（连接展开 → 抽取），才能跑 SQL。
+        </p>
+      ) : (
+        <>
+          <div className="space-y-1">
+            <p className="text-[10px] text-muted-foreground">
+              选择输入批次 → 自动分配别名（input1 / input2 …），然后写 SQL
+            </p>
+            {committed.map((batch) => {
+              const selected = aliases[batch.extractionId] !== undefined;
+              return (
+                <div key={batch.extractionId} className="flex items-center gap-1 text-[11px]">
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    disabled={busy}
+                    onChange={(e) => toggleBatch(batch.extractionId, e.target.checked)}
+                  />
+                  <span className="flex-1 truncate font-mono">{batch.resource}</span>
+                  {selected && (
+                    <input
+                      className="h-6 w-20 rounded border border-input bg-transparent px-1 text-[10px] font-mono"
+                      value={aliases[batch.extractionId]}
+                      onChange={(e) => setAliases((current) => ({ ...current, [batch.extractionId]: e.target.value }))}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
-        )}
-        <p className="text-[11px] text-muted-foreground">点击任务把名称与命令插入草稿。</p>
-      </section>
+          <Textarea
+            className="min-h-20 text-[11px] font-mono"
+            value={sql}
+            placeholder="SELECT * FROM input1 LIMIT 100"
+            disabled={busy}
+            spellCheck={false}
+            onChange={(e) => setSql(e.target.value)}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 w-full text-xs"
+            disabled={runDisabled}
+            onClick={() => props.onRunQuery(sql, inputs)}
+          >
+            运行 SQL
+          </Button>
+        </>
+      )}
 
-      <section className="space-y-1.5">
-        <h3 className="text-xs font-medium">内置工具</h3>
-        <ul className="space-y-1">
-          {TOOLS.map((tool) => (
-            <li key={tool.name}>
-              <span className="block font-mono text-[11px]">{tool.name}</span>
-              <span className="block text-[11px] text-muted-foreground">{tool.usage}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-function Runs({ runs, onOpenRun }: { runs: RunRecord[]; onOpenRun: (runId: string) => void }) {
-  if (runs.length === 0) {
-    return (
-      <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">
-        还没有运行记录，执行结果会出现在这里。
-      </p>
-    );
-  }
-  return (
-    <div className="space-y-0.5">
-      {runs.slice(0, 10).map((run) => (
+      {queryAttempt && (
         <button
-          key={run.id}
           type="button"
-          className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
-          onClick={() => onOpenRun(run.id)}
+          className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent disabled:opacity-50"
+          disabled={busy || queryAttempt.record.status !== "succeeded"}
+          onClick={props.onPreviewQuery}
         >
           <span className="flex items-center gap-1.5">
-            {run.exitCode === 0 && !run.timedOut ? (
+            {queryAttempt.record.status === "succeeded" ? (
               <CheckCircle2 className="size-3.5 shrink-0 text-success" />
             ) : (
               <XCircle className="size-3.5 shrink-0 text-destructive" />
             )}
-            <span className="truncate font-mono text-[11px]">{run.command}</span>
+            <span className="truncate font-mono text-[10px]">{queryAttempt.record.queryId}</span>
           </span>
-          <span className="block text-[11px] text-muted-foreground">{formatTime(run.startedAt)}</span>
+          <span className="block text-[10px] text-muted-foreground">
+            {queryAttempt.record.status === "succeeded"
+              ? `${queryAttempt.record.rowCount?.toLocaleString("zh-CN") ?? "?"} 行`
+              : (queryAttempt.record.errorCode ?? "失败")}
+          </span>
         </button>
-      ))}
-      <p className="px-2 pt-1 text-[11px] text-muted-foreground">点击记录跳转到执行页查看。</p>
+      )}
     </div>
   );
+}
+
+function refLabel(ref: {
+  path?: string;
+  connectionId?: string;
+  resource?: string;
+  extractionId?: string;
+  queryId?: string;
+}) {
+  if (ref.queryId) return `查询 ${ref.queryId.slice(-6)}`;
+  if (ref.extractionId) return `批次 ${ref.extractionId.slice(-6)}`;
+  if (ref.path) return ref.path.split("/").pop() ?? ref.path;
+  if (ref.resource) return ref.resource;
+  return "(无)";
 }

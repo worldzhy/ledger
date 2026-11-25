@@ -227,6 +227,7 @@ mod tests {
             network: NetworkPolicy::Disabled,
             limits: ResourceLimits::default(),
             command: String::from("python3 build.py"),
+            task_id: None,
             working_directory: String::from("/workspace"),
             exit_code: Some(0),
             timed_out: false,

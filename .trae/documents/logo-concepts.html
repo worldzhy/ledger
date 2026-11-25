@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ledger · 数据标记十种</title>
+    <style>
+      :root {
+        --paper: #f5f5f2;
+        --card: #ffffff;
+        --ink: #141413;
+        --body: #474743;
+        --muted: #74746f;
+        --line: #e6e6e0;
+        --soft: #fbfbf8;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+          "Helvetica Neue", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 64px 40px 112px;
+      }
+
+      .kicker {
+        margin: 0 0 18px;
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 42px;
+        line-height: 1.15;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+
+      .lead {
+        max-width: 760px;
+        margin: 18px 0 0;
+        font-size: 16px;
+        line-height: 1.75;
+        color: var(--body);
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 26px;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--card);
+        font-size: 12px;
+        color: var(--body);
+      }
+
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        gap: 16px;
+        margin: 64px 0 22px;
+      }
+
+      .section-head h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .section-head .index {
+        font-size: 12px;
+        color: var(--muted);
+        letter-spacing: 0.1em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .section-head .hint {
+        margin-left: auto;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .card {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 22px 0;
+      }
+
+      .num {
+        font-size: 12px;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .card-head h3 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .tag {
+        margin-left: auto;
+        padding: 2px 9px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .stage {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        margin-top: 16px;
+        padding: 26px 30px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        background: var(--soft);
+      }
+
+      .figure {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .figure .cap {
+        font-size: 11px;
+        color: var(--muted);
+        letter-spacing: 0.04em;
+      }
+
+      .mark {
+        display: block;
+        color: var(--ink);
+        --mark-bg: var(--soft);
+      }
+
+      .stage .mark {
+        width: 104px;
+        height: 104px;
+      }
+
+      .tile {
+        display: grid;
+        place-items: center;
+        width: 84px;
+        height: 84px;
+        border-radius: 19px;
+        background: var(--ink);
+      }
+
+      .tile .mark {
+        width: 60px;
+        height: 60px;
+        color: #fbfbf8;
+        --mark-bg: var(--ink);
+      }
+
+      .card-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 18px 22px 22px;
+      }
+
+      .idea {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.55;
+      }
+
+      .desc {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.7;
+        color: var(--body);
+      }
+
+      .note {
+        display: flex;
+        gap: 8px;
+        margin: 2px 0 0;
+        font-size: 13px;
+        line-height: 1.65;
+        color: var(--muted);
+      }
+
+      .note b {
+        flex: none;
+        font-weight: 500;
+        color: var(--ink);
+      }
+
+      .size-table,
+      .compare {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        border-spacing: 0;
+        border-collapse: separate;
+        overflow: hidden;
+      }
+
+      .size-table th,
+      .size-table td,
+      .compare th,
+      .compare td {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--body);
+        vertical-align: middle;
+      }
+
+      .size-table thead th,
+      .compare thead th {
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        background: var(--soft);
+        font-weight: 500;
+      }
+
+      .size-table tr:last-child td,
+      .compare tr:last-child td {
+        border-bottom: none;
+      }
+
+      .size-table .name {
+        width: 132px;
+        color: var(--ink);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .size-table .swatch {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 9px;
+        background: var(--soft);
+      }
+
+      .size-table .swatch.dark {
+        background: var(--ink);
+      }
+
+      .size-table .mark {
+        --mark-bg: var(--soft);
+      }
+
+      .size-table .swatch.dark .mark {
+        color: #fbfbf8;
+        --mark-bg: var(--ink);
+      }
+
+      .size-12 {
+        width: 12px;
+        height: 12px;
+      }
+      .size-16 {
+        width: 16px;
+        height: 16px;
+      }
+      .size-24 {
+        width: 24px;
+        height: 24px;
+      }
+      .size-32 {
+        width: 32px;
+        height: 32px;
+      }
+
+      .compare td:first-child {
+        width: 132px;
+        color: var(--ink);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .compare td {
+        line-height: 1.65;
+        vertical-align: top;
+      }
+
+      .notes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .note-card {
+        padding: 20px 22px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+      }
+
+      .note-card h4 {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .note-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--body);
+      }
+
+      .rule-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        overflow: hidden;
+      }
+
+      .rule {
+        display: flex;
+        gap: 16px;
+        padding: 18px 22px;
+        border-bottom: 1px solid var(--line);
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--body);
+      }
+
+      .rule:nth-child(odd) {
+        border-right: 1px solid var(--line);
+      }
+
+      .rule:nth-last-child(-n + 2) {
+        border-bottom: none;
+      }
+
+      .rule span {
+        flex: none;
+        width: 76px;
+        color: var(--muted);
+        font-size: 12px;
+        letter-spacing: 0.04em;
+      }
+
+      .foot {
+        margin-top: 64px;
+        padding-top: 22px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      @media (max-width: 900px) {
+        .wrap {
+          padding: 40px 22px 72px;
+        }
+        h1 {
+          font-size: 32px;
+        }
+        .grid,
+        .notes,
+        .rule-list {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .rule:nth-child(odd) {
+          border-right: none;
+        }
+        .rule:nth-last-child(-n + 2) {
+          border-bottom: 1px solid var(--line);
+        }
+        .rule:last-child {
+          border-bottom: none;
+        }
+        .stage {
+          padding: 20px;
+        }
+        .stage .mark {
+          width: 88px;
+          height: 88px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="t-table" viewBox="0 0 64 64">
+          <rect x="10" y="10" width="44" height="9" rx="3" fill="currentColor" />
+          <rect x="10" y="23" width="20" height="13" rx="3" fill="currentColor" />
+          <rect x="34" y="23" width="20" height="13" rx="3" fill="currentColor" />
+          <rect x="10" y="40" width="20" height="13" rx="3" fill="currentColor" />
+          <rect x="34" y="40" width="20" height="13" rx="3" fill="currentColor" />
+        </symbol>
+
+        <symbol id="t-columns" viewBox="0 0 64 64">
+          <rect x="11" y="10" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="11" y="21" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="11" y="32" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="11" y="43" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="27" y="10" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="27" y="21" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="27" y="32" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="27" y="43" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="43" y="10" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="43" y="21" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="43" y="32" width="10" height="9" rx="2" fill="currentColor" />
+          <rect x="43" y="43" width="10" height="9" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="t-rows" viewBox="0 0 64 64">
+          <rect x="10" y="13" width="44" height="9" rx="3" fill="currentColor" />
+          <rect x="10" y="27" width="44" height="9" rx="3" fill="currentColor" />
+          <rect x="10" y="41" width="44" height="9" rx="3" fill="currentColor" />
+          <rect x="24" y="13" width="2.6" height="9" fill="var(--mark-bg)" />
+          <rect x="38" y="13" width="2.6" height="9" fill="var(--mark-bg)" />
+          <rect x="24" y="27" width="2.6" height="9" fill="var(--mark-bg)" />
+          <rect x="38" y="27" width="2.6" height="9" fill="var(--mark-bg)" />
+          <rect x="24" y="41" width="2.6" height="9" fill="var(--mark-bg)" />
+          <rect x="38" y="41" width="2.6" height="9" fill="var(--mark-bg)" />
+        </symbol>
+
+        <symbol id="t-aggregate" viewBox="0 0 64 64">
+          <rect x="10" y="20" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="20" y="20" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="10" y="30" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="20" y="30" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="30" y="27" width="8" height="4" fill="currentColor" />
+          <rect x="38" y="16" width="16" height="30" rx="4" fill="currentColor" />
+          <rect x="42" y="26" width="8" height="2.6" fill="var(--mark-bg)" />
+          <rect x="42" y="33" width="6" height="2.6" fill="var(--mark-bg)" />
+        </symbol>
+
+        <symbol id="t-join" viewBox="0 0 64 64">
+          <rect x="8" y="14" width="18" height="9" rx="3" fill="currentColor" />
+          <rect x="8" y="27" width="18" height="9" rx="3" fill="currentColor" />
+          <rect x="8" y="40" width="18" height="9" rx="3" fill="currentColor" />
+          <rect x="38" y="14" width="18" height="9" rx="3" fill="currentColor" />
+          <rect x="38" y="27" width="18" height="9" rx="3" fill="currentColor" />
+          <rect x="38" y="40" width="18" height="9" rx="3" fill="currentColor" />
+          <rect x="26" y="29.5" width="12" height="4" fill="currentColor" />
+        </symbol>
+
+        <symbol id="t-filter" viewBox="0 0 64 64">
+          <rect x="8" y="14" width="48" height="6" rx="3" fill="currentColor" />
+          <rect x="8" y="36" width="48" height="6" rx="3" fill="currentColor" />
+          <rect x="8" y="25" width="22" height="6" rx="3" fill="currentColor" />
+          <rect x="8" y="47" width="22" height="6" rx="3" fill="currentColor" />
+          <rect
+            x="32"
+            y="10"
+            width="5"
+            height="44"
+            rx="2.5"
+            fill="currentColor"
+            stroke="var(--mark-bg)"
+            stroke-width="3"
+          />
+        </symbol>
+
+        <symbol id="t-transform" viewBox="0 0 64 64">
+          <rect x="10" y="15" width="18" height="6" rx="3" fill="currentColor" />
+          <rect x="10" y="29" width="18" height="6" rx="3" fill="currentColor" />
+          <rect x="10" y="43" width="18" height="6" rx="3" fill="currentColor" />
+          <rect x="32" y="15" width="6" height="34" rx="3" fill="currentColor" />
+          <rect x="40" y="15" width="6" height="34" rx="3" fill="currentColor" />
+          <rect x="48" y="15" width="6" height="34" rx="3" fill="currentColor" />
+        </symbol>
+
+        <symbol id="t-source" viewBox="0 0 64 64">
+          <ellipse cx="17" cy="20" rx="9" ry="4" fill="currentColor" />
+          <path d="M8 20 V42 A9 4 0 0 0 26 42 V20 Z" fill="currentColor" />
+          <path
+            d="M8 30 A9 4 0 0 0 26 30"
+            fill="none"
+            stroke="var(--mark-bg)"
+            stroke-width="2.5"
+          />
+          <rect x="26" y="29" width="8" height="4" fill="currentColor" />
+          <rect x="34" y="16" width="20" height="30" rx="3" fill="currentColor" />
+          <rect x="34" y="23" width="20" height="2.6" fill="var(--mark-bg)" />
+          <rect x="34" y="34" width="20" height="2.6" fill="var(--mark-bg)" />
+          <rect x="43" y="16" width="2.6" height="30" fill="var(--mark-bg)" />
+        </symbol>
+
+        <symbol id="t-verify" viewBox="0 0 64 64">
+          <rect x="10" y="12" width="44" height="40" rx="5" fill="currentColor" />
+          <rect x="10" y="21" width="44" height="2.6" fill="var(--mark-bg)" />
+          <rect x="14" y="32" width="10" height="2.4" fill="var(--mark-bg)" />
+          <rect x="14" y="42" width="10" height="2.4" fill="var(--mark-bg)" />
+          <path
+            d="M32 34 L38 40 L48 27"
+            fill="none"
+            stroke="var(--mark-bg)"
+            stroke-width="5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+
+        <symbol id="t-versions" viewBox="0 0 64 64">
+          <rect
+            x="22"
+            y="8"
+            width="28"
+            height="24"
+            rx="3"
+            fill="currentColor"
+            stroke="var(--mark-bg)"
+            stroke-width="3"
+          />
+          <rect
+            x="18"
+            y="15"
+            width="30"
+            height="26"
+            rx="3"
+            fill="currentColor"
+            stroke="var(--mark-bg)"
+            stroke-width="3"
+          />
+          <rect x="12" y="24" width="34" height="30" rx="4" fill="currentColor" />
+          <rect x="16" y="34" width="26" height="2.6" fill="var(--mark-bg)" />
+          <rect x="16" y="43" width="26" height="2.6" fill="var(--mark-bg)" />
+          <rect x="28" y="24" width="2.6" height="30" fill="var(--mark-bg)" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <main class="wrap">
+      <p class="kicker">data marks · 2026-11-24</p>
+      <h1>ledger 数据标记十种</h1>
+      <p class="lead">
+        上一版的问题是把“记账”画成了账本、天平与印章，和数据处理没有关系。这一版直接画数据动作：表、列、行、汇聚、连接、筛选、行列转换、取数、校验、版本。每个标记都能对应到产品里的一个具体操作。
+      </p>
+      <div class="meta">
+        <span class="chip">10 个数据动作</span>
+        <span class="chip">手写 SVG</span>
+        <span class="chip">单色可反白</span>
+        <span class="chip">16px 起测</span>
+      </div>
+
+      <div class="section-head">
+        <span class="index">01</span>
+        <h2>十个动作</h2>
+        <span class="hint">左侧为裸标记，右侧为应用图标预览</span>
+      </div>
+
+      <section class="grid">
+        <article class="card">
+          <div class="card-head">
+            <span class="num">01</span>
+            <h3>数据表</h3>
+            <span class="tag">数据形态</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="数据表标记"><use href="#t-table" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="数据表应用图标"><use href="#t-table" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">表头加四个单元格，数据的最小完整形态。</p>
+            <p class="desc">
+              行与列的交点是产品处理的基本单位。表头用整条横带区分结构，避免读成普通网格。
+            </p>
+            <p class="note"><b>取舍</b>最通用，也最容易被读成普通表格，记忆点靠表头比例。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">02</span>
+            <h3>列存</h3>
+            <span class="tag">存储形态</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="列存标记"><use href="#t-columns" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="列存应用图标"><use href="#t-columns" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">三列单元格，按列而不是按行组织。</p>
+            <p class="desc">
+              列式存储决定了一次查询只读需要的列。三列之间的间距大于列内间距，读作列而不是柱状图。
+            </p>
+            <p class="note"><b>取舍</b>12px 时列内间隙会消失，退化成三根竖条。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">03</span>
+            <h3>记录行</h3>
+            <span class="tag">记录形态</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="记录行标记"><use href="#t-rows" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="记录行应用图标"><use href="#t-rows" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">三条记录，每条被竖线切成字段。</p>
+            <p class="desc">
+              每一行是一条记录，白色竖线是字段边界。行是增量抽取与 diff 的比较单位，三条就够读出重复结构。
+            </p>
+            <p class="note"><b>取舍</b>三条横条在无上下文时接近列表图标。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">04</span>
+            <h3>汇聚</h3>
+            <span class="tag">计算</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="汇聚标记"><use href="#t-aggregate" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="汇聚应用图标"><use href="#t-aggregate" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">四个单元格收拢成一条汇总结果。</p>
+            <p class="desc">
+              分组聚合把多条明细压成一条结果。左侧四格、右侧一块，中间用短横给出方向。
+            </p>
+            <p class="note"><b>取舍</b>连接段只有 4 单位高，16px 下容易断开。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">05</span>
+            <h3>连接</h3>
+            <span class="tag">对齐</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="连接标记"><use href="#t-join" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="连接应用图标"><use href="#t-join" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">两侧记录按中间主键配对。</p>
+            <p class="desc">
+              两份数据各自成列，只有主键相同的中间一行被横线连接。它对应 join，也对应两份账目的对账。
+            </p>
+            <p class="note"><b>取舍</b>桥接部分在 16px 下会变细，需要单独校验。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">06</span>
+            <h3>筛选</h3>
+            <span class="tag">计算</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="筛选标记"><use href="#t-filter" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="筛选应用图标"><use href="#t-filter" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">四条记录穿过闸门，只有两条继续。</p>
+            <p class="desc">
+              竖条是过滤条件。左侧四条记录进入，右侧只留下通过的两条，对应 filter 与行数收敛。
+            </p>
+            <p class="note"><b>取舍</b>竖条容易被读成表格分隔线，所以用留白把它与记录分开。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">07</span>
+            <h3>转换</h3>
+            <span class="tag">形态转换</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="转换标记"><use href="#t-transform" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="转换应用图标"><use href="#t-transform" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">左侧行记录转成右侧列式。</p>
+            <p class="desc">
+              行表与列存是同一份数据的两种形态。左右并置、方向相反，表示 CSV 到 Parquet 的转换。
+            </p>
+            <p class="note"><b>取舍</b>没有箭头，方向依赖排列对比，首次阅读需要一秒。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">08</span>
+            <h3>取数</h3>
+            <span class="tag">数据源</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="取数标记"><use href="#t-source" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="取数应用图标"><use href="#t-source" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">数据库与结果表之间一条连接。</p>
+            <p class="desc">
+              左侧圆柱是连接器里的源库，右侧是落地后的结果表。它对应 data.discover 与 data.extract 两个动作。
+            </p>
+            <p class="note"><b>取舍</b>圆柱体是最通用的数据源符号，独特性较弱。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">09</span>
+            <h3>校验</h3>
+            <span class="tag">质量</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="校验标记"><use href="#t-verify" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="校验应用图标"><use href="#t-verify" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">深色数据表里切出一个白色对勾。</p>
+            <p class="desc">
+              表头与两行数据保留在左侧，对勾压在右下。它对应校验通过，而不是通用的任务完成。
+            </p>
+            <p class="note"><b>取舍</b>对勾的视觉重量高于表格，16px 下可能只读到勾。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">10</span>
+            <h3>版本</h3>
+            <span class="tag">可复现</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" aria-label="版本标记"><use href="#t-versions" /></svg>
+              <span class="cap">标记</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" aria-label="版本应用图标"><use href="#t-versions" /></svg>
+              </div>
+              <span class="cap">App icon</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">三张叠放的表，最前一张保留网格。</p>
+            <p class="desc">
+              每次运行留下一个版本，旧版本在后方露出边缘。它对应运行记录，也对应可重复的任务。
+            </p>
+            <p class="note"><b>取舍</b>叠层在 12px 下会粘成一块，需要放大使用。</p>
+          </div>
+        </article>
+      </section>
+
+      <div class="section-head">
+        <span class="index">02</span>
+        <h2>小尺寸检验</h2>
+        <span class="hint">32 / 24 / 16 / 12 单位，浅色与深色各一组</span>
+      </div>
+
+      <table class="size-table">
+        <thead>
+          <tr>
+            <th class="name">方向</th>
+            <th>32</th>
+            <th>24</th>
+            <th>16</th>
+            <th>12</th>
+            <th>深色 32</th>
+            <th>深色 16</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">01 数据表</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-table" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-table" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-table" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-table" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-table" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-table" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">02 列存</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-columns" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-columns" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-columns" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-columns" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-columns" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-columns" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">03 记录行</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-rows" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-rows" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-rows" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-rows" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-rows" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-rows" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">04 汇聚</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-aggregate" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-aggregate" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-aggregate" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-aggregate" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-aggregate" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-aggregate" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">05 连接</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-join" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-join" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-join" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-join" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-join" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-join" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">06 筛选</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-filter" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-filter" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-filter" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-filter" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-filter" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-filter" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">07 转换</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-transform" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-transform" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-transform" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-transform" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-transform" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-transform" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">08 取数</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-source" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-source" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-source" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-source" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-source" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-source" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">09 校验</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-verify" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-verify" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-verify" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-verify" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-verify" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-verify" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">10 版本</td>
+            <td><div class="swatch"><svg class="mark size-32"><use href="#t-versions" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24"><use href="#t-versions" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16"><use href="#t-versions" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12"><use href="#t-versions" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32"><use href="#t-versions" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16"><use href="#t-versions" /></svg></div></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-head">
+        <span class="index">03</span>
+        <h2>动作对照</h2>
+        <span class="hint">每个标记对应的数据处理动作</span>
+      </div>
+
+      <table class="compare">
+        <thead>
+          <tr>
+            <th>方向</th>
+            <th>对应动作</th>
+            <th>在产品中的位置</th>
+            <th>主要风险</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>01 数据表</td>
+            <td>表格视图、产物预览</td>
+            <td>结果表、Parquet 预览</td>
+            <td>通用，需要表头建立辨识</td>
+          </tr>
+          <tr>
+            <td>02 列存</td>
+            <td>列裁剪、按列读取</td>
+            <td>Parquet 读取与列式产物</td>
+            <td>小尺寸退化成柱状图</td>
+          </tr>
+          <tr>
+            <td>03 记录行</td>
+            <td>增量抽取、行级 diff</td>
+            <td>批次记录、差异清单</td>
+            <td>接近列表图标</td>
+          </tr>
+          <tr>
+            <td>04 汇聚</td>
+            <td>group by、汇总</td>
+            <td>聚合结果、指标计算</td>
+            <td>连接段在 16px 下偏细</td>
+          </tr>
+          <tr>
+            <td>05 连接</td>
+            <td>join、按主键对账</td>
+            <td>跨源匹配、对账</td>
+            <td>桥接部分小尺寸偏细</td>
+          </tr>
+          <tr>
+            <td>06 筛选</td>
+            <td>filter、行数收敛</td>
+            <td>查询条件、筛选后的结果</td>
+            <td>竖条有分隔线歧义</td>
+          </tr>
+          <tr>
+            <td>07 转换</td>
+            <td>CSV 到 Parquet 的形态转换</td>
+            <td>数据落地、格式转换</td>
+            <td>方向依赖排列对比</td>
+          </tr>
+          <tr>
+            <td>08 取数</td>
+            <td>discover、extract</td>
+            <td>连接器、数据源</td>
+            <td>圆柱体较通用</td>
+          </tr>
+          <tr>
+            <td>09 校验</td>
+            <td>校验通过、对账可信</td>
+            <td>checks 结果、运行结论</td>
+            <td>对勾压过表格</td>
+          </tr>
+          <tr>
+            <td>10 版本</td>
+            <td>运行记录、任务固化</td>
+            <td>历史版本、可重复运行</td>
+            <td>12px 下叠层粘连</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-head">
+        <span class="index">04</span>
+        <h2>共同构造</h2>
+        <span class="hint">十个标记共用一套几何约束</span>
+      </div>
+
+      <div class="rule-list">
+        <div class="rule"><span>网格</span>64 × 64，最大外框 48，四周留 8 单位安全区。</div>
+        <div class="rule"><span>笔画</span>实心形为主；描边 4–5 单位，圆角 3–5 单位。</div>
+        <div class="rule"><span>颜色</span>单色墨黑；反白、纯黑、烫印均可直接使用。</div>
+        <div class="rule"><span>文字</span>标记内不使用文字与箭头，方向由排列表达。</div>
+        <div class="rule"><span>小尺寸</span>16 单位为交付下限，12 单位为极限测试。</div>
+        <div class="rule"><span>动效</span>不预设动画；运行状态由界面元素表达。</div>
+      </div>
+
+      <div class="section-head">
+        <span class="index">05</span>
+        <h2>下一步</h2>
+        <span class="hint">三条路径，待你拍板</span>
+      </div>
+
+      <div class="notes">
+        <div class="note-card">
+          <h4>A · 单动作深化</h4>
+          <p>选定一个数据动作，做三轮细化：比例、留白、圆角、图标内边距。每轮只改一个变量。</p>
+        </div>
+        <div class="note-card">
+          <h4>B · 单动作多变体</h4>
+          <p>在同一动作内产出实心、描边、极简三个变体，比较 16px 下的稳定性后再定稿。</p>
+        </div>
+        <div class="note-card">
+          <h4>C · 双动作组合</h4>
+          <p>取两个动作合并，例如筛选加校验、取数加转换，检查组合后是否仍然只有一个视觉重心。</p>
+        </div>
+      </div>
+
+      <p class="foot">
+        十个标记均为手写 SVG，路径可直接修改并导出 PNG 与 ICNS；页面为一次性探索稿，不进入应用代码。
+      </p>
+    </main>
+  </body>
+</html>

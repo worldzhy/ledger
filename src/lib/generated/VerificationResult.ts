@@ -12,4 +12,8 @@ rulesHash: string,
 /**
  * Workspace-relative path of that copy.
  */
-rulesPath: string, passed: boolean, evaluatedAt: string, durationMs: number, rules: Array<CheckRuleResult>, };
+rulesPath: string, 
+/**
+ * False when the run produced no artifacts, so checks were not applied.
+ */
+applicable: boolean, passed: boolean, evaluatedAt: string, durationMs: number, rules: Array<CheckRuleResult>, };

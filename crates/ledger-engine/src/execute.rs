@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
-use ledger_core::{Artifact, EngineKind, MountSpec, NetworkPolicy, RunRecord, RunRequest};
+use ledger_core::{
+    Artifact, EngineKind, MountSpec, NetworkPolicy, RunRecord, RunRequest, VerificationResult,
+};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -171,9 +173,24 @@ pub fn execute(
     }
     artifacts.sort_by(|left, right| left.path.cmp(&right.path));
 
-    let verification = checks
-        .as_ref()
-        .map(|prepared| checks::evaluate(&root, prepared));
+    // Checks reconcile declared outputs. A run that changed no workspace file
+    // has nothing to reconcile, so the verdict is "not applicable" instead of
+    // a failure (ADR-009).
+    let verification = if artifacts.is_empty() {
+        Some(VerificationResult {
+            rules_hash: String::new(),
+            rules_path: String::new(),
+            applicable: false,
+            passed: false,
+            evaluated_at: finished_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+            duration_ms: 0,
+            rules: Vec::new(),
+        })
+    } else {
+        checks
+            .as_ref()
+            .map(|prepared| checks::evaluate(&root, prepared))
+    };
 
     let record = RunRecord {
         id: run_id.clone(),
@@ -188,6 +205,7 @@ pub fn execute(
         network: request.network,
         limits: request.limits,
         command: request.command.clone(),
+        task_id: request.task_id.clone(),
         working_directory: String::from("/workspace"),
         exit_code,
         timed_out,

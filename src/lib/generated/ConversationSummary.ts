@@ -4,4 +4,4 @@ import type { SessionScope } from "./SessionScope";
 /**
  * Compact entry for the session list.
  */
-export type ConversationSummary = { id: string, title: string, scope: SessionScope, updatedAt: string, messageCount: number, };
+export type ConversationSummary = { id: string, title: string, scope: SessionScope, pinned: boolean, updatedAt: string, messageCount: number, };

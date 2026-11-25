@@ -103,6 +103,14 @@
     "stdout": {
       "$ref": "#/$defs/OutputStream"
     },
+    "taskId": {
+      "description": "Task that triggered this run, when re-running a saved task.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "timedOut": {
       "type": "boolean"
     },
@@ -431,6 +439,11 @@
       "description": "Trust verdict for one run, produced only by executing the check list.",
       "type": "object",
       "properties": {
+        "applicable": {
+          "description": "False when the run produced no artifacts, so checks were not applied.",
+          "type": "boolean",
+          "default": true
+        },
         "durationMs": {
           "type": "integer",
           "format": "uint64",

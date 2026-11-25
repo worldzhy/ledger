@@ -16,6 +16,10 @@
         "$ref": "#/$defs/ChatMessage"
       }
     },
+    "pinned": {
+      "type": "boolean",
+      "default": false
+    },
     "scope": {
       "$ref": "#/$defs/SessionScope",
       "default": "project"
@@ -211,8 +215,12 @@
         "timedOut": {
           "type": "boolean"
         },
+        "verificationApplicable": {
+          "description": "False when the run produced no artifacts and checks were skipped.",
+          "type": "boolean"
+        },
         "verificationPassed": {
-          "description": "`None` when the project has no check list.",
+          "description": "`None` when checks were not evaluated: no check list, or no artifacts\nto reconcile.",
           "type": [
             "boolean",
             "null"
@@ -224,6 +232,7 @@
         "timedOut",
         "durationMs",
         "artifacts",
+        "verificationApplicable",
         "stdoutPath",
         "stderrPath",
         "stdoutTail",
@@ -231,11 +240,10 @@
       ]
     },
     "SessionScope": {
-      "description": "Where a conversation lives. Project sessions share the project workspace;\ntemporary sessions get a private scratch workspace and belong to no project.",
+      "description": "Where a conversation lives. Project sessions share the active project\nworkspace; every session belongs to exactly one project.",
       "type": "string",
       "enum": [
-        "project",
-        "temporary"
+        "project"
       ]
     },
     "ToolResult": {

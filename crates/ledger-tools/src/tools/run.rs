@@ -138,6 +138,7 @@ impl Tool for RunCommandTool {
                 NetworkPolicy::Disabled
             },
             limits: self.limits,
+            task_id: None,
         };
         let record = self.runner.execute(&ctx.workspace, request).await?;
         let stdout_tail = tail(&record.stdout);
@@ -185,7 +186,15 @@ impl Tool for RunCommandTool {
                 timed_out: record.timed_out,
                 duration_ms: record.duration_ms,
                 artifacts: record.artifacts.clone(),
-                verification_passed: record.verification.as_ref().map(|result| result.passed),
+                verification_passed: record
+                    .verification
+                    .as_ref()
+                    .filter(|result| result.applicable)
+                    .map(|result| result.passed),
+                verification_applicable: record
+                    .verification
+                    .as_ref()
+                    .map_or(true, |result| result.applicable),
                 stdout_path: record.stdout.path.clone(),
                 stderr_path: record.stderr.path.clone(),
                 stdout_tail,

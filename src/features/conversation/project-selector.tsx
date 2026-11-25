@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Plus } from "lucide-react";
+
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+type Props = {
+  projects: string[];
+  value: string | null;
+  disabled?: boolean;
+  onCreate: (path: string) => void | Promise<void>;
+  onSelect: (path: string) => void;
+};
+
+const DEFAULT_PROJECTS_DIR = "/Users";
+
+export function ProjectSelector({ projects, value, disabled, onCreate, onSelect }: Props) {
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [pending, setPending] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (creating) {
+      inputRef.current?.focus();
+    }
+  }, [creating]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+        setCreating(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const display = value ? projectName(value) : "未选择项目";
+
+  async function submitCreate() {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const targetDir = trimmed.startsWith("/") ? trimmed : `${DEFAULT_PROJECTS_DIR}/${trimmed}`;
+    setPending(true);
+    try {
+      await onCreate(targetDir);
+    } finally {
+      setPending(false);
+      setCreating(false);
+      setName("");
+      setOpen(false);
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        className="flex h-7 w-full min-w-0 items-center gap-1 rounded-md border border-input bg-background px-2 text-sm hover:bg-accent disabled:opacity-50"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="truncate">{display}</span>
+        <ChevronDown className={cn("ml-auto size-3 shrink-0 transition-transform", open && "rotate-180")} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto scrollbar-hide rounded-md border bg-popover p-1 text-sm shadow-md">
+          {/* 新建项目 */}
+          {creating ? (
+            <div className="px-1 py-1.5">
+              <Input
+                ref={inputRef}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="项目名…"
+                disabled={pending}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submitCreate();
+                  if (e.key === "Escape") {
+                    setCreating(false);
+                    setName("");
+                  }
+                }}
+                className="h-7"
+              />
+              <div className="mt-1 flex gap-1">
+                <button
+                  type="button"
+                  className="flex-1 rounded bg-primary px-2 py-1 text-[11px] text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                  disabled={pending || !name.trim()}
+                  onClick={() => void submitCreate()}
+                >
+                  确定
+                </button>
+                <button
+                  type="button"
+                  className="flex-1 rounded px-2 py-1 text-[11px] hover:bg-accent"
+                  disabled={pending}
+                  onClick={() => {
+                    setCreating(false);
+                    setName("");
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={() => setCreating(true)}
+            >
+              <Plus className="size-3" />
+              新建项目
+            </button>
+          )}
+
+          {/* 分隔线 */}
+          {!creating && projects.length > 0 && <div className="my-1 h-px bg-border" />}
+
+          {/* 项目列表 */}
+          {!creating &&
+            projects.map((path) => (
+              <button
+                key={path}
+                type="button"
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
+                onClick={() => {
+                  onSelect(path);
+                  setOpen(false);
+                }}
+              >
+                <Check className={cn("size-3 shrink-0", value === path ? "opacity-100" : "opacity-0")} />
+                <span className="truncate text-xs">{projectName(path)}</span>
+              </button>
+            ))}
+
+          {!creating && projects.length === 0 && (
+            <p className="px-2 py-1 text-[11px] text-muted-foreground">还没有项目，先点"新建项目"创建一个。</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function projectName(path: string) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}

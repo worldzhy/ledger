@@ -39,6 +39,7 @@ fn docker_end_to_end() {
         ),
         network: ledger_core::NetworkPolicy::Disabled,
         limits: ledger_core::ResourceLimits::default(),
+        task_id: None,
     };
     let record = execute(
         ledger_core::EngineKind::Docker,

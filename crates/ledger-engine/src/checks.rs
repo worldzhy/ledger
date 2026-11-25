@@ -109,6 +109,7 @@ fn verdict(
     VerificationResult {
         rules_hash: prepared.rules_hash.clone(),
         rules_path: prepared.relative_path.clone(),
+        applicable: true,
         passed: !rules.is_empty() && rules.iter().all(|rule| rule.status == CheckStatus::Passed),
         evaluated_at,
         duration_ms: started.elapsed().as_millis() as u64,

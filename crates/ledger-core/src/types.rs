@@ -144,6 +144,14 @@ pub struct SnapshotInfo {
     pub total_bytes: u64,
 }
 
+/// Disk usage of the snapshots kept for one workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotUsage {
+    pub count: u64,
+    pub bytes: u64,
+}
+
 /// Dependency ecosystem prepared before a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -202,6 +210,9 @@ pub struct RunRecord {
     pub network: NetworkPolicy,
     pub limits: ResourceLimits,
     pub command: String,
+    /// Task that triggered this run, when re-running a saved task.
+    #[serde(default)]
+    pub task_id: Option<String>,
     pub working_directory: String,
     pub exit_code: Option<i32>,
     pub timed_out: bool,
@@ -256,10 +267,18 @@ pub struct VerificationResult {
     pub rules_hash: String,
     /// Workspace-relative path of that copy.
     pub rules_path: String,
+    /// False when the run produced no artifacts, so checks were not applied.
+    #[serde(default = "default_true")]
+    pub applicable: bool,
     pub passed: bool,
     pub evaluated_at: String,
     pub duration_ms: u64,
     pub rules: Vec<CheckRuleResult>,
+}
+
+/// Default for verdict flags added after the first records were written.
+fn default_true() -> bool {
+    true
 }
 
 /// How the interface should render a bounded artifact preview.
@@ -314,6 +333,9 @@ pub struct RunRequest {
     pub command: String,
     pub network: NetworkPolicy,
     pub limits: ResourceLimits,
+    /// Task that triggered this run, when re-running a saved task.
+    #[serde(default)]
+    pub task_id: Option<String>,
 }
 
 /// Summary of the selected workspace.

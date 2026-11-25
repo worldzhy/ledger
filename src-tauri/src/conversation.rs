@@ -1,66 +1,42 @@
 //! Conversation commands: session lifecycle, the model loop entry points and
 //! the approval cards that gate it.
 
-use ledger_core::{ConversationSession, ConversationSummary, SessionScope};
+use ledger_core::{ConversationSession, ConversationSummary};
 use ledger_tools::{audit, session, store};
 use tauri::{AppHandle, State};
 
+use crate::error::{AppError, CommandResult};
 use crate::runtime::runtime_for;
 use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
-pub async fn list_sessions(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: Option<SessionScope>,
-) -> Result<Vec<ConversationSummary>, String> {
-    match scope.unwrap_or_default() {
-        SessionScope::Project => {
-            session::list(&workspace::project(&state)?, 50).map_err(|error| error.to_string())
-        }
-        SessionScope::Temporary => session::list_temporary(&workspace::scratch_root(&app)?, 50)
-            .map_err(|error| error.to_string()),
-    }
+pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<ConversationSummary>> {
+    session::list(&workspace::project(&state)?, 50).map_err(AppError::from)
 }
 
 #[tauri::command]
-pub async fn create_session(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: Option<SessionScope>,
-) -> Result<ConversationSession, String> {
-    match scope.unwrap_or_default() {
-        SessionScope::Project => {
-            session::create(&workspace::project(&state)?, SessionScope::Project)
-                .map_err(|error| error.to_string())
-        }
-        SessionScope::Temporary => session::create_temporary(&workspace::scratch_root(&app)?)
-            .map_err(|error| error.to_string()),
-    }
+pub async fn create_session(state: State<'_, AppState>) -> CommandResult<ConversationSession> {
+    session::create(&workspace::project(&state)?).map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn load_session(
-    app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
-    scope: Option<SessionScope>,
-) -> Result<ConversationSession, String> {
-    let workspace = workspace::resolve(&app, &state, scope, Some(&session_id))?;
-    session::load(&workspace, &session_id).map_err(|error| error.to_string())
+) -> CommandResult<ConversationSession> {
+    let workspace = workspace::resolve(&state)?;
+    session::load(&workspace, &session_id).map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn context_records(
-    app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
-    scope: Option<SessionScope>,
-) -> Result<Vec<ledger_core::ContextRecord>, String> {
-    let workspace = workspace::resolve(&app, &state, scope, Some(&session_id))?;
-    let dir = session::dir(&workspace, &session_id).map_err(|error| error.to_string())?;
-    store::read_jsonl(&dir.join(audit::CONTEXT_FILE)).map_err(|error| error.to_string())
+) -> CommandResult<Vec<ledger_core::ContextRecord>> {
+    let workspace = workspace::resolve(&state)?;
+    let dir = session::dir(&workspace, &session_id).map_err(AppError::from)?;
+    store::read_jsonl(&dir.join(audit::CONTEXT_FILE)).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -69,14 +45,13 @@ pub async fn send_message(
     state: State<'_, AppState>,
     session_id: String,
     text: String,
-    scope: Option<SessionScope>,
-) -> Result<ConversationSession, String> {
-    let workspace = workspace::resolve(&app, &state, scope, Some(&session_id))?;
+) -> CommandResult<ConversationSession> {
+    let workspace = workspace::resolve(&state)?;
     let runtime = runtime_for(app, &state, workspace)?;
     runtime
         .send_turn(&session_id, &text)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -85,15 +60,15 @@ pub async fn resolve_approval(
     session_id: String,
     call_id: String,
     action: ledger_core::ApprovalAction,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let pending = {
         let mut guard = state
             .approvals
             .lock()
-            .map_err(|_| String::from("approval lock poisoned"))?;
+            .map_err(|_| AppError::internal("approval lock poisoned"))?;
         guard.remove(&(session_id, call_id))
     };
-    let pending = pending.ok_or_else(|| String::from("approval request not found"))?;
+    let pending = pending.ok_or_else(|| AppError::not_found("approval request not found"))?;
 
     let decision = ledger_core::ApprovalDecision {
         action,
@@ -107,11 +82,11 @@ pub async fn resolve_approval(
 pub async fn pending_approvals(
     state: State<'_, AppState>,
     session_id: String,
-) -> Result<Vec<ledger_core::ApprovalRequest>, String> {
+) -> CommandResult<Vec<ledger_core::ApprovalRequest>> {
     let guard = state
         .approvals
         .lock()
-        .map_err(|_| String::from("approval lock poisoned"))?;
+        .map_err(|_| AppError::internal("approval lock poisoned"))?;
     Ok(guard
         .iter()
         .filter(|((pending_session, _), _)| pending_session == &session_id)
@@ -129,18 +104,36 @@ pub async fn run_model_infer(
     endpoint_id: Option<String>,
     input_path: String,
     instruction: String,
-    scope: Option<SessionScope>,
-) -> Result<ConversationSession, String> {
+) -> CommandResult<ConversationSession> {
     let arguments = serde_json::json!({
         "endpointId": endpoint_id,
         "inputPath": input_path,
         "instruction": instruction,
     })
     .to_string();
-    let workspace = workspace::resolve(&app, &state, scope, Some(&session_id))?;
+    let workspace = workspace::resolve(&state)?;
     let runtime = runtime_for(app, &state, workspace)?;
     runtime
         .run_explicit_tool(&session_id, "model.infer", &arguments)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(AppError::from)
+}
+
+#[tauri::command]
+pub async fn rename_session(
+    state: State<'_, AppState>,
+    session_id: String,
+    title: String,
+) -> CommandResult<ConversationSession> {
+    let workspace = workspace::project(&state)?;
+    session::rename(&workspace, &session_id, title).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub async fn toggle_session_pinned(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CommandResult<ConversationSession> {
+    let workspace = workspace::project(&state)?;
+    session::toggle_pinned(&workspace, &session_id).map_err(AppError::from)
 }

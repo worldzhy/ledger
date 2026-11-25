@@ -5,11 +5,10 @@ import type {
   ConversationSession,
   DiffRecord,
   ProjectPolicy,
-  RepeatableTask,
   ToolCallRecord,
   WorkspaceDataFile,
 } from "@/lib/generated";
-import { api, type SessionRef } from "@/lib/api";
+import { api, errorMessage, type SessionRef } from "@/lib/api";
 
 type ContextDataOptions = {
   workspace: string | null;
@@ -26,7 +25,6 @@ type ContextDataOptions = {
 export function useContextData({ workspace, active, onError, onBusy }: ContextDataOptions) {
   const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
-  const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
   const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
@@ -55,23 +53,20 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
     if (!contextRef) {
       setDataFiles([]);
       setPolicy(null);
-      setTasks([]);
       setDiffs([]);
       return;
     }
     try {
-      const [files, nextPolicy, nextTasks, nextDiffs] = await Promise.all([
+      const [files, nextPolicy, nextDiffs] = await Promise.all([
         api.workspaceDataFiles(contextRef),
         api.projectPolicy(contextRef),
-        api.listTasks(contextRef),
         api.dataDiffs(contextRef),
       ]);
       setDataFiles(files);
       setPolicy(nextPolicy);
-      setTasks(nextTasks);
       setDiffs(nextDiffs);
     } catch (caught) {
-      onError(String(caught));
+      onError(errorMessage(caught));
     }
   }, [contextRef, onError]);
 
@@ -91,7 +86,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
         setDiffError(null);
       } catch (caught) {
         setDiffPreview(null);
-        setDiffError(String(caught));
+        setDiffError(errorMessage(caught));
       } finally {
         onBusy(null);
       }
@@ -107,7 +102,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
         setDiffPreview(await api.readArtifact(record.artifactPath, target));
         setDiffError(null);
       } catch (caught) {
-        setDiffError(String(caught));
+        setDiffError(errorMessage(caught));
       }
     } else if (record.status !== "succeeded") {
       setDiffPreview(null);
@@ -119,7 +114,6 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
     contextRef,
     dataFiles,
     policy,
-    tasks,
     diffs,
     reload,
     previewDiff,

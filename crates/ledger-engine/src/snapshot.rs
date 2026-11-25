@@ -1,14 +1,19 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use ledger_core::{SnapshotGranularity, SnapshotInfo};
+use ledger_core::{SnapshotGranularity, SnapshotInfo, SnapshotUsage};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::error::EngineError;
 
 /// Directories that never belong to the user's data.
 const EXCLUDED_DIRECTORIES: [&str; 2] = [".ledger", ".git"];
+
+/// Number of snapshots kept per workspace. Each snapshot is a full copy, so
+/// the oldest ones are removed once a run pushes the count past this bound.
+pub const MAX_SNAPSHOTS: usize = 20;
 
 /// Captures the whole workspace before a run starts (ADR-004).
 ///
@@ -28,6 +33,9 @@ pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, EngineError> {
     fs::create_dir_all(&path)?;
 
     let copied = copy_tree(root, &path)?;
+    // Cleanup is best effort: failing to remove an old snapshot must not abort
+    // the run that just became recoverable.
+    let _ = prune(&snapshots, MAX_SNAPSHOTS);
 
     Ok(SnapshotInfo {
         id: run_id.to_string(),
@@ -36,6 +44,62 @@ pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, EngineError> {
         file_count: copied.files,
         total_bytes: copied.bytes,
     })
+}
+
+/// Disk usage of the snapshots kept for one workspace.
+pub fn usage(root: &Path) -> Result<SnapshotUsage, EngineError> {
+    let snapshots = snapshots_directory(root);
+    let mut usage = SnapshotUsage { count: 0, bytes: 0 };
+    if !snapshots.is_dir() {
+        return Ok(usage);
+    }
+
+    for entry in fs::read_dir(&snapshots)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        usage.count += 1;
+        for item in WalkDir::new(entry.path()) {
+            let item = item.map_err(|error| {
+                EngineError::Io(
+                    error
+                        .into_io_error()
+                        .unwrap_or_else(|| std::io::Error::other("failed to walk a snapshot")),
+                )
+            })?;
+            if item.file_type().is_file() {
+                usage.bytes += item.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+            }
+        }
+    }
+
+    Ok(usage)
+}
+
+/// Removes snapshots beyond the `keep` most recent ones.
+fn prune(snapshots: &Path, keep: usize) -> Result<(), EngineError> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(snapshots)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        entries.push((modified, entry.path()));
+    }
+    if entries.len() <= keep {
+        return Ok(());
+    }
+
+    entries.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    for (_, path) in entries.into_iter().skip(keep) {
+        fs::remove_dir_all(&path)?;
+    }
+    Ok(())
 }
 
 /// Replaces the workspace contents with the recorded snapshot.
@@ -208,6 +272,37 @@ mod tests {
         assert!(copied.join("data.txt").is_file());
         assert!(!copied.join(".ledger").exists());
         assert!(!copied.join(".git").exists());
+    }
+
+    #[test]
+    fn keeps_only_the_most_recent_snapshots() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path();
+        write(&root.join("data.txt"), "payload");
+
+        for index in 0..(MAX_SNAPSHOTS + 3) {
+            create(root, &format!("run-{index:02}")).expect("snapshot");
+        }
+
+        let usage = usage(root).expect("usage");
+        assert_eq!(usage.count, MAX_SNAPSHOTS as u64);
+        assert!(usage.bytes > 0);
+
+        let snapshots = snapshots_directory(root);
+        assert!(!snapshots.join("run-00").exists());
+        assert!(!snapshots.join("run-02").exists());
+        assert!(snapshots.join("run-03").exists());
+        assert!(snapshots
+            .join(format!("run-{:02}", MAX_SNAPSHOTS + 2))
+            .exists());
+    }
+
+    #[test]
+    fn usage_is_zero_without_snapshots() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let usage = usage(directory.path()).expect("usage");
+        assert_eq!(usage.count, 0);
+        assert_eq!(usage.bytes, 0);
     }
 
     #[test]

@@ -104,6 +104,7 @@ fn run(
         command: String::from("python3 -c \"import six; print(six.__version__)\""),
         network: NetworkPolicy::Disabled,
         limits: ResourceLimits::default(),
+        task_id: None,
     };
     execute(
         EngineKind::Docker,

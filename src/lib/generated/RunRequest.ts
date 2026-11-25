@@ -5,4 +5,8 @@ import type { ResourceLimits } from "./ResourceLimits";
 /**
  * Request for one execution, sent from the interface layer.
  */
-export type RunRequest = { workspace: string, command: string, network: NetworkPolicy, limits: ResourceLimits, };
+export type RunRequest = { workspace: string, command: string, network: NetworkPolicy, limits: ResourceLimits, 
+/**
+ * Task that triggered this run, when re-running a saved task.
+ */
+taskId: string | null, };

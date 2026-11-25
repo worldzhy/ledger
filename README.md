@@ -39,8 +39,8 @@ extractions and query results.
 | Sandbox | Workspace is the only mount, no fallback to host execution |
 | Container engines | Podman and Docker Desktop |
 | Runtime supply | Reuse the host engine, no bundled runtime |
-| Base image | Bootstrap toolchain only, dependencies installed per project |
-| Autonomy | Standard mode, snapshots, budget limits, approvals outside the container |
+| Base image | Bootstrap toolchain plus pandas/openpyxl/pyarrow/pdfplumber and CJK fonts; project dependencies installed per project |
+| Autonomy | Standard mode, full snapshots (last 20 kept), budget limits, approvals outside the container |
 | External access | Offline by default; per-run opt-in for the container, host-side tools behind approvals |
 | Dependency graph | Read-only view derived from runtime observation |
 | Data channel | Large objects move as file paths, never through IPC |

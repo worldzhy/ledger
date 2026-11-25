@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { TraceGraph, TraceNode } from "@/lib/generated";
 import { traceEdgeLabel } from "@/lib/labels";
 
@@ -29,7 +29,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
         }
       } catch (caught) {
         if (!cancelled) {
-          setError(String(caught));
+          setError(errorMessage(caught));
         }
       } finally {
         if (!cancelled) {

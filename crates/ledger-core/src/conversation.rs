@@ -24,14 +24,13 @@ pub struct ModelToolCall {
     pub arguments: String,
 }
 
-/// Where a conversation lives. Project sessions share the project workspace;
-/// temporary sessions get a private scratch workspace and belong to no project.
+/// Where a conversation lives. Project sessions share the active project
+/// workspace; every session belongs to exactly one project.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SessionScope {
     #[default]
     Project,
-    Temporary,
 }
 
 /// One persisted message of a conversation.
@@ -60,6 +59,8 @@ pub struct ConversationSession {
     pub title: String,
     #[serde(default)]
     pub scope: SessionScope,
+    #[serde(default)]
+    pub pinned: bool,
     pub created_at: String,
     pub updated_at: String,
     pub messages: Vec<ChatMessage>,
@@ -73,6 +74,8 @@ pub struct ConversationSummary {
     pub title: String,
     #[serde(default)]
     pub scope: SessionScope,
+    #[serde(default)]
+    pub pinned: bool,
     pub updated_at: String,
     pub message_count: u64,
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { api } from "@/lib/api";
+import { api, errorMessage, type SessionRef } from "@/lib/api";
 import type {
   ArtifactPreview,
   Catalog,
@@ -10,26 +10,40 @@ import type {
   QueryAttempt,
   QueryInput,
   TableRef,
+  TestOutcome,
 } from "@/lib/generated";
 
 export type DataPreview = { key: string; value: ArtifactPreview };
 
+/** Catalog per connection id, lazy-loaded when that connection is expanded. */
+type CatalogMap = Record<
+  string,
+  {
+    catalog: Catalog | null;
+    batches: ExtractionBatchSummary[];
+    loading: boolean;
+    loaded: boolean;
+    error: string | null;
+  }
+>;
+type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
+
 /**
  * Async state of the data workbench. Panels keep only transient UI state such
- * as the pending diff selection.
+ * as the pending diff selection. Catalogs are cached per connection so the
+ * left-side panel can show every connection without forcing a single active one.
  */
-export function useDataWorkbench() {
+export function useDataWorkbench(scopeRef?: SessionRef) {
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
-  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [selectedResource, setSelectedResource] = useState<string | null>(null);
-  const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]);
+  const [catalogs, setCatalogs] = useState<CatalogMap>({});
+  const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
   const [queryAttempt, setQueryAttempt] = useState<QueryAttempt | null>(null);
   const [preview, setPreview] = useState<DataPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [testResults, setTestResults] = useState<TestMap>({});
 
   const run = useCallback(async (label: string, action: () => Promise<void>) => {
     setBusy(label);
@@ -37,26 +51,27 @@ export function useDataWorkbench() {
     try {
       await action();
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
   }, []);
+
+  const scopeArgs = scopeRef ? { scope: scopeRef.scope, sessionId: scopeRef.sessionId } : undefined;
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setBusy("正在读取连接");
       try {
-        const [connectionList, diffList] = await Promise.all([api.connections(), api.dataDiffs()]);
+        const [connectionList, diffList] = await Promise.all([api.connections(scopeArgs), api.dataDiffs()]);
         if (!cancelled) {
           setConnections(connectionList);
           setDiffs(diffList);
-          setSelectedConnectionId((current) => current ?? connectionList[0]?.id ?? null);
         }
       } catch (caught) {
         if (!cancelled) {
-          setError(String(caught));
+          setError(errorMessage(caught));
         }
       } finally {
         if (!cancelled) {
@@ -68,96 +83,80 @@ export function useDataWorkbench() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  useEffect(() => {
-    if (!selectedConnectionId) {
-      setCatalog(null);
-      setSelectedResource(null);
-      setBatches([]);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      setBusy("正在读取目录");
-      setError(null);
-      try {
-        const [nextCatalog, nextBatches] = await Promise.all([
-          api.dataCatalog(selectedConnectionId),
-          api.dataBatches(selectedConnectionId),
-        ]);
-        if (!cancelled) {
-          setCatalog(nextCatalog);
-          setBatches(nextBatches);
-        }
-      } catch (caught) {
-        if (!cancelled) {
-          setError(String(caught));
-        }
-      } finally {
-        if (!cancelled) {
-          setBusy(null);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedConnectionId]);
-
-  const selectConnection = useCallback((connectionId: string | null) => {
-    setSelectedConnectionId(connectionId);
-    setPreview(null);
-  }, []);
+  }, [scopeRef?.scope, scopeRef?.sessionId]);
 
   const refreshConnections = useCallback(async () => {
     await run("正在刷新连接", async () => {
-      const list = await api.connections();
+      const list = await api.connections(scopeArgs);
       setConnections(list);
-      setSelectedConnectionId((current) =>
-        current && list.some((connection) => connection.id === current) ? current : (list[0]?.id ?? null),
-      );
+      setCatalogs({});
+      setBatches([]);
       setDiffs(await api.dataDiffs());
     });
-  }, [run]);
+  }, [run, scopeArgs]);
 
-  const discover = useCallback(async () => {
-    if (!selectedConnectionId) {
-      return;
+  /** Discover catalog + batches for a single connection (lazy, called when user expands it). */
+  const discoverOne = useCallback(async (connectionId: string) => {
+    setCatalogs((current) => ({
+      ...current,
+      [connectionId]: { catalog: null, batches: [], loading: true, loaded: false, error: null },
+    }));
+    try {
+      const [nextCatalog, nextBatches] = await Promise.all([
+        api.dataDiscover(connectionId),
+        api.dataBatches(connectionId),
+      ]);
+      setCatalogs((current) => ({
+        ...current,
+        [connectionId]: { catalog: nextCatalog, batches: nextBatches, loading: false, loaded: true, error: null },
+      }));
+      setBatches((current) => {
+        const without = current.filter((b) => b.connectionId !== connectionId);
+        return [...without, ...nextBatches];
+      });
+    } catch (caught) {
+      setCatalogs((current) => ({
+        ...current,
+        [connectionId]: { catalog: null, batches: [], loading: false, loaded: true, error: errorMessage(caught) },
+      }));
     }
-    const connectionId = selectedConnectionId;
-    await run("正在发现资源", async () => {
-      setCatalog(await api.dataDiscover(connectionId));
-      setBatches(await api.dataBatches(connectionId));
-      setSelectedResource(null);
-    });
-  }, [run, selectedConnectionId]);
+  }, []);
 
-  const selectResource = useCallback(
-    async (resource: string | null) => {
-      if (!selectedConnectionId) {
-        return;
-      }
-      setSelectedResource(resource);
-      setPreview(null);
-      await run("正在读取批次", async () => {
-        setBatches(await api.dataBatches(selectedConnectionId, resource ?? undefined));
+  const testConnection = useCallback(
+    async (connectionId: string) => {
+      await run("正在测试连接", async () => {
+        const outcome: TestOutcome = await api.testConnection(connectionId, scopeArgs);
+        setTestResults((current) => ({
+          ...current,
+          [connectionId]: outcome.ok
+            ? { ok: true, detail: outcome.detail ?? "连接正常" }
+            : { ok: false, detail: outcome.detail ?? "连接失败" },
+        }));
       });
     },
-    [run, selectedConnectionId],
+    [run, scopeArgs],
   );
 
-  const extract = useCallback(async () => {
-    if (!selectedConnectionId || !selectedResource) {
-      return;
-    }
-    const connectionId = selectedConnectionId;
-    const resource = selectedResource;
-    await run(`正在抽取 ${resource}`, async () => {
-      await api.dataExtract(connectionId, resource);
-      setBatches(await api.dataBatches(connectionId, resource));
-    });
-  }, [run, selectedConnectionId, selectedResource]);
+  const extractOne = useCallback(
+    async (connectionId: string, resource: string) => {
+      await run(`正在抽取 ${resource}`, async () => {
+        await api.dataExtract(connectionId, resource);
+        const updated = await api.dataBatches(connectionId);
+        setCatalogs((current) => {
+          const existing = current[connectionId];
+          if (!existing) {
+            return current;
+          }
+          return { ...current, [connectionId]: { ...existing, batches: updated } };
+        });
+        setBatches((current) => {
+          const without = current.filter((b) => !(b.connectionId === connectionId && b.resource === resource));
+          return [...without, ...updated.filter((b) => b.resource === resource)];
+        });
+      });
+    },
+    [run],
+  );
 
   const runQuery = useCallback(
     async (sql: string, inputs: QueryInput[]) => {
@@ -223,34 +222,9 @@ export function useDataWorkbench() {
     [run],
   );
 
-  const deleteBatch = useCallback(
-    async (batch: ExtractionBatchSummary) => {
-      if (!selectedConnectionId) {
-        return;
-      }
-      await run("正在删除批次", async () => {
-        setBatches(await api.dataDeleteBatch(selectedConnectionId, batch.resource, batch.extractionId));
-        setPreview((current) => (current?.key === `batch:${batch.extractionId}` ? null : current));
-      });
-    },
-    [run, selectedConnectionId],
-  );
-
-  const deleteDiff = useCallback(
-    async (diffId: string) => {
-      await run("正在删除对比", async () => {
-        setDiffs(await api.dataDeleteDiff(diffId));
-        setPreview((current) => (current?.key === `diff:${diffId}` ? null : current));
-      });
-    },
-    [run],
-  );
-
   return {
     connections,
-    selectedConnectionId,
-    catalog,
-    selectedResource,
+    catalogs,
     batches,
     diffs,
     queryAttempt,
@@ -258,17 +232,15 @@ export function useDataWorkbench() {
     busy,
     error,
     loaded,
-    selectConnection,
+    testResults,
     refreshConnections,
-    discover,
-    selectResource,
-    extract,
+    discoverOne,
+    testConnection,
+    extractOne,
     runQuery,
     runDiff,
     previewTable,
     previewDiff,
-    deleteBatch,
-    deleteDiff,
     closePreview: () => setPreview(null),
   };
 }

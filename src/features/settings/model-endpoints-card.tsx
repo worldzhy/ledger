@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { ModelEndpoint, ModelSettings, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
@@ -21,7 +21,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
     try {
       setSettings(await api.modelSettings());
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     }
   }, []);
 
@@ -40,7 +40,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
       setSettings(await api.saveModelSettings(settings));
       setOutcome({ ok: true, detail: "模型设置已保存。" });
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -55,7 +55,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
         setKeys((current) => ({ ...current, [endpoint.id]: "" }));
         setOutcome({ ok: true, detail: "凭证已写入系统钥匙串。" });
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
@@ -69,7 +69,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
     try {
       setOutcome(await api.testModel(endpoint.id));
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -84,7 +84,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
         <CardHeader>
           <CardTitle>模型端点</CardTitle>
           <CardDescription>
-            应用级配置，所有项目与临时会话共享。只支持 OpenAI 兼容的 Chat Completions
+            应用级配置，所有项目共享。只支持 OpenAI 兼容的 Chat Completions
             接口；凭证写入系统钥匙串，绝不进入工作区文件或容器。
           </CardDescription>
         </CardHeader>

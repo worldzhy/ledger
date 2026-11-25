@@ -12,7 +12,11 @@ import type { VerificationResult } from "./VerificationResult";
 /**
  * Complete record of one execution (ADR-006).
  */
-export type RunRecord = { id: string, startedAt: string, finishedAt: string, durationMs: number, engine: EngineKind, engineVersion: string, image: string, imageDigest: string, mounts: Array<MountSpec>, network: NetworkPolicy, limits: ResourceLimits, command: string, workingDirectory: string, exitCode: number | null, timedOut: boolean, stdout: OutputStream, stderr: OutputStream, artifacts: Array<Artifact>, 
+export type RunRecord = { id: string, startedAt: string, finishedAt: string, durationMs: number, engine: EngineKind, engineVersion: string, image: string, imageDigest: string, mounts: Array<MountSpec>, network: NetworkPolicy, limits: ResourceLimits, command: string, 
+/**
+ * Task that triggered this run, when re-running a saved task.
+ */
+taskId: string | null, workingDirectory: string, exitCode: number | null, timedOut: boolean, stdout: OutputStream, stderr: OutputStream, artifacts: Array<Artifact>, 
 /**
  * Combined hash over all artifacts of this run.
  */

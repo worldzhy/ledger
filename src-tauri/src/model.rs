@@ -6,20 +6,21 @@ use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
 use tauri::{AppHandle, State};
 
+use crate::error::{AppError, CommandResult};
 use crate::runtime::model_key;
 use crate::AppState;
 
 #[tauri::command]
-pub async fn model_settings(app: AppHandle) -> Result<ModelSettings, String> {
+pub async fn model_settings(app: AppHandle) -> CommandResult<ModelSettings> {
     let path = crate::storage::model_path(&app)?;
-    config::load_model_file(&path).map_err(|error| error.to_string())
+    config::load_model_file(&path).map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn save_model_settings(
     app: AppHandle,
     settings: ModelSettings,
-) -> Result<ModelSettings, String> {
+) -> CommandResult<ModelSettings> {
     let path = crate::storage::model_path(&app)?;
     let mut settings = settings;
 
@@ -34,16 +35,16 @@ pub async fn save_model_settings(
             endpoint.credential_ref = store::new_id();
         }
         if endpoint.label.is_empty() {
-            return Err(String::from("endpoint label must not be empty"));
+            return Err(AppError::invalid_input("endpoint label must not be empty"));
         }
         if !(endpoint.base_url.starts_with("http://") || endpoint.base_url.starts_with("https://"))
         {
-            return Err(String::from(
+            return Err(AppError::invalid_input(
                 "endpoint base URL must start with http:// or https://",
             ));
         }
         if endpoint.model.is_empty() {
-            return Err(String::from("endpoint model must not be empty"));
+            return Err(AppError::invalid_input("endpoint model must not be empty"));
         }
     }
 
@@ -55,7 +56,7 @@ pub async fn save_model_settings(
     ids.sort();
     ids.dedup();
     if ids.len() != settings.endpoints.len() {
-        return Err(String::from("endpoint ids must be unique"));
+        return Err(AppError::invalid_input("endpoint ids must be unique"));
     }
 
     if let Some(selected) = &settings.endpoint_id {
@@ -76,7 +77,7 @@ pub async fn save_model_settings(
             .map(|endpoint| endpoint.id.clone());
     }
 
-    config::save_model_file(&path, &settings).map_err(|error| error.to_string())?;
+    config::save_model_file(&path, &settings).map_err(AppError::from)?;
     Ok(settings)
 }
 
@@ -85,23 +86,23 @@ pub async fn save_model_credential(
     app: AppHandle,
     endpoint_id: String,
     api_key: String,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let path = crate::storage::model_path(&app)?;
-    let settings = config::load_model_file(&path).map_err(|error| error.to_string())?;
+    let settings = config::load_model_file(&path).map_err(AppError::from)?;
     let endpoint = settings
         .endpoints
         .iter()
         .find(|endpoint| endpoint.id == endpoint_id)
-        .ok_or_else(|| format!("model endpoint `{endpoint_id}` not found"))?;
+        .ok_or_else(|| AppError::not_found(format!("model endpoint `{endpoint_id}` not found")))?;
     let store = KeychainStore::new();
     if api_key.trim().is_empty() {
         store
             .delete(&endpoint.credential_ref)
-            .map_err(|error| error.to_string())
+            .map_err(|error| AppError::from(error.to_string()))
     } else {
         store
             .set(&endpoint.credential_ref, api_key.trim())
-            .map_err(|error| error.to_string())
+            .map_err(|error| AppError::from(error.to_string()))
     }
 }
 
@@ -110,14 +111,14 @@ pub async fn test_model(
     app: AppHandle,
     state: State<'_, AppState>,
     endpoint_id: String,
-) -> Result<TestOutcome, String> {
+) -> CommandResult<TestOutcome> {
     let path = crate::storage::model_path(&app)?;
-    let settings = config::load_model_file(&path).map_err(|error| error.to_string())?;
+    let settings = config::load_model_file(&path).map_err(AppError::from)?;
     let endpoint = settings
         .endpoints
         .iter()
         .find(|endpoint| endpoint.id == endpoint_id)
-        .ok_or_else(|| format!("model endpoint `{endpoint_id}` not found"))?;
+        .ok_or_else(|| AppError::not_found(format!("model endpoint `{endpoint_id}` not found")))?;
     let api_key = match model_key(endpoint) {
         Ok(key) => key,
         Err(error) => {

@@ -1,0 +1,1173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ledger · 承运体十种</title>
+    <style>
+      :root {
+        --paper: #f5f5f2;
+        --card: #ffffff;
+        --ink: #141413;
+        --body: #474743;
+        --muted: #74746f;
+        --line: #e6e6e0;
+        --soft: #fbfbf8;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+          "Helvetica Neue", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 64px 40px 112px;
+      }
+
+      .kicker {
+        margin: 0 0 18px;
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 42px;
+        line-height: 1.15;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+
+      .lead {
+        max-width: 780px;
+        margin: 18px 0 0;
+        font-size: 16px;
+        line-height: 1.75;
+        color: var(--body);
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 26px;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--card);
+        font-size: 12px;
+        color: var(--body);
+      }
+
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        gap: 16px;
+        margin: 64px 0 22px;
+      }
+
+      .section-head h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .section-head .index {
+        font-size: 12px;
+        color: var(--muted);
+        letter-spacing: 0.1em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .section-head .hint {
+        margin-left: auto;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .borrow {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        overflow: hidden;
+      }
+
+      .borrow-item {
+        padding: 24px 22px;
+        border-right: 1px solid var(--line);
+      }
+
+      .borrow-item:last-child {
+        border-right: none;
+      }
+
+      .borrow-item .mini {
+        display: block;
+        width: 52px;
+        height: 52px;
+        color: var(--ink);
+      }
+
+      .borrow-item h4 {
+        margin: 14px 0 6px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .borrow-item p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--body);
+      }
+
+      .boundary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        margin-top: 16px;
+      }
+
+      .boundary div {
+        padding: 18px 22px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+        font-size: 13px;
+        line-height: 1.75;
+        color: var(--body);
+      }
+
+      .boundary b {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .card {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 22px 0;
+      }
+
+      .num {
+        font-size: 12px;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .card-head h3 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .tag {
+        margin-left: auto;
+        padding: 2px 9px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .stage {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        margin-top: 16px;
+        padding: 26px 30px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        background: var(--soft);
+      }
+
+      .figure {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .figure .cap {
+        font-size: 11px;
+        color: var(--muted);
+        letter-spacing: 0.04em;
+      }
+
+      .mark {
+        display: block;
+        color: var(--ink);
+        --mark-bg: var(--soft);
+      }
+
+      .stage .mark {
+        width: 104px;
+        height: 104px;
+      }
+
+      .tile {
+        display: grid;
+        place-items: center;
+        width: 84px;
+        height: 84px;
+        border-radius: 19px;
+        background: var(--ink);
+      }
+
+      .tile .mark {
+        width: 60px;
+        height: 60px;
+        color: #fbfbf8;
+        --mark-bg: var(--ink);
+      }
+
+      .card-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 18px 22px 22px;
+      }
+
+      .idea {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.55;
+      }
+
+      .desc {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.7;
+        color: var(--body);
+      }
+
+      .note {
+        display: flex;
+        gap: 8px;
+        margin: 2px 0 0;
+        font-size: 13px;
+        line-height: 1.65;
+        color: var(--muted);
+      }
+
+      .note b {
+        flex: none;
+        font-weight: 500;
+        color: var(--ink);
+      }
+
+      .size-table,
+      .compare {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        border-spacing: 0;
+        border-collapse: separate;
+        overflow: hidden;
+      }
+
+      .size-table th,
+      .size-table td,
+      .compare th,
+      .compare td {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--body);
+        vertical-align: middle;
+      }
+
+      .size-table thead th,
+      .compare thead th {
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        background: var(--soft);
+        font-weight: 500;
+      }
+
+      .size-table tr:last-child td,
+      .compare tr:last-child td {
+        border-bottom: none;
+      }
+
+      .size-table .name {
+        width: 132px;
+        color: var(--ink);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .size-table .swatch {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 9px;
+        background: var(--soft);
+      }
+
+      .size-table .swatch.dark {
+        background: var(--ink);
+      }
+
+      .size-table .mark {
+        --mark-bg: var(--soft);
+      }
+
+      .size-table .swatch.dark .mark {
+        color: #fbfbf8;
+        --mark-bg: var(--ink);
+      }
+
+      .size-12 {
+        width: 12px;
+        height: 12px;
+      }
+      .size-16 {
+        width: 16px;
+        height: 16px;
+      }
+      .size-24 {
+        width: 24px;
+        height: 24px;
+      }
+      .size-32 {
+        width: 32px;
+        height: 32px;
+      }
+
+      .compare td:first-child {
+        width: 132px;
+        color: var(--ink);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .compare td {
+        line-height: 1.65;
+        vertical-align: top;
+      }
+
+      .compare .lv {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .options {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .option {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+      }
+
+      .option .letter {
+        display: inline-grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: var(--ink);
+        color: #fbfbf8;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .option h4 {
+        margin: 12px 0 6px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .option p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--body);
+      }
+
+      .foot {
+        margin-top: 64px;
+        padding-top: 22px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      @media (max-width: 900px) {
+        .wrap {
+          padding: 40px 22px 72px;
+        }
+        h1 {
+          font-size: 32px;
+        }
+        .grid,
+        .borrow,
+        .boundary,
+        .options {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .borrow-item {
+          border-right: none;
+          border-bottom: 1px solid var(--line);
+        }
+        .borrow-item:last-child {
+          border-bottom: none;
+        }
+        .stage {
+          padding: 20px;
+        }
+        .stage .mark {
+          width: 88px;
+          height: 88px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="c-carrier" viewBox="0 0 64 64">
+          <rect x="8" y="36" width="48" height="12" rx="6" fill="currentColor" />
+          <rect x="18" y="26" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="28" y="26" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="38" y="26" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="23" y="16" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="33" y="16" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="28" y="6" width="8" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-pallet" viewBox="0 0 64 64">
+          <rect x="8" y="40" width="48" height="5" rx="2.5" fill="currentColor" />
+          <rect x="12" y="45" width="8" height="5" rx="1.5" fill="currentColor" />
+          <rect x="28" y="45" width="8" height="5" rx="1.5" fill="currentColor" />
+          <rect x="44" y="45" width="8" height="5" rx="1.5" fill="currentColor" />
+          <rect x="14" y="30" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="26" y="30" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="38" y="30" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="20" y="20" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="32" y="20" width="10" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-bench" viewBox="0 0 64 64">
+          <rect x="10" y="34" width="44" height="5" rx="2" fill="currentColor" />
+          <rect x="14" y="39" width="5" height="13" fill="currentColor" />
+          <rect x="45" y="39" width="5" height="13" fill="currentColor" />
+          <rect x="16" y="24" width="9" height="8" rx="2" fill="currentColor" />
+          <rect x="27" y="24" width="9" height="8" rx="2" fill="currentColor" />
+          <rect x="38" y="24" width="9" height="8" rx="2" fill="currentColor" />
+          <rect x="27" y="14" width="9" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-spine" viewBox="0 0 64 64">
+          <rect x="10" y="14" width="9" height="38" fill="currentColor" />
+          <rect x="10" y="43" width="42" height="9" fill="currentColor" />
+          <rect x="22" y="33" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="32" y="33" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="42" y="33" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="27" y="23" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="37" y="23" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="32" y="13" width="8" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-bracket" viewBox="0 0 64 64">
+          <rect x="12" y="18" width="5" height="30" fill="currentColor" />
+          <rect x="12" y="43" width="40" height="5" fill="currentColor" />
+          <rect x="47" y="18" width="5" height="30" fill="currentColor" />
+          <rect x="19" y="33" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="29" y="33" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="39" y="33" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="24" y="23" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="34" y="23" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="29" y="5" width="8" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-container" viewBox="0 0 64 64">
+          <rect x="12" y="14" width="40" height="38" rx="4" fill="none" stroke="currentColor" stroke-width="5" />
+          <rect x="18" y="24" width="12" height="10" rx="2" fill="currentColor" />
+          <rect x="32" y="24" width="12" height="10" rx="2" fill="currentColor" />
+          <rect x="18" y="36" width="12" height="10" rx="2" fill="currentColor" />
+          <rect x="32" y="36" width="12" height="10" rx="2" fill="currentColor" />
+          <rect x="26" y="2" width="12" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-crane" viewBox="0 0 64 64">
+          <rect x="12" y="14" width="5" height="36" fill="currentColor" />
+          <rect x="12" y="14" width="40" height="5" fill="currentColor" />
+          <rect x="40.5" y="19" width="3" height="12" fill="currentColor" />
+          <rect x="35" y="31" width="14" height="9" rx="2" fill="currentColor" />
+          <rect x="10" y="50" width="44" height="3" rx="1.5" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-slots" viewBox="0 0 64 64">
+          <rect x="8" y="38" width="48" height="6" rx="3" fill="currentColor" />
+          <rect x="14" y="28" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="28" y="24" width="8" height="8" rx="2" fill="currentColor" />
+          <rect x="42" y="28" width="8" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-dock" viewBox="0 0 64 64">
+          <rect x="8" y="44" width="48" height="4" rx="2" fill="currentColor" />
+          <rect x="15" y="34" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="27" y="34" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="39" y="34" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="21" y="24" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="33" y="24" width="10" height="8" rx="2" fill="currentColor" />
+          <rect x="27" y="14" width="10" height="8" rx="2" fill="currentColor" />
+        </symbol>
+
+        <symbol id="c-module" viewBox="0 0 64 64">
+          <rect x="10" y="24" width="44" height="18" rx="4" fill="currentColor" />
+          <rect x="20" y="24" width="2.5" height="18" fill="var(--mark-bg)" />
+          <rect x="31" y="24" width="2.5" height="18" fill="var(--mark-bg)" />
+          <rect x="42" y="24" width="2.5" height="18" fill="var(--mark-bg)" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="wrap">
+      <p class="kicker">ledger / mark study 02</p>
+      <h1>承运体十种</h1>
+      <p class="lead">
+        从 Docker Desktop 的构成里取一件事：<b>一个扁平承载物，托住一组同规格模块</b>，模块按 3-2-1 叠成稳定三角形。
+        我们借的是这套骨架，不是鲸鱼、不是海运细节、也不是那个蓝。区别在于语义——底盘是工作区，方块是每次运行产出的数据批次。
+      </p>
+      <div class="meta">
+        <span class="chip">64 × 64 网格</span>
+        <span class="chip">实心为主，4–5 单位描边</span>
+        <span class="chip">3-2-1 堆叠</span>
+        <span class="chip">无文字、无箭头</span>
+      </div>
+
+      <div class="section-head">
+        <span class="index">00</span>
+        <h2>借的是什么</h2>
+        <span class="hint">三段骨架，缺一段就不成立</span>
+      </div>
+
+      <div class="borrow">
+        <div class="borrow-item">
+          <svg class="mini" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="8" y="34" width="48" height="12" rx="6" fill="currentColor" />
+          </svg>
+          <h4>承载物</h4>
+          <p>一条扁平的底盘，宽度撑满画面。它不描述具体物体，只回答"东西放在哪"。</p>
+        </div>
+        <div class="borrow-item">
+          <svg class="mini" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="12" y="26" width="12" height="12" rx="2" fill="currentColor" />
+            <rect x="26" y="26" width="12" height="12" rx="2" fill="currentColor" />
+            <rect x="40" y="26" width="12" height="12" rx="2" fill="currentColor" />
+          </svg>
+          <h4>同规格模块</h4>
+          <p>方块只有一种尺寸、一种圆角。同规格本身就表达了"批量、可重复"。</p>
+        </div>
+        <div class="borrow-item">
+          <svg class="mini" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="14" y="38" width="10" height="10" rx="2" fill="currentColor" />
+            <rect x="27" y="38" width="10" height="10" rx="2" fill="currentColor" />
+            <rect x="40" y="38" width="10" height="10" rx="2" fill="currentColor" />
+            <rect x="20" y="26" width="10" height="10" rx="2" fill="currentColor" />
+            <rect x="34" y="26" width="10" height="10" rx="2" fill="currentColor" />
+            <rect x="27" y="14" width="10" height="10" rx="2" fill="currentColor" />
+          </svg>
+          <h4>3-2-1 堆叠</h4>
+          <p>下三、中二、上一。三角轮廓在 16px 仍能立住，是这套构成最耐缩的部分。</p>
+        </div>
+      </div>
+
+      <div class="boundary">
+        <div>
+          <b>借</b>
+          承载结构的构图、同规格模块的重复、3-2-1 的稳定轮廓、纯扁平无光影的处理。
+        </div>
+        <div>
+          <b>不借</b>
+          鲸鱼与海运细节、集装箱吊装的写实纹理、Docker 的蓝色、任何斜置或透视。
+        </div>
+      </div>
+
+      <div class="section-head">
+        <span class="index">01</span>
+        <h2>十种承载方式</h2>
+        <span class="hint">同一骨架，换底盘与堆法</span>
+      </div>
+
+      <div class="grid">
+        <article class="card">
+          <div class="card-head">
+            <span class="num">01</span>
+            <h3>承运体</h3>
+            <span class="tag">最接近原版</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-carrier" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-carrier" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">一条圆角底盘，托住 3-2-1 三层数据块。</p>
+            <p class="desc">
+              最贴近 Docker 的构成关系：底盘是工作区，方块是每次运行产出的数据批次，三层就是三次运行的结果。
+              圆角让底盘偏"设备"而不是"船"。
+            </p>
+            <p class="note"><b>注意</b>底盘越像船体越危险，必须保持纯几何。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">02</span>
+            <h3>托盘</h3>
+            <span class="tag">工业</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-pallet" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-pallet" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">托盘 + 支脚 + 两层货箱，2-3 叠法。</p>
+            <p class="desc">
+              托盘是"整批搬走"的通用符号，对应一次导出、一次运行的结果集。支脚让它在小尺寸下更稳，
+              也让轮廓区别于 01。
+            </p>
+            <p class="note"><b>注意</b>支脚别太碎，16px 会糊成一条。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">03</span>
+            <h3>工作台</h3>
+            <span class="tag">桌面</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-bench" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-bench" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">台面 + 两条腿，台上放三个数据块，顶上一个。</p>
+            <p class="desc">
+              直接说"工作区承载数据"。腿让重心明确落在桌面，比 01 更像一个桌面应用该有的东西。
+            </p>
+            <p class="note"><b>注意</b>容易被读成桌子或家具，需要方块占比更大。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">04</span>
+            <h3>书脊</h3>
+            <span class="tag">字母</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-spine" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-spine" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">L 形折角 + 3-2-1 堆叠，L 来自 ledger 首字母。</p>
+            <p class="desc">
+              一个形体同时承担两件事：字母识别和承载关系。L 的横边就是地面，竖边是边界，
+              方块是数据。
+            </p>
+            <p class="note"><b>注意</b>L 与方块之间要留气口，否则会并成一块黑。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">05</span>
+            <h3>括号</h3>
+            <span class="tag">边界</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-bracket" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-bracket" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">左、底、右三边围成容器边界，内部 3-2-1。</p>
+            <p class="desc">
+              括号是作用域的通用符号：数据在边界内被处理。顶部开口让堆叠像"正在装入"，
+              比封闭方框更有过程感。
+            </p>
+            <p class="note"><b>注意</b>三条边必须等粗，否则会读成代码括号。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">06</span>
+            <h3>货柜</h3>
+            <span class="tag">模块</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-container" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-container" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">外框 + 2×2 格 + 顶部一格，标准货柜的正面。</p>
+            <p class="desc">
+              最"模块化"的一版。外框是容器，格子是同规格数据块，顶部那块是待装入的一批。
+              这套结构天生适合做应用图标。
+            </p>
+            <p class="note"><b>注意</b>外框别太细，缩到 16px 会断线。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">07</span>
+            <h3>吊臂</h3>
+            <span class="tag">动作</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-crane" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-crane" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">门架 + 钢缆 + 吊起的方块 + 地面线。</p>
+            <p class="desc">
+              十款里唯一有动作的一版：不是"放着"，而是"正在装载"。对应把数据搬进工作区的那一步。
+            </p>
+            <p class="note"><b>注意</b>细节最多，12px 下最先失效，需要简化钢缆。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">08</span>
+            <h3>槽位</h3>
+            <span class="tag">位置</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-slots" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-slots" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">一条基座 + 三个方块，中间一块被抬起。</p>
+            <p class="desc">
+              强调的是"插入/就位"而不是"堆高"。中间抬起的那块说明系统能感知哪一批被选中、被写入。
+            </p>
+            <p class="note"><b>注意</b>与 03 只差"有无腿"，必须靠抬起的高度区分。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">09</span>
+            <h3>堆场</h3>
+            <span class="tag">极简</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-dock" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-dock" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">只有一条基线和 3-2-1 三层，去掉所有底盘厚度。</p>
+            <p class="desc">
+              最克制的一版：一句"线托住一堆方块"。是这组里最接近 Docker 负空间关系的方案，
+              也是最容易缩到 12px 的。
+            </p>
+            <p class="note"><b>注意</b>最省事，也最没有自己的性格，需要靠字体和版式补。</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="num">10</span>
+            <h3>模组</h3>
+            <span class="tag">抽象</span>
+          </div>
+          <div class="stage">
+            <div class="figure">
+              <svg class="mark" viewBox="0 0 64 64"><use href="#c-module" /></svg>
+              <span class="cap">正形</span>
+            </div>
+            <div class="figure">
+              <div class="tile">
+                <svg class="mark" viewBox="0 0 64 64"><use href="#c-module" /></svg>
+              </div>
+              <span class="cap">应用图标</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="idea">一个横向模块，三条分隔筋压出四个单元。</p>
+            <p class="desc">
+              把"同规格批次"压进单个形体：一个模块内部被均分成四份，既是一个整体也是一组数据。
+              是十款里最抽象、最不依赖堆叠的一版。
+            </p>
+            <p class="note"><b>注意</b>太简单会丢掉数据指向，适合做辅助图形而非主标。</p>
+          </div>
+        </article>
+      </div>
+
+      <div class="section-head">
+        <span class="index">02</span>
+        <h2>小尺寸测试</h2>
+        <span class="hint">32 / 24 / 16 / 12，含深色底</span>
+      </div>
+
+      <table class="size-table">
+        <thead>
+          <tr>
+            <th>方案</th>
+            <th>32</th>
+            <th>24</th>
+            <th>16</th>
+            <th>12</th>
+            <th>32 深色</th>
+            <th>16 深色</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">01 承运体</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-carrier" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-carrier" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-carrier" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-carrier" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-carrier" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-carrier" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">02 托盘</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-pallet" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-pallet" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-pallet" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-pallet" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-pallet" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-pallet" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">03 工作台</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-bench" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-bench" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-bench" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-bench" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-bench" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-bench" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">04 书脊</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-spine" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-spine" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-spine" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-spine" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-spine" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-spine" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">05 括号</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-bracket" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-bracket" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-bracket" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-bracket" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-bracket" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-bracket" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">06 货柜</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-container" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-container" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-container" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-container" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-container" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-container" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">07 吊臂</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-crane" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-crane" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-crane" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-crane" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-crane" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-crane" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">08 槽位</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-slots" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-slots" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-slots" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-slots" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-slots" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-slots" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">09 堆场</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-dock" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-dock" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-dock" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-dock" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-dock" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-dock" /></svg></div></td>
+          </tr>
+          <tr>
+            <td class="name">10 模组</td>
+            <td><div class="swatch"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-module" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-24" viewBox="0 0 64 64"><use href="#c-module" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-module" /></svg></div></td>
+            <td><div class="swatch"><svg class="mark size-12" viewBox="0 0 64 64"><use href="#c-module" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-32" viewBox="0 0 64 64"><use href="#c-module" /></svg></div></td>
+            <td><div class="swatch dark"><svg class="mark size-16" viewBox="0 0 64 64"><use href="#c-module" /></svg></div></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-head">
+        <span class="index">03</span>
+        <h2>取舍</h2>
+        <span class="hint">越像 Docker，越要付语义代价</span>
+      </div>
+
+      <table class="compare">
+        <thead>
+          <tr>
+            <th>方案</th>
+            <th>借鉴程度</th>
+            <th>数据关联</th>
+            <th>小尺寸</th>
+            <th>主要风险</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>01 承运体</td>
+            <td class="lv">高</td>
+            <td>中</td>
+            <td>好</td>
+            <td>与 Docker 过近，容易被当成换色</td>
+          </tr>
+          <tr>
+            <td>02 托盘</td>
+            <td class="lv">中</td>
+            <td>高</td>
+            <td>好</td>
+            <td>易读成物流/仓储图标</td>
+          </tr>
+          <tr>
+            <td>03 工作台</td>
+            <td class="lv">中</td>
+            <td>高</td>
+            <td>好</td>
+            <td>易读成家具，方块需更重</td>
+          </tr>
+          <tr>
+            <td>04 书脊</td>
+            <td class="lv">中</td>
+            <td>高</td>
+            <td>好</td>
+            <td>L 与堆叠易粘连</td>
+          </tr>
+          <tr>
+            <td>05 括号</td>
+            <td class="lv">中</td>
+            <td>高</td>
+            <td>中</td>
+            <td>三边过细时像代码符号</td>
+          </tr>
+          <tr>
+            <td>06 货柜</td>
+            <td class="lv">中</td>
+            <td>中</td>
+            <td>好</td>
+            <td>易读成电池或普通箱子</td>
+          </tr>
+          <tr>
+            <td>07 吊臂</td>
+            <td class="lv">高</td>
+            <td>中</td>
+            <td>中</td>
+            <td>细节最多，12px 失效</td>
+          </tr>
+          <tr>
+            <td>08 槽位</td>
+            <td class="lv">中</td>
+            <td>高</td>
+            <td>好</td>
+            <td>与 03 接近，区分靠抬起高度</td>
+          </tr>
+          <tr>
+            <td>09 堆场</td>
+            <td class="lv">高</td>
+            <td>中</td>
+            <td>好</td>
+            <td>最像 Docker，个性最弱</td>
+          </tr>
+          <tr>
+            <td>10 模组</td>
+            <td class="lv">低</td>
+            <td>中</td>
+            <td>好</td>
+            <td>过于简单，缺数据指向</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-head">
+        <span class="index">04</span>
+        <h2>下一步</h2>
+        <span class="hint">三条互不重叠的深化路径</span>
+      </div>
+
+      <div class="options">
+        <div class="option">
+          <span class="letter">A</span>
+          <h4>单承载物深化</h4>
+          <p>
+            从 01 / 04 / 09 里选一版，只做这一版。把底盘与堆叠的比例调到 16px 仍成立，
+            补齐反白、单色、深色三套，再定字标。
+          </p>
+        </div>
+        <div class="option">
+          <span class="letter">B</span>
+          <h4>单承载物多变体</h4>
+          <p>
+            以 01 为母版，只换底盘形态（圆角 / 直角 / 断开 / 双线），产出 6 个变体，
+            分别用于应用图标、菜单栏、空状态、加载态。
+          </p>
+        </div>
+        <div class="option">
+          <span class="letter">C</span>
+          <h4>承载物 + 数据动作</h4>
+          <p>
+            把 05 括号 的边界和上一版的"校验 / 筛选"组合：承载物给结构，数据动作给语义，
+            做一个双关的主标。
+          </p>
+        </div>
+      </div>
+
+      <p class="foot">
+        ledger · mark study 02 · 全部图形为 64 × 64 网格上手写 SVG，未使用文字、箭头、渐变与阴影。
+      </p>
+    </div>
+  </body>
+</html>

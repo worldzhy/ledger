@@ -3,6 +3,7 @@ mod commands;
 mod connections;
 mod conversation;
 mod data;
+mod error;
 mod model;
 mod policy;
 mod runner;
@@ -108,17 +109,20 @@ pub fn run() {
             commands::select_engine,
             commands::prepare_environment,
             commands::set_workspace,
+            commands::create_project,
             commands::clear_workspace,
             commands::remove_project,
             commands::import_workspace_file,
             commands::workspace_data_files,
             commands::run_command,
+            commands::run_task,
             commands::read_artifact,
             commands::trace_graph,
             commands::list_tasks,
             commands::save_task,
             commands::delete_task,
             commands::restore_snapshot,
+            commands::snapshot_usage,
             conversation::list_sessions,
             conversation::create_session,
             conversation::load_session,
@@ -139,6 +143,8 @@ pub fn run() {
             policy::revoke_grant,
             policy::revoke_connection_grant,
             conversation::run_model_infer,
+            conversation::rename_session,
+            conversation::toggle_session_pinned,
             data::data_catalog,
             data::data_discover,
             data::data_extract,

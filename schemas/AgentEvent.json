@@ -340,8 +340,12 @@
         "timedOut": {
           "type": "boolean"
         },
+        "verificationApplicable": {
+          "description": "False when the run produced no artifacts and checks were skipped.",
+          "type": "boolean"
+        },
         "verificationPassed": {
-          "description": "`None` when the project has no check list.",
+          "description": "`None` when checks were not evaluated: no check list, or no artifacts\nto reconcile.",
           "type": [
             "boolean",
             "null"
@@ -353,6 +357,7 @@
         "timedOut",
         "durationMs",
         "artifacts",
+        "verificationApplicable",
         "stdoutPath",
         "stderrPath",
         "stdoutTail",

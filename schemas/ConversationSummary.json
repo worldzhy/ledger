@@ -12,6 +12,10 @@
       "format": "uint64",
       "minimum": 0
     },
+    "pinned": {
+      "type": "boolean",
+      "default": false
+    },
     "scope": {
       "$ref": "#/$defs/SessionScope",
       "default": "project"
@@ -31,11 +35,10 @@
   ],
   "$defs": {
     "SessionScope": {
-      "description": "Where a conversation lives. Project sessions share the project workspace;\ntemporary sessions get a private scratch workspace and belong to no project.",
+      "description": "Where a conversation lives. Project sessions share the active project\nworkspace; every session belongs to exactly one project.",
       "type": "string",
       "enum": [
-        "project",
-        "temporary"
+        "project"
       ]
     }
   }

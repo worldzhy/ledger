@@ -6,6 +6,11 @@ import type { Artifact } from "./Artifact";
  */
 export type RunObservation = { runId: string, exitCode: number | null, timedOut: boolean, durationMs: number, artifacts: Array<Artifact>, 
 /**
- * `None` when the project has no check list.
+ * `None` when checks were not evaluated: no check list, or no artifacts
+ * to reconcile.
  */
-verificationPassed: boolean | null, stdoutPath: string, stderrPath: string, stdoutTail: string, stderrTail: string, };
+verificationPassed: boolean | null, 
+/**
+ * False when the run produced no artifacts and checks were skipped.
+ */
+verificationApplicable: boolean, stdoutPath: string, stderrPath: string, stdoutTail: string, stderrTail: string, };

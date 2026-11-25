@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, RunRecord, RunRequest,
-    SelfCheckReport, TraceGraph,
+    AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ResourceLimits, RunRecord,
+    RunRequest, SelfCheckReport, SnapshotUsage, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -11,9 +11,8 @@ use ledger_engine::{
 use ledger_tools::store;
 use tauri::{AppHandle, Manager, State};
 
+use crate::error::{AppError, CommandResult};
 use crate::{storage, AppConfig, AppState};
-
-type CommandResult<T> = Result<T, String>;
 
 #[tauri::command]
 pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapshot> {
@@ -30,11 +29,11 @@ pub async fn select_engine(
 ) -> CommandResult<AppSnapshot> {
     let candidate = blocking(move || detect::probe(kind)).await?;
     if !candidate.available {
-        return Err(format!(
+        return Err(AppError::invalid_input(format!(
             "{} is not available: {}",
             kind.label(),
             candidate.detail
-        ));
+        )));
     }
 
     let config = update_config(&state, |config| config.engine = Some(kind))?;
@@ -52,7 +51,7 @@ pub async fn prepare_environment(
     let config = read_config(&state)?;
     let engine = config
         .engine
-        .ok_or_else(|| String::from("select a container engine first"))?;
+        .ok_or_else(|| AppError::invalid_input("select a container engine first"))?;
 
     let version = blocking(move || detect::engine_version(engine))
         .await?
@@ -86,7 +85,9 @@ pub async fn set_workspace(
 ) -> CommandResult<AppSnapshot> {
     let root = Path::new(&workspace);
     if !root.is_dir() {
-        return Err(format!("workspace `{workspace}` is not a directory"));
+        return Err(AppError::invalid_input(format!(
+            "workspace `{workspace}` is not a directory"
+        )));
     }
     let cleanup_root = root.to_path_buf();
 
@@ -97,6 +98,30 @@ pub async fn set_workspace(
     })?;
     storage::save(&app, &config)?;
     let _ = blocking(move || ledger_tools::dataset::cleanup_stale_staging(&cleanup_root)).await;
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config, self_check)).await
+}
+
+#[tauri::command]
+pub async fn create_project(
+    workspace: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let root = PathBuf::from(&workspace);
+    std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    if !root.is_dir() {
+        return Err(AppError::invalid_input(format!(
+            "could not create workspace `{workspace}`"
+        )));
+    }
+
+    let config = update_config(&state, |config| {
+        config.projects.retain(|path| path != &workspace);
+        config.projects.insert(0, workspace.clone());
+        config.workspace = Some(workspace);
+    })?;
+    storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config, self_check)).await
 }
@@ -132,28 +157,22 @@ pub async fn remove_project(
 #[tauri::command]
 pub async fn import_workspace_file(
     source: String,
-    app: AppHandle,
     state: State<'_, AppState>,
-    scope: Option<ledger_core::SessionScope>,
-    session_id: Option<String>,
 ) -> CommandResult<String> {
-    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&state)?;
     let source = PathBuf::from(source);
     blocking(move || store::import_file(&workspace, &source))
         .await?
-        .map_err(|error| error.to_string())
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
 pub async fn workspace_data_files(
-    app: AppHandle,
     state: State<'_, AppState>,
-    scope: Option<ledger_core::SessionScope>,
-    session_id: Option<String>,
 ) -> CommandResult<Vec<ledger_core::WorkspaceDataFile>> {
-    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&state)?;
     let files = blocking(move || store::list_data_files(&workspace)).await?;
-    files.map_err(|error| error.to_string())
+    files.map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -167,6 +186,38 @@ pub async fn run_command(
     execute_in_workspace(&app, &config, self_check.as_ref(), request).await
 }
 
+/// Re-runs a saved task through the engine, producing a fresh run record.
+#[tauri::command]
+pub async fn run_task(
+    id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<RunRecord> {
+    let config = read_config(&state)?;
+    let self_check = read_self_check(&state)?;
+    let workspace = config
+        .workspace
+        .clone()
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
+    let task = {
+        let root = Path::new(&workspace);
+        ledger_tools::tasks::load(root)
+            .map_err(|error| error.to_string())?
+            .tasks
+            .into_iter()
+            .find(|task| task.id == id)
+            .ok_or_else(|| AppError::not_found("task not found"))?
+    };
+    let request = RunRequest {
+        workspace,
+        command: task.command,
+        network: task.network,
+        limits: ResourceLimits::default(),
+        task_id: Some(id),
+    };
+    execute_in_workspace(&app, &config, self_check.as_ref(), request).await
+}
+
 /// Shared by the manual run command and `container.run` in the conversation.
 pub(crate) async fn execute_in_workspace(
     app: &AppHandle,
@@ -176,7 +227,7 @@ pub(crate) async fn execute_in_workspace(
 ) -> CommandResult<RunRecord> {
     let engine = config
         .engine
-        .ok_or_else(|| String::from("select a container engine first"))?;
+        .ok_or_else(|| AppError::invalid_input("select a container engine first"))?;
 
     let outcome = blocking(move || image::ensure_image(engine))
         .await?
@@ -190,7 +241,7 @@ pub(crate) async fn execute_in_workspace(
         .flatten()
         .any(|report| report_covers(report, engine, &outcome.digest));
     if !covered {
-        return Err(String::from(
+        return Err(AppError::invalid_input(
             "environment check has not passed; prepare the environment first",
         ));
     }
@@ -213,7 +264,7 @@ pub(crate) async fn execute_in_workspace(
         )
     })
     .await?
-    .map_err(|error| error.to_string())
+    .map_err(|error| AppError::from(error.to_string()))
 }
 
 /// Prepared environments live in the application cache, not in the workspace.
@@ -231,17 +282,15 @@ fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
 #[tauri::command]
 pub async fn read_artifact(
     path: String,
-    app: AppHandle,
     state: State<'_, AppState>,
-    scope: Option<ledger_core::SessionScope>,
-    session_id: Option<String>,
 ) -> CommandResult<ArtifactPreview> {
-    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+    let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
         ledger_tools::preview::read_internal(Path::new(&workspace), &path)
             .map_err(|error| error.to_string())
     })
     .await?
+    .map_err(AppError::from)
 }
 
 /// Read-only provenance graph derived from recorded calls and runs (ADR-005).
@@ -250,32 +299,29 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
     let config = read_config(&state)?;
     let workspace = config
         .workspace
-        .ok_or_else(|| String::from("select a workspace first"))?;
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     blocking(move || {
         let root = Path::new(&workspace);
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
             ledger_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        Ok(ledger_tools::graph::build(&calls, &runs))
+        Ok::<_, AppError>(ledger_tools::graph::build(&calls, &runs))
     })
     .await?
+    .map_err(AppError::from)
 }
 
 /// Repeatable tasks stored in the workspace.
 #[tauri::command]
-pub async fn list_tasks(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: Option<ledger_core::SessionScope>,
-    session_id: Option<String>,
-) -> CommandResult<Vec<RepeatableTask>> {
-    let workspace = crate::workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
+    let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
         ledger_tools::tasks::load(Path::new(&workspace))
             .map(|file| file.tasks)
             .map_err(|error| error.to_string())
     })
     .await?
+    .map_err(AppError::from)
 }
 
 /// Freezes a successful run into a repeatable task.
@@ -287,26 +333,29 @@ pub async fn save_task(
 ) -> CommandResult<Vec<RepeatableTask>> {
     let name = name.trim().to_string();
     if name.is_empty() {
-        return Err(String::from("task name must not be empty"));
+        return Err(AppError::invalid_input("task name must not be empty"));
     }
     let config = read_config(&state)?;
     let workspace = config
         .workspace
-        .ok_or_else(|| String::from("select a workspace first"))?;
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     let workspace_lock = state.workspace_lock.clone();
     let _workspace = workspace_lock.lock().await;
     blocking(move || {
         let root = Path::new(&workspace);
-        let record = execution::find_run(root, &run_id).map_err(|error| error.to_string())?;
+        let record = execution::find_run(root, &run_id)
+            .map_err(|error| AppError::from(error.to_string()))?;
         if record.exit_code != Some(0) || record.timed_out {
-            return Err(String::from("only successful runs can be saved as a task"));
+            return Err(AppError::invalid_input(
+                "only successful runs can be saved as a task",
+            ));
         }
         if record
             .verification
             .as_ref()
-            .is_some_and(|check| !check.passed)
+            .is_some_and(|check| check.applicable && !check.passed)
         {
-            return Err(String::from(
+            return Err(AppError::invalid_input(
                 "this run failed its checks and cannot be trusted",
             ));
         }
@@ -318,7 +367,7 @@ pub async fn save_task(
             origin_run_id: run_id,
             created_at: ledger_tools::store::now(),
         };
-        ledger_tools::tasks::add(root, task).map_err(|error| error.to_string())
+        ledger_tools::tasks::add(root, task).map_err(|error| AppError::from(error.to_string()))
     })
     .await?
 }
@@ -331,11 +380,12 @@ pub async fn delete_task(
     let config = read_config(&state)?;
     let workspace = config
         .workspace
-        .ok_or_else(|| String::from("select a workspace first"))?;
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     blocking(move || {
         ledger_tools::tasks::remove(Path::new(&workspace), &id).map_err(|error| error.to_string())
     })
     .await?
+    .map_err(AppError::from)
 }
 
 /// Rolls the workspace back to the snapshot taken before the given run.
@@ -350,7 +400,7 @@ pub async fn restore_snapshot(
     let workspace = config
         .workspace
         .clone()
-        .ok_or_else(|| String::from("select a workspace first"))?;
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
 
     let workspace_lock = state.workspace_lock.clone();
     let _workspace = workspace_lock.lock().await;
@@ -368,6 +418,19 @@ pub async fn restore_snapshot(
 
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config, self_check)).await
+}
+
+/// Disk usage of the workspace snapshots kept under `.ledger/snapshots`.
+#[tauri::command]
+pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
+    let config = read_config(&state)?;
+    let Some(workspace) = config.workspace else {
+        return Ok(SnapshotUsage { count: 0, bytes: 0 });
+    };
+    blocking(move || {
+        snapshot::usage(Path::new(&workspace)).map_err(|error| AppError::from(error.to_string()))
+    })
+    .await?
 }
 
 /// A stored self-check only covers the engine and image it was run against.
@@ -430,7 +493,7 @@ fn read_config(state: &State<'_, AppState>) -> CommandResult<AppConfig> {
         .config
         .lock()
         .map(|config| config.clone())
-        .map_err(|_| String::from("state lock poisoned"))
+        .map_err(|_| AppError::internal("state lock poisoned"))
 }
 
 fn update_config(
@@ -440,7 +503,7 @@ fn update_config(
     let mut guard = state
         .config
         .lock()
-        .map_err(|_| String::from("state lock poisoned"))?;
+        .map_err(|_| AppError::internal("state lock poisoned"))?;
     update(&mut guard);
     Ok(guard.clone())
 }
@@ -450,14 +513,14 @@ fn read_self_check(state: &State<'_, AppState>) -> CommandResult<Option<SelfChec
         .self_check
         .lock()
         .map(|report| report.clone())
-        .map_err(|_| String::from("state lock poisoned"))
+        .map_err(|_| AppError::internal("state lock poisoned"))
 }
 
 fn clear_self_check(state: &State<'_, AppState>) -> CommandResult<()> {
     let mut guard = state
         .self_check
         .lock()
-        .map_err(|_| String::from("state lock poisoned"))?;
+        .map_err(|_| AppError::internal("state lock poisoned"))?;
     *guard = None;
     Ok(())
 }
@@ -469,7 +532,7 @@ where
 {
     tauri::async_runtime::spawn_blocking(task)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| AppError::new("command_failed", error.to_string(), true))
 }
 
 #[cfg(test)]

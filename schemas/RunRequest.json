@@ -13,6 +13,14 @@
     "network": {
       "$ref": "#/$defs/NetworkPolicy"
     },
+    "taskId": {
+      "description": "Task that triggered this run, when re-running a saved task.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "workspace": {
       "type": "string"
     }

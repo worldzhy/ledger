@@ -5,4 +5,4 @@ import type { SessionScope } from "./SessionScope";
 /**
  * Full transcript of one conversation.
  */
-export type ConversationSession = { id: string, title: string, scope: SessionScope, createdAt: string, updatedAt: string, messages: Array<ChatMessage>, };
+export type ConversationSession = { id: string, title: string, scope: SessionScope, pinned: boolean, createdAt: string, updatedAt: string, messages: Array<ChatMessage>, };

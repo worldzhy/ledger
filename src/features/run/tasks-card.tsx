@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { RepeatableTask, RunRecord } from "@/lib/generated";
 import { networkLabel } from "@/lib/labels";
 
@@ -40,7 +40,7 @@ export function TasksCard({
         }
       } catch (caught) {
         if (!cancelled) {
-          setError(String(caught));
+          setError(errorMessage(caught));
         }
       }
     })();
@@ -53,7 +53,7 @@ export function TasksCard({
     record !== null &&
     record.exitCode === 0 &&
     !record.timedOut &&
-    (!record.verification || record.verification.passed);
+    (!record.verification || !record.verification.applicable || record.verification.passed);
 
   async function save() {
     if (!record || name.trim().length === 0) {
@@ -65,7 +65,7 @@ export function TasksCard({
       setTasks(await api.saveTask(record.id, name.trim()));
       setName("");
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -77,7 +77,7 @@ export function TasksCard({
     try {
       setTasks(await api.deleteTask(id));
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -88,7 +88,7 @@ export function TasksCard({
       <CardHeader>
         <CardTitle>可重复任务</CardTitle>
         <CardDescription>
-          把通过校验的成功运行固化为任务，保存在工作区的 .ledger/tasks.json，随时按原命令重跑。
+          在运行记录里选中一次成功运行即可固化；任务保存在工作区的 .ledger/tasks.json，随时按原命令重跑。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

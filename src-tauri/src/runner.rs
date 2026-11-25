@@ -25,6 +25,6 @@ impl CommandRunner for EngineRunner {
     ) -> Result<RunRecord, ToolError> {
         commands::execute_in_workspace(&self.app, &self.config, self.self_check.as_ref(), request)
             .await
-            .map_err(ToolError::Engine)
+            .map_err(|error| ToolError::Engine(error.message))
     }
 }

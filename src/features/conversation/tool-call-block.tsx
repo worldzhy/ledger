@@ -52,10 +52,12 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
                 <span>退出码 {result.run.exitCode ?? "无"}</span>
                 {result.run.timedOut && <span>已超时</span>}
                 <span>{result.run.artifacts.length} 个产物</span>
-                {result.run.verificationPassed !== null && (
+                {result.run.verificationPassed !== null ? (
                   <Badge variant={result.run.verificationPassed ? "success" : "destructive"}>
                     {result.run.verificationPassed ? "校验通过" : "结果不可信"}
                   </Badge>
+                ) : (
+                  !result.run.verificationApplicable && <Badge variant="outline">校验不适用</Badge>
                 )}
               </div>
               {result.run.artifacts.length > 0 && (

@@ -1,10 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SessionScope",
-  "description": "Where a conversation lives. Project sessions share the project workspace;\ntemporary sessions get a private scratch workspace and belong to no project.",
+  "description": "Where a conversation lives. Project sessions share the active project\nworkspace; every session belongs to exactly one project.",
   "type": "string",
   "enum": [
-    "project",
-    "temporary"
+    "project"
   ]
 }

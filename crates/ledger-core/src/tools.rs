@@ -118,8 +118,11 @@ pub struct RunObservation {
     pub timed_out: bool,
     pub duration_ms: u64,
     pub artifacts: Vec<crate::types::Artifact>,
-    /// `None` when the project has no check list.
+    /// `None` when checks were not evaluated: no check list, or no artifacts
+    /// to reconcile.
     pub verification_passed: Option<bool>,
+    /// False when the run produced no artifacts and checks were skipped.
+    pub verification_applicable: bool,
     pub stdout_path: String,
     pub stderr_path: String,
     pub stdout_tail: String,

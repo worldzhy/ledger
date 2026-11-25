@@ -843,6 +843,7 @@ mod tests {
             scope: ledger_core::SessionScope::Project,
             created_at: String::from("a"),
             updated_at: String::from("a"),
+            pinned: false,
             messages: Vec::new(),
         };
         let mut assistant = session::new_message(ChatRole::Assistant, "");

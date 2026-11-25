@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { PolicyAction, ProjectPolicy, ToolCategory } from "@/lib/generated";
 import { categoryLabel, policyActionLabel, toolLabel } from "@/lib/labels";
 
@@ -26,7 +26,7 @@ export function GrantsCard({
       try {
         onChange(await api.revokeGrant(tool, target, category));
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
@@ -41,7 +41,7 @@ export function GrantsCard({
       try {
         onChange(await api.revokeConnectionGrant(connectionId, resource, action));
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }

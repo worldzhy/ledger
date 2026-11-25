@@ -12,7 +12,7 @@ import type {
   SessionScope,
   ToolCallRecord,
 } from "@/lib/generated";
-import { api, type SessionRef } from "@/lib/api";
+import { api, errorMessage, type SessionRef } from "@/lib/api";
 
 import { useAgentStream } from "./use-agent-stream";
 import { useContextData } from "./use-context-data";
@@ -56,7 +56,6 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     loading,
     refresh: refreshSessions,
   } = useSessionList({
-    workspace,
     activeId,
     onOpen: activate,
     onEmpty: clearActive,
@@ -76,7 +75,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
         const pending = await api.pendingApprovals(sessionId);
         activate(session, pending);
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
@@ -137,7 +136,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     try {
       setContexts(await api.contextRecords(active.id, active.scope));
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     }
   }, [active]);
 
@@ -151,7 +150,10 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     if (active) {
       return active;
     }
-    const created = await api.createSession(workspace ? "project" : "temporary");
+    if (!workspace) {
+      throw new Error("select a project first");
+    }
+    const created = await api.createSession("project");
     activeId.current = created.id;
     setActive(created);
     await refreshSessions();
@@ -173,7 +175,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       stream.beginTurn();
       await refreshSessions();
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -189,7 +191,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
         await api.resolveApproval(active.id, id, action);
         stream.setApprovals((current) => current.filter((item) => item.id !== id));
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       }
     },
     [active, stream.setApprovals],
@@ -217,7 +219,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       stream.setApprovals([]);
       await refreshSessions();
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -235,16 +237,12 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     setBusy("正在导入文件");
     setError(null);
     try {
-      const target: SessionRef = active
-        ? { scope: active.scope, sessionId: active.id }
-        : workspace
-          ? { scope: "project" }
-          : { scope: "temporary", sessionId: (await ensureSession()).id };
+      const target: SessionRef = active ? { scope: active.scope, sessionId: active.id } : { scope: "project" };
       const relative = await api.importWorkspaceFile(selected, target);
       insertReference(`[引用] ${relative}`);
       await contextData.reload();
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -261,7 +259,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
         stream.reset([]);
         await refreshSessions();
       } catch (caught) {
-        setError(String(caught));
+        setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
@@ -291,7 +289,6 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     loading,
     dataFiles: contextData.dataFiles,
     policy: contextData.policy,
-    tasks: contextData.tasks,
     diffs: contextData.diffs,
     previewDiff: contextData.previewDiff,
     diffPreview: contextData.diffPreview,
@@ -307,6 +304,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     importFile,
     insertReference,
     createSession,
+    refresh: refreshSessions,
   };
 }
 

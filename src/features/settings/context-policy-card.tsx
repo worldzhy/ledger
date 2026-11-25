@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
@@ -65,7 +65,7 @@ export function ContextPolicyCard({
       setSampleColumns(saved.context.samples.columns.join(", "));
       setOutcome({ ok: true, detail: "上下文策略已保存。" });
     } catch (caught) {
-      setError(String(caught));
+      setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }

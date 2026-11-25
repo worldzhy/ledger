@@ -1,22 +1,17 @@
-//! Data connections. Connections belong to a workspace, so a project's sessions
-//! share them while a temporary session keeps its own.
+//! Data connections belong to the project workspace.
 
-use ledger_core::{ConnectionProfile, DbDriver, SessionScope, TestOutcome};
+use ledger_core::{ConnectionProfile, DbDriver, TestOutcome};
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
-use tauri::{AppHandle, State};
+use tauri::State;
 
+use crate::error::{AppError, CommandResult};
 use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
-pub async fn connections(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
-) -> Result<Vec<ConnectionProfile>, String> {
-    let workspace = workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<ConnectionProfile>> {
+    let workspace = workspace::resolve(&state)?;
     Ok(config::load_connections(&workspace)
         .map_err(|error| error.to_string())?
         .connections)
@@ -24,14 +19,11 @@ pub async fn connections(
 
 #[tauri::command]
 pub async fn save_connection(
-    app: AppHandle,
     state: State<'_, AppState>,
     mut connection: ConnectionProfile,
     credential: Option<String>,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
-) -> Result<Vec<ConnectionProfile>, String> {
-    let workspace = workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+) -> CommandResult<Vec<ConnectionProfile>> {
+    let workspace = workspace::resolve(&state)?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
 
     connection.label = connection.label.trim().to_string();
@@ -40,10 +32,14 @@ pub async fn save_connection(
         connection.id = store::new_id();
     }
     if connection.label.is_empty() {
-        return Err(String::from("connection label must not be empty"));
+        return Err(AppError::invalid_input(
+            "connection label must not be empty",
+        ));
     }
     if !connection.read_only {
-        return Err(String::from("only read-only connections are supported"));
+        return Err(AppError::invalid_input(
+            "only read-only connections are supported",
+        ));
     }
     if matches!(connection.driver, DbDriver::Sqlite | DbDriver::Postgres) {
         // SQL addresses live in the DSN; keep a stale endpoint out of the profile.
@@ -66,14 +62,14 @@ pub async fn save_connection(
     match &existing {
         None => {
             if credential.is_none() && !matches!(connection.driver, DbDriver::Http) {
-                return Err(String::from(
+                return Err(AppError::invalid_input(
                     "a new SQL, S3 or Snowflake connection needs its credential",
                 ));
             }
         }
         Some((driver, _)) => {
             if *driver != connection.driver && credential.is_none() {
-                return Err(String::from(
+                return Err(AppError::invalid_input(
                     "changing the connection driver requires a new credential",
                 ));
             }
@@ -109,13 +105,10 @@ pub async fn save_connection(
 
 #[tauri::command]
 pub async fn delete_connection(
-    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
-) -> Result<Vec<ConnectionProfile>, String> {
-    let workspace = workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+) -> CommandResult<Vec<ConnectionProfile>> {
+    let workspace = workspace::resolve(&state)?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
     let credential_ref = file
         .connections
@@ -131,19 +124,13 @@ pub async fn delete_connection(
 }
 
 #[tauri::command]
-pub async fn test_connection(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-    scope: Option<SessionScope>,
-    session_id: Option<String>,
-) -> Result<TestOutcome, String> {
-    let workspace = workspace::resolve(&app, &state, scope, session_id.as_deref())?;
+pub async fn test_connection(state: State<'_, AppState>, id: String) -> CommandResult<TestOutcome> {
+    let workspace = workspace::resolve(&state)?;
     let file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
     let connection = file
         .connections
         .iter()
         .find(|connection| connection.id == id)
-        .ok_or_else(|| format!("connection `{id}` not found"))?;
+        .ok_or_else(|| AppError::not_found(format!("connection `{id}` not found")))?;
     Ok(tools::db::test(connection, &KeychainStore::new(), state.connector.as_ref()).await)
 }
