@@ -52,8 +52,4 @@ RUN python3 -m pip install --no-cache-dir --break-system-packages \
 
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 install -y --no-install-recommends nodejs \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /workspace
