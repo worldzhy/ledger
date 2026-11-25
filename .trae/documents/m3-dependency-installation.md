@@ -1,5 +1,7 @@
 # M3 依赖安装闭环
 
+> 状态（2026-11-25）：基础镜像已预装 pandas、openpyxl、pyarrow、pdfplumber 与 `fonts-noto-cjk`，并带 Dockerfile 内容指纹标签；指纹变化时自动重建镜像。下文「只带引导工具链」的描述仅作历史记录。
+
 ## 背景
 
 基础镜像只带引导工具链（Ubuntu 24.04 + python3/uv/node），不含 pandas/openpyxl 等业务依赖，真实数据任务目前无法运行。ADR-003 决策四要求：依赖固化到项目锁文件、按「锁文件哈希 + 镜像 digest + 平台」缓存、包源受控并记录、锁哈希与安装日志入运行记录。

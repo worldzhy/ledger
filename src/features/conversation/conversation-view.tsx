@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
+import { TraceCard } from "@/features/run/trace-card";
 import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { ProjectSelector } from "@/features/conversation/project-selector";
@@ -350,6 +351,8 @@ export function ConversationView({
             onDecide={decide}
             runActionsDisabled={locked || workbench.busy !== null}
             onRestore={restoreSnapshot}
+            workspace={workspace}
+            traceRefreshKey={`${active?.id ?? ""}:${runs[0]?.id ?? ""}`}
             onTogglePreview={togglePreview}
             onPreviewBatch={(batch) => {
               void workbench.previewTable(batch);
@@ -462,6 +465,8 @@ function InspectorPanel({
   onDecide,
   runActionsDisabled,
   onRestore,
+  workspace,
+  traceRefreshKey,
   onTogglePreview,
   onPreviewBatch,
   onPreviewQuery,
@@ -487,6 +492,8 @@ function InspectorPanel({
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
   runActionsDisabled: boolean;
   onRestore: (runId: string) => Promise<void>;
+  workspace: string | null;
+  traceRefreshKey: string;
   onTogglePreview: (path: string) => void;
   onPreviewBatch: (batch: ExtractionBatchSummary) => void;
   onPreviewQuery: () => void;
@@ -637,9 +644,7 @@ function InspectorPanel({
               )}
           </div>
         ) : tab === "lineage" ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            产物溯源视图设计中。将展示批次 → SQL → Diff 的依赖链，帮助追踪每个产物从哪来、被谁消费。
-          </p>
+          <TraceCard workspace={workspace} refreshKey={traceRefreshKey} />
         ) : tab === "runs" ? (
           activeRun ? (
             <RunDetail
