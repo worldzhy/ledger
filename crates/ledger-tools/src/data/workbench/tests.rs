@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use ledger_connector::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
     Catalog, ColumnSchema, ConnectionProfile, DbDriver, DiffStatus, ExtractionStatus, LogicalType,
-    PreviewKind, Resource, ResourceKind, ScalarValue, WriteMode,
+    PreviewKind, QueryStatus, Resource, ResourceKind, ScalarValue, WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -292,4 +292,109 @@ async fn two_batches_diff_with_the_expected_counts() {
     let preview = preview_diff(workspace, &outcome.record.diff_id).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
     assert!(preview.headers.contains(&String::from("_change_type")));
+}
+
+#[tokio::test]
+async fn local_queries_feed_previews_and_diffs_through_verified_records() {
+    let id = "fake-wbquery";
+    let directory = tempfile::tempdir().expect("temp");
+    let workspace = directory.path();
+    save_profile(workspace, id);
+    let credentials = MemoryStore::default();
+    let client = FakeConnector::new();
+    discover(workspace, id, &client, &credentials)
+        .await
+        .expect("discover");
+    let batch = extract(workspace, id, "orders", &client, &credentials)
+        .await
+        .expect("extract");
+    let csv = workspace.join("categories.csv");
+    std::fs::write(&csv, "id,label\n1,one\n2,two\n3,three\n").expect("csv");
+    let categories = TableRef::WorkspaceFile {
+        path: String::from("categories.csv"),
+        sha256: store::hash_file(&csv).expect("hash"),
+    };
+
+    assert!(
+        prepare_worker(),
+        "build ledger-query or set LEDGER_QUERY_BIN before running workbench tests"
+    );
+    let outcome = query(
+        workspace,
+        String::from(
+            "SELECT o.id, c.label FROM orders o \
+             JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
+        ),
+        vec![
+            QueryInput {
+                alias: String::from("orders"),
+                table: batch.table,
+            },
+            QueryInput {
+                alias: String::from("categories"),
+                table: categories,
+            },
+        ],
+        None,
+    )
+    .expect("query");
+    assert_eq!(
+        outcome.record.status,
+        QueryStatus::Succeeded,
+        "{:?}",
+        outcome.message
+    );
+    assert_eq!(outcome.record.row_count, Some(2));
+    assert_eq!(outcome.record.max_rows, 10_000);
+    assert_eq!(outcome.record.inputs.len(), 2);
+
+    let query_ref = TableRef::QueryResult {
+        query_id: outcome.record.query_id.clone(),
+        sha256: outcome.record.result_hash.clone().expect("result hash"),
+    };
+    let preview = preview_table(workspace, &query_ref).expect("query preview");
+    assert_eq!(preview.headers, vec!["id", "label"]);
+    assert_eq!(preview.rows, vec![vec!["2", "two"], vec!["1", "one"]]);
+
+    let diff = diff(
+        workspace,
+        query_ref.clone(),
+        query_ref.clone(),
+        Some(vec![String::from("id")]),
+    )
+    .expect("diff");
+    assert_eq!(
+        diff.record.status,
+        DiffStatus::Succeeded,
+        "{:?}",
+        diff.message
+    );
+    assert_eq!(diff.record.counts.expect("counts").unchanged, 2);
+
+    let result = dataset::query_dir(workspace, &outcome.record.query_id)
+        .expect("query dir")
+        .join(dataset::RESULT_FILE);
+    std::fs::write(&result, b"tampered").expect("tamper");
+    let error = preview_table(workspace, &query_ref).expect_err("tampered query");
+    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+
+    let failed = query(
+        workspace,
+        String::from("SELECT * FROM not_declared"),
+        Vec::new(),
+        None,
+    )
+    .expect("failed query record");
+    assert_eq!(failed.record.status, QueryStatus::Failed);
+    assert!(failed.message.is_some());
+    assert!(failed.record.result_hash.is_none());
+    let failed_dir = dataset::query_dir(workspace, &failed.record.query_id).expect("failed dir");
+    assert!(failed_dir.join(dataset::MANIFEST_FILE).is_file());
+    assert!(!failed_dir.join(dataset::RESULT_FILE).exists());
+    assert_eq!(
+        std::fs::read_dir(failed_dir)
+            .expect("failed entries")
+            .count(),
+        1
+    );
 }

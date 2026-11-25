@@ -90,7 +90,17 @@ pub fn queries_root(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join("queries")
 }
 
-/// `<UTC timestamp>-<6 hex>`, used for extraction and diff identities.
+pub fn query_dir(workspace: &Path, query_id: &str) -> Result<PathBuf, ToolError> {
+    store::validate_id(query_id)?;
+    Ok(queries_root(workspace).join(query_id))
+}
+
+pub fn query_staging_dir(workspace: &Path, query_id: &str) -> Result<PathBuf, ToolError> {
+    store::validate_id(query_id)?;
+    Ok(queries_root(workspace).join("_staging").join(query_id))
+}
+
+/// `<UTC timestamp>-<6 hex>`, used for extraction, diff and query identities.
 pub fn new_record_id() -> String {
     use chrono::Utc;
     use uuid::Uuid;

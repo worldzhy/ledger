@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ledger_core::{
     ArtifactPreview, WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError,
-    WorkerPreviewRequest, WorkerRequest,
+    WorkerPreviewRequest, WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
 };
 use serde::de::DeserializeOwned;
 
@@ -26,6 +26,10 @@ pub(crate) fn diff(request: &WorkerDiffRequest) -> Result<WorkerDiffResponse, Wo
 
 pub(crate) fn preview(request: &WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError> {
     run(&WorkerRequest::Preview(request.clone()), REQUEST_TIMEOUT)
+}
+
+pub(crate) fn query(request: &WorkerQueryRequest) -> Result<WorkerQueryResponse, WorkerError> {
+    run(&WorkerRequest::Query(request.clone()), REQUEST_TIMEOUT)
 }
 
 fn run<T: DeserializeOwned>(request: &WorkerRequest, timeout: Duration) -> Result<T, WorkerError> {

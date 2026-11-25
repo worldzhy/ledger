@@ -7,6 +7,7 @@ pub mod diff;
 pub mod extraction;
 pub mod graph;
 pub mod preview;
+pub mod query;
 pub(crate) mod query_worker;
 pub(crate) mod scalar;
 pub mod tasks;

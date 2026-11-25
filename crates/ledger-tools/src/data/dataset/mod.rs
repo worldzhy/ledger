@@ -19,11 +19,11 @@ pub use locks::ResourceLocks;
 pub use paths::{
     catalog_file, connection_dir, connections_root, cursors_file, diff_dir, diff_staging_dir,
     diffs_root, encode_resource, extraction_dir, extraction_staging_dir, extractions_root,
-    new_record_id, queries_root,
+    new_record_id, queries_root, query_dir, query_staging_dir,
 };
 pub use records::{
     commit_staging, extraction_is_visible, read_diff_manifest, read_extraction_manifest,
-    write_diff_manifest, write_extraction_manifest,
+    read_query_manifest, write_diff_manifest, write_extraction_manifest, write_query_manifest,
 };
 pub use resolve::{
     ensure_not_referenced, referenced_by_diff, resolve_diff_result, resolve_table_ref,

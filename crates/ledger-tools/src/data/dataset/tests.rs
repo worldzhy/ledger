@@ -5,7 +5,8 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use ledger_core::{
-    Catalog, DiffRecord, DiffStatus, ExtractionRecord, ExtractionStatus, Initiator, TableRef,
+    Catalog, DiffRecord, DiffStatus, ExtractionRecord, ExtractionStatus, Initiator, QueryRecord,
+    QueryStatus, TableRef,
 };
 
 use super::*;
@@ -86,6 +87,92 @@ fn stale_staging_without_manifest_is_cleaned() {
     cleanup_stale_staging(workspace).expect("cleanup");
     assert!(!stale.exists());
     assert!(kept.exists());
+}
+
+#[test]
+fn stale_query_staging_is_cleaned() {
+    let directory = tempfile::tempdir().expect("temp");
+    let stale = query_staging_dir(directory.path(), "20260101T000000Z-cccccc").expect("staging");
+    store::ensure_dir(&stale).expect("dir");
+    fs::write(stale.join(RESULT_FILE), b"partial").expect("partial");
+    let old = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
+    fs::File::open(&stale)
+        .expect("open")
+        .set_modified(old)
+        .expect("mtime");
+
+    cleanup_stale_staging(directory.path()).expect("cleanup");
+    assert!(!stale.exists());
+}
+
+#[test]
+fn query_results_require_a_successful_manifest_and_matching_hashes() {
+    let directory = tempfile::tempdir().expect("temp");
+    let workspace = directory.path();
+    let query_id = "20260101T000000Z-dddddd";
+    let query = query_dir(workspace, query_id).expect("query dir");
+    store::ensure_dir(&query).expect("dir");
+    let result = query.join(RESULT_FILE);
+    fs::write(&result, b"rows").expect("result");
+    let hash = store::hash_file(&result).expect("hash");
+    write_query_manifest(
+        &query,
+        &QueryRecord {
+            query_id: query_id.to_string(),
+            sql: String::from("SELECT 1"),
+            inputs: Vec::new(),
+            max_rows: 10_000,
+            status: QueryStatus::Succeeded,
+            schema: Some(Vec::new()),
+            row_count: Some(1),
+            bytes: Some(4),
+            result_ref: Some(RESULT_FILE.to_string()),
+            result_hash: Some(hash.clone()),
+            error_code: None,
+            initiated_by: Initiator::Manual,
+            started_at: String::from("2026-01-01T00:00:00Z"),
+            finished_at: String::from("2026-01-01T00:00:00Z"),
+        },
+    )
+    .expect("manifest");
+    let reference = TableRef::QueryResult {
+        query_id: query_id.to_string(),
+        sha256: hash,
+    };
+    assert_eq!(
+        resolve_table_ref(workspace, &reference).expect("resolved"),
+        result
+    );
+
+    let wrong_reference = TableRef::QueryResult {
+        query_id: query_id.to_string(),
+        sha256: String::from("00"),
+    };
+    let error = resolve_table_ref(workspace, &wrong_reference).expect_err("wrong hash");
+    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+
+    fs::write(&result, b"tampered").expect("tamper");
+    let error = resolve_table_ref(workspace, &reference).expect_err("tampered");
+    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+
+    let failed_id = "20260102T000000Z-eeeeee";
+    let failed = query_dir(workspace, failed_id).expect("failed dir");
+    store::ensure_dir(&failed).expect("dir");
+    let mut record = read_query_manifest(&query).expect("record");
+    record.query_id = failed_id.to_string();
+    record.status = QueryStatus::Failed;
+    record.result_ref = None;
+    record.result_hash = None;
+    write_query_manifest(&failed, &record).expect("failed manifest");
+    let error = resolve_table_ref(
+        workspace,
+        &TableRef::QueryResult {
+            query_id: failed_id.to_string(),
+            sha256: String::from("00"),
+        },
+    )
+    .expect_err("failed query");
+    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
 }
 
 #[test]

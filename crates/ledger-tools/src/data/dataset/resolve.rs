@@ -1,14 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ledger_core::{DiffStatus, ExtractionStatus, TableRef};
+use ledger_core::{DiffStatus, ExtractionStatus, QueryStatus, TableRef};
 
 use crate::error::{data_error, ErrorCode, ToolError};
 use crate::store;
 
 use super::{
-    diff_dir, diffs_root, extraction_dir, queries_root, read_diff_manifest,
-    read_extraction_manifest, RESULT_FILE,
+    diff_dir, diffs_root, extraction_dir, query_dir, read_diff_manifest, read_extraction_manifest,
+    read_query_manifest,
 };
 
 /// Resolves an input to a concrete file, checking that its content still
@@ -71,12 +71,38 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
             path
         }
         TableRef::QueryResult { query_id, sha256 } => {
-            store::validate_id(query_id)?;
-            let path = queries_root(workspace).join(query_id).join(RESULT_FILE);
-            if !path.is_file() || store::hash_file(&path)? != *sha256 {
+            let directory = query_dir(workspace, query_id)?;
+            let record = read_query_manifest(&directory)?;
+            if record.status != QueryStatus::Succeeded {
+                return Err(data_error(
+                    ErrorCode::ResourceNotFound,
+                    "query did not produce a result",
+                ));
+            }
+            let result_ref = record.result_ref.as_deref().ok_or_else(|| {
+                data_error(
+                    ErrorCode::ResourceNotFound,
+                    "query record has no result file",
+                )
+            })?;
+            let result_hash = record.result_hash.as_deref().ok_or_else(|| {
+                data_error(
+                    ErrorCode::ResourceNotFound,
+                    "query record has no result hash",
+                )
+            })?;
+            let path = store::resolve_within(&directory, result_ref)?;
+            if !path.is_file() {
+                return Err(data_error(
+                    ErrorCode::ResourceNotFound,
+                    "query result file is missing",
+                ));
+            }
+            let actual_hash = store::hash_file(&path)?;
+            if actual_hash != result_hash || actual_hash != *sha256 {
                 return Err(data_error(
                     ErrorCode::InputChanged,
-                    "query result is missing or changed",
+                    "query result no longer matches its manifest or reference",
                 ));
             }
             path

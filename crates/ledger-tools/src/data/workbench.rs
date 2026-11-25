@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use ledger_core::{
-    ArtifactPreview, Catalog, Connection, ExtractionBatchSummary, Initiator, TableRef,
+    ArtifactPreview, Catalog, Connection, ExtractionBatchSummary, Initiator, QueryInput, TableRef,
 };
 
 use crate::config;
@@ -18,6 +18,7 @@ use crate::diff::{self, DiffOutcome};
 use crate::error::{data_error, ErrorCode, ToolError};
 use crate::extraction::{self, ExtractParams};
 use crate::preview;
+use crate::query::{self, QueryOutcome};
 use crate::store;
 
 fn auth(connection: &Connection, credentials: &dyn CredentialStore) -> Result<String, ToolError> {
@@ -86,6 +87,24 @@ pub async fn extract(
     )
     .await?;
     Ok(ExtractionBatchSummary::from_record(&record))
+}
+
+/// Runs one local SQL query and always returns a record, succeeded or failed.
+pub fn query(
+    workspace: &Path,
+    sql: String,
+    inputs: Vec<QueryInput>,
+    max_rows: Option<u64>,
+) -> Result<QueryOutcome, ToolError> {
+    query::query(
+        workspace,
+        query::QueryParams {
+            sql,
+            inputs,
+            max_rows: max_rows.unwrap_or(query::DEFAULT_MAX_ROWS),
+            initiator: Initiator::Manual,
+        },
+    )
 }
 
 /// Runs one diff and always returns a record, succeeded or failed.

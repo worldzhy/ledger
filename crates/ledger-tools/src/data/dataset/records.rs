@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use ledger_core::{DiffRecord, ExtractionRecord, ExtractionStatus};
+use ledger_core::{DiffRecord, ExtractionRecord, ExtractionStatus, QueryRecord};
 
 use crate::error::{data_error, ErrorCode, ToolError};
 use crate::store;
@@ -57,6 +57,21 @@ pub fn read_diff_manifest(directory: &Path) -> Result<DiffRecord, ToolError> {
         return Err(data_error(
             ErrorCode::ResourceNotFound,
             "diff record has no manifest",
+        ));
+    }
+    store::read_json_required(&path)
+}
+
+pub fn write_query_manifest(directory: &Path, record: &QueryRecord) -> Result<(), ToolError> {
+    store::write_json(&directory.join(MANIFEST_FILE), record)
+}
+
+pub fn read_query_manifest(directory: &Path) -> Result<QueryRecord, ToolError> {
+    let path = directory.join(MANIFEST_FILE);
+    if !path.is_file() {
+        return Err(data_error(
+            ErrorCode::ResourceNotFound,
+            "query record has no manifest",
         ));
     }
     store::read_json_required(&path)

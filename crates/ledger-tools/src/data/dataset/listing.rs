@@ -9,7 +9,7 @@ use crate::store;
 
 use super::{
     catalog_file, diff_dir, diffs_root, ensure_not_referenced, extraction_dir, extractions_root,
-    read_diff_manifest, read_extraction_manifest, MANIFEST_FILE,
+    queries_root, read_diff_manifest, read_extraction_manifest, MANIFEST_FILE,
 };
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
@@ -138,6 +138,7 @@ pub fn cleanup_stale_staging(workspace: &Path) -> Result<(), ToolError> {
     let roots = [
         extractions_root(workspace).join("_staging"),
         diffs_root(workspace).join("_staging"),
+        queries_root(workspace).join("_staging"),
     ];
     let now = SystemTime::now();
     for root in roots {
