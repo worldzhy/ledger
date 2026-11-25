@@ -1,3 +1,12 @@
 //! File, table, artifact and context operations.
 
+pub mod connector_client;
+pub mod context;
+pub mod dataset;
+pub mod diff;
+pub mod extraction;
+pub mod graph;
+pub mod preview;
 pub(crate) mod scalar;
+pub mod tasks;
+pub mod workbench;
