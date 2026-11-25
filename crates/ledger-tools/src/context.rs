@@ -5,9 +5,9 @@ use std::path::Path;
 use ledger_core::{ContextFileDetail, SamplePolicy};
 use walkdir::{DirEntry, WalkDir};
 
+use crate::data::scalar::cell as scalar_cell;
 use crate::error::ToolError;
 use crate::store;
-use crate::tools::db::cell as scalar_cell;
 
 const MAX_FILES: usize = 200;
 const MAX_PROFILE_ROWS: u64 = 10_000;
@@ -300,10 +300,7 @@ fn profile_table(path: &Path) -> Result<CsvProfile, &'static str> {
     let (columns, rows, capped) =
         ledger_batch::read_table_preview(path, cap).map_err(|_| unreadable)?;
 
-    let headers: Vec<String> = columns
-        .into_iter()
-        .map(|column| column.name)
-        .collect();
+    let headers: Vec<String> = columns.into_iter().map(|column| column.name).collect();
     let width = headers.len().min(MAX_COLUMNS);
     let mut total = 0u64;
     let mut nulls = vec![0u64; width];

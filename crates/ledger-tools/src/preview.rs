@@ -8,9 +8,9 @@ use std::path::Path;
 use ledger_core::{ArtifactPreview, PreviewKind, ScalarValue};
 use serde_json::Value;
 
+use crate::data::scalar::cell as scalar_cell;
 use crate::error::ToolError;
-use crate::tools::db::cell as scalar_cell;
-use crate::tools::workspace::{resolve_existing, resolve_existing_internal};
+use crate::workspace::paths::{resolve_existing, resolve_existing_internal};
 
 const TABLE_BYTES: u64 = 256 * 1024;
 const TEXT_BYTES: u64 = 64 * 1024;
@@ -42,8 +42,7 @@ fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPrevi
         .map(|ext| ext.to_ascii_lowercase());
     Ok(match extension.as_deref() {
         Some("csv") | Some("tsv") | Some("xlsx") | Some("xls") | Some("parquet") => {
-            if matches!(extension.as_deref(), Some("xlsx") | Some("xls"))
-                && size > MAX_EXCEL_BYTES
+            if matches!(extension.as_deref(), Some("xlsx") | Some("xls")) && size > MAX_EXCEL_BYTES
             {
                 return Err(ToolError::InvalidRequest(format!(
                     "Excel 文件超过 {} MiB，暂不支持预览",

@@ -164,15 +164,6 @@ async fn a_sqlite_profile_is_refused_without_a_sqlite_connector() {
     assert!(error.to_string().contains("does not serve SQLite"));
 }
 
-#[test]
-fn decimals_render_without_losing_scale() {
-    assert_eq!(decimal_text(1234, 2), "12.34");
-    assert_eq!(decimal_text(-1234, 2), "-12.34");
-    assert_eq!(decimal_text(5, 2), "0.05");
-    assert_eq!(decimal_text(12_000, 2), "120.00");
-    assert_eq!(decimal_text(3, -2), "300");
-}
-
 fn non_sql_profile(driver: DbDriver, endpoint: &str) -> ConnectionProfile {
     ConnectionProfile {
         id: String::from("source"),
