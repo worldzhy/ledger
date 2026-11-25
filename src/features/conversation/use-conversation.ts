@@ -288,6 +288,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     error,
     loading,
     dataFiles: contextData.dataFiles,
+    refreshContext: contextData.reload,
     policy: contextData.policy,
     diffs: contextData.diffs,
     previewDiff: contextData.previewDiff,

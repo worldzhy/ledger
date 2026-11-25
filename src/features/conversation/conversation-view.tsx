@@ -14,11 +14,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
+import { RunDetail } from "@/features/run/run-detail";
 import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
-import { api, type SessionRef } from "@/lib/api";
+import { api, errorMessage, type SessionRef } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/labels";
 import type {
   AppSnapshot,
@@ -94,6 +95,7 @@ export function ConversationView({
     importFile,
     insertReference,
     createSession,
+    refreshContext,
     refresh: refreshSessions,
   } = useConversation({ workspace, disabled });
 
@@ -145,8 +147,17 @@ export function ConversationView({
       setPreview(await api.readArtifact(path, target));
     } catch (error) {
       setPreview(null);
-      setPreviewError(String(error));
+      setPreviewError(errorMessage(error));
     }
+  }
+
+  /** Roll the workspace back to the snapshot recorded for a run. */
+  async function restoreSnapshot(runId: string) {
+    await api.restoreSnapshot(runId);
+    setPreview(null);
+    setPreviewError(null);
+    await refreshContext();
+    onRefreshSnapshot();
   }
 
   return (
@@ -335,7 +346,10 @@ export function ConversationView({
               setActiveRunId(runId);
               onOpenRun(runId);
             }}
+            onCloseRun={() => setActiveRunId(null)}
             onDecide={decide}
+            runActionsDisabled={locked || workbench.busy !== null}
+            onRestore={restoreSnapshot}
             onTogglePreview={togglePreview}
             onPreviewBatch={(batch) => {
               void workbench.previewTable(batch);
@@ -444,7 +458,10 @@ function InspectorPanel({
   runs,
   activeRunId,
   onOpenRun,
+  onCloseRun,
   onDecide,
+  runActionsDisabled,
+  onRestore,
   onTogglePreview,
   onPreviewBatch,
   onPreviewQuery,
@@ -466,7 +483,10 @@ function InspectorPanel({
   runs: RunRecord[];
   activeRunId: string | null;
   onOpenRun: (runId: string) => void;
+  onCloseRun: () => void;
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
+  runActionsDisabled: boolean;
+  onRestore: (runId: string) => Promise<void>;
   onTogglePreview: (path: string) => void;
   onPreviewBatch: (batch: ExtractionBatchSummary) => void;
   onPreviewQuery: () => void;
@@ -474,6 +494,8 @@ function InspectorPanel({
   onClearPreview: () => void;
   onClearDiff: () => void;
 }) {
+  const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-10 shrink-0 items-center gap-1 border-b px-2">
@@ -619,7 +641,15 @@ function InspectorPanel({
             产物溯源视图设计中。将展示批次 → SQL → Diff 的依赖链，帮助追踪每个产物从哪来、被谁消费。
           </p>
         ) : tab === "runs" ? (
-          runs.length === 0 ? (
+          activeRun ? (
+            <RunDetail
+              run={activeRun}
+              disabled={runActionsDisabled}
+              onBack={onCloseRun}
+              onRestore={onRestore}
+              onPreview={onTogglePreview}
+            />
+          ) : runs.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
               还没有命令执行记录。agent 或手动跑的命令会出现在这里。
             </p>
