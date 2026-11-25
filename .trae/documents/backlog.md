@@ -27,7 +27,7 @@
 
 引导工具链的边界需要按首批业务场景确定。重点覆盖：中文编码探测、中文字体、Excel 与 PDF 处理、图片处理。
 
-状态（2026-11-25）：已预装 pandas、openpyxl、pyarrow、pdfplumber 与 `fonts-noto-cjk`（图片处理由 Pillow 随 pdfplumber 带入）。中文编码探测（如 charset-normalizer）尚未预装，仍需按首批场景确认。
+状态（2026-11-25）：已预装 pandas、openpyxl、pyarrow、pdfplumber、charset-normalizer 与 `fonts-noto-cjk`（图片处理由 Pillow 随 pdfplumber 带入）。
 
 ## 4. 产物清理策略
 
@@ -77,4 +77,4 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 - 快照粒度：全量快照。每次运行前把整个工作区复制到 `.ledger/snapshots/<run-id>`，跳过 `.ledger` 与 `.git`，保留空目录，不跟随符号链接。运行记录写入快照目录、粒度与体量；恢复以运行记录为准，删除工作区其余内容后写回快照，仍保留 `.ledger` 与 `.git`。容器对 `.ledger` 只读覆盖挂载，运行无法删除快照与记录。增量快照只有在工作区规模成为瓶颈时才需要重新评估。（ADR-004）
 - 快照保留与磁盘告警：每个工作区只保留最近 20 份快照，创建新快照后按目录 mtime 清理更早的；设置页展示快照数量与占用，超过 5 GiB 给出告警。清理失败不阻断运行。
 - 无产物的运行不执行校验：运行没有新增或修改工作区文件时，校验记为「不适用」，运行仍可固化为可重复任务；有产物但项目无校验清单时仍是「无可信判定」。（ADR-009 补充）
-- 基础镜像预装常用数据依赖：pandas、openpyxl、pyarrow、pdfplumber 与 `fonts-noto-cjk`；镜像标签携带 Dockerfile 内容指纹，内容变化时自动重建，避免旧镜像长期沿用。
+- 基础镜像预装常用数据依赖：pandas、openpyxl、pyarrow、pdfplumber、charset-normalizer 与 `fonts-noto-cjk`；镜像标签携带 Dockerfile 内容指纹，内容变化时自动重建，避免旧镜像长期沿用。

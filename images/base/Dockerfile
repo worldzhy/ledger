@@ -35,6 +35,7 @@ RUN apt-get update \
 # reaching a package index. Ubuntu marks the system interpreter as externally
 # managed, so the install is explicit about it.
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
+        charset-normalizer==3.4.0 \
         pandas==2.2.3 \
         openpyxl==3.1.5 \
         pyarrow==17.0.0 \
