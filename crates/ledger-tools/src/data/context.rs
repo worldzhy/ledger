@@ -1,5 +1,6 @@
 use std::collections::HashSet;
-use std::io::Read;
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use ledger_core::{ContextFileDetail, SamplePolicy};
@@ -14,11 +15,15 @@ const MAX_PROFILE_ROWS: u64 = 10_000;
 const MAX_COLUMNS: usize = 40;
 /// Excel workbooks are parsed in-process, so only profile modest files.
 const MAX_EXCEL_PROFILE_BYTES: u64 = 64 * 1024 * 1024;
+/// JSON documents are parsed into memory as well.
+const MAX_JSON_PROFILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Nested JSON values become one table cell; keep that cell small.
+const MAX_CELL_CHARS: usize = 200;
 /// ADR-008 caps L3 at five rows per file.
 const MAX_SAMPLE_ROWS: u32 = 5;
 
 /// Version of the sampling and masking rules; recorded with every model call.
-pub const RULES_VERSION: &str = "context-v1";
+pub const RULES_VERSION: &str = "context-v2";
 
 /// Column-name markers that keep a column out of L3 even when a project lists
 /// it in the whitelist. Matching ignores case, punctuation and separators, so
@@ -75,11 +80,12 @@ struct FileInfo {
     relative: String,
     kind: String,
     size: u64,
-    profile: Option<CsvProfile>,
+    profile: Option<TableProfile>,
     note: Option<&'static str>,
 }
 
-struct CsvProfile {
+/// Columnar view shared by CSV, Excel, JSON and JSON Lines files.
+struct TableProfile {
     headers: Vec<String>,
     rows: u64,
     capped: bool,
@@ -243,6 +249,20 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
                 Err(note) => info.note = Some(note),
             }
         }
+    } else if extension == "json" || extension == "jsonl" || extension == "ndjson" {
+        if extension == "json" && size > MAX_JSON_PROFILE_BYTES {
+            info.note = Some("JSON 文件较大，未解析结构");
+        } else {
+            let profile = if extension == "json" {
+                profile_json(path)
+            } else {
+                profile_json_lines(path)
+            };
+            match profile {
+                Ok(profile) => info.profile = Some(profile),
+                Err(note) => info.note = Some(note),
+            }
+        }
     }
     info
 }
@@ -255,23 +275,26 @@ fn render_file(file: &FileInfo) -> String {
         } else {
             profile.rows.to_string()
         };
-        line.push_str(&format!(" | 行数 {row_text} | 列："));
-        for (index, header) in profile.headers.iter().take(MAX_COLUMNS).enumerate() {
-            if index > 0 {
-                line.push('，');
+        line.push_str(&format!(" | 行数 {row_text}"));
+        if !profile.headers.is_empty() {
+            line.push_str(" | 列：");
+            for (index, header) in profile.headers.iter().take(MAX_COLUMNS).enumerate() {
+                if index > 0 {
+                    line.push('，');
+                }
+                let null_rate = if profile.rows == 0 {
+                    0.0
+                } else {
+                    profile.nulls[index] as f64 / profile.rows as f64 * 100.0
+                };
+                line.push_str(&format!(
+                    "{header} ({}, 空 {null_rate:.1}%)",
+                    infer_kind(&profile.column_samples[index])
+                ));
             }
-            let null_rate = if profile.rows == 0 {
-                0.0
-            } else {
-                profile.nulls[index] as f64 / profile.rows as f64 * 100.0
-            };
-            line.push_str(&format!(
-                "{header} ({}, 空 {null_rate:.1}%)",
-                infer_kind(&profile.column_samples[index])
-            ));
-        }
-        if profile.headers.len() > MAX_COLUMNS {
-            line.push_str("，…");
+            if profile.headers.len() > MAX_COLUMNS {
+                line.push_str("，…");
+            }
         }
     } else if let Some(note) = file.note {
         line.push_str(" | ");
@@ -284,7 +307,7 @@ fn render_file(file: &FileInfo) -> String {
 ///
 /// Only headers, a row count, per-column nulls and a few sample values are
 /// kept, so a large file never materializes in the context bundle.
-fn profile_table(path: &Path) -> Result<CsvProfile, &'static str> {
+fn profile_table(path: &Path) -> Result<TableProfile, &'static str> {
     let excel = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -296,19 +319,13 @@ fn profile_table(path: &Path) -> Result<CsvProfile, &'static str> {
     } else {
         "CSV 无法读取"
     };
-    let cap = usize::try_from(MAX_PROFILE_ROWS).unwrap_or(usize::MAX);
     let (columns, rows, capped) =
-        ledger_batch::read_table_preview(path, cap).map_err(|_| unreadable)?;
+        ledger_batch::read_table_preview(path, cap_rows()).map_err(|_| unreadable)?;
 
     let headers: Vec<String> = columns.into_iter().map(|column| column.name).collect();
     let width = headers.len().min(MAX_COLUMNS);
-    let mut total = 0u64;
-    let mut nulls = vec![0u64; width];
-    let mut column_samples = vec![Vec::new(); width];
-    let mut row_samples: Vec<Vec<String>> = Vec::new();
-
-    for row in &rows {
-        let values: Vec<String> = (0..width)
+    let values = rows.iter().map(|row| {
+        (0..width)
             .map(|index| {
                 row.get(index)
                     .map(scalar_cell)
@@ -316,13 +333,125 @@ fn profile_table(path: &Path) -> Result<CsvProfile, &'static str> {
                     .trim()
                     .to_string()
             })
-            .collect();
+            .collect::<Vec<_>>()
+    });
+    Ok(accumulate_rows(headers, values, excel, capped))
+}
+
+/// Profiles a JSON document. An array of records becomes a table; a single
+/// document or an array of scalars becomes a one-column view.
+fn profile_json(path: &Path) -> Result<TableProfile, &'static str> {
+    let bytes = fs::read(path).map_err(|_| "JSON 无法读取")?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "JSON 无法读取")?;
+    let capped = value
+        .as_array()
+        .is_some_and(|items| items.len() > cap_rows());
+    let values = match value {
+        serde_json::Value::Array(items) => items,
+        other => vec![other],
+    };
+    Ok(profile_values(values, capped))
+}
+
+/// Profiles one JSON document per line without loading the whole file.
+fn profile_json_lines(path: &Path) -> Result<TableProfile, &'static str> {
+    let file = fs::File::open(path).map_err(|_| "JSON 无法读取")?;
+    let cap = cap_rows();
+    let mut values = Vec::new();
+    let mut capped = false;
+    for line in BufReader::new(file).lines() {
+        let line = line.map_err(|_| "JSON 无法读取")?;
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if values.len() >= cap {
+            capped = true;
+            break;
+        }
+        values.push(serde_json::from_str::<serde_json::Value>(line).map_err(|_| "JSON 无法读取")?);
+    }
+    Ok(profile_values(values, capped))
+}
+
+fn cap_rows() -> usize {
+    usize::try_from(MAX_PROFILE_ROWS).unwrap_or(usize::MAX)
+}
+
+fn profile_values(values: Vec<serde_json::Value>, capped: bool) -> TableProfile {
+    let cap = cap_rows();
+    let records = values.iter().all(serde_json::Value::is_object);
+    let headers: Vec<String> = if records {
+        let mut keys: Vec<String> = Vec::new();
+        for value in values.iter().take(cap) {
+            if let Some(map) = value.as_object() {
+                for key in map.keys() {
+                    if !keys.iter().any(|existing| existing == key) {
+                        keys.push(key.clone());
+                    }
+                }
+            }
+        }
+        keys
+    } else {
+        vec![String::from("value")]
+    };
+    let width = headers.len().min(MAX_COLUMNS);
+    let rows: Vec<Vec<String>> = values
+        .into_iter()
+        .take(cap)
+        .map(|value| {
+            (0..width)
+                .map(|index| {
+                    if records {
+                        value.get(&headers[index]).map(json_cell).unwrap_or_default()
+                    } else {
+                        json_cell(&value)
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    accumulate_rows(headers, rows, false, capped)
+}
+
+/// Renders one JSON value as table text, keeping large nested values bounded.
+fn json_cell(value: &serde_json::Value) -> String {
+    let text = match value {
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::Bool(flag) => flag.to_string(),
+        serde_json::Value::Number(number) => number.to_string(),
+        serde_json::Value::String(text) => text.clone(),
+        nested => serde_json::to_string(nested).unwrap_or_default(),
+    };
+    if text.chars().count() <= MAX_CELL_CHARS {
+        return text;
+    }
+    let mut short: String = text.chars().take(MAX_CELL_CHARS).collect();
+    short.push('…');
+    short
+}
+
+/// Counts rows, nulls and sample values for any columnar source.
+fn accumulate_rows(
+    headers: Vec<String>,
+    rows: impl IntoIterator<Item = Vec<String>>,
+    skip_empty: bool,
+    capped: bool,
+) -> TableProfile {
+    let width = headers.len().min(MAX_COLUMNS);
+    let mut total = 0u64;
+    let mut nulls = vec![0u64; width];
+    let mut column_samples = vec![Vec::new(); width];
+    let mut row_samples: Vec<Vec<String>> = Vec::new();
+
+    for values in rows {
         // Blank worksheet rows are formatting, not data.
-        if excel && values.iter().all(|value| value.is_empty()) {
+        if skip_empty && values.iter().all(|value| value.is_empty()) {
             continue;
         }
         total += 1;
-        for (index, value) in values.iter().enumerate() {
+        for (index, value) in values.iter().enumerate().take(width) {
             if value.is_empty() {
                 nulls[index] += 1;
             } else if column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
@@ -334,14 +463,14 @@ fn profile_table(path: &Path) -> Result<CsvProfile, &'static str> {
         }
     }
 
-    Ok(CsvProfile {
+    TableProfile {
         headers,
         rows: total,
         capped,
         nulls,
         column_samples,
         row_samples,
-    })
+    }
 }
 
 fn sample_decision(policy: &SamplePolicy, private_endpoint: bool) -> (bool, Option<String>) {
@@ -365,7 +494,7 @@ fn sample_decision(policy: &SamplePolicy, private_endpoint: bool) -> (bool, Opti
     (true, None)
 }
 
-fn selected_columns(profile: &CsvProfile, allowed: &HashSet<String>) -> Vec<usize> {
+fn selected_columns(profile: &TableProfile, allowed: &HashSet<String>) -> Vec<usize> {
     profile
         .headers
         .iter()
@@ -378,7 +507,7 @@ fn selected_columns(profile: &CsvProfile, allowed: &HashSet<String>) -> Vec<usiz
 
 fn render_sample(
     path: &str,
-    profile: &CsvProfile,
+    profile: &TableProfile,
     columns: &[usize],
     rows: usize,
 ) -> Option<String> {
@@ -436,6 +565,12 @@ fn infer_kind(samples: &[String]) -> &'static str {
         .all(|value| matches!(value.to_ascii_lowercase().as_str(), "true" | "false"))
     {
         return "bool";
+    }
+    if samples.iter().all(|value| value.starts_with('{')) {
+        return "object";
+    }
+    if samples.iter().all(|value| value.starts_with('[')) {
+        return "array";
     }
     "text"
 }
@@ -525,6 +660,94 @@ mod tests {
         assert!(bundle.text.contains("sales.xlsx"));
         assert!(bundle.text.contains("行数 2"));
         assert!(bundle.text.contains("amount"));
+    }
+
+    fn write_records_json(workspace: &Path) {
+        fs::write(
+            workspace.join("records.json"),
+            r#"[{"id":1,"amount":10,"phone":"13800000000","meta":{"k":"v"}},
+                {"id":2,"amount":null,"phone":"13800000001","meta":{"k":"w"}}]"#,
+        )
+        .expect("write json");
+    }
+
+    #[test]
+    fn context_profiles_json_records() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        write_records_json(workspace);
+
+        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        assert!(bundle.text.contains("records.json"));
+        assert!(bundle.text.contains("行数 2"));
+        assert!(bundle.text.contains("id (number"));
+        assert!(bundle.text.contains("meta (object"));
+        assert!(bundle.text.contains("amount (number, 空 50.0%"));
+        assert_eq!(bundle.details[0].columns, 4);
+        assert_eq!(bundle.details[0].rows, 2);
+        assert_eq!(bundle.details[0].layers, "L1+L2");
+    }
+
+    #[test]
+    fn json_samples_follow_the_whitelist_and_skip_sensitive_keys() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        write_records_json(workspace);
+        let policy = SamplePolicy {
+            enabled: true,
+            rows: 2,
+            columns: vec![
+                String::from("id"),
+                String::from("phone"),
+                String::from("meta"),
+            ],
+            allow_public_endpoint: false,
+        };
+
+        let bundle = build(workspace, &policy, true).expect("context");
+        assert_eq!(bundle.layers, "L0+L1+L2+L3");
+        assert!(bundle.text.contains("列：id，meta"));
+        assert!(!bundle.text.contains("13800000000"));
+        assert_eq!(bundle.details[0].sampled_columns, vec!["id", "meta"]);
+    }
+
+    #[test]
+    fn context_profiles_json_lines_and_a_single_object() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        fs::write(
+            workspace.join("events.jsonl"),
+            "{\"id\":1,\"kind\":\"a\"}\n\n{\"id\":2,\"kind\":\"b\",\"extra\":true}\n",
+        )
+        .expect("write jsonl");
+        fs::write(
+            workspace.join("summary.json"),
+            "{\"region\":\"cn\",\"total\":3}",
+        )
+        .expect("write json");
+
+        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        assert!(bundle.text.contains("events.jsonl"));
+        assert!(bundle.text.contains("行数 2"));
+        assert!(bundle.text.contains("extra (bool"));
+        assert!(bundle.text.contains("summary.json"));
+        assert!(bundle.text.contains("行数 1"));
+        assert!(bundle.text.contains("total (number"));
+    }
+
+    #[test]
+    fn malformed_and_oversized_json_are_not_profiled() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        fs::write(workspace.join("broken.json"), "{not json").expect("write json");
+        let file = fs::File::create(workspace.join("big.json")).expect("create");
+        file.set_len(MAX_JSON_PROFILE_BYTES + 1).expect("size");
+
+        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        assert!(bundle.text.contains("JSON 无法读取"));
+        assert!(bundle.text.contains("JSON 文件较大"));
+        assert_eq!(bundle.details.len(), 2);
+        assert!(bundle.details.iter().all(|detail| detail.rows == 0));
     }
 
     #[test]

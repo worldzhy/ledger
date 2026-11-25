@@ -126,7 +126,7 @@ export function ContextPolicyCard({
             <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
               保存上下文策略
             </Button>
-            <span className="text-xs text-muted-foreground">规则版本 context-v1</span>
+            <span className="text-xs text-muted-foreground">规则版本 context-v2</span>
           </div>
         </CardContent>
       </Card>

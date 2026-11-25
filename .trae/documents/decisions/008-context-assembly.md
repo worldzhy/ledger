@@ -88,5 +88,12 @@
 - L3 只读取 CSV 的前 40 列，每文件最多 5 行；只登记列名与行数，样本值不写入 `context.jsonl`。
 - 公网端点默认不接收样本；项目显式开启 `allowPublicEndpoint` 后才发送。私网判定覆盖 `localhost`、`.local`/`.internal`、回环、RFC1918、链路本地与 IPv6 ULA/链路本地；单标签内网主机名按公网处理（无法本地验证）。
 - L4 收紧为“只允许本机或私网端点”：公网端点即使项目开关打开也一律拒绝；入口仍是显式 `model.infer` 且逐次审批。
-- 规则版本统一为 `context-v1`（`model.infer` 记为 `context-v1+infer`）。`context.jsonl` 增加 `details`：每文件的层级、列数、行数、样本行数与样本列名，不含样本值。
+- 规则版本统一为 `context-v2`（`model.infer` 记为 `context-v2+infer`）。`context.jsonl` 增加 `details`：每文件的层级、列数、行数、样本行数与样本列名，不含样本值。
 - 设置页新增“上下文与样本”卡，`save_context_policy` 只替换 `context` 段，不改动既有授权。
+
+## M4.2 实现说明（2026-11-26）
+
+- L2 覆盖扩展到 JSON：`.json` 解析后按数组元素建表；元素为对象时取键的并集作为列，单个对象按一行处理，标量数组与顶层标量使用 `value` 单列。嵌套值压成一份紧凑 JSON，单格最多 200 字符，类型标为 `object`/`array`。
+- `.jsonl`/`.ndjson` 逐行解析，不整文件读入；空行忽略。JSON 整文件解析上限 16 MiB，超过则只登记大小并注明“未解析结构”。
+- JSON 的 L3 与 CSV/Excel 共用同一套白名单与敏感列名规则，键名匹配同样忽略大小写与分隔符。
+- XLSX 的 schema 与样本在 M4 之前已就绪，此处不再重复。
