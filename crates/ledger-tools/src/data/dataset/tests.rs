@@ -542,3 +542,111 @@ fn catalog_reads_only_after_discovery() {
         catalog
     );
 }
+
+#[test]
+fn extraction_retention_keeps_twenty_per_resource_and_protects_references() {
+    let directory = tempfile::tempdir().expect("temp");
+    let workspace = directory.path();
+    let connection = "fake-abc123";
+    let resource = "orders";
+
+    let mut ids = Vec::new();
+    for index in 0..(RETAINED_BATCHES_PER_RESOURCE + 2) {
+        let id = format!("20260101T0000{index:02}Z-{index:06}");
+        write_batch(
+            workspace,
+            connection,
+            resource,
+            &id,
+            &format!("2026-01-01T00:{index:02}:00Z"),
+            ExtractionStatus::Committed,
+        );
+        ids.push(id);
+    }
+
+    // The oldest batch is still an input of a diff record and must survive.
+    let protected = TableRef::ExtractionBatch {
+        connection_id: connection.to_string(),
+        resource: resource.to_string(),
+        extraction_id: ids[0].clone(),
+    };
+    write_diff(
+        workspace,
+        "20260102T000000Z-ref000",
+        "2026-01-02T00:00:00Z",
+        protected.clone(),
+        protected,
+        DiffStatus::Succeeded,
+        None,
+    );
+
+    prune_extractions(workspace).expect("prune");
+
+    let batches = list_extractions(workspace, Some(connection), Some(resource), 100).expect("list");
+    assert_eq!(batches.len(), RETAINED_BATCHES_PER_RESOURCE + 1);
+    assert!(batches.iter().any(|batch| batch.extraction_id == ids[0]));
+    assert!(!batches.iter().any(|batch| batch.extraction_id == ids[1]));
+}
+
+#[test]
+fn query_retention_keeps_fifty_per_project_and_protects_references() {
+    let directory = tempfile::tempdir().expect("temp");
+    let workspace = directory.path();
+
+    let mut ids = Vec::new();
+    for index in 0..(RETAINED_QUERIES_PER_PROJECT + 2) {
+        let id = format!("20260101T0000{index:02}Z-{index:06}");
+        let query = query_dir(workspace, &id).expect("query dir");
+        store::ensure_dir(&query).expect("dir");
+        let hash = store::sha256_hex(format!("rows-{index}").as_bytes());
+        write_query_manifest(
+            &query,
+            &QueryRecord {
+                query_id: id.clone(),
+                sql: String::from("SELECT 1"),
+                inputs: Vec::new(),
+                max_rows: 10_000,
+                status: QueryStatus::Succeeded,
+                schema: Some(Vec::new()),
+                row_count: Some(1),
+                bytes: Some(4),
+                result_ref: Some(RESULT_FILE.to_string()),
+                result_hash: Some(hash),
+                error_code: None,
+                initiated_by: Initiator::Manual,
+                started_at: format!("2026-01-01T00:{index:02}:00Z"),
+                finished_at: format!("2026-01-01T00:{index:02}:00Z"),
+            },
+        )
+        .expect("manifest");
+        ids.push(id);
+    }
+
+    let oldest = query_dir(workspace, &ids[0]).expect("dir");
+    let hash = read_query_manifest(&oldest).expect("record").result_hash;
+    let protected = TableRef::QueryResult {
+        query_id: ids[0].clone(),
+        sha256: hash.expect("hash"),
+    };
+    write_diff(
+        workspace,
+        "20260102T000000Z-reqqqq",
+        "2026-01-02T00:00:00Z",
+        protected.clone(),
+        protected,
+        DiffStatus::Succeeded,
+        None,
+    );
+
+    prune_queries(workspace).expect("prune");
+
+    assert!(query_dir(workspace, &ids[0]).expect("dir").is_dir());
+    assert!(!query_dir(workspace, &ids[1]).expect("dir").is_dir());
+    let remaining = fs::read_dir(queries_root(workspace))
+        .expect("list")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter(|entry| entry.file_name() != "_staging")
+        .count();
+    assert_eq!(remaining, RETAINED_QUERIES_PER_PROJECT + 1);
+}

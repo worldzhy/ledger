@@ -155,6 +155,9 @@ fn attempt(
     dataset::write_query_manifest(staging, &record).map_err(AttemptError::from_tool)?;
     let target = dataset::query_dir(workspace, query_id).map_err(AttemptError::from_tool)?;
     dataset::commit_staging(staging, &target).map_err(AttemptError::from_tool)?;
+    // Retention is best effort and must not fail a query that already
+    // committed.
+    let _ = dataset::prune_queries(workspace);
     Ok(record)
 }
 

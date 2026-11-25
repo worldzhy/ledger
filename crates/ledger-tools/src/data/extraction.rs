@@ -408,7 +408,11 @@ fn write_and_commit(
         &record.resource,
         extraction_id,
     )?;
-    dataset::commit_staging(staging, &target)
+    dataset::commit_staging(staging, &target)?;
+    // Retention is best effort and must not fail an extraction that already
+    // committed.
+    let _ = dataset::prune_extractions(workspace);
+    Ok(())
 }
 
 #[cfg(test)]

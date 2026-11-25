@@ -7,8 +7,8 @@ use crate::error::{data_error, ErrorCode, ToolError};
 use crate::store;
 
 use super::{
-    diff_dir, diffs_root, extraction_dir, query_dir, read_diff_manifest, read_extraction_manifest,
-    read_query_manifest,
+    diff_dir, diffs_root, extraction_dir, queries_root, query_dir, read_diff_manifest,
+    read_extraction_manifest, read_query_manifest,
 };
 
 /// Resolves an input to a concrete file, checking that its content still
@@ -127,6 +127,28 @@ pub fn referenced_by_diff(workspace: &Path, target: &TableRef) -> Result<bool, T
             Err(_) => continue,
         };
         if &record.left == target || &record.right == target {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a query record still uses the table as an input.
+pub fn referenced_by_query(workspace: &Path, target: &TableRef) -> Result<bool, ToolError> {
+    let root = queries_root(workspace);
+    if !root.is_dir() {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(&root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() || entry.file_name() == "_staging" {
+            continue;
+        }
+        let record = match read_query_manifest(&entry.path()) {
+            Ok(record) => record,
+            Err(_) => continue,
+        };
+        if record.inputs.iter().any(|input| &input.table == target) {
             return Ok(true);
         }
     }

@@ -13,7 +13,8 @@ mod resolve;
 pub use cursors::{load_cursors, save_cursor, CursorsFile};
 pub use listing::{
     cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_extractions,
-    read_catalog,
+    prune_extractions, prune_queries, read_catalog, RETAINED_BATCHES_PER_RESOURCE,
+    RETAINED_QUERIES_PER_PROJECT,
 };
 pub use locks::ResourceLocks;
 pub use paths::{
@@ -26,7 +27,8 @@ pub use records::{
     read_query_manifest, write_diff_manifest, write_extraction_manifest, write_query_manifest,
 };
 pub use resolve::{
-    ensure_not_referenced, referenced_by_diff, resolve_diff_result, resolve_table_ref,
+    ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_diff_result,
+    resolve_table_ref,
 };
 
 pub const MANIFEST_FILE: &str = "manifest.json";

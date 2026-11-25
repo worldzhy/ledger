@@ -9,10 +9,17 @@ use crate::store;
 
 use super::{
     catalog_file, diff_dir, diffs_root, ensure_not_referenced, extraction_dir, extractions_root,
-    queries_root, read_diff_manifest, read_extraction_manifest, MANIFEST_FILE,
+    queries_root, read_diff_manifest, read_extraction_manifest, read_query_manifest,
+    referenced_by_diff, referenced_by_query, MANIFEST_FILE,
 };
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Batches kept for one connection resource before older ones are pruned.
+pub const RETAINED_BATCHES_PER_RESOURCE: usize = 20;
+
+/// Query results kept for one project before older ones are pruned.
+pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
 
 /// Reads the stored catalog of one connection, if discovery has run.
 pub fn read_catalog(workspace: &Path, connection_id: &str) -> Result<Option<Catalog>, ToolError> {
@@ -115,6 +122,73 @@ pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), ToolError> {
         ));
     }
     fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+/// Removes extraction batches beyond the per-resource retention bound.
+///
+/// Records still referenced by a diff or query are kept so provenance never
+/// dangles. Failures are ignored: retention must not fail a completed run.
+pub fn prune_extractions(workspace: &Path) -> Result<(), ToolError> {
+    for connection_dir in subdirectories(&extractions_root(workspace))? {
+        for resource_dir in subdirectories(&connection_dir)? {
+            prune_resource(workspace, &resource_dir)?;
+        }
+    }
+    Ok(())
+}
+
+fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), ToolError> {
+    let mut batches = Vec::new();
+    for directory in subdirectories(resource_dir)? {
+        if let Ok(record) = read_extraction_manifest(&directory) {
+            batches.push((directory, record));
+        }
+    }
+    if batches.len() <= RETAINED_BATCHES_PER_RESOURCE {
+        return Ok(());
+    }
+
+    batches.sort_by(|left, right| right.1.started_at.cmp(&left.1.started_at));
+    for (directory, record) in batches.into_iter().skip(RETAINED_BATCHES_PER_RESOURCE) {
+        let target = TableRef::ExtractionBatch {
+            connection_id: record.connection_id,
+            resource: record.resource,
+            extraction_id: record.extraction_id,
+        };
+        if referenced_by_diff(workspace, &target)? || referenced_by_query(workspace, &target)? {
+            continue;
+        }
+        let _ = fs::remove_dir_all(directory);
+    }
+    Ok(())
+}
+
+/// Removes query results beyond the per-project retention bound.
+pub fn prune_queries(workspace: &Path) -> Result<(), ToolError> {
+    let mut queries = Vec::new();
+    for directory in subdirectories(&queries_root(workspace))? {
+        if let Ok(record) = read_query_manifest(&directory) {
+            queries.push((directory, record));
+        }
+    }
+    if queries.len() <= RETAINED_QUERIES_PER_PROJECT {
+        return Ok(());
+    }
+
+    queries.sort_by(|left, right| right.1.started_at.cmp(&left.1.started_at));
+    for (directory, record) in queries.into_iter().skip(RETAINED_QUERIES_PER_PROJECT) {
+        if let Some(hash) = record.result_hash {
+            let target = TableRef::QueryResult {
+                query_id: record.query_id,
+                sha256: hash,
+            };
+            if referenced_by_diff(workspace, &target)? || referenced_by_query(workspace, &target)? {
+                continue;
+            }
+        }
+        let _ = fs::remove_dir_all(directory);
+    }
     Ok(())
 }
 
