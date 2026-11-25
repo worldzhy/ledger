@@ -1,10 +1,9 @@
 //! End-to-end acceptance for the data pipeline: the control-plane tools drive
 //! the real connector host process against a real SQLite database.
 //!
-//! The host binary must already be built next to the test binary
+//! The companion binaries must already be built next to the test binary
 //! (`cargo build --workspace`), or be pointed at with
-//! `LEDGER_CONNECTOR_HOST_BIN`. The query worker is optional; the diff step is
-//! skipped when `ledger-query` is missing.
+//! `LEDGER_CONNECTOR_HOST_BIN` and `LEDGER_QUERY_BIN`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -171,6 +170,14 @@ async fn the_workbench_previews_real_extracted_batches() {
         }
     };
     std::env::set_var("LEDGER_CONNECTOR_HOST_BIN", &host);
+    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query") {
+        Some(path) => path,
+        None => {
+            eprintln!("skipping end-to-end run: build ledger-query first");
+            return;
+        }
+    };
+    std::env::set_var("LEDGER_QUERY_BIN", &worker);
 
     let client = StdioConnectorClient::spawn().await.expect("connector host");
     let directory = tempfile::tempdir().expect("workspace");
