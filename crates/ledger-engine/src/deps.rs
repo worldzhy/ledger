@@ -1,7 +1,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::copy;
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use chrono::Utc;
 use ledger_core::{
@@ -10,6 +10,7 @@ use ledger_core::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+use walkdir::WalkDir;
 
 use crate::command::{self, tail};
 use crate::container::{self, read_stream, Outcome};
@@ -30,6 +31,10 @@ const DEFAULT_PACKAGE_INDEX: &str = "https://pypi.org/simple";
 const PACKAGE_INDEX_ENV: &str = "LEDGER_PYPI_INDEX";
 const MARKER_FILE: &str = "deps.json";
 const DEPS_TIMEOUT: Duration = Duration::from_secs(900);
+
+/// Upper bound for assembled environments. Cleanup removes the least recently
+/// used entries, so a busy project does not evict its own cache.
+const CACHE_LIMIT_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 
 /// Python manifest styles understood by the assembler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +118,10 @@ pub fn ensure(
 
     let mut install_log = None;
     let cache_hit = entry_is_ready(deps_root, &key);
-    if !cache_hit {
+    if cache_hit {
+        // The marker mtime is the recency signal for eviction.
+        touch_entry(deps_root, &key);
+    } else {
         install_log = Some(install(
             engine,
             image,
@@ -127,6 +135,12 @@ pub fn ensure(
             &package_index,
             &lock_hash,
         )?);
+    }
+
+    // Only a miss can grow the cache; cleanup is best effort and never fails
+    // the run that triggered it.
+    if !cache_hit {
+        prune_cache(deps_root, CACHE_LIMIT_BYTES, &key);
     }
 
     Ok(Some(DependencyInfo {
@@ -472,6 +486,81 @@ fn entry_is_ready(deps_root: &Path, key: &str) -> bool {
     marker.cache_key == key && exists(&entry.join("venv").join("bin").join("python"))
 }
 
+/// Records that an entry was used, so eviction prefers older ones.
+fn touch_entry(deps_root: &Path, key: &str) {
+    let marker = deps_root.join(key).join(MARKER_FILE);
+    if let Ok(file) = OpenOptions::new().write(true).open(marker) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
+struct CacheEntry {
+    path: PathBuf,
+    bytes: u64,
+    used: SystemTime,
+}
+
+/// Drops least recently used entries until the cache fits `limit`.
+///
+/// `keep` is the entry the current run needs; it is never evicted even when it
+/// alone exceeds the limit. Failures are ignored: cleanup must not fail a run.
+fn prune_cache(deps_root: &Path, limit: u64, keep: &str) {
+    let Ok(mut entries) = cache_entries(deps_root) else {
+        return;
+    };
+    let mut total: u64 = entries.iter().map(|entry| entry.bytes).sum();
+    if total <= limit {
+        return;
+    }
+
+    entries.sort_by(|left, right| left.used.cmp(&right.used));
+    for entry in entries {
+        if total <= limit {
+            break;
+        }
+        if entry
+            .path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy() == keep)
+        {
+            continue;
+        }
+        if fs::remove_dir_all(&entry.path).is_ok() {
+            total = total.saturating_sub(entry.bytes);
+        }
+    }
+}
+
+fn cache_entries(deps_root: &Path) -> std::io::Result<Vec<CacheEntry>> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(deps_root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        // In-flight staging directories are not published cache entries.
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        // The venv contains symlinks pointing at container paths; count only
+        // regular files and never follow links.
+        let bytes = WalkDir::new(&path)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|item| item.file_type().is_file())
+            .filter_map(|item| item.metadata().ok())
+            .map(|metadata| metadata.len())
+            .sum();
+        let used = fs::metadata(path.join(MARKER_FILE))
+            .and_then(|metadata| metadata.modified())
+            .or_else(|_| entry.metadata().and_then(|metadata| metadata.modified()))
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        entries.push(CacheEntry { path, bytes, used });
+    }
+    Ok(entries)
+}
+
 /// Follows no symlinks: the venv interpreter points at a container path.
 fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
@@ -681,5 +770,48 @@ mod tests {
 
         fs::remove_file(entry.join("venv").join("bin").join("python")).expect("remove");
         assert!(!entry_is_ready(deps.path(), key));
+    }
+
+    fn write_entry(deps_root: &Path, key: &str, payload: usize, used: SystemTime) {
+        let directory = deps_root.join(key);
+        fs::create_dir_all(&directory).expect("entry");
+        fs::write(directory.join(MARKER_FILE), "{}").expect("marker");
+        fs::write(directory.join("payload.bin"), vec![0u8; payload]).expect("payload");
+        OpenOptions::new()
+            .write(true)
+            .open(directory.join(MARKER_FILE))
+            .expect("marker")
+            .set_modified(used)
+            .expect("mtime");
+    }
+
+    #[test]
+    fn prune_evicts_least_recently_used_entries() {
+        let deps = tempfile::tempdir().expect("deps");
+        let now = SystemTime::now();
+        write_entry(deps.path(), "old", 60, now - Duration::from_secs(300));
+        write_entry(deps.path(), "mid", 60, now - Duration::from_secs(200));
+        write_entry(deps.path(), "new", 60, now - Duration::from_secs(100));
+
+        prune_cache(deps.path(), 130, "new");
+
+        assert!(!deps.path().join("old").exists());
+        assert!(deps.path().join("mid").exists());
+        assert!(deps.path().join("new").exists());
+    }
+
+    #[test]
+    fn prune_keeps_the_entry_in_use_and_skips_staging() {
+        let deps = tempfile::tempdir().expect("deps");
+        let now = SystemTime::now();
+        write_entry(deps.path(), "current", 200, now);
+        write_entry(deps.path(), "other", 200, now - Duration::from_secs(60));
+        fs::create_dir_all(deps.path().join(".staging-inflight")).expect("staging");
+
+        prune_cache(deps.path(), 100, "current");
+
+        assert!(deps.path().join("current").exists());
+        assert!(!deps.path().join("other").exists());
+        assert!(deps.path().join(".staging-inflight").is_dir());
     }
 }
