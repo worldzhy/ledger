@@ -5,7 +5,8 @@
 //! the per-resource locks in `ledger-tools`; deletions take the workspace lock.
 
 use ledger_core::{
-    ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, TableRef,
+    ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, QueryAttempt,
+    QueryInput, TableRef,
 };
 use ledger_tools::credentials::KeychainStore;
 use ledger_tools::{dataset, workbench};
@@ -74,6 +75,25 @@ pub async fn data_batches(
         LIST_LIMIT,
     )
     .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn data_query(
+    state: State<'_, AppState>,
+    sql: String,
+    inputs: Vec<QueryInput>,
+    max_rows: Option<u64>,
+) -> Result<QueryAttempt, String> {
+    let workspace = project(&state)?;
+    crate::commands::blocking(move || {
+        workbench::query(&workspace, sql, inputs, max_rows)
+            .map(|outcome| QueryAttempt {
+                record: outcome.record,
+                message: outcome.message,
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await?
 }
 
 #[tauri::command]

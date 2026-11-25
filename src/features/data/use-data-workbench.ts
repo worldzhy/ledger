@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
-import type { ArtifactPreview, Catalog, ConnectionProfile, DiffRecord, ExtractionBatchSummary } from "@/lib/generated";
+import type {
+  ArtifactPreview,
+  Catalog,
+  ConnectionProfile,
+  DiffRecord,
+  ExtractionBatchSummary,
+  QueryAttempt,
+  QueryInput,
+  TableRef,
+} from "@/lib/generated";
 
 export type DataPreview = { key: string; value: ArtifactPreview };
 
@@ -16,6 +25,7 @@ export function useDataWorkbench() {
   const [selectedResource, setSelectedResource] = useState<string | null>(null);
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]);
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
+  const [queryAttempt, setQueryAttempt] = useState<QueryAttempt | null>(null);
   const [preview, setPreview] = useState<DataPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -149,10 +159,40 @@ export function useDataWorkbench() {
     });
   }, [run, selectedConnectionId, selectedResource]);
 
+  const runQuery = useCallback(
+    async (sql: string, inputs: QueryInput[]) => {
+      await run("正在运行本地查询", async () => {
+        const attempt = await api.dataQuery(sql, inputs);
+        setQueryAttempt(attempt);
+        if (attempt.record.status === "failed") {
+          setPreview(null);
+          setError(attempt.message ?? `查询未成功：${attempt.record.errorCode ?? "UNKNOWN"}`);
+          return;
+        }
+        const resultHash = attempt.record.resultHash;
+        if (!resultHash) {
+          setPreview(null);
+          setError("查询成功记录缺少结果哈希。");
+          return;
+        }
+        const table: TableRef = {
+          kind: "queryResult",
+          queryId: attempt.record.queryId,
+          sha256: resultHash,
+        };
+        setPreview({
+          key: `query:${attempt.record.queryId}`,
+          value: await api.dataPreview(table),
+        });
+      });
+    },
+    [run],
+  );
+
   const runDiff = useCallback(
-    async (left: ExtractionBatchSummary, right: ExtractionBatchSummary, keyColumns: string[]) => {
-      await run("正在对比批次", async () => {
-        const attempt = await api.dataDiff(left.table, right.table, keyColumns.length > 0 ? keyColumns : undefined);
+    async (left: TableRef, right: TableRef, keyColumns: string[]) => {
+      await run("正在对比数据", async () => {
+        const attempt = await api.dataDiff(left, right, keyColumns.length > 0 ? keyColumns : undefined);
         setDiffs(await api.dataDiffs());
         if (attempt.record.status === "failed") {
           setError(attempt.message ?? `对比未成功：${attempt.record.errorCode ?? "UNKNOWN"}`);
@@ -213,6 +253,7 @@ export function useDataWorkbench() {
     selectedResource,
     batches,
     diffs,
+    queryAttempt,
     preview,
     busy,
     error,
@@ -222,6 +263,7 @@ export function useDataWorkbench() {
     discover,
     selectResource,
     extract,
+    runQuery,
     runDiff,
     previewTable,
     previewDiff,

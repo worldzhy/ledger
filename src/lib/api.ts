@@ -18,6 +18,8 @@ import type {
   ModelSettings,
   PolicyAction,
   ProjectPolicy,
+  QueryAttempt,
+  QueryInput,
   RepeatableTask,
   RunRecord,
   RunRequest,
@@ -88,6 +90,8 @@ export const api = {
       connectionId: connectionId ?? null,
       resource: resource ?? null,
     }),
+  dataQuery: (sql: string, inputs: QueryInput[], maxRows?: number) =>
+    invoke<QueryAttempt>("data_query", { sql, inputs, maxRows: maxRows ?? null }),
   dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
     invoke<DiffAttempt>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
   dataDiffs: (ref?: SessionRef) => invoke<DiffRecord[]>("data_diffs", { ...refArgs(ref) }),

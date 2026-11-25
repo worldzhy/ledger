@@ -1,19 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import type { DiffRecord, ExtractionBatchSummary } from "@/lib/generated";
+import type { DiffRecord, ExtractionBatchSummary, QueryRecord, TableRef } from "@/lib/generated";
 import { diffStatusLabel, formatTime, tableRefLabel } from "@/lib/labels";
+
+type DiffSource = { id: string; label: string; table: TableRef };
 
 type Props = {
   batches: ExtractionBatchSummary[];
   diffs: DiffRecord[];
+  query: QueryRecord | null;
   locked: boolean;
   disabled: boolean;
-  onRun: (left: ExtractionBatchSummary, right: ExtractionBatchSummary, keyColumns: string[]) => void;
+  onRun: (left: TableRef, right: TableRef, keyColumns: string[]) => void;
   onPreview: (diffId: string) => void;
   onDelete: (diffId: string) => void;
 };
@@ -26,34 +29,45 @@ function countsLabel(diff: DiffRecord): string {
   return `+${added} −${removed} ~${changed} =${unchanged}`;
 }
 
-export function DiffPanel({ batches, diffs, locked, disabled, onRun, onPreview, onDelete }: Props) {
+export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPreview, onDelete }: Props) {
   const [leftId, setLeftId] = useState("");
   const [rightId, setRightId] = useState("");
   const [keyText, setKeyText] = useState("");
+  const sources = useMemo<DiffSource[]>(() => {
+    const next = batches.map((batch) => ({
+      id: `batch:${batch.extractionId}`,
+      label: batch.extractionId,
+      table: batch.table,
+    }));
+    if (query?.status === "succeeded" && query.resultHash) {
+      next.push({
+        id: `query:${query.queryId}`,
+        label: `查询 ${query.queryId}`,
+        table: { kind: "queryResult", queryId: query.queryId, sha256: query.resultHash },
+      });
+    }
+    return next;
+  }, [batches, query]);
 
   useEffect(() => {
-    setLeftId((current) =>
-      batches.some((batch) => batch.extractionId === current) ? current : (batches[1]?.extractionId ?? ""),
-    );
-    setRightId((current) =>
-      batches.some((batch) => batch.extractionId === current) ? current : (batches[0]?.extractionId ?? ""),
-    );
-  }, [batches]);
+    setLeftId((current) => (sources.some((source) => source.id === current) ? current : (sources[1]?.id ?? "")));
+    setRightId((current) => (sources.some((source) => source.id === current) ? current : (sources[0]?.id ?? "")));
+  }, [sources]);
 
-  const left = batches.find((batch) => batch.extractionId === leftId);
-  const right = batches.find((batch) => batch.extractionId === rightId);
+  const left = sources.find((source) => source.id === leftId);
+  const right = sources.find((source) => source.id === rightId);
   const keyColumns = keyText
     .split(",")
     .map((column) => column.trim())
     .filter((column) => column.length > 0);
 
-  const runnable = Boolean(left && right && left.extractionId !== right.extractionId);
+  const runnable = Boolean(left && right && left.id !== right.id);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>对比</CardTitle>
-        <CardDescription>选择两个批次做记录级对比；留空键列时使用资源声明的主键。</CardDescription>
+        <CardDescription>选择两个批次或当前查询结果做记录级对比；留空键列时使用资源声明的主键。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -63,10 +77,10 @@ export function DiffPanel({ batches, diffs, locked, disabled, onRun, onPreview, 
             disabled={locked}
             onChange={(event) => setLeftId(event.target.value)}
           >
-            <option value="">左侧批次</option>
-            {batches.map((batch) => (
-              <option key={batch.extractionId} value={batch.extractionId}>
-                {batch.extractionId}
+            <option value="">左侧输入</option>
+            {sources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.label}
               </option>
             ))}
           </select>
@@ -76,10 +90,10 @@ export function DiffPanel({ batches, diffs, locked, disabled, onRun, onPreview, 
             disabled={locked}
             onChange={(event) => setRightId(event.target.value)}
           >
-            <option value="">右侧批次</option>
-            {batches.map((batch) => (
-              <option key={batch.extractionId} value={batch.extractionId}>
-                {batch.extractionId}
+            <option value="">右侧输入</option>
+            {sources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.label}
               </option>
             ))}
           </select>
@@ -97,7 +111,7 @@ export function DiffPanel({ batches, diffs, locked, disabled, onRun, onPreview, 
             disabled={locked || disabled || !runnable}
             onClick={() => {
               if (left && right) {
-                onRun(left, right, keyColumns);
+                onRun(left.table, right.table, keyColumns);
               }
             }}
           >

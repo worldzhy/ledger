@@ -8,6 +8,7 @@ import { BatchPanel } from "./batch-panel";
 import { CatalogPanel } from "./catalog-panel";
 import { ConnectionPicker } from "./connection-picker";
 import { DiffPanel } from "./diff-panel";
+import { QueryPanel } from "./query-panel";
 import { useDataWorkbench } from "./use-data-workbench";
 
 export function DataView({
@@ -76,9 +77,17 @@ export function DataView({
                 onPreview={(batch) => void workbench.previewTable(batch)}
                 onDelete={(batch) => void workbench.deleteBatch(batch)}
               />
+              <QueryPanel
+                batches={workbench.batches}
+                attempt={workbench.queryAttempt}
+                locked={locked}
+                disabled={disabled}
+                onRun={(sql, inputs) => void workbench.runQuery(sql, inputs)}
+              />
               <DiffPanel
                 batches={workbench.batches}
                 diffs={workbench.diffs}
+                query={workbench.queryAttempt?.record ?? null}
                 locked={locked}
                 disabled={disabled}
                 onRun={(left, right, keyColumns) => void workbench.runDiff(left, right, keyColumns)}

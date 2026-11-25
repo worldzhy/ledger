@@ -462,7 +462,7 @@ fn clear_self_check(state: &State<'_, AppState>) -> CommandResult<()> {
     Ok(())
 }
 
-async fn blocking<T, F>(task: F) -> CommandResult<T>
+pub(crate) async fn blocking<T, F>(task: F) -> CommandResult<T>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,

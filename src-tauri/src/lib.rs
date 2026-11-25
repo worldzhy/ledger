@@ -143,6 +143,7 @@ pub fn run() {
             data::data_discover,
             data::data_extract,
             data::data_batches,
+            data::data_query,
             data::data_diff,
             data::data_diffs,
             data::data_preview,
