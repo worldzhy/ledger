@@ -7,6 +7,7 @@
 pub mod diff;
 pub mod preview;
 pub mod protocol;
+pub mod sql;
 
 pub use diff::{run, DiffFailure};
 pub use protocol::{

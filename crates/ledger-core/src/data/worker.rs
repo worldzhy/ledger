@@ -57,7 +57,12 @@ pub struct WorkerQueryRequest {
     pub sql: String,
     pub inputs: Vec<WorkerQueryInput>,
     pub result_path: String,
+    #[serde(default = "default_query_max_rows")]
     pub max_rows: u64,
+}
+
+fn default_query_max_rows() -> u64 {
+    10_000
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +110,17 @@ mod tests {
                 "resultPath": "/tmp/result.parquet"
             })
         );
+    }
+
+    #[test]
+    fn query_max_rows_defaults_to_ten_thousand() {
+        let request: WorkerQueryRequest = serde_json::from_value(serde_json::json!({
+            "sql": "SELECT 1",
+            "inputs": [],
+            "resultPath": "/tmp/result.parquet"
+        }))
+        .expect("query request");
+        assert_eq!(request.max_rows, 10_000);
     }
 
     #[test]

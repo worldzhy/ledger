@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use ledger_query::{run, DiffError, DiffResponse, Envelope, QueryResponse, Request};
+use ledger_query::{run, DiffError, DiffResponse, Envelope, Request};
 use serde::Serialize;
 
 fn main() -> ExitCode {
@@ -27,10 +27,7 @@ fn main() -> ExitCode {
             message: error.message,
         })),
         Request::Preview(request) => respond(ledger_query::preview::run(request)),
-        Request::Query(_) => respond(Err::<QueryResponse, _>(failure(
-            "INVALID_REQUEST",
-            "query command is not available",
-        ))),
+        Request::Query(request) => respond(ledger_query::sql::run(request)),
     }
 }
 
