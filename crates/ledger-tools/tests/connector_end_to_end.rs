@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledger_core::{
-    ConnectionKind, ConnectionProfile, DbDriver, ExtractionStatus, ModelSettings, PreviewKind,
-    ToolResult, ToolStatus,
+    Connection, ConnectionKind, ExtractionStatus, ModelSettings, PreviewKind, ToolResult,
+    ToolStatus,
 };
 use ledger_tools::connector_client::{ConnectorClient, StdioConnectorClient};
 use ledger_tools::credentials::MemoryStore;
@@ -82,10 +82,10 @@ fn context(workspace: &Path, dsn: &str) -> ToolContext {
         credentials: Arc::new(MemoryStore::default()),
         http: reqwest::Client::new(),
         model_settings: ModelSettings::default(),
-        connections: vec![ConnectionProfile {
-            id: CONNECTION.to_string(),
+        connections: vec![Connection {
+            connection_id: CONNECTION.to_string(),
             label: String::from("e2e"),
-            driver: DbDriver::Sqlite,
+            kind: ConnectionKind::Sqlite,
             read_only: true,
             endpoint: dsn.to_string(),
             credential_ref: String::new(),
@@ -148,10 +148,10 @@ fn batch_ref(extraction_id: &str) -> Value {
 
 fn write_profile(workspace: &Path, connection_id: &str, dsn: &str) {
     let mut file = config::ConnectionsFile::default();
-    file.connections.push(ConnectionProfile {
-        id: connection_id.to_string(),
+    file.connections.push(Connection {
+        connection_id: connection_id.to_string(),
         label: String::from("e2e"),
-        driver: DbDriver::Sqlite,
+        kind: ConnectionKind::Sqlite,
         read_only: true,
         endpoint: dsn.to_string(),
         credential_ref: String::new(),

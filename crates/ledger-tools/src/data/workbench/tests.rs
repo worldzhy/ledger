@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
-    Catalog, ColumnSchema, ConnectionProfile, DbDriver, DiffStatus, ExtractionStatus, LogicalType,
+    Catalog, ColumnSchema, Connection, ConnectionKind, DiffStatus, ExtractionStatus, LogicalType,
     PreviewKind, QueryStatus, Resource, ResourceKind, ScalarValue, WriteMode,
 };
 use serde_json::{json, Value};
@@ -124,10 +124,10 @@ impl ConnectorClient for FakeConnector {
 /// parallel runs cannot collide.
 fn save_profile(workspace: &Path, id: &str) {
     let mut file = config::ConnectionsFile::default();
-    file.connections.push(ConnectionProfile {
-        id: id.to_string(),
+    file.connections.push(Connection {
+        connection_id: id.to_string(),
         label: String::from("fake"),
-        driver: DbDriver::Sqlite,
+        kind: ConnectionKind::Sqlite,
         read_only: true,
         endpoint: String::new(),
         credential_ref: String::new(),

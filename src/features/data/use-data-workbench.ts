@@ -4,7 +4,7 @@ import { api, errorMessage, type SessionRef } from "@/lib/api";
 import type {
   ArtifactPreview,
   Catalog,
-  ConnectionProfile,
+  Connection,
   DiffRecord,
   ExtractionBatchSummary,
   QueryAttempt,
@@ -34,7 +34,7 @@ type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
  * left-side panel can show every connection without forcing a single active one.
  */
 export function useDataWorkbench(scopeRef?: SessionRef) {
-  const [connections, setConnections] = useState<ConnectionProfile[]>([]);
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);

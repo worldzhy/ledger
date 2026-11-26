@@ -7,7 +7,7 @@ import type {
   ApprovalRequest,
   ArtifactPreview,
   Catalog,
-  ConnectionProfile,
+  Connection,
   ContextPolicy,
   ContextRecord,
   ConversationSession,
@@ -149,11 +149,11 @@ export const api = {
   testModel: (endpointId: string) => invoke<TestOutcome>("test_model", { endpointId }),
   modelKeyHints: () => invoke<Record<string, string>>("model_key_hints"),
 
-  connections: (ref?: SessionRef) => invoke<ConnectionProfile[]>("connections", refArgs(ref)),
-  saveConnection: (connection: ConnectionProfile, credential?: string, ref?: SessionRef) =>
-    invoke<ConnectionProfile[]>("save_connection", { connection, credential, ...refArgs(ref) }),
+  connections: (ref?: SessionRef) => invoke<Connection[]>("connections", refArgs(ref)),
+  saveConnection: (connection: Connection, credential?: string, ref?: SessionRef) =>
+    invoke<Connection[]>("save_connection", { connection, credential, ...refArgs(ref) }),
   deleteConnection: (id: string, ref?: SessionRef) =>
-    invoke<ConnectionProfile[]>("delete_connection", { id, ...refArgs(ref) }),
+    invoke<Connection[]>("delete_connection", { id, ...refArgs(ref) }),
   testConnection: (id: string, ref?: SessionRef) => invoke<TestOutcome>("test_connection", { id, ...refArgs(ref) }),
 
   dataCatalog: (connectionId: string) => invoke<Catalog | null>("data_catalog", { connectionId }),

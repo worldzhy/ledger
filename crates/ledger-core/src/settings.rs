@@ -8,44 +8,6 @@ use ts_rs::TS;
 
 use crate::tools::ToolCategory;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum DbDriver {
-    Sqlite,
-    Postgres,
-    S3,
-    Http,
-    Snowflake,
-}
-
-impl DbDriver {
-    pub fn label(self) -> &'static str {
-        match self {
-            DbDriver::Sqlite => "SQLite",
-            DbDriver::Postgres => "PostgreSQL",
-            DbDriver::S3 => "S3",
-            DbDriver::Http => "HTTP",
-            DbDriver::Snowflake => "Snowflake",
-        }
-    }
-}
-
-/// A connection without its credentials.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ConnectionProfile {
-    pub id: String,
-    pub label: String,
-    pub driver: DbDriver,
-    pub read_only: bool,
-    /// Source address: `s3://bucket/prefix` or an absolute HTTP URL; empty for
-    /// SQL drivers, whose DSN lives in the keychain.
-    #[serde(default)]
-    pub endpoint: String,
-    /// Keychain account holding the DSN or credential JSON.
-    pub credential_ref: String,
-}
-
 /// An OpenAI-compatible endpoint without its API key.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]

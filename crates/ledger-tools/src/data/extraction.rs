@@ -539,7 +539,6 @@ mod tests {
             endpoint: String::from("memory"),
             credential_ref: String::new(),
             read_only: true,
-            created_at: store::now(),
         }
     }
 

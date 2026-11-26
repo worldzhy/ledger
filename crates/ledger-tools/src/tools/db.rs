@@ -4,14 +4,13 @@ use crate::data::scalar::cell;
 use async_trait::async_trait;
 use ledger_connector_protocol::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
 use ledger_core::{
-    ColumnInfo, ColumnSchema, ConnectionProfile, DbDriver, LogicalType, ScalarValue, TestOutcome,
+    ColumnInfo, ColumnSchema, Connection, ConnectionKind, LogicalType, ScalarValue, TestOutcome,
     ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
-use crate::config::wire_connection;
 use crate::connector_client::ConnectorClient;
 use crate::credentials::CredentialStore;
 use crate::error::{data_error, ErrorCode, ToolError};
@@ -54,7 +53,7 @@ impl DbQueryInput {
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
         let destination = crate::policy::destination_key(
-            &connection.id,
+            &connection.connection_id,
             &connection.endpoint,
             &ctx.credentials
                 .get(&connection.credential_ref)
@@ -70,11 +69,7 @@ impl DbQueryInput {
             ),
             reversible: true,
             fields: vec![
-                format!(
-                    "连接：{}（{}）",
-                    connection.label,
-                    connection.driver.label()
-                ),
+                format!("连接：{}（{}）", connection.label, connection.kind.label()),
                 format!("SQL：{}", head(sql, 200)),
                 format!("参数：{} 个", self.params.len()),
             ],
@@ -83,7 +78,7 @@ impl DbQueryInput {
             // Ad-hoc SQL has no catalogued resource; the grant covers the
             // whole connection, the same scope as the legacy destination key.
             policy: Some(super::PolicyScope {
-                connection_id: connection.id.clone(),
+                connection_id: connection.connection_id.clone(),
                 resource: String::from(ledger_core::ANY_RESOURCE),
                 action: ledger_core::PolicyAction::Read,
                 fingerprint: destination,
@@ -167,13 +162,13 @@ impl Tool for DbQueryTool {
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS) as u64;
-        let destination = wire_connection(connection);
+        let destination = connection.clone();
         if !self.client.health().serves(destination.kind) {
             return Err(data_error(
                 ErrorCode::ConnectorUnavailable,
                 format!(
                     "the connector host does not serve {} connections",
-                    connection.driver.label()
+                    connection.kind.label()
                 ),
             ));
         }
@@ -242,10 +237,10 @@ impl Tool for DbQueryTool {
     }
 }
 
-fn find_connection<'a>(ctx: &'a ToolContext, id: &str) -> Result<&'a ConnectionProfile, ToolError> {
+fn find_connection<'a>(ctx: &'a ToolContext, id: &str) -> Result<&'a Connection, ToolError> {
     ctx.connections
         .iter()
-        .find(|connection| connection.id == id)
+        .find(|connection| connection.connection_id == id)
         .ok_or_else(|| {
             ToolError::InvalidRequest(format!(
                 "unknown connection `{id}`; add it to the workspace configuration first"
@@ -293,7 +288,7 @@ fn logical_label(logical: &LogicalType) -> &'static str {
 /// Connects and runs a trivial check through the connector host: a read-only
 /// query for SQL drivers, metadata discovery for S3 and HTTP.
 pub async fn test(
-    connection: &ConnectionProfile,
+    connection: &Connection,
     credentials: &dyn CredentialStore,
     connector: &dyn ConnectorClient,
 ) -> TestOutcome {
@@ -305,19 +300,19 @@ pub async fn test(
         };
         validate_endpoint(connection)?;
         validate_credential(connection, &material)?;
-        let wire = wire_connection(connection);
+        let wire = connection.clone();
         if !connector.health().serves(wire.kind) {
             return Err(data_error(
                 ErrorCode::ConnectorUnavailable,
                 format!(
                     "the connector host does not serve {} connections",
-                    connection.driver.label()
+                    connection.kind.label()
                 ),
             ));
         }
 
-        match connection.driver {
-            DbDriver::Sqlite | DbDriver::Postgres => {
+        match connection.kind {
+            ConnectionKind::Sqlite | ConnectionKind::Postgres => {
                 let path = std::env::temp_dir().join(format!(
                     "ledger-connection-test-{}-{}.parquet",
                     std::process::id(),
@@ -338,7 +333,7 @@ pub async fn test(
                 outcome?;
                 Ok(String::from("连接可用，只读查询返回 1"))
             }
-            DbDriver::S3 | DbDriver::Http | DbDriver::Snowflake => {
+            ConnectionKind::S3 | ConnectionKind::Http | ConnectionKind::Snowflake => {
                 let catalog = connector.discover(&wire, &material).await?;
                 Ok(format!("连接可用，发现 {} 个资源", catalog.resources.len()))
             }

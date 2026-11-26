@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ledger_core::{
-    Connection, ConnectionKind, ConnectionProfile, DbDriver, ModelEndpoint, ModelSettings,
-};
+use ledger_core::{Connection, ModelEndpoint, ModelSettings};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ToolError;
@@ -15,7 +13,7 @@ pub const CONNECTIONS_FILE: &str = "connections.json";
 #[serde(rename_all = "camelCase", default)]
 pub struct ConnectionsFile {
     pub version: u32,
-    pub connections: Vec<ConnectionProfile>,
+    pub connections: Vec<Connection>,
 }
 
 impl Default for ConnectionsFile {
@@ -77,30 +75,11 @@ pub fn save_connections(workspace: &Path, file: &ConnectionsFile) -> Result<(), 
 pub fn find_connection<'a>(
     file: &'a ConnectionsFile,
     id: &str,
-) -> Result<&'a ConnectionProfile, ToolError> {
+) -> Result<&'a Connection, ToolError> {
     file.connections
         .iter()
-        .find(|connection| connection.id == id)
+        .find(|connection| connection.connection_id == id)
         .ok_or_else(|| ToolError::InvalidRequest(format!("connection `{id}` not found")))
-}
-
-/// Maps a stored profile to the connection the connectors expect.
-pub(crate) fn wire_connection(profile: &ConnectionProfile) -> Connection {
-    Connection {
-        connection_id: profile.id.clone(),
-        kind: match profile.driver {
-            DbDriver::Sqlite => ConnectionKind::Sqlite,
-            DbDriver::Postgres => ConnectionKind::Postgres,
-            DbDriver::S3 => ConnectionKind::S3,
-            DbDriver::Http => ConnectionKind::Http,
-            DbDriver::Snowflake => ConnectionKind::Snowflake,
-        },
-        label: profile.label.clone(),
-        endpoint: profile.endpoint.clone(),
-        credential_ref: profile.credential_ref.clone(),
-        read_only: profile.read_only,
-        created_at: String::new(),
-    }
 }
 
 /// Resolves one configured connection, validated and ready for connector calls.
@@ -110,6 +89,5 @@ pub(crate) fn wire_connection(profile: &ConnectionProfile) -> Connection {
 pub fn resolve_connection(workspace: &Path, connection_id: &str) -> Result<Connection, ToolError> {
     store::validate_id(connection_id)?;
     let file = load_connections(workspace)?;
-    let profile = find_connection(&file, connection_id)?;
-    Ok(wire_connection(profile))
+    find_connection(&file, connection_id).cloned()
 }

@@ -364,7 +364,6 @@ mod tests {
             endpoint: String::from("file:data.db"),
             credential_ref: String::new(),
             read_only: true,
-            created_at: String::from("2026-01-01T00:00:00Z"),
         }
     }
 

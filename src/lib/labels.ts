@@ -3,7 +3,7 @@ import type {
   ArtifactChange,
   ChatRole,
   CheckStatus,
-  DbDriver,
+  ConnectionKind,
   DependencyKind,
   DiffStatus,
   EngineKind,
@@ -165,7 +165,7 @@ export function categoryLabel(category: ToolCategory): string {
   }
 }
 
-const DRIVER_LABELS: Record<DbDriver, string> = {
+const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
   sqlite: "SQLite",
   postgres: "PostgreSQL",
   s3: "S3",
@@ -173,8 +173,8 @@ const DRIVER_LABELS: Record<DbDriver, string> = {
   snowflake: "Snowflake",
 };
 
-export function driverLabel(driver: DbDriver): string {
-  return DRIVER_LABELS[driver];
+export function connectionKindLabel(kind: ConnectionKind): string {
+  return CONNECTION_KIND_LABELS[kind];
 }
 
 const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {

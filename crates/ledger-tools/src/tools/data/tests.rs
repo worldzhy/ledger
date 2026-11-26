@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_core::{
-    Catalog, ColumnSchema, ConnectionProfile, DbDriver, DiffStatus, LogicalType, ModelSettings,
-    ResourceKind, ScalarValue, ToolResult, ToolStatus, WriteMode,
+    Catalog, ColumnSchema, DiffStatus, LogicalType, ModelSettings, ResourceKind, ScalarValue,
+    ToolResult, ToolStatus, WriteMode,
 };
 
 use super::*;
@@ -117,11 +117,11 @@ fn fake() -> Arc<dyn ConnectorClient> {
     })
 }
 
-fn profile() -> ConnectionProfile {
-    ConnectionProfile {
-        id: CONNECTION.to_string(),
+fn profile() -> Connection {
+    Connection {
+        connection_id: CONNECTION.to_string(),
         label: String::from("fake"),
-        driver: DbDriver::Sqlite,
+        kind: ConnectionKind::Sqlite,
         read_only: true,
         endpoint: String::from("memory"),
         credential_ref: String::new(),
@@ -465,7 +465,6 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
         endpoint: String::from("https://example.com/a"),
         credential_ref: String::from("http-cred"),
         read_only: true,
-        created_at: store::now(),
     };
 
     let before = destination(&ctx, &connection);

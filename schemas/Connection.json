@@ -7,9 +7,6 @@
     "connectionId": {
       "type": "string"
     },
-    "createdAt": {
-      "type": "string"
-    },
     "credentialRef": {
       "type": "string"
     },
@@ -33,8 +30,7 @@
     "label",
     "endpoint",
     "credentialRef",
-    "readOnly",
-    "createdAt"
+    "readOnly"
   ],
   "$defs": {
     "ConnectionKind": {

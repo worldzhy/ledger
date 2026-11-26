@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage, type SessionRef } from "@/lib/api";
-import type { ConnectionProfile, DbDriver, TestOutcome } from "@/lib/generated";
-import { driverLabel } from "@/lib/labels";
+import type { Connection, ConnectionKind, TestOutcome } from "@/lib/generated";
+import { connectionKindLabel } from "@/lib/labels";
 
 import { Notice } from "./notice";
 
-const ENDPOINT_PLACEHOLDERS: Record<DbDriver, string> = {
+const ENDPOINT_PLACEHOLDERS: Record<ConnectionKind, string> = {
   sqlite: "",
   postgres: "",
   s3: "s3://bucket/prefix",
@@ -19,7 +19,7 @@ const ENDPOINT_PLACEHOLDERS: Record<DbDriver, string> = {
   snowflake: "https://<org>-<account>.snowflakecomputing.com",
 };
 
-const CREDENTIAL_PLACEHOLDERS: Record<DbDriver, string> = {
+const CREDENTIAL_PLACEHOLDERS: Record<ConnectionKind, string> = {
   sqlite: "sqlite:/path/to.db?mode=ro（留空表示不修改）",
   postgres: "postgres://user:password@host/database（留空表示不修改）",
   s3: '{"accessKeyId":"…","secretAccessKey":"…","region":"us-east-1"}（留空表示不修改）',
@@ -29,7 +29,7 @@ const CREDENTIAL_PLACEHOLDERS: Record<DbDriver, string> = {
 };
 
 export function ConnectionsCard({ disabled, target }: { disabled: boolean; target?: SessionRef }) {
-  const [connections, setConnections] = useState<ConnectionProfile[]>([]);
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,12 +51,12 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
   }, [load]);
 
   const saveConnection = useCallback(
-    async (connection: ConnectionProfile) => {
+    async (connection: Connection) => {
       setBusy("正在保存连接");
       setError(null);
       try {
-        setConnections(await api.saveConnection(connection, credentials[connection.id] ?? undefined, ref));
-        setCredentials((current) => ({ ...current, [connection.id]: "" }));
+        setConnections(await api.saveConnection(connection, credentials[connection.connectionId] ?? undefined, ref));
+        setCredentials((current) => ({ ...current, [connection.connectionId]: "" }));
         setOutcome({ ok: true, detail: "连接已保存，凭证只保存在系统钥匙串。" });
       } catch (caught) {
         setError(errorMessage(caught));
@@ -97,7 +97,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
     [scope, sessionId],
   );
 
-  const updateConnection = (index: number, patch: Partial<ConnectionProfile>) => {
+  const updateConnection = (index: number, patch: Partial<Connection>) => {
     setConnections((current) =>
       current.map((connection, position) => (position === index ? { ...connection, ...patch } : connection)),
     );
@@ -114,18 +114,18 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
         </p>
         {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据连接。</p>}
         {connections.map((connection, index) => {
-          const isNew = connection.id === "";
+          const isNew = connection.connectionId === "";
           const needsEndpoint =
-            connection.driver === "s3" || connection.driver === "http" || connection.driver === "snowflake";
+            connection.kind === "s3" || connection.kind === "http" || connection.kind === "snowflake";
           return (
-            <div key={connection.id || `new-${index}`} className="space-y-2 border-t pt-3">
+            <div key={connection.connectionId || `new-${index}`} className="space-y-2 border-t pt-3">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 {isNew ? (
                   <select
                     className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                    value={connection.driver}
+                    value={connection.kind}
                     disabled={locked}
-                    onChange={(event) => updateConnection(index, { driver: event.target.value as DbDriver })}
+                    onChange={(event) => updateConnection(index, { kind: event.target.value as ConnectionKind })}
                   >
                     <option value="sqlite">SQLite</option>
                     <option value="postgres">PostgreSQL</option>
@@ -134,7 +134,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
                     <option value="snowflake">Snowflake</option>
                   </select>
                 ) : (
-                  <Badge variant="outline">{driverLabel(connection.driver)}</Badge>
+                  <Badge variant="outline">{connectionKindLabel(connection.kind)}</Badge>
                 )}
                 <Input
                   className="max-w-xs"
@@ -143,12 +143,12 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
                   disabled={locked}
                   onChange={(event) => updateConnection(index, { label: event.target.value })}
                 />
-                {!isNew && <span className="font-mono text-xs text-muted-foreground">{connection.id}</span>}
+                {!isNew && <span className="font-mono text-xs text-muted-foreground">{connection.connectionId}</span>}
               </div>
               {needsEndpoint && (
                 <Input
                   value={connection.endpoint}
-                  placeholder={ENDPOINT_PLACEHOLDERS[connection.driver]}
+                  placeholder={ENDPOINT_PLACEHOLDERS[connection.kind]}
                   disabled={locked}
                   spellCheck={false}
                   onChange={(event) => updateConnection(index, { endpoint: event.target.value })}
@@ -156,14 +156,14 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
               )}
               <Textarea
                 className="min-h-16 font-mono text-xs"
-                value={credentials[connection.id] ?? ""}
-                placeholder={CREDENTIAL_PLACEHOLDERS[connection.driver]}
+                value={credentials[connection.connectionId] ?? ""}
+                placeholder={CREDENTIAL_PLACEHOLDERS[connection.kind]}
                 disabled={locked}
                 spellCheck={false}
                 onChange={(event) =>
                   setCredentials((current) => ({
                     ...current,
-                    [connection.id]: event.target.value,
+                    [connection.connectionId]: event.target.value,
                   }))
                 }
               />
@@ -175,7 +175,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
                   size="sm"
                   variant="outline"
                   disabled={locked || isNew}
-                  onClick={() => void testConnection(connection.id)}
+                  onClick={() => void testConnection(connection.connectionId)}
                 >
                   测试
                 </Button>
@@ -183,7 +183,7 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
                   size="sm"
                   variant="ghost"
                   disabled={locked || isNew}
-                  onClick={() => void removeConnection(connection.id)}
+                  onClick={() => void removeConnection(connection.connectionId)}
                 >
                   <Trash2 />
                   删除
@@ -195,14 +195,14 @@ export function ConnectionsCard({ disabled, target }: { disabled: boolean; targe
         <Button
           size="sm"
           variant="outline"
-          disabled={locked || connections.some((connection) => connection.id === "")}
+          disabled={locked || connections.some((connection) => connection.connectionId === "")}
           onClick={() =>
             setConnections([
               ...connections,
               {
-                id: "",
+                connectionId: "",
                 label: "新连接",
-                driver: "sqlite",
+                kind: "sqlite",
                 readOnly: true,
                 endpoint: "",
                 credentialRef: "",

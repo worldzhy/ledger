@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{ConnectionProfile, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
+use ledger_core::{Connection, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
 use serde_json::Value;
 
 use crate::config;
@@ -30,7 +30,7 @@ pub struct ToolContext {
     pub credentials: Arc<dyn CredentialStore>,
     pub http: reqwest::Client,
     pub model_settings: ModelSettings,
-    pub connections: Vec<ConnectionProfile>,
+    pub connections: Vec<Connection>,
 }
 
 impl ToolContext {

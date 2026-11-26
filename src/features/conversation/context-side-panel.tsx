@@ -22,7 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TasksCard } from "@/features/run/tasks-card";
 import type { SessionRef } from "@/lib/api";
 import type {
-  ConnectionProfile,
+  Connection,
   ConversationSummary,
   DiffRecord,
   ExtractionBatchSummary,
@@ -60,7 +60,7 @@ type Props = {
   activeSessionId: string | null;
   loading: boolean;
   busy: boolean;
-  connections: ConnectionProfile[];
+  connections: Connection[];
   catalogs: CatalogMap;
   batches: ExtractionBatchSummary[];
   queryAttempt: QueryAttempt | null;
@@ -416,7 +416,7 @@ function DataSources({
 }: {
   dataFiles: WorkspaceDataFile[] | null;
   diffs: DiffRecord[];
-  connections: ConnectionProfile[];
+  connections: Connection[];
   catalogs: CatalogMap;
   batches: ExtractionBatchSummary[];
   testResults: TestMap;
@@ -433,10 +433,10 @@ function DataSources({
   onOpenSettings: () => void;
 }) {
   const databaseConns = connections.filter(
-    (c) => c.driver === "postgres" || c.driver === "sqlite" || c.driver === "snowflake",
+    (c) => c.kind === "postgres" || c.kind === "sqlite" || c.kind === "snowflake",
   );
-  const storageConns = connections.filter((c) => c.driver === "s3");
-  const apiConns = connections.filter((c) => c.driver === "http");
+  const storageConns = connections.filter((c) => c.kind === "s3");
+  const apiConns = connections.filter((c) => c.kind === "http");
 
   return (
     <div className="space-y-4">
@@ -611,7 +611,7 @@ function ConnectionsGroup({
 }: {
   title: string;
   icon: ReactNode;
-  connections: ConnectionProfile[];
+  connections: Connection[];
   catalogs: CatalogMap;
   testResults: TestMap;
   busy: boolean;
@@ -635,14 +635,14 @@ function ConnectionsGroup({
       <div className="space-y-0.5">
         {connections.map((conn) => (
           <ConnectionRow
-            key={conn.id}
+            key={conn.connectionId}
             connection={conn}
-            catalogEntry={catalogs[conn.id]}
-            testResult={testResults[conn.id]}
+            catalogEntry={catalogs[conn.connectionId]}
+            testResult={testResults[conn.connectionId]}
             busy={busy}
-            onDiscover={() => onDiscoverOne(conn.id)}
-            onTest={() => onTestConnection(conn.id)}
-            onExtract={(resource) => onExtractOne(conn.id, resource)}
+            onDiscover={() => onDiscoverOne(conn.connectionId)}
+            onTest={() => onTestConnection(conn.connectionId)}
+            onExtract={(resource) => onExtractOne(conn.connectionId, resource)}
             onPreviewBatch={onPreviewBatch}
           />
         ))}
@@ -661,7 +661,7 @@ function ConnectionRow({
   onExtract,
   onPreviewBatch,
 }: {
-  connection: ConnectionProfile;
+  connection: Connection;
   catalogEntry: CatalogMap[string] | undefined;
   testResult: { ok: boolean; detail: string } | undefined;
   busy: boolean;
@@ -702,8 +702,8 @@ function ConnectionRow({
       >
         <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
         <span className="min-w-0 flex-1 truncate text-[11px]">
-          {connection.label || connection.id}
-          <span className="ml-1 font-mono text-[10px] text-muted-foreground">{connection.driver}</span>
+          {connection.label || connection.connectionId}
+          <span className="ml-1 font-mono text-[10px] text-muted-foreground">{connection.kind}</span>
         </span>
         {statusBadge()}
       </button>

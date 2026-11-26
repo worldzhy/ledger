@@ -12,8 +12,8 @@ use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
     AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, Catalog,
-    ChatRole, ColumnSchema, Connection, ConnectionKind, ConnectionProfile, DbDriver, LogicalType,
-    ModelEndpoint, ModelSettings, PolicyAction, ScalarValue, ToolStatus,
+    ChatRole, ColumnSchema, Connection, ConnectionKind, LogicalType, ModelEndpoint, ModelSettings,
+    PolicyAction, ScalarValue, ToolStatus,
 };
 use ledger_tools::config::{self, ConnectionsFile};
 use ledger_tools::connector_client::{ConnectorClient, HostHealth};
@@ -332,10 +332,10 @@ fn write_settings(workspace: &Path, base_url: &str) {
         workspace,
         &ConnectionsFile {
             version: 1,
-            connections: vec![ConnectionProfile {
-                id: String::from("local"),
+            connections: vec![Connection {
+                connection_id: String::from("local"),
                 label: String::from("Local SQLite"),
-                driver: DbDriver::Sqlite,
+                kind: ConnectionKind::Sqlite,
                 read_only: true,
                 endpoint: String::new(),
                 credential_ref: String::from("dsn"),

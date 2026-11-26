@@ -4,7 +4,9 @@ use crate::credentials::MemoryStore;
 use async_trait::async_trait;
 use ledger_batch::{record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
-use ledger_core::{Catalog, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode};
+use ledger_core::{
+    Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
+};
 use std::sync::Mutex;
 
 struct FakeConnector {
@@ -60,7 +62,7 @@ impl ConnectorClient for FakeConnector {
     }
 }
 
-fn context(workspace: &std::path::Path, driver: DbDriver) -> ToolContext {
+fn context(workspace: &std::path::Path, kind: ConnectionKind) -> ToolContext {
     let artifact_dir = workspace
         .join(".ledger")
         .join("sessions")
@@ -79,10 +81,10 @@ fn context(workspace: &std::path::Path, driver: DbDriver) -> ToolContext {
         credentials,
         http: reqwest::Client::new(),
         model_settings: ModelSettings::default(),
-        connections: vec![ConnectionProfile {
-            id: String::from("local"),
+        connections: vec![Connection {
+            connection_id: String::from("local"),
             label: String::from("Local"),
-            driver,
+            kind,
             read_only: true,
             endpoint: String::new(),
             credential_ref: String::from("db-ref"),
@@ -93,7 +95,7 @@ fn context(workspace: &std::path::Path, driver: DbDriver) -> ToolContext {
 #[tokio::test]
 async fn a_query_is_forwarded_and_rendered_as_csv() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let context = context(directory.path(), DbDriver::Postgres);
+    let context = context(directory.path(), ConnectionKind::Postgres);
     let columns = vec![
         ColumnSchema {
             name: String::from("id"),
@@ -147,7 +149,7 @@ async fn a_query_is_forwarded_and_rendered_as_csv() {
 #[tokio::test]
 async fn a_sqlite_profile_is_refused_without_a_sqlite_connector() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let context = context(directory.path(), DbDriver::Sqlite);
+    let context = context(directory.path(), ConnectionKind::Sqlite);
     let connector = Arc::new(FakeConnector {
         columns: Vec::new(),
         rows: Vec::new(),
@@ -165,11 +167,11 @@ async fn a_sqlite_profile_is_refused_without_a_sqlite_connector() {
     assert!(error.to_string().contains("does not serve SQLite"));
 }
 
-fn non_sql_profile(driver: DbDriver, endpoint: &str) -> ConnectionProfile {
-    ConnectionProfile {
-        id: String::from("source"),
+fn non_sql_profile(kind: ConnectionKind, endpoint: &str) -> Connection {
+    Connection {
+        connection_id: String::from("source"),
         label: String::from("Source"),
-        driver,
+        kind,
         read_only: true,
         endpoint: endpoint.to_string(),
         credential_ref: String::from("source-ref"),
@@ -178,35 +180,37 @@ fn non_sql_profile(driver: DbDriver, endpoint: &str) -> ConnectionProfile {
 
 #[test]
 fn s3_endpoints_and_credentials_are_validated() {
-    let profile = non_sql_profile(DbDriver::S3, "s3://bucket/prefix");
+    let profile = non_sql_profile(ConnectionKind::S3, "s3://bucket/prefix");
     assert!(validate_endpoint(&profile).is_ok());
     assert!(validate_credential(&profile, r#"{"accessKeyId":"a","secretAccessKey":"b"}"#).is_ok());
     assert!(validate_credential(&profile, r#"{"accessKeyId":"a"}"#).is_err());
     assert!(validate_credential(&profile, "not json").is_err());
 
-    assert!(validate_endpoint(&non_sql_profile(DbDriver::S3, "https://bucket")).is_err());
+    assert!(validate_endpoint(&non_sql_profile(ConnectionKind::S3, "https://bucket")).is_err());
 }
 
 #[test]
 fn http_endpoints_are_required_and_credentials_are_optional() {
-    let profile = non_sql_profile(DbDriver::Http, "https://api.example.com/v1/orders");
+    let profile = non_sql_profile(ConnectionKind::Http, "https://api.example.com/v1/orders");
     assert!(validate_endpoint(&profile).is_ok());
     assert!(validate_credential(&profile, "").is_ok());
     assert!(validate_credential(&profile, r#"{"bearer":"token"}"#).is_ok());
     assert!(validate_credential(&profile, "token").is_err());
 
-    assert!(validate_endpoint(&non_sql_profile(DbDriver::Http, "ftp://example.com")).is_err());
+    assert!(
+        validate_endpoint(&non_sql_profile(ConnectionKind::Http, "ftp://example.com")).is_err()
+    );
 }
 
 #[test]
 fn snowflake_endpoints_and_credentials_are_validated() {
     let profile = non_sql_profile(
-        DbDriver::Snowflake,
+        ConnectionKind::Snowflake,
         "https://acme-xy12345.snowflakecomputing.com",
     );
     assert!(validate_endpoint(&profile).is_ok());
     assert!(validate_endpoint(&non_sql_profile(
-        DbDriver::Snowflake,
+        ConnectionKind::Snowflake,
         "http://acme-xy12345.snowflakecomputing.com"
     ))
     .is_err());
@@ -270,12 +274,12 @@ impl ConnectorClient for DiscoveryConnector {
 #[tokio::test]
 async fn testing_a_non_sql_connection_discovers_resources() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let context = context(directory.path(), DbDriver::S3);
+    let context = context(directory.path(), ConnectionKind::S3);
     context
         .credentials
         .set("source-ref", r#"{"accessKeyId":"a","secretAccessKey":"b"}"#)
         .expect("store credentials");
-    let profile = non_sql_profile(DbDriver::S3, "s3://bucket/prefix");
+    let profile = non_sql_profile(ConnectionKind::S3, "s3://bucket/prefix");
     let connector = DiscoveryConnector {
         kinds: vec![ConnectionKind::S3],
     };
@@ -288,7 +292,7 @@ async fn testing_a_non_sql_connection_discovers_resources() {
 #[tokio::test]
 async fn testing_a_snowflake_connection_discovers_resources() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let context = context(directory.path(), DbDriver::Snowflake);
+    let context = context(directory.path(), ConnectionKind::Snowflake);
     context
         .credentials
         .set(
@@ -297,7 +301,7 @@ async fn testing_a_snowflake_connection_discovers_resources() {
         )
         .expect("store credentials");
     let profile = non_sql_profile(
-        DbDriver::Snowflake,
+        ConnectionKind::Snowflake,
         "https://acme-xy12345.snowflakecomputing.com",
     );
     let connector = DiscoveryConnector {

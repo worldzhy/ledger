@@ -21,7 +21,6 @@ fn connection(endpoint: String) -> Connection {
         endpoint,
         credential_ref: String::from("contract"),
         read_only: true,
-        created_at: String::from("2026-01-01T00:00:00Z"),
     }
 }
 

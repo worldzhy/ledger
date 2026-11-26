@@ -26,14 +26,14 @@ pub use extract::{DataExtractTool, ExtractInput};
 const MAX_TEXT: usize = 8_000;
 
 fn load_connection(ctx: &ToolContext, connection_id: &str) -> Result<Connection, ToolError> {
-    // `ctx.connections` is a snapshot of the saved profiles; fall back to disk
-    // when a context was built without them.
-    if let Some(profile) = ctx
+    // `ctx.connections` is a snapshot of the saved connections; fall back to
+    // disk when a context was built without them.
+    if let Some(connection) = ctx
         .connections
         .iter()
-        .find(|profile| profile.id == connection_id)
+        .find(|connection| connection.connection_id == connection_id)
     {
-        return Ok(config::wire_connection(profile));
+        return Ok(connection.clone());
     }
     config::resolve_connection(&ctx.workspace, connection_id)
 }

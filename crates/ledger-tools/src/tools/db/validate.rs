@@ -1,12 +1,12 @@
-use ledger_core::{ConnectionProfile, DbDriver};
+use ledger_core::{Connection, ConnectionKind};
 use serde_json::Value;
 
 use crate::error::ToolError;
 
-pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError> {
-    match connection.driver {
-        DbDriver::Sqlite | DbDriver::Postgres => Ok(()),
-        DbDriver::S3 => {
+pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
+    match connection.kind {
+        ConnectionKind::Sqlite | ConnectionKind::Postgres => Ok(()),
+        ConnectionKind::S3 => {
             let bucket = connection
                 .endpoint
                 .trim()
@@ -19,7 +19,7 @@ pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError
             }
             Ok(())
         }
-        DbDriver::Http => {
+        ConnectionKind::Http => {
             let endpoint = connection.endpoint.trim();
             if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
                 return Err(ToolError::InvalidRequest(String::from(
@@ -28,7 +28,7 @@ pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError
             }
             Ok(())
         }
-        DbDriver::Snowflake => {
+        ConnectionKind::Snowflake => {
             if !connection.endpoint.trim().starts_with("https://") {
                 return Err(ToolError::InvalidRequest(String::from(
                     "a Snowflake endpoint must be an absolute https:// account URL",
@@ -43,26 +43,23 @@ pub fn validate_endpoint(connection: &ConnectionProfile) -> Result<(), ToolError
 ///
 /// HTTP credentials are optional, so an empty value is accepted for that
 /// driver; S3 always needs an access key pair.
-pub fn validate_credential(
-    connection: &ConnectionProfile,
-    material: &str,
-) -> Result<(), ToolError> {
-    match connection.driver {
-        DbDriver::Sqlite => {
+pub fn validate_credential(connection: &Connection, material: &str) -> Result<(), ToolError> {
+    match connection.kind {
+        ConnectionKind::Sqlite => {
             if !material.starts_with("sqlite:") || !material.contains("mode=ro") {
                 return Err(ToolError::InvalidRequest(String::from(
                     "SQLite DSN must start with `sqlite:` and include `mode=ro`",
                 )));
             }
         }
-        DbDriver::Postgres => {
+        ConnectionKind::Postgres => {
             if !(material.starts_with("postgres://") || material.starts_with("postgresql://")) {
                 return Err(ToolError::InvalidRequest(String::from(
                     "PostgreSQL DSN must start with `postgres://` or `postgresql://`",
                 )));
             }
         }
-        DbDriver::S3 => {
+        ConnectionKind::S3 => {
             let value: Value = serde_json::from_str(material).map_err(|_| {
                 ToolError::InvalidRequest(String::from(
                     "S3 credentials must be a JSON object with `accessKeyId` and `secretAccessKey`",
@@ -85,7 +82,7 @@ pub fn validate_credential(
                 }
             }
         }
-        DbDriver::Http => {
+        ConnectionKind::Http => {
             if material.trim().is_empty() {
                 return Ok(());
             }
@@ -98,7 +95,7 @@ pub fn validate_credential(
                 )));
             }
         }
-        DbDriver::Snowflake => {
+        ConnectionKind::Snowflake => {
             let value: Value = serde_json::from_str(material).map_err(|_| {
                 ToolError::InvalidRequest(String::from(
                     "Snowflake credentials must be a JSON object with `token`, `database` and `schema`",

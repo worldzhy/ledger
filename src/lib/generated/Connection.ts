@@ -8,4 +8,4 @@ export type Connection = { connectionId: string, kind: ConnectionKind, label: st
 /**
  * DSN, bucket or base URL without secrets.
  */
-endpoint: string, credentialRef: string, readOnly: boolean, createdAt: string, };
+endpoint: string, credentialRef: string, readOnly: boolean, };

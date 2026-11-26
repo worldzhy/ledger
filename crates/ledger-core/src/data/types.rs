@@ -217,6 +217,18 @@ pub enum ConnectionKind {
     Snowflake,
 }
 
+impl ConnectionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            ConnectionKind::Postgres => "PostgreSQL",
+            ConnectionKind::Sqlite => "SQLite",
+            ConnectionKind::S3 => "S3",
+            ConnectionKind::Http => "HTTP",
+            ConnectionKind::Snowflake => "Snowflake",
+        }
+    }
+}
+
 /// Kind of a catalog resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -262,7 +274,6 @@ pub struct Connection {
     pub endpoint: String,
     pub credential_ref: String,
     pub read_only: bool,
-    pub created_at: String,
 }
 
 /// One file of an extraction batch (ADR-011).

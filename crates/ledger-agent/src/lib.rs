@@ -9,8 +9,8 @@ use std::time::Instant;
 use async_trait::async_trait;
 use ledger_core::{
     AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, AuthorizationSource,
-    ChatMessage, ChatRole, ConnectionProfile, ProjectPolicy, ToolCallRecord, ToolCategory,
-    ToolResult, ToolStatus,
+    ChatMessage, ChatRole, Connection, ProjectPolicy, ToolCallRecord, ToolCategory, ToolResult,
+    ToolStatus,
 };
 
 use ledger_tools::audit::{self, ContextManifest};
@@ -826,7 +826,7 @@ fn tool_message(call: &ledger_core::ModelToolCall, result: ToolResult) -> ChatMe
     }
 }
 
-fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
+fn system_prompt(context: &str, connections: &[Connection]) -> String {
     let mut text = context.to_string();
     text.push_str("\n\n## 可用数据连接\n");
     if connections.is_empty() {
@@ -835,9 +835,9 @@ fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
         for connection in connections {
             text.push_str(&format!(
                 "- {} | {} | {}\n",
-                connection.id,
+                connection.connection_id,
                 connection.label,
-                connection.driver.label()
+                connection.kind.label()
             ));
         }
     }

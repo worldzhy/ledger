@@ -1,10 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { ConnectionProfile } from "@/lib/generated";
-import { driverLabel } from "@/lib/labels";
+import type { Connection } from "@/lib/generated";
+import { connectionKindLabel } from "@/lib/labels";
 
 type Props = {
-  connections: ConnectionProfile[];
+  connections: Connection[];
   selectedId: string | null;
   locked: boolean;
   onSelect: (connectionId: string) => void;
@@ -29,8 +29,8 @@ export function ConnectionPicker({ connections, selectedId, locked, onSelect, on
             onChange={(event) => onSelect(event.target.value)}
           >
             {connections.map((connection) => (
-              <option key={connection.id} value={connection.id}>
-                {connection.label || connection.id} · {driverLabel(connection.driver)}
+              <option key={connection.connectionId} value={connection.connectionId}>
+                {connection.label || connection.connectionId} · {connectionKindLabel(connection.kind)}
               </option>
             ))}
           </select>

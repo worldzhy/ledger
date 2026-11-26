@@ -87,7 +87,6 @@ fn connection(dsn: &str) -> Connection {
         endpoint: dsn.to_string(),
         credential_ref: String::from("unused"),
         read_only: true,
-        created_at: String::from("2026-01-01T00:00:00Z"),
     }
 }
 

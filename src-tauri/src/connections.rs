@@ -1,6 +1,6 @@
 //! Data connections belong to the project workspace.
 
-use ledger_core::{ConnectionProfile, DbDriver, TestOutcome};
+use ledger_core::{Connection, ConnectionKind, TestOutcome};
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
 use tauri::State;
@@ -10,7 +10,7 @@ use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
-pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<ConnectionProfile>> {
+pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connection>> {
     let workspace = workspace::resolve(&state)?;
     Ok(config::load_connections(&workspace)
         .map_err(|error| error.to_string())?
@@ -20,16 +20,16 @@ pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connec
 #[tauri::command]
 pub async fn save_connection(
     state: State<'_, AppState>,
-    mut connection: ConnectionProfile,
+    mut connection: Connection,
     credential: Option<String>,
-) -> CommandResult<Vec<ConnectionProfile>> {
+) -> CommandResult<Vec<Connection>> {
     let workspace = workspace::resolve(&state)?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
 
     connection.label = connection.label.trim().to_string();
     connection.endpoint = connection.endpoint.trim().to_string();
-    if connection.id.trim().is_empty() {
-        connection.id = store::new_id();
+    if connection.connection_id.trim().is_empty() {
+        connection.connection_id = store::new_id();
     }
     if connection.label.is_empty() {
         return Err(AppError::invalid_input(
@@ -41,7 +41,10 @@ pub async fn save_connection(
             "only read-only connections are supported",
         ));
     }
-    if matches!(connection.driver, DbDriver::Sqlite | DbDriver::Postgres) {
+    if matches!(
+        connection.kind,
+        ConnectionKind::Sqlite | ConnectionKind::Postgres
+    ) {
         // SQL addresses live in the DSN; keep a stale endpoint out of the profile.
         connection.endpoint.clear();
     }
@@ -57,18 +60,18 @@ pub async fn save_connection(
     let existing = file
         .connections
         .iter()
-        .find(|existing| existing.id == connection.id)
-        .map(|existing| (existing.driver, existing.credential_ref.clone()));
+        .find(|existing| existing.connection_id == connection.connection_id)
+        .map(|existing| (existing.kind, existing.credential_ref.clone()));
     match &existing {
         None => {
-            if credential.is_none() && !matches!(connection.driver, DbDriver::Http) {
+            if credential.is_none() && !matches!(connection.kind, ConnectionKind::Http) {
                 return Err(AppError::invalid_input(
                     "a new SQL, S3 or Snowflake connection needs its credential",
                 ));
             }
         }
-        Some((driver, _)) => {
-            if *driver != connection.driver && credential.is_none() {
+        Some((kind, _)) => {
+            if *kind != connection.kind && credential.is_none() {
                 return Err(AppError::invalid_input(
                     "changing the connection driver requires a new credential",
                 ));
@@ -79,7 +82,7 @@ pub async fn save_connection(
     // HTTP credentials are optional, so a public endpoint keeps an empty
     // reference and the connector receives no auth material.
     if connection.credential_ref.trim().is_empty()
-        && (credential.is_some() || !matches!(connection.driver, DbDriver::Http))
+        && (credential.is_some() || !matches!(connection.kind, ConnectionKind::Http))
     {
         connection.credential_ref = store::new_id();
     }
@@ -87,7 +90,7 @@ pub async fn save_connection(
     if let Some(existing) = file
         .connections
         .iter_mut()
-        .find(|existing| existing.id == connection.id)
+        .find(|existing| existing.connection_id == connection.connection_id)
     {
         *existing = connection.clone();
     } else {
@@ -107,15 +110,16 @@ pub async fn save_connection(
 pub async fn delete_connection(
     state: State<'_, AppState>,
     id: String,
-) -> CommandResult<Vec<ConnectionProfile>> {
+) -> CommandResult<Vec<Connection>> {
     let workspace = workspace::resolve(&state)?;
     let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
     let credential_ref = file
         .connections
         .iter()
-        .find(|connection| connection.id == id)
+        .find(|connection| connection.connection_id == id)
         .map(|connection| connection.credential_ref.clone());
-    file.connections.retain(|connection| connection.id != id);
+    file.connections
+        .retain(|connection| connection.connection_id != id);
     config::save_connections(&workspace, &file).map_err(|error| error.to_string())?;
     if let Some(reference) = credential_ref.filter(|reference| !reference.trim().is_empty()) {
         let _ = KeychainStore::new().delete(&reference);
@@ -130,7 +134,7 @@ pub async fn test_connection(state: State<'_, AppState>, id: String) -> CommandR
     let connection = file
         .connections
         .iter()
-        .find(|connection| connection.id == id)
+        .find(|connection| connection.connection_id == id)
         .ok_or_else(|| AppError::not_found(format!("connection `{id}` not found")))?;
     Ok(tools::db::test(connection, &KeychainStore::new(), state.connector.as_ref()).await)
 }
