@@ -303,6 +303,33 @@ pub struct ArtifactPreview {
     pub rows: Vec<Vec<String>>,
 }
 
+/// One declared input parameter of a task-defined analysis flow (ADR-016 decision two).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskParameter {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+}
+
+/// Declares that running a task produces a reviewable analysis result
+/// (ADR-016 decisions two and three).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskAnalysisSpec {
+    pub name: String,
+    pub requires_review: bool,
+    /// Workspace-relative path the run writes its result Parquet to.
+    pub result_path: String,
+    /// Optional workspace-relative path for per-row evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<TaskParameter>,
+}
+
 /// A successful run saved for repeat use.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -314,6 +341,9 @@ pub struct RepeatableTask {
     /// Run this task was frozen from.
     pub origin_run_id: String,
     pub created_at: String,
+    /// When set, running this task registers a reviewable analysis result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<TaskAnalysisSpec>,
 }
 
 /// One data file the conversation may reference, as listed from the workspace.

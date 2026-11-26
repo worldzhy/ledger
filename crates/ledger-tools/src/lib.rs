@@ -13,7 +13,8 @@ pub use ledger_batch as batch;
 pub use workspace::{audit, config, credentials, policy, session, store};
 
 pub use data::{
-    connector_client, context, dataset, diff, extraction, graph, preview, query, tasks, workbench,
+    analysis, connector_client, context, dataset, diff, extraction, graph, preview, query, tasks,
+    workbench,
 };
 
 pub use error::ToolError;

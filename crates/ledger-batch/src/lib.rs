@@ -196,6 +196,21 @@ pub fn read_schema(path: &Path) -> Result<Vec<ColumnSchema>, BatchError> {
     columns_from_arrow(builder.schema())
 }
 
+/// Number of rows recorded in one Parquet file, read from the footer metadata
+/// without materializing rows.
+pub fn num_rows(path: &Path) -> Result<u64, BatchError> {
+    let file = File::open(path)?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(file)
+        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+    let rows: i64 = builder
+        .metadata()
+        .row_groups()
+        .iter()
+        .map(|group| group.num_rows())
+        .sum();
+    Ok(rows as u64)
+}
+
 /// Summary of one finished Parquet file.
 #[derive(Debug, Clone)]
 pub struct BatchSummary {

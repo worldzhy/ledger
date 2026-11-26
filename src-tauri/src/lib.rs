@@ -119,6 +119,7 @@ pub fn run() {
             commands::read_artifact,
             commands::trace_graph,
             commands::list_tasks,
+            commands::list_analyses,
             commands::save_task,
             commands::delete_task,
             commands::restore_snapshot,

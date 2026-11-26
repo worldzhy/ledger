@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ResourceLimits, RunRecord,
-    RunRequest, SelfCheckReport, SnapshotUsage, TraceGraph,
+    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ResourceLimits,
+    RunRecord, RunRequest, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -209,13 +209,41 @@ pub async fn run_task(
             .ok_or_else(|| AppError::not_found("task not found"))?
     };
     let request = RunRequest {
-        workspace,
-        command: task.command,
+        workspace: workspace.clone(),
+        command: task.command.clone(),
         network: task.network,
         limits: ResourceLimits::default(),
         task_id: Some(id),
     };
-    execute_in_workspace(&app, &config, self_check.as_ref(), request).await
+    let record = execute_in_workspace(&app, &config, self_check.as_ref(), request).await?;
+
+    // Tasks declaring an analysis flow register a result from the run's
+    // workspace-relative outputs (ADR-016). Best-effort: a registration
+    // failure must not hide a successful run from the user.
+    if task.analysis.is_some() {
+        let workspace_lock = state.workspace_lock.clone();
+        let _workspace = workspace_lock.lock().await;
+        let params: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        let context = ledger_tools::analysis::RunContext {
+            id: &record.id,
+            started_at: &record.started_at,
+            finished_at: &record.finished_at,
+            exit_code: record.exit_code,
+        };
+        if let Err(error) = ledger_tools::analysis::register_from_run(
+            Path::new(&workspace),
+            &task,
+            context,
+            &params,
+        ) {
+            eprintln!(
+                "analysis registration failed for run {}: {error}",
+                record.id
+            );
+        }
+    }
+
+    Ok(record)
 }
 
 /// Shared by the manual run command and `container.run` in the conversation.
@@ -324,11 +352,23 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<Repeata
     .map_err(AppError::from)
 }
 
+/// Lists analysis result records newest first (ADR-016).
+#[tauri::command]
+pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<AnalysisRecord>> {
+    let workspace = crate::workspace::resolve(&state)?;
+    blocking(move || {
+        ledger_tools::analysis::list(Path::new(&workspace)).map_err(|error| error.to_string())
+    })
+    .await?
+    .map_err(AppError::from)
+}
+
 /// Freezes a successful run into a repeatable task.
 #[tauri::command]
 pub async fn save_task(
     run_id: String,
     name: String,
+    analysis: Option<TaskAnalysisSpec>,
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<RepeatableTask>> {
     let name = name.trim().to_string();
@@ -366,6 +406,7 @@ pub async fn save_task(
             network: record.network,
             origin_run_id: run_id,
             created_at: ledger_tools::store::now(),
+            analysis,
         };
         ledger_tools::tasks::add(root, task).map_err(|error| AppError::from(error.to_string()))
     })

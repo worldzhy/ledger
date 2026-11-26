@@ -79,6 +79,7 @@ mod tests {
             network: NetworkPolicy::Disabled,
             origin_run_id: String::from("run-1"),
             created_at: store::now(),
+            analysis: None,
         }
     }
 

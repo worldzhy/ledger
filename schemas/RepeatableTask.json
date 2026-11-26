@@ -4,6 +4,17 @@
   "description": "A successful run saved for repeat use.",
   "type": "object",
   "properties": {
+    "analysis": {
+      "description": "When set, running this task registers a reviewable analysis result.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskAnalysisSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "command": {
       "type": "string"
     },
@@ -39,6 +50,64 @@
       "enum": [
         "enabled",
         "disabled"
+      ]
+    },
+    "TaskAnalysisSpec": {
+      "description": "Declares that running a task produces a reviewable analysis result\n(ADR-016 decisions two and three).",
+      "type": "object",
+      "properties": {
+        "evidencePath": {
+          "description": "Optional workspace-relative path for per-row evidence.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskParameter"
+          }
+        },
+        "requiresReview": {
+          "type": "boolean"
+        },
+        "resultPath": {
+          "description": "Workspace-relative path the run writes its result Parquet to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "requiresReview",
+        "resultPath"
+      ]
+    },
+    "TaskParameter": {
+      "description": "One declared input parameter of a task-defined analysis flow (ADR-016 decision two).",
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ]
     }
   }

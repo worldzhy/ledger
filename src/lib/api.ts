@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  AnalysisRecord,
   AppSnapshot,
   ApprovalAction,
   ApprovalRequest,
@@ -27,6 +28,7 @@ import type {
   SnapshotUsage,
   WorkspaceDataFile,
   TableRef,
+  TaskAnalysisSpec,
   TestOutcome,
   ToolCategory,
   TraceGraph,
@@ -97,7 +99,9 @@ export const api = {
   readArtifact: (path: string, ref?: SessionRef) => invoke<ArtifactPreview>("read_artifact", { path, ...refArgs(ref) }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
   listTasks: (ref?: SessionRef) => invoke<RepeatableTask[]>("list_tasks", refArgs(ref)),
-  saveTask: (runId: string, name: string) => invoke<RepeatableTask[]>("save_task", { runId, name }),
+  listAnalyses: () => invoke<AnalysisRecord[]>("list_analyses"),
+  saveTask: (runId: string, name: string, analysis?: TaskAnalysisSpec) =>
+    invoke<RepeatableTask[]>("save_task", { runId, name, analysis }),
   deleteTask: (id: string) => invoke<RepeatableTask[]>("delete_task", { id }),
   restoreSnapshot: (runId: string) => invoke<AppSnapshot>("restore_snapshot", { runId }),
   snapshotUsage: () => invoke<SnapshotUsage>("snapshot_usage"),
