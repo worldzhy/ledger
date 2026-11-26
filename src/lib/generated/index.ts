@@ -3,6 +3,11 @@
 
 export type { AgentEvent } from "./AgentEvent";
 export type { AgentEventKind } from "./AgentEventKind";
+export type { AnalysisAttempt } from "./AnalysisAttempt";
+export type { AnalysisFlowRef } from "./AnalysisFlowRef";
+export type { AnalysisInput } from "./AnalysisInput";
+export type { AnalysisRecord } from "./AnalysisRecord";
+export type { AnalysisStatus } from "./AnalysisStatus";
 export type { AppSnapshot } from "./AppSnapshot";
 export type { ApprovalAction } from "./ApprovalAction";
 export type { ApprovalDecision } from "./ApprovalDecision";
@@ -62,6 +67,8 @@ export type { RepeatableTask } from "./RepeatableTask";
 export type { Resource } from "./Resource";
 export type { ResourceKind } from "./ResourceKind";
 export type { ResourceLimits } from "./ResourceLimits";
+export type { ReviewCounts } from "./ReviewCounts";
+export type { ReviewStatus } from "./ReviewStatus";
 export type { RunObservation } from "./RunObservation";
 export type { RunRecord } from "./RunRecord";
 export type { RunRequest } from "./RunRequest";

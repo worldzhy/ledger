@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AnalysisFlowRef",
+  "description": "The named, versioned flow that produced an analysis result (ADR-016 decision two).",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "paramHash": {
+      "description": "Hash of the normalized run parameters.",
+      "type": "string"
+    },
+    "requiresReview": {
+      "description": "Whether result rows require human review (ADR-016 decision three).",
+      "type": "boolean"
+    },
+    "scriptHash": {
+      "description": "Hash of the flow implementation (script or command body).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "scriptHash",
+    "paramHash",
+    "requiresReview"
+  ]
+}

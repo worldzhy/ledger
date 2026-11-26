@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AnalysisStatus",
+  "description": "Lifecycle state of one project-defined analysis run.",
+  "type": "string",
+  "enum": [
+    "succeeded",
+    "failed"
+  ]
+}

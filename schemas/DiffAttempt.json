@@ -323,7 +323,8 @@
       "type": "string",
       "enum": [
         "extraction",
-        "diff"
+        "diff",
+        "analysis"
       ]
     },
     "RecordRef": {

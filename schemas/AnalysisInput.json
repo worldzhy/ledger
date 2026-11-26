@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AnalysisInput",
+  "description": "One content-fixed input of an analysis run. Broader than [`TableRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "extractionId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "extractionBatch"
+        },
+        "resource": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "connectionId",
+        "resource",
+        "extractionId"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "workspaceFile"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "sha256"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "queryResult"
+        },
+        "queryId": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "queryId",
+        "sha256"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "analysisId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "analysisResult"
+        }
+      },
+      "required": [
+        "kind",
+        "analysisId"
+      ]
+    }
+  ]
+}

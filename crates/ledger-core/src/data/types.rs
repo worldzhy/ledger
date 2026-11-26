@@ -401,6 +401,7 @@ impl ExtractionBatchSummary {
 pub enum RecordKind {
     Extraction,
     Diff,
+    Analysis,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -593,5 +594,217 @@ impl ChangeType {
     /// Fixed ordering of rows that share a key.
     pub fn order(self) -> u8 {
         self.code()
+    }
+}
+
+/// Result column carrying the per-row review state (ADR-016 decision four).
+pub const REVIEW_STATUS_COLUMN: &str = "_review_status";
+
+/// Lifecycle state of one project-defined analysis run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AnalysisStatus {
+    Succeeded,
+    Failed,
+}
+
+/// Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    Pending,
+    Accepted,
+    Rejected,
+    Deferred,
+}
+
+impl ReviewStatus {
+    /// Value written into the reserved result column.
+    pub fn label(self) -> &'static str {
+        match self {
+            ReviewStatus::Pending => "pending",
+            ReviewStatus::Accepted => "accepted",
+            ReviewStatus::Rejected => "rejected",
+            ReviewStatus::Deferred => "deferred",
+        }
+    }
+}
+
+/// Row counts by review state; present only when the flow requires review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewCounts {
+    pub pending: u64,
+    pub accepted: u64,
+    pub rejected: u64,
+    pub deferred: u64,
+}
+
+/// The named, versioned flow that produced an analysis result (ADR-016 decision two).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisFlowRef {
+    pub name: String,
+    /// Hash of the flow implementation (script or command body).
+    pub script_hash: String,
+    /// Hash of the normalized run parameters.
+    pub param_hash: String,
+    /// Whether result rows require human review (ADR-016 decision three).
+    pub requires_review: bool,
+}
+
+/// One content-fixed input of an analysis run. Broader than [`TableRef`]: an
+/// analysis can also consume a prior analysis result (ADR-016 decision six).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
+pub enum AnalysisInput {
+    ExtractionBatch {
+        connection_id: String,
+        resource: String,
+        extraction_id: String,
+    },
+    WorkspaceFile {
+        path: String,
+        sha256: String,
+    },
+    QueryResult {
+        query_id: String,
+        sha256: String,
+    },
+    AnalysisResult {
+        analysis_id: String,
+    },
+}
+
+/// Authority record of one project-defined analysis run (`manifest.json` under
+/// `.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype
+/// (ADR-014, ADR-016 decision one).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisRecord {
+    pub analysis_id: String,
+    pub flow: AnalysisFlowRef,
+    /// Content-fixed inputs in declaration order.
+    pub inputs: Vec<AnalysisInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<Vec<ColumnSchema>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_count: Option<u64>,
+    /// Relative path of `result.parquet`; success only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_hash: Option<String>,
+    /// Semantic hash over the flow version, inputs and parameters; `None` on failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logical_hash: Option<String>,
+    /// Relative path of `evidence.parquet`; success only (ADR-016 decision six).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_ref: Option<String>,
+    /// Present only when `flow.requires_review` is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_counts: Option<ReviewCounts>,
+    pub status: AnalysisStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    pub initiated_by: Initiator,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<RecordRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    pub started_at: String,
+    pub finished_at: String,
+}
+
+/// One analysis attempt as the workbench sees it: the persisted record plus the
+/// human-readable failure detail that manifests do not store.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisAttempt {
+    pub record: AnalysisRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn review_status_labels_are_snake_case() {
+        assert_eq!(ReviewStatus::Pending.label(), "pending");
+        assert_eq!(ReviewStatus::Accepted.label(), "accepted");
+        assert_eq!(ReviewStatus::Rejected.label(), "rejected");
+        assert_eq!(ReviewStatus::Deferred.label(), "deferred");
+    }
+
+    #[test]
+    fn review_status_serializes_to_its_label() {
+        for (status, label) in [
+            (ReviewStatus::Pending, "pending"),
+            (ReviewStatus::Accepted, "accepted"),
+            (ReviewStatus::Rejected, "rejected"),
+            (ReviewStatus::Deferred, "deferred"),
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), json!(label));
+        }
+    }
+
+    #[test]
+    fn record_kind_includes_analysis() {
+        assert_eq!(serde_json::to_value(RecordKind::Analysis).unwrap(), json!("analysis"));
+    }
+
+    #[test]
+    fn analysis_record_uses_camel_case_keys_and_round_trips() {
+        let record = AnalysisRecord {
+            analysis_id: "a1".into(),
+            flow: AnalysisFlowRef {
+                name: "phone-dedupe".into(),
+                script_hash: "sha".into(),
+                param_hash: "pha".into(),
+                requires_review: true,
+            },
+            inputs: vec![AnalysisInput::AnalysisResult { analysis_id: "a0".into() }],
+            schema: None,
+            row_count: Some(2),
+            result_ref: Some("result.parquet".into()),
+            result_hash: Some("rh".into()),
+            logical_hash: Some("lh".into()),
+            evidence_ref: Some("evidence.parquet".into()),
+            review_counts: Some(ReviewCounts {
+                pending: 2,
+                accepted: 0,
+                rejected: 0,
+                deferred: 0,
+            }),
+            status: AnalysisStatus::Succeeded,
+            error_code: None,
+            initiated_by: Initiator::Agent {
+                session_id: "s1".into(),
+                tool_call_id: "tc1".into(),
+            },
+            retry_of: None,
+            run_id: Some("run1".into()),
+            started_at: "t0".into(),
+            finished_at: "t1".into(),
+        };
+
+        let value = serde_json::to_value(&record).unwrap();
+        assert_eq!(value["analysisId"], "a1");
+        assert_eq!(value["flow"]["requiresReview"], true);
+        assert_eq!(value["inputs"][0]["kind"], "analysisResult");
+        assert_eq!(value["reviewCounts"]["pending"], 2);
+        assert_eq!(value["status"], "succeeded");
+        // Optional fields serialize as null or are absent; round-trip must still restore None.
+        assert!(value.get("schema").map_or(true, |v| v.is_null()));
+
+        let decoded: AnalysisRecord = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), value);
     }
 }
