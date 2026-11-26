@@ -65,7 +65,7 @@ crates/ledger-agent/         Conversation loop, tool orchestration, turn locks
 src/                         React workbench
 src-tauri/                   Tauri command layer and persisted configuration
 images/base/Dockerfile       Bootstrap toolchain image
-.trae/documents/             Architecture decision records and backlog
+.trae/documents/             ADRs, review notes, specs and design references
 ```
 
 Documents under `.trae/` are written in Chinese by project convention.
