@@ -3,6 +3,7 @@ import {
   ChevronUp,
   Eye,
   GitBranch,
+  ListChecks,
   Package,
   PanelRight,
   ShieldCheck,
@@ -19,6 +20,7 @@ import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
 import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
+import { ReviewPanel } from "@/features/data/review-panel";
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
@@ -120,7 +122,7 @@ export function ConversationView({
   }, [activeRunId, runs]);
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
 
-  type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "runs";
+  type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "review" | "runs";
   const currentTab = inspectorTab as InspectorTabKey | null;
 
   const switchToPreview = useCallback(() => onInspectorTabChange("preview"), [onInspectorTabChange]);
@@ -128,6 +130,7 @@ export function ConversationView({
     { key: "approvals", label: "审批", icon: <ShieldCheck className="size-4" />, count: approvals.length },
     { key: "artifacts", label: "产物", icon: <Package className="size-4" /> },
     { key: "lineage", label: "溯源", icon: <GitBranch className="size-4" /> },
+    { key: "review", label: "复核", icon: <ListChecks className="size-4" /> },
     { key: "preview", label: "预览", icon: <Eye className="size-4" /> },
     { key: "runs", label: "运行", icon: <ClipboardList className="size-4" />, count: runs.length },
   ];
@@ -381,7 +384,7 @@ export function ConversationView({
   );
 }
 
-type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "runs";
+type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "review" | "runs";
 
 function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
   const [open, setOpen] = useState(false);
@@ -625,6 +628,8 @@ function InspectorPanel({
           </div>
         ) : tab === "lineage" ? (
           <TraceCard workspace={workspace} refreshKey={traceRefreshKey} />
+        ) : tab === "review" ? (
+          <ReviewPanel disabled={runActionsDisabled} />
         ) : tab === "runs" ? (
           activeRun ? (
             <RunDetail

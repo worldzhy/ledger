@@ -22,6 +22,8 @@ import type {
   QueryAttempt,
   QueryInput,
   RepeatableTask,
+  ReviewEntry,
+  ReviewStatus,
   RunRecord,
   RunRequest,
   SessionScope,
@@ -100,6 +102,11 @@ export const api = {
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
   listTasks: (ref?: SessionRef) => invoke<RepeatableTask[]>("list_tasks", refArgs(ref)),
   listAnalyses: () => invoke<AnalysisRecord[]>("list_analyses"),
+  previewAnalysis: (analysisId: string, status?: ReviewStatus | null, limit?: number) =>
+    invoke<ArtifactPreview>("preview_analysis", { analysisId, status: status ?? null, limit: limit ?? null }),
+  reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
+    invoke<AnalysisRecord>("review_analysis_rows", { analysisId, rowIds, action, note: note ?? null }),
+  listReviewEntries: (analysisId: string) => invoke<ReviewEntry[]>("list_review_entries", { analysisId }),
   saveTask: (runId: string, name: string, analysis?: TaskAnalysisSpec) =>
     invoke<RepeatableTask[]>("save_task", { runId, name, analysis }),
   deleteTask: (id: string) => invoke<RepeatableTask[]>("delete_task", { id }),

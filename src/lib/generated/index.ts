@@ -68,6 +68,7 @@ export type { Resource } from "./Resource";
 export type { ResourceKind } from "./ResourceKind";
 export type { ResourceLimits } from "./ResourceLimits";
 export type { ReviewCounts } from "./ReviewCounts";
+export type { ReviewEntry } from "./ReviewEntry";
 export type { ReviewStatus } from "./ReviewStatus";
 export type { RunObservation } from "./RunObservation";
 export type { RunRecord } from "./RunRecord";

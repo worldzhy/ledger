@@ -13,6 +13,7 @@ import type {
   PreviewKind,
   ResourceKind,
   ResourceLimits,
+  ReviewStatus,
   SnapshotGranularity,
   TableRef,
   ToolCategory,
@@ -208,6 +209,17 @@ const DIFF_STATUS_LABELS: Record<DiffStatus, string> = {
   succeeded: "成功",
   failed: "失败",
 };
+
+const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
+  pending: "待复核",
+  accepted: "已接受",
+  rejected: "已拒绝",
+  deferred: "暂缓",
+};
+
+export function reviewStatusLabel(status: ReviewStatus): string {
+  return REVIEW_STATUS_LABELS[status];
+}
 
 export function diffStatusLabel(status: DiffStatus): string {
   return DIFF_STATUS_LABELS[status];

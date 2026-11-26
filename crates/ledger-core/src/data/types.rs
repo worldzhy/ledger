@@ -600,6 +600,11 @@ impl ChangeType {
 /// Result column carrying the per-row review state (ADR-016 decision four).
 pub const REVIEW_STATUS_COLUMN: &str = "_review_status";
 
+/// Result column carrying the stable per-row identity that review actions
+/// reference. Reviewable flows must write it into their result (ADR-016
+/// decision four: row order is not a reference).
+pub const REVIEW_ROW_ID_COLUMN: &str = "_row_id";
+
 /// Lifecycle state of one project-defined analysis run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -638,6 +643,21 @@ pub struct ReviewCounts {
     pub accepted: u64,
     pub rejected: u64,
     pub deferred: u64,
+}
+
+/// One appended line of `reviews.jsonl`: an immutable audit entry for a
+/// row-level review action on one analysis result (ADR-016 decision four).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewEntry {
+    /// Result file the row belongs to, relative to the analysis directory.
+    pub result_ref: String,
+    pub row_id: String,
+    pub action: ReviewStatus,
+    pub actor: String,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// The named, versioned flow that produced an analysis result (ADR-016 decision two).

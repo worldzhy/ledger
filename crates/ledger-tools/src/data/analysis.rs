@@ -6,12 +6,13 @@
 //! authority manifest. The container never writes into `.ledger` directly
 //! (it is mounted read-only, see `ledger-engine::execute`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, Initiator, RepeatableTask,
-    ReviewCounts,
+    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactPreview, ColumnSchema,
+    Initiator, LogicalType, RepeatableTask, ReviewCounts, ReviewEntry, ReviewStatus, ScalarValue,
+    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
@@ -22,6 +23,14 @@ pub const ANALYSES_DIR: &str = "analyses";
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const RESULT_FILE: &str = "result.parquet";
 pub const EVIDENCE_FILE: &str = "evidence.parquet";
+/// Append-only audit log of row-level review actions (ADR-016 decision four).
+pub const REVIEWS_FILE: &str = "reviews.jsonl";
+/// Reviewer identity recorded in the audit log. Accounts are not modeled yet.
+pub const REVIEW_ACTOR: &str = "local";
+/// Rows returned by one review preview (ADR-006: bounded reads only).
+pub const PREVIEW_ROWS: usize = 200;
+/// Rows scanned when filtering a preview by review status.
+const PREVIEW_SCAN_ROWS: usize = 2_000;
 
 fn analyses_root(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join(ANALYSES_DIR)
@@ -60,7 +69,8 @@ pub fn list(workspace: &Path) -> Result<Vec<AnalysisRecord>, ToolError> {
 }
 
 /// Persists a built record, copying its result and evidence files into the
-/// analysis directory and recomputing their content hashes.
+/// analysis directory, enforcing the reviewable-result contract and
+/// recomputing content hashes.
 pub fn register(
     workspace: &Path,
     mut record: AnalysisRecord,
@@ -72,35 +82,126 @@ pub fn register(
     store::ensure_dir(&target)?;
 
     if let Some(source) = result_source {
-        let dest = target.join(RESULT_FILE);
-        std::fs::copy(source, &dest)?;
+        std::fs::copy(source, target.join(RESULT_FILE))?;
         record.result_ref = Some(RESULT_FILE.to_string());
-        record.result_hash = Some(store::hash_file(&dest)?);
     }
     if let Some(source) = evidence_source {
-        let dest = target.join(EVIDENCE_FILE);
-        std::fs::copy(source, dest)?;
+        std::fs::copy(source, target.join(EVIDENCE_FILE))?;
         record.evidence_ref = Some(EVIDENCE_FILE.to_string());
     }
 
-    // Every row of a reviewable result starts pending; review actions move rows
-    // out of this bucket later (ADR-016 decision four). Only successful records
-    // enter review — a failed or integrity-compromised run has no pending rows.
+    // A reviewable result must carry stable row ids and per-row evidence before
+    // any row may leave `pending` (ADR-016 decisions four and six). A flow that
+    // violates the contract yields no reviewable record at all.
     if record.status == AnalysisStatus::Succeeded && record.flow.requires_review {
-        if let Some(result_ref) = &record.result_ref {
-            let rows = crate::batch::num_rows(&target.join(result_ref)).unwrap_or(0);
-            record.review_counts = Some(ReviewCounts {
-                pending: rows,
-                accepted: 0,
-                rejected: 0,
-                deferred: 0,
-            });
+        match prepare_reviewable(&target) {
+            Ok(counts) => record.review_counts = Some(counts),
+            Err(message) => {
+                record.status = AnalysisStatus::Failed;
+                record.error_code = Some(message);
+                record.result_ref = None;
+                record.evidence_ref = None;
+                record.review_counts = None;
+                record.logical_hash = None;
+                for name in [RESULT_FILE, EVIDENCE_FILE] {
+                    let _ = std::fs::remove_file(target.join(name));
+                }
+            }
         }
+    }
+
+    if let Some(result_ref) = &record.result_ref {
+        let path = target.join(result_ref);
+        record.schema = crate::batch::read_schema(&path).ok();
+        record.row_count = crate::batch::num_rows(&path).ok();
+        record.result_hash = Some(store::hash_file(&path)?);
     }
 
     let manifest = target.join(MANIFEST_FILE);
     store::write_json(&manifest, &record)?;
     Ok(record)
+}
+
+/// Enforces the reviewable-result contract on the copied files and appends the
+/// reserved status column initialized to `pending`.
+fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, String> {
+    let result_path = target.join(RESULT_FILE);
+    let (columns, rows) = crate::batch::read_table(&result_path).map_err(|e| e.to_string())?;
+    let id_index = columns
+        .iter()
+        .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
+        .ok_or_else(|| format!("reviewable result is missing the {REVIEW_ROW_ID_COLUMN} column"))?;
+
+    let mut ids: HashSet<String> = HashSet::new();
+    for (offset, row) in rows.iter().enumerate() {
+        let id = row_id_of(row, id_index)
+            .ok_or_else(|| format!("row {} has no {REVIEW_ROW_ID_COLUMN}", offset + 1))?;
+        if !ids.insert(id.to_string()) {
+            return Err(format!("duplicate {REVIEW_ROW_ID_COLUMN}: {id}"));
+        }
+    }
+
+    let evidence_path = target.join(EVIDENCE_FILE);
+    if !evidence_path.is_file() {
+        return Err(String::from("reviewable result requires an evidence file"));
+    }
+    let (evidence_columns, evidence_rows) =
+        crate::batch::read_table(&evidence_path).map_err(|error| format!("evidence: {error}"))?;
+    let evidence_index = evidence_columns
+        .iter()
+        .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
+        .ok_or_else(|| format!("evidence is missing the {REVIEW_ROW_ID_COLUMN} column"))?;
+    let covered: HashSet<&str> = evidence_rows
+        .iter()
+        .filter_map(|row| row_id_of(row, evidence_index))
+        .collect();
+    for id in &ids {
+        if !covered.contains(id.as_str()) {
+            return Err(format!("no evidence row for {id}"));
+        }
+    }
+
+    let mut review_columns = columns;
+    review_columns.push(ColumnSchema {
+        name: REVIEW_STATUS_COLUMN.to_string(),
+        logical_type: LogicalType::String,
+        nullable: false,
+    });
+    let mut pending = rows;
+    let label = ReviewStatus::Pending.label().to_string();
+    for row in &mut pending {
+        row.push(Some(ScalarValue::String(label.clone())));
+    }
+    write_table(&result_path, &review_columns, &pending)?;
+
+    Ok(ReviewCounts {
+        pending: pending.len() as u64,
+        accepted: 0,
+        rejected: 0,
+        deferred: 0,
+    })
+}
+
+/// Rewrites a Parquet table through a sibling file so readers never observe a
+/// partially written result.
+fn write_table(
+    path: &Path,
+    columns: &[ColumnSchema],
+    rows: &[crate::batch::Row],
+) -> Result<(), String> {
+    let batch = crate::batch::record_batch(columns, rows).map_err(|error| error.to_string())?;
+    let tmp = path.with_extension("parquet.tmp");
+    let mut sink = crate::batch::BatchSink::create(&tmp, columns).map_err(|e| e.to_string())?;
+    sink.write(&batch).map_err(|error| error.to_string())?;
+    sink.finish().map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|error| error.to_string())
+}
+
+fn row_id_of(row: &[Option<ScalarValue>], index: usize) -> Option<&str> {
+    match row.get(index) {
+        Some(Some(ScalarValue::String(id))) if !id.is_empty() => Some(id),
+        _ => None,
+    }
 }
 
 /// Minimal facts needed from a completed run to register its analysis result.
@@ -136,10 +237,18 @@ pub fn register_from_run(
         requires_review: spec.requires_review,
     };
 
-    let result_source = existing_within(workspace, &spec.result_path)?;
-    let evidence_source = match &spec.evidence_path {
-        Some(relative) => existing_within(workspace, relative)?,
-        None => None,
+    let result_source = if status == AnalysisStatus::Succeeded {
+        existing_within(workspace, &spec.result_path)?
+    } else {
+        None
+    };
+    let evidence_source = if status == AnalysisStatus::Succeeded {
+        match &spec.evidence_path {
+            Some(relative) => existing_within(workspace, relative)?,
+            None => None,
+        }
+    } else {
+        None
     };
 
     // A run may declare the inputs it consumed via a workspace-relative JSON
@@ -185,10 +294,6 @@ pub fn register_from_run(
     };
 
     if status == AnalysisStatus::Succeeded {
-        if let Some(ref source) = result_source {
-            record.schema = crate::batch::read_schema(source).ok();
-            record.row_count = crate::batch::num_rows(source).ok();
-        }
         record.logical_hash = Some(logical_hash(&record.flow, &inputs, params));
     }
 
@@ -285,6 +390,192 @@ fn existing_within(workspace: &Path, relative: &str) -> Result<Option<PathBuf>, 
     }
 }
 
+/// Bounded preview of one analysis result, optionally filtered to a single
+/// review state. Filtering scans a bounded window and reports truncation
+/// instead of materializing the whole result (ADR-006).
+pub fn preview(
+    workspace: &Path,
+    analysis_id: &str,
+    status: Option<ReviewStatus>,
+    limit: Option<usize>,
+) -> Result<ArtifactPreview, ToolError> {
+    let record = load(workspace, analysis_id)?;
+    let result_ref = record.result_ref.clone().ok_or_else(|| {
+        ToolError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
+    })?;
+    let path = dir(workspace, analysis_id).join(&result_ref);
+    let limit = limit.unwrap_or(PREVIEW_ROWS).clamp(1, PREVIEW_ROWS);
+    let scan = if status.is_some() {
+        PREVIEW_SCAN_ROWS.max(limit)
+    } else {
+        limit
+    };
+    let mut preview =
+        crate::preview::read_parquet(&path, format!("analyses/{analysis_id}/{result_ref}"), scan)?;
+
+    if let Some(status) = status {
+        // A non-reviewable flow carries no status column; the unfiltered view
+        // is then the honest answer.
+        if let Some(index) = preview
+            .headers
+            .iter()
+            .position(|header| header == REVIEW_STATUS_COLUMN)
+        {
+            let label = status.label();
+            let mut matched: Vec<Vec<String>> = preview
+                .rows
+                .into_iter()
+                .filter(|row| row.get(index).map(String::as_str) == Some(label))
+                .collect();
+            let more = matched.len() > limit;
+            matched.truncate(limit);
+            preview.truncated = preview.truncated || more;
+            preview.rows = matched;
+        }
+    }
+    Ok(preview)
+}
+
+/// Applies one review action to a set of rows: rewrites the status column,
+/// appends audit lines and refreshes counts (ADR-016 decision four).
+///
+/// Rows keep `pending` until the action succeeds in full; the audit log is
+/// append-only and never rewritten.
+pub fn set_review_status(
+    workspace: &Path,
+    analysis_id: &str,
+    row_ids: &[String],
+    action: ReviewStatus,
+    note: Option<&str>,
+) -> Result<AnalysisRecord, ToolError> {
+    if action == ReviewStatus::Pending {
+        return Err(ToolError::InvalidRequest(String::from(
+            "pending is not a review action",
+        )));
+    }
+    if row_ids.is_empty() {
+        return Err(ToolError::InvalidRequest(String::from(
+            "select at least one row",
+        )));
+    }
+    let mut record = load(workspace, analysis_id)?;
+    if record.status != AnalysisStatus::Succeeded || !record.flow.requires_review {
+        return Err(ToolError::InvalidRequest(format!(
+            "analysis `{analysis_id}` has no reviewable result"
+        )));
+    }
+    let result_ref = record.result_ref.clone().ok_or_else(|| {
+        ToolError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
+    })?;
+    let evidence_ref = record.evidence_ref.clone().ok_or_else(|| {
+        ToolError::InvalidRequest(format!("analysis `{analysis_id}` has no evidence"))
+    })?;
+    let target = dir(workspace, analysis_id);
+    if !target.join(&evidence_ref).is_file() {
+        return Err(ToolError::InvalidRequest(format!(
+            "evidence for analysis `{analysis_id}` is missing"
+        )));
+    }
+    let result_path = target.join(&result_ref);
+    let (columns, mut rows) = crate::batch::read_table(&result_path)?;
+    let id_index = columns
+        .iter()
+        .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("result has no row ids")))?;
+    let status_index = columns
+        .iter()
+        .position(|column| column.name == REVIEW_STATUS_COLUMN)
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("result has no review status")))?;
+
+    let positions: HashMap<&str, usize> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(position, row)| row_id_of(row, id_index).map(|id| (id, position)))
+        .collect();
+    let mut targets: Vec<usize> = Vec::with_capacity(row_ids.len());
+    for id in row_ids {
+        let position = *positions
+            .get(id.as_str())
+            .ok_or_else(|| ToolError::InvalidRequest(format!("row not found: {id}")))?;
+        if !targets.contains(&position) {
+            targets.push(position);
+        }
+    }
+
+    // Decision six: a row without locatable evidence never leaves `pending`.
+    let (evidence_columns, evidence_rows) = crate::batch::read_table(&target.join(&evidence_ref))?;
+    let evidence_index = evidence_columns
+        .iter()
+        .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
+        .ok_or_else(|| ToolError::InvalidRequest(String::from("evidence has no row ids")))?;
+    let covered: HashSet<&str> = evidence_rows
+        .iter()
+        .filter_map(|row| row_id_of(row, evidence_index))
+        .collect();
+    for position in &targets {
+        let id = row_id_of(&rows[*position], id_index).unwrap_or_default();
+        if !covered.contains(id) {
+            return Err(ToolError::InvalidRequest(format!(
+                "no evidence for row {id}"
+            )));
+        }
+    }
+
+    let label = action.label().to_string();
+    for position in &targets {
+        rows[*position][status_index] = Some(ScalarValue::String(label.clone()));
+    }
+    write_table(&result_path, &columns, &rows).map_err(ToolError::InvalidRequest)?;
+
+    let reviews_path = target.join(REVIEWS_FILE);
+    let at = store::now();
+    for position in &targets {
+        let row_id = row_id_of(&rows[*position], id_index).unwrap_or_default();
+        store::append_jsonl(
+            &reviews_path,
+            &ReviewEntry {
+                result_ref: result_ref.clone(),
+                row_id: row_id.to_string(),
+                action,
+                actor: REVIEW_ACTOR.to_string(),
+                at: at.clone(),
+                note: note.map(str::to_string),
+            },
+        )?;
+    }
+
+    record.review_counts = Some(count_statuses(&rows, status_index));
+    record.row_count = Some(rows.len() as u64);
+    record.result_hash = Some(store::hash_file(&result_path)?);
+    store::write_json(&target.join(MANIFEST_FILE), &record)?;
+    Ok(record)
+}
+
+/// Audit log of review actions on one analysis, oldest first.
+pub fn review_entries(workspace: &Path, analysis_id: &str) -> Result<Vec<ReviewEntry>, ToolError> {
+    store::validate_id(analysis_id)?;
+    store::read_jsonl(&dir(workspace, analysis_id).join(REVIEWS_FILE))
+}
+
+fn count_statuses(rows: &[crate::batch::Row], status_index: usize) -> ReviewCounts {
+    let mut counts = ReviewCounts::default();
+    for row in rows {
+        match row.get(status_index).and_then(|cell| cell.as_ref()) {
+            Some(ScalarValue::String(label)) if label == ReviewStatus::Accepted.label() => {
+                counts.accepted += 1;
+            }
+            Some(ScalarValue::String(label)) if label == ReviewStatus::Rejected.label() => {
+                counts.rejected += 1;
+            }
+            Some(ScalarValue::String(label)) if label == ReviewStatus::Deferred.label() => {
+                counts.deferred += 1;
+            }
+            _ => counts.pending += 1,
+        }
+    }
+    counts
+}
+
 fn param_hash(params: &BTreeMap<String, String>) -> String {
     store::sha256_hex(&serde_json::to_vec(params).unwrap_or_default())
 }
@@ -347,6 +638,72 @@ mod tests {
         sink.finish().expect("finish");
     }
 
+    fn text(value: &str) -> Option<ScalarValue> {
+        Some(ScalarValue::String(value.to_string()))
+    }
+
+    fn text_column(name: &str) -> ColumnSchema {
+        ColumnSchema {
+            name: name.to_string(),
+            logical_type: LogicalType::String,
+            nullable: false,
+        }
+    }
+
+    fn write_table_file(path: &Path, columns: &[ColumnSchema], rows: &[Vec<Option<ScalarValue>>]) {
+        fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        let batch = crate::batch::record_batch(columns, rows).expect("batch");
+        let mut sink = crate::batch::BatchSink::create(path, columns).expect("sink");
+        sink.write(&batch).expect("write");
+        sink.finish().expect("finish");
+    }
+
+    /// A reviewable candidate-pair result: stable row ids plus the pair.
+    fn write_reviewable_result(path: &Path) {
+        let columns = vec![text_column(REVIEW_ROW_ID_COLUMN), text_column("email")];
+        let rows = vec![
+            vec![text("r1"), text("a@x.com")],
+            vec![text("r2"), text("a@x.com")],
+        ];
+        write_table_file(path, &columns, &rows);
+    }
+
+    fn write_evidence(path: &Path, ids: &[&str]) {
+        let columns = vec![text_column(REVIEW_ROW_ID_COLUMN), text_column("reason")];
+        let rows: Vec<Vec<Option<ScalarValue>>> = ids
+            .iter()
+            .map(|id| vec![text(id), text("domain match")])
+            .collect();
+        write_table_file(path, &columns, &rows);
+    }
+
+    fn prepare_worker() {
+        if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
+            return;
+        }
+        let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+        let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/debug")
+            .join(name);
+        assert!(
+            candidate.is_file(),
+            "build ledger-query or set LEDGER_QUERY_BIN before running analysis preview tests"
+        );
+        std::env::set_var("LEDGER_QUERY_BIN", candidate);
+    }
+
+    fn register_reviewable(workspace: &Path) -> AnalysisRecord {
+        write_reviewable_result(&workspace.join("outputs/result.parquet"));
+        write_evidence(&workspace.join("outputs/evidence.parquet"), &["r1", "r2"]);
+        register_from_run(
+            workspace,
+            &task_with_analysis(true),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register reviewable")
+    }
+
     fn run_context(exit_code: Option<i32>) -> RunContext<'static> {
         RunContext {
             id: "run-1",
@@ -372,16 +729,7 @@ mod tests {
     fn registers_reviewable_result_with_pending_counts() {
         let root = tempfile::tempdir().expect("temp dir");
         let workspace = root.path();
-        write_parquet(&workspace.join("outputs/result.parquet"));
-        write_parquet(&workspace.join("outputs/evidence.parquet"));
-
-        let record = register_from_run(
-            workspace,
-            &task_with_analysis(true),
-            run_context(Some(0)),
-            &BTreeMap::new(),
-        )
-        .expect("register");
+        let record = register_reviewable(workspace);
 
         assert_eq!(record.status, AnalysisStatus::Succeeded);
         assert_eq!(record.row_count, Some(2));
@@ -394,6 +742,25 @@ mod tests {
         assert_eq!(counts.pending, 2);
         assert_eq!(counts.accepted + counts.rejected + counts.deferred, 0);
 
+        // The status column is appended and initialized to pending.
+        let schema =
+            crate::batch::read_schema(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
+                .expect("schema");
+        assert!(schema
+            .iter()
+            .any(|column| column.name == REVIEW_STATUS_COLUMN));
+        let (_, rows) =
+            crate::batch::read_table(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
+                .expect("rows");
+        let status_index = schema
+            .iter()
+            .position(|column| column.name == REVIEW_STATUS_COLUMN)
+            .expect("status column");
+        assert!(rows.iter().all(|row| matches!(
+            row[status_index].as_ref(),
+            Some(ScalarValue::String(label)) if label == ReviewStatus::Pending.label()
+        )));
+
         let listed = list(workspace).expect("list");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].analysis_id, record.analysis_id);
@@ -404,6 +771,192 @@ mod tests {
         assert!(dir(workspace, &record.analysis_id)
             .join(RESULT_FILE)
             .is_file());
+    }
+
+    #[test]
+    fn reviewable_result_requires_row_ids() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        // Same candidate rows, but no stable id column.
+        write_parquet(&workspace.join("outputs/result.parquet"));
+        write_evidence(&workspace.join("outputs/evidence.parquet"), &["r1", "r2"]);
+
+        let record = register_from_run(
+            workspace,
+            &task_with_analysis(true),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert!(record.error_code.unwrap().contains(REVIEW_ROW_ID_COLUMN));
+        assert!(record.result_ref.is_none());
+        assert!(record.review_counts.is_none());
+    }
+
+    #[test]
+    fn reviewable_result_requires_evidence_file() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_reviewable_result(&workspace.join("outputs/result.parquet"));
+
+        let record = register_from_run(
+            workspace,
+            &task_with_analysis(true),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert!(record.error_code.unwrap().contains("evidence"));
+        assert!(record.result_ref.is_none());
+    }
+
+    #[test]
+    fn reviewable_result_requires_evidence_for_every_row() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_reviewable_result(&workspace.join("outputs/result.parquet"));
+        write_evidence(&workspace.join("outputs/evidence.parquet"), &["r1"]);
+
+        let record = register_from_run(
+            workspace,
+            &task_with_analysis(true),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert!(record
+            .error_code
+            .unwrap()
+            .contains("no evidence row for r2"));
+    }
+
+    #[test]
+    fn review_actions_update_status_counts_and_audit() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        let record = register_reviewable(workspace);
+
+        let updated = set_review_status(
+            workspace,
+            &record.analysis_id,
+            &[String::from("r1")],
+            ReviewStatus::Accepted,
+            Some("同一邮箱重复"),
+        )
+        .expect("accept");
+        let counts = updated.review_counts.expect("counts");
+        assert_eq!(counts.accepted, 1);
+        assert_eq!(counts.pending, 1);
+
+        let deferred = set_review_status(
+            workspace,
+            &record.analysis_id,
+            &[String::from("r2")],
+            ReviewStatus::Deferred,
+            None,
+        )
+        .expect("defer");
+        let counts = deferred.review_counts.expect("counts");
+        assert_eq!(counts.accepted, 1);
+        assert_eq!(counts.deferred, 1);
+        assert_eq!(counts.pending, 0);
+
+        // Audit lines are appended in order and are never rewritten.
+        let entries = review_entries(workspace, &record.analysis_id).expect("entries");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].row_id, "r1");
+        assert_eq!(entries[0].action, ReviewStatus::Accepted);
+        assert_eq!(entries[0].actor, REVIEW_ACTOR);
+        assert_eq!(entries[0].result_ref, RESULT_FILE);
+        assert_eq!(entries[0].note.as_deref(), Some("同一邮箱重复"));
+        assert_eq!(entries[1].row_id, "r2");
+        assert_eq!(entries[1].action, ReviewStatus::Deferred);
+
+        // The manifest reflects the new counts, and the status column agrees.
+        let reloaded = load(workspace, &record.analysis_id).expect("reload");
+        assert_eq!(reloaded.review_counts.expect("counts").accepted, 1);
+
+        prepare_worker();
+        let preview = preview(
+            workspace,
+            &record.analysis_id,
+            Some(ReviewStatus::Accepted),
+            None,
+        )
+        .expect("preview");
+        assert_eq!(preview.rows.len(), 1);
+        assert_eq!(preview.rows[0][0], "r1");
+    }
+
+    #[test]
+    fn review_rejects_pending_and_unknown_rows() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        let record = register_reviewable(workspace);
+
+        assert!(set_review_status(
+            workspace,
+            &record.analysis_id,
+            &[String::from("r1")],
+            ReviewStatus::Pending,
+            None,
+        )
+        .is_err());
+        assert!(set_review_status(
+            workspace,
+            &record.analysis_id,
+            &[String::from("missing")],
+            ReviewStatus::Rejected,
+            None,
+        )
+        .is_err());
+        assert!(set_review_status(
+            workspace,
+            &record.analysis_id,
+            &[],
+            ReviewStatus::Rejected,
+            None,
+        )
+        .is_err());
+        // Failed actions leave the record untouched.
+        let counts = load(workspace, &record.analysis_id)
+            .expect("reload")
+            .review_counts
+            .expect("counts");
+        assert_eq!(counts.pending, 2);
+        assert!(review_entries(workspace, &record.analysis_id)
+            .expect("entries")
+            .is_empty());
+    }
+
+    #[test]
+    fn non_reviewable_results_reject_review_actions() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+        let record = register_from_run(
+            workspace,
+            &task_with_analysis(false),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert!(record.review_counts.is_none());
+        assert!(set_review_status(
+            workspace,
+            &record.analysis_id,
+            &[String::from("r1")],
+            ReviewStatus::Accepted,
+            None,
+        )
+        .is_err());
     }
 
     #[test]

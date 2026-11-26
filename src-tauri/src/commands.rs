@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use ledger_core::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ResourceLimits,
-    RunRecord, RunRequest, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TraceGraph,
+    ReviewEntry, ReviewStatus, RunRecord, RunRequest, SelfCheckReport, SnapshotUsage,
+    TaskAnalysisSpec, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -358,6 +359,65 @@ pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<Anal
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
         ledger_tools::analysis::list(Path::new(&workspace)).map_err(|error| error.to_string())
+    })
+    .await?
+    .map_err(AppError::from)
+}
+
+/// Bounded preview of one analysis result, optionally filtered by review state
+/// (ADR-016 decision four).
+#[tauri::command]
+pub async fn preview_analysis(
+    analysis_id: String,
+    status: Option<ReviewStatus>,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> CommandResult<ArtifactPreview> {
+    let workspace = crate::workspace::resolve(&state)?;
+    blocking(move || {
+        ledger_tools::analysis::preview(Path::new(&workspace), &analysis_id, status, limit)
+            .map_err(|error| error.to_string())
+    })
+    .await?
+    .map_err(AppError::from)
+}
+
+/// Applies one review action to a set of result rows (ADR-016 decision four).
+#[tauri::command]
+pub async fn review_analysis_rows(
+    analysis_id: String,
+    row_ids: Vec<String>,
+    action: ReviewStatus,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> CommandResult<AnalysisRecord> {
+    let workspace = crate::workspace::resolve(&state)?;
+    let workspace_lock = state.workspace_lock.clone();
+    let _workspace = workspace_lock.lock().await;
+    blocking(move || {
+        ledger_tools::analysis::set_review_status(
+            Path::new(&workspace),
+            &analysis_id,
+            &row_ids,
+            action,
+            note.as_deref(),
+        )
+        .map_err(|error| error.to_string())
+    })
+    .await?
+    .map_err(AppError::from)
+}
+
+/// Audit log of review actions on one analysis, oldest first.
+#[tauri::command]
+pub async fn list_review_entries(
+    analysis_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<ReviewEntry>> {
+    let workspace = crate::workspace::resolve(&state)?;
+    blocking(move || {
+        ledger_tools::analysis::review_entries(Path::new(&workspace), &analysis_id)
+            .map_err(|error| error.to_string())
     })
     .await?
     .map_err(AppError::from)
