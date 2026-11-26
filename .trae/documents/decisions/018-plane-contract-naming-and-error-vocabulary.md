@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | `crates/ledger-connector` | `crates/ledger-connector-protocol` | 连接器 wire 契约，依赖不新增 |
 | `crates/ledger-query` | `crates/ledger-query-worker` | 查询工作进程实现（DuckDB） |
-| — | `crates/ledger-query-protocol` | 新增：`WorkerRequest`、`WorkerResponse`、`WorkerEnvelope`、`WorkerError`、`PROTOCOL_VERSION` |
+| — | `crates/ledger-query-protocol` | 新增：`WorkerRequest`、`WorkerResponse`、`WorkerEnvelope`、`WorkerError` |
 | `crates/ledger-core/src/data/worker.rs` | 迁出 | `ledger-core` 不再导出任何 wire 类型 |
 
 附加约束：
