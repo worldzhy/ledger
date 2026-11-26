@@ -326,6 +326,11 @@ pub struct TaskAnalysisSpec {
     /// Optional workspace-relative path for per-row evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_path: Option<String>,
+    /// Optional workspace-relative path to a JSON manifest of `AnalysisInput`
+    /// refs the run consumed; the control plane validates them before
+    /// registering the record (ADR-016 stage 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs_path: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<TaskParameter>,
 }

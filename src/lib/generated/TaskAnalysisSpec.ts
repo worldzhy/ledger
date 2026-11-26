@@ -13,4 +13,10 @@ resultPath: string,
 /**
  * Optional workspace-relative path for per-row evidence.
  */
-evidencePath?: string | null, params?: Array<TaskParameter>, };
+evidencePath?: string | null, 
+/**
+ * Optional workspace-relative path to a JSON manifest of `AnalysisInput`
+ * refs the run consumed; the control plane validates them before
+ * registering the record (ADR-016 stage 3).
+ */
+inputsPath?: string | null, params?: Array<TaskParameter>, };

@@ -63,6 +63,13 @@
             "null"
           ]
         },
+        "inputsPath": {
+          "description": "Optional workspace-relative path to a JSON manifest of `AnalysisInput`\nrefs the run consumed; the control plane validates them before\nregistering the record (ADR-016 stage 3).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },

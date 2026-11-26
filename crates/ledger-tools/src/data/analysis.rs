@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AnalysisFlowRef, AnalysisRecord, AnalysisStatus, Initiator, RepeatableTask, ReviewCounts,
+    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, Initiator, RepeatableTask,
+    ReviewCounts,
 };
 use sha2::{Digest, Sha256};
 
@@ -83,8 +84,9 @@ pub fn register(
     }
 
     // Every row of a reviewable result starts pending; review actions move rows
-    // out of this bucket later (ADR-016 decision four).
-    if record.flow.requires_review {
+    // out of this bucket later (ADR-016 decision four). Only successful records
+    // enter review — a failed or integrity-compromised run has no pending rows.
+    if record.status == AnalysisStatus::Succeeded && record.flow.requires_review {
         if let Some(result_ref) = &record.result_ref {
             let rows = crate::batch::num_rows(&target.join(result_ref)).unwrap_or(0);
             record.review_counts = Some(ReviewCounts {
@@ -122,7 +124,7 @@ pub fn register_from_run(
         .as_ref()
         .ok_or_else(|| ToolError::InvalidRequest("task does not declare an analysis".into()))?;
 
-    let status = if run.exit_code == Some(0) {
+    let mut status = if run.exit_code == Some(0) {
         AnalysisStatus::Succeeded
     } else {
         AnalysisStatus::Failed
@@ -140,10 +142,28 @@ pub fn register_from_run(
         None => None,
     };
 
+    // A run may declare the inputs it consumed via a workspace-relative JSON
+    // manifest. The control plane validates every ref (existence + hash where
+    // the variant carries one); any failure voids the result's integrity
+    // (ADR-016 stage 3, decision six).
+    let (inputs, input_error) = match &spec.inputs_path {
+        Some(relative) => match read_input_manifest(workspace, relative) {
+            Ok(parsed) => match validate_inputs(workspace, &parsed) {
+                Ok(()) => (parsed, None),
+                Err(errors) => (Vec::new(), Some(errors.join("; "))),
+            },
+            Err(error) => (Vec::new(), Some(error.to_string())),
+        },
+        None => (Vec::new(), None),
+    };
+    if input_error.is_some() {
+        status = AnalysisStatus::Failed;
+    }
+
     let mut record = AnalysisRecord {
         analysis_id: store::new_id(),
         flow,
-        inputs: Vec::new(),
+        inputs: inputs.clone(),
         schema: None,
         row_count: None,
         result_ref: None,
@@ -153,7 +173,7 @@ pub fn register_from_run(
         review_counts: None,
         status,
         error_code: if status == AnalysisStatus::Failed {
-            Some(String::from("non-zero exit"))
+            input_error.or_else(|| Some(String::from("non-zero exit")))
         } else {
             None
         },
@@ -169,7 +189,7 @@ pub fn register_from_run(
             record.schema = crate::batch::read_schema(source).ok();
             record.row_count = crate::batch::num_rows(source).ok();
         }
-        record.logical_hash = Some(logical_hash(&record.flow, params));
+        record.logical_hash = Some(logical_hash(&record.flow, &inputs, params));
     }
 
     register(
@@ -178,6 +198,82 @@ pub fn register_from_run(
         result_source.as_deref(),
         evidence_source.as_deref(),
     )
+}
+
+/// Reads a run-declared manifest of `AnalysisInput` refs from a
+/// workspace-relative path.
+fn read_input_manifest(workspace: &Path, relative: &str) -> Result<Vec<AnalysisInput>, ToolError> {
+    let path = store::resolve_within(workspace, relative)?;
+    let bytes = std::fs::read(&path)?;
+    let inputs = serde_json::from_slice(&bytes)?;
+    Ok(inputs)
+}
+
+/// Validates that every declared input resolves to an existing artifact and
+/// that content hashes match where the variant declares one. Returns all
+/// violations so the caller can report them together.
+fn validate_inputs(workspace: &Path, inputs: &[AnalysisInput]) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+    for input in inputs {
+        if let Err(message) = validate_input(workspace, input) {
+            errors.push(message);
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn validate_input(workspace: &Path, input: &AnalysisInput) -> Result<(), String> {
+    match input {
+        AnalysisInput::WorkspaceFile { path, sha256 } => {
+            let resolved = store::resolve_within(workspace, path)
+                .map_err(|error| format!("workspace file {path}: {error}"))?;
+            if !resolved.is_file() {
+                return Err(format!("workspace file not found: {path}"));
+            }
+            let actual = store::hash_file(&resolved)
+                .map_err(|error| format!("workspace file {path}: {error}"))?;
+            if actual != *sha256 {
+                return Err(format!("workspace file hash mismatch: {path}"));
+            }
+            Ok(())
+        }
+        AnalysisInput::ExtractionBatch {
+            connection_id,
+            resource,
+            extraction_id,
+        } => {
+            let directory =
+                crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)
+                    .map_err(|error| error.to_string())?;
+            if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
+                return Err(format!(
+                    "extraction batch not found: {connection_id}/{resource}/{extraction_id}"
+                ));
+            }
+            Ok(())
+        }
+        AnalysisInput::QueryResult { query_id, sha256 } => {
+            let directory = crate::dataset::query_dir(workspace, query_id)
+                .map_err(|error| error.to_string())?;
+            let manifest = crate::dataset::read_query_manifest(&directory)
+                .map_err(|error| format!("query result {query_id}: {error}"))?;
+            if manifest.result_hash.as_deref() != Some(sha256) {
+                return Err(format!("query result hash mismatch: {query_id}"));
+            }
+            Ok(())
+        }
+        AnalysisInput::AnalysisResult { analysis_id } => {
+            store::validate_id(analysis_id).map_err(|error| error.to_string())?;
+            if !dir(workspace, analysis_id).join(MANIFEST_FILE).is_file() {
+                return Err(format!("analysis result not found: {analysis_id}"));
+            }
+            Ok(())
+        }
+    }
 }
 
 fn existing_within(workspace: &Path, relative: &str) -> Result<Option<PathBuf>, ToolError> {
@@ -193,13 +289,19 @@ fn param_hash(params: &BTreeMap<String, String>) -> String {
     store::sha256_hex(&serde_json::to_vec(params).unwrap_or_default())
 }
 
-fn logical_hash(flow: &AnalysisFlowRef, params: &BTreeMap<String, String>) -> String {
+fn logical_hash(
+    flow: &AnalysisFlowRef,
+    inputs: &[AnalysisInput],
+    params: &BTreeMap<String, String>,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(flow.script_hash.as_bytes());
     hasher.update([0u8]);
     hasher.update(flow.param_hash.as_bytes());
     hasher.update([0u8]);
     hasher.update(serde_json::to_vec(params).unwrap_or_default());
+    hasher.update([0u8]);
+    hasher.update(serde_json::to_vec(inputs).unwrap_or_default());
     format!("{:x}", hasher.finalize())
 }
 
@@ -222,6 +324,7 @@ mod tests {
                 requires_review,
                 result_path: String::from("outputs/result.parquet"),
                 evidence_path: Some(String::from("outputs/evidence.parquet")),
+                inputs_path: None,
                 params: Vec::new(),
             }),
         }
@@ -251,6 +354,18 @@ mod tests {
             finished_at: "2026-01-01T00:00:01Z",
             exit_code,
         }
+    }
+
+    fn task_with_inputs(inputs_path: &str) -> RepeatableTask {
+        let mut task = task_with_analysis(false);
+        task.analysis.as_mut().expect("analysis").inputs_path = Some(inputs_path.to_string());
+        task
+    }
+
+    fn write_inputs_manifest(path: &Path, inputs: &[AnalysisInput]) {
+        fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        let json = serde_json::to_vec(inputs).expect("serialize inputs");
+        fs::write(path, json).expect("write inputs manifest");
     }
 
     #[test]
@@ -367,5 +482,197 @@ mod tests {
 
         assert_ne!(a.flow.param_hash, b.flow.param_hash);
         assert_ne!(a.logical_hash, b.logical_hash);
+    }
+
+    #[test]
+    fn registers_and_validates_workspace_file_input() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        // A deterministic normalization flow: a raw contacts parquet is the
+        // input; the run writes a normalized result plus an inputs manifest.
+        write_parquet(&workspace.join("inputs/contacts.parquet"));
+        write_parquet(&workspace.join("outputs/result.parquet"));
+        let input_hash =
+            store::hash_file(&workspace.join("inputs/contacts.parquet")).expect("hash");
+        let input = AnalysisInput::WorkspaceFile {
+            path: String::from("inputs/contacts.parquet"),
+            sha256: input_hash,
+        };
+        write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input.clone()]);
+
+        let record = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Succeeded);
+        assert_eq!(record.inputs, vec![input]);
+        assert!(record.logical_hash.is_some());
+        // Same flow/params without declared inputs yields a different logical hash.
+        let without = register_from_run(
+            workspace,
+            &task_with_analysis(false),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register without inputs");
+        assert_ne!(record.logical_hash, without.logical_hash);
+    }
+
+    #[test]
+    fn different_inputs_change_logical_hash() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+
+        let make_input = |file: &str, content: &[u8]| {
+            let path = workspace.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, content).unwrap();
+            let sha256 = store::hash_file(&path).unwrap();
+            AnalysisInput::WorkspaceFile {
+                path: file.to_string(),
+                sha256,
+            }
+        };
+        let input_a = make_input("inputs/a.bin", b"alpha");
+        let input_b = make_input("inputs/b.bin", b"beta");
+        write_inputs_manifest(&workspace.join("outputs/inputs-a.json"), &[input_a]);
+        write_inputs_manifest(&workspace.join("outputs/inputs-b.json"), &[input_b]);
+
+        let a = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs-a.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("a");
+        let b = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs-b.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("b");
+        assert_ne!(a.logical_hash, b.logical_hash);
+    }
+
+    #[test]
+    fn tampered_input_hash_marks_record_failed() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("inputs/contacts.parquet"));
+        write_parquet(&workspace.join("outputs/result.parquet"));
+        let input = AnalysisInput::WorkspaceFile {
+            path: String::from("inputs/contacts.parquet"),
+            sha256: "0".repeat(64),
+        };
+        write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input]);
+
+        let record = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert!(record.error_code.unwrap().contains("hash mismatch"));
+        assert!(record.inputs.is_empty());
+        assert!(record.logical_hash.is_none());
+        assert!(record.review_counts.is_none());
+    }
+
+    #[test]
+    fn missing_input_manifest_marks_record_failed() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+
+        let record = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert!(record.error_code.is_some());
+        assert!(record.inputs.is_empty());
+    }
+
+    #[test]
+    fn missing_referenced_workspace_file_marks_failed() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+        let input = AnalysisInput::WorkspaceFile {
+            path: String::from("inputs/missing.parquet"),
+            sha256: "0".repeat(64),
+        };
+        write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input]);
+
+        let record = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("register");
+
+        assert_eq!(record.status, AnalysisStatus::Failed);
+        assert!(record.error_code.unwrap().contains("not found"));
+    }
+
+    #[test]
+    fn validates_analysis_result_input() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+
+        // The first analysis becomes an input of a second one.
+        let first = register_from_run(
+            workspace,
+            &task_with_analysis(false),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("first");
+        let valid = AnalysisInput::AnalysisResult {
+            analysis_id: first.analysis_id.clone(),
+        };
+        write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[valid.clone()]);
+        let second = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("second");
+        assert_eq!(second.status, AnalysisStatus::Succeeded);
+        assert_eq!(second.inputs, vec![valid]);
+
+        // Referencing a nonexistent analysis fails validation.
+        let bogus = AnalysisInput::AnalysisResult {
+            analysis_id: String::from("does-not-exist"),
+        };
+        write_inputs_manifest(&workspace.join("outputs/inputs-bogus.json"), &[bogus]);
+        let third = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs-bogus.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("third");
+        assert_eq!(third.status, AnalysisStatus::Failed);
+        assert!(third
+            .error_code
+            .unwrap()
+            .contains("analysis result not found"));
     }
 }
