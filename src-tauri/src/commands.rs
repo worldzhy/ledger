@@ -334,7 +334,8 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
             ledger_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        Ok::<_, AppError>(ledger_tools::graph::build(&calls, &runs))
+        let analyses = ledger_tools::analysis::list(root).map_err(|error| error.to_string())?;
+        Ok::<_, AppError>(ledger_tools::graph::build(&calls, &runs, &analyses))
     })
     .await?
     .map_err(AppError::from)

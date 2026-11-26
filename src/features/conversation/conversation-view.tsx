@@ -629,7 +629,7 @@ function InspectorPanel({
         ) : tab === "lineage" ? (
           <TraceCard workspace={workspace} refreshKey={traceRefreshKey} />
         ) : tab === "review" ? (
-          <ReviewPanel disabled={runActionsDisabled} />
+          <ReviewPanel disabled={runActionsDisabled} onOpenRun={onOpenRun} />
         ) : tab === "runs" ? (
           activeRun ? (
             <RunDetail

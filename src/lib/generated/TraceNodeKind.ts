@@ -3,4 +3,4 @@
 /**
  * What one node of the trace graph represents.
  */
-export type TraceNodeKind = "toolCall" | "run" | "artifact";
+export type TraceNodeKind = "toolCall" | "run" | "artifact" | "analysis";

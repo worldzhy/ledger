@@ -26,7 +26,7 @@ function countsLabel(record: AnalysisRecord): string {
  * Review view: a status-filtered view over one analysis result plus row-level
  * write-back (ADR-016 decision four). It is not a queue or a task system.
  */
-export function ReviewPanel({ disabled }: { disabled: boolean }) {
+export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpenRun: (runId: string) => void }) {
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");
@@ -170,6 +170,24 @@ export function ReviewPanel({ disabled }: { disabled: boolean }) {
 
       {active && (
         <section className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+            <span className="font-mono">
+              流程 {active.flow.name} · 脚本 {active.flow.scriptHash.slice(0, 8)} · 参数{" "}
+              {active.flow.paramHash.slice(0, 8)}
+            </span>
+            {active.runId ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 text-xs"
+                disabled={disabled || busy}
+                onClick={() => onOpenRun(active.runId!)}
+              >
+                查看产生它的运行记录
+              </Button>
+            ) : null}
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {FILTERS.map((status) => (
               <Button

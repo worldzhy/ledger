@@ -118,6 +118,11 @@
           "description": "One workspace file touched by a call or changed by a run.",
           "type": "string",
           "const": "artifact"
+        },
+        {
+          "description": "One recorded analysis result produced by a project-defined flow\n(ADR-016).",
+          "type": "string",
+          "const": "analysis"
         }
       ]
     }

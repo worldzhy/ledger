@@ -49,7 +49,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
       total[node.kind] += 1;
       return total;
     },
-    { toolCall: 0, run: 0, artifact: 0 },
+    { toolCall: 0, run: 0, artifact: 0, analysis: 0 },
   );
 
   return (
@@ -74,6 +74,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">工具调用 {counts.toolCall}</Badge>
               <Badge variant="outline">运行 {counts.run}</Badge>
+              <Badge variant="outline">分析 {counts.analysis}</Badge>
               <Badge variant="outline">文件 {counts.artifact}</Badge>
             </div>
             <ul className="divide-y rounded-md border">
