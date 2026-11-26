@@ -20,8 +20,9 @@ const BUILTIN_COMMANDS: CommandItem[] = [
   {
     id: "builtin:create-task",
     name: "创建任务",
-    description: "创建任务空壳，或把当前流程整理为任务",
-    content: "请创建一个新任务，目标是：",
+    description: "把成功运行固化为可重复任务",
+    content:
+      "请把当前流程固化为可重复任务。如果还没有成功且通过校验的运行，先完成并运行一次；然后用该运行返回的 runId 调用 task_create，并给出简洁的任务名称。如我需要复核，请同时确认复核声明。任务目标：",
     source: "builtin",
   },
   {

@@ -69,6 +69,8 @@ export function ConversationView({
   onRunTask: (task: RepeatableTask) => void;
   onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
+  const [tasksRevision, setTasksRevision] = useState(0);
+
   const {
     sessions,
     active,
@@ -98,7 +100,12 @@ export function ConversationView({
     createSession,
     refreshContext,
     refresh: refreshSessions,
-  } = useConversation({ workspace, disabled, onTurnEnd: onReloadSnapshot });
+  } = useConversation({
+    workspace,
+    disabled,
+    onTurnEnd: onReloadSnapshot,
+    onTasksChanged: () => setTasksRevision((current) => current + 1),
+  });
 
   const target: SessionRef | null = active
     ? { scope: active.scope, sessionId: active.id }
@@ -109,7 +116,6 @@ export function ConversationView({
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
-  const [tasksRevision, setTasksRevision] = useState(0);
 
   useEffect(() => {
     if (activeRunId && !runs.some((run) => run.id === activeRunId)) {

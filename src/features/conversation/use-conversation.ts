@@ -24,10 +24,12 @@ export function useConversation({
   workspace,
   disabled,
   onTurnEnd,
+  onTasksChanged,
 }: {
   workspace: string | null;
   disabled: boolean;
   onTurnEnd?: () => void;
+  onTasksChanged?: () => void;
 }) {
   const [active, setActive] = useState<ConversationSession | null>(null);
   const [draft, setDraft] = useState("");
@@ -99,6 +101,9 @@ export function useConversation({
     onToolFinished: (record: ToolCallRecord | null) => {
       if (record?.tool === "skill.create" && record.status === "succeeded") {
         setCapabilitiesRevision((current) => current + 1);
+      }
+      if (record?.tool === "task.create" && record.status === "succeeded") {
+        onTasksChanged?.();
       }
       if (record?.tool === "data.diff") {
         void contextData.applyDiffRecord(record);

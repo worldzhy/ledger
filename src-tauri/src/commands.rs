@@ -550,61 +550,10 @@ pub async fn save_task(
         .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     let workspace_lock = state.workspace_lock.clone();
     let _workspace = workspace_lock.lock().await;
-    if let Some(spec) = &analysis {
-        ledger_tools::analysis::validate_spec(Path::new(&workspace), spec)
-            .map_err(AppError::invalid_input)?;
-    }
     blocking(move || {
-        let root = Path::new(&workspace);
-        let record = execution::find_run(root, &run_id)
-            .map_err(|error| AppError::from(error.to_string()))?;
-        if record.exit_code != Some(0) || record.timed_out {
-            return Err(AppError::invalid_input(
-                "only successful runs can be saved as a task",
-            ));
-        }
-        if record
-            .verification
-            .as_ref()
-            .is_some_and(|check| check.applicable && !check.passed)
-        {
-            return Err(AppError::invalid_input(
-                "this run failed its checks and cannot be trusted",
-            ));
-        }
-        let task = RepeatableTask {
-            id: ledger_tools::store::new_id(),
-            name,
-            command: record.command,
-            network: record.network,
-            origin_run_id: run_id,
-            created_at: ledger_tools::store::now(),
-            analysis,
-        };
-        // Saving a reviewable flow registers the origin run right away, so the
-        // result the user just previewed is what gets reviewed (ADR-016).
-        let tasks = ledger_tools::tasks::add(root, task.clone())
-            .map_err(|error| AppError::from(error.to_string()))?;
-        if let Some(spec) = task.analysis.as_ref() {
-            let params = ledger_tools::analysis::params_from_spec(spec);
-            let context = ledger_tools::analysis::RunContext {
-                id: &record.id,
-                started_at: &record.started_at,
-                finished_at: &record.finished_at,
-                exit_code: record.exit_code,
-                timed_out: record.timed_out,
-                retry_of: None,
-            };
-            if let Err(error) =
-                ledger_tools::analysis::register_from_run(root, &task, context, &params)
-            {
-                eprintln!(
-                    "analysis registration failed for run {}: {error}",
-                    record.id
-                );
-            }
-        }
-        Ok(tasks)
+        ledger_tools::tasks::create_from_run(Path::new(&workspace), &run_id, &name, analysis)
+            .map(|(_, tasks)| tasks)
+            .map_err(|error| AppError::from(error.to_string()))
     })
     .await?
 }

@@ -2,9 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use ledger_core::RepeatableTask;
+use ledger_core::{RepeatableTask, RunRecord, TaskAnalysisSpec};
 use serde::{Deserialize, Serialize};
 
+use crate::analysis;
 use crate::error::ToolError;
 use crate::store;
 
@@ -64,6 +65,98 @@ pub fn remove(workspace: &Path, id: &str) -> Result<Vec<RepeatableTask>, ToolErr
     }
     save(workspace, &file)?;
     Ok(file.tasks)
+}
+
+/// Loads one recorded run and rejects runs that cannot be trusted as tasks.
+///
+/// Run ids are restricted to filename-safe characters so a model-provided id
+/// can never escape the runs directory.
+pub fn trusted_run(workspace: &Path, run_id: &str) -> Result<RunRecord, ToolError> {
+    let valid = !run_id.is_empty()
+        && run_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-');
+    if !valid {
+        return Err(ToolError::InvalidRequest(format!(
+            "invalid run id `{run_id}`"
+        )));
+    }
+    let path = store::ledger_dir(workspace)
+        .join("runs")
+        .join(run_id)
+        .join("run.json");
+    if !path.is_file() {
+        return Err(ToolError::InvalidRequest(format!(
+            "run `{run_id}` not found"
+        )));
+    }
+    let record: RunRecord = store::read_json_required(&path)?;
+    if record.exit_code != Some(0) || record.timed_out {
+        return Err(ToolError::InvalidRequest(String::from(
+            "only successful runs can be saved as a task",
+        )));
+    }
+    if record
+        .verification
+        .as_ref()
+        .is_some_and(|check| check.applicable && !check.passed)
+    {
+        return Err(ToolError::InvalidRequest(String::from(
+            "this run failed its checks and cannot be trusted",
+        )));
+    }
+    Ok(record)
+}
+
+/// Freezes one trusted run into a repeatable task and registers its analysis
+/// result when the task declares a reviewable flow.
+///
+/// Both the settings action and the agent tool go through here so the success
+/// and verification rules stay in one place.
+pub fn create_from_run(
+    workspace: &Path,
+    run_id: &str,
+    name: &str,
+    analysis_spec: Option<TaskAnalysisSpec>,
+) -> Result<(RepeatableTask, Vec<RepeatableTask>), ToolError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ToolError::InvalidRequest(String::from(
+            "task name must not be empty",
+        )));
+    }
+    if let Some(spec) = &analysis_spec {
+        analysis::validate_spec(workspace, spec).map_err(ToolError::InvalidRequest)?;
+    }
+    let record = trusted_run(workspace, run_id)?;
+    let task = RepeatableTask {
+        id: store::new_id(),
+        name: name.to_string(),
+        command: record.command.clone(),
+        network: record.network,
+        origin_run_id: run_id.to_string(),
+        created_at: store::now(),
+        analysis: analysis_spec,
+    };
+    let tasks = add(workspace, task.clone())?;
+    if let Some(spec) = task.analysis.as_ref() {
+        let params = analysis::params_from_spec(spec);
+        let context = analysis::RunContext {
+            id: &record.id,
+            started_at: &record.started_at,
+            finished_at: &record.finished_at,
+            exit_code: record.exit_code,
+            timed_out: record.timed_out,
+            retry_of: None,
+        };
+        if let Err(error) = analysis::register_from_run(workspace, &task, context, &params) {
+            eprintln!(
+                "analysis registration failed for run {}: {error}",
+                record.id
+            );
+        }
+    }
+    Ok((task, tasks))
 }
 
 #[cfg(test)]

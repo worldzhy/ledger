@@ -844,6 +844,7 @@ fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
         "\n## 可用工具\n\
          - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
          - skill_create：仅在用户明确要求创建技能时使用；生成名称、slug、描述与完整 Markdown 正文后调用。global 表示全局技能，project 表示项目技能；范围不明确时先询问，不得默认或覆盖同名技能。\n\
+         - task_create：仅在用户要求把流程固化为可重复任务时使用；必须传入 container_run 返回的 runId，且该运行必须成功并通过校验。任务名称不明确时先询问；不要用失败或未通过校验的运行创建任务。\n\
          - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
          - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
          - data_diff：对比两个工作区文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\

@@ -4,6 +4,7 @@ pub mod fetch;
 pub mod model;
 pub mod run;
 pub mod skill;
+pub mod task;
 pub mod workspace;
 
 use std::path::{Path, PathBuf};
@@ -177,6 +178,7 @@ impl Registry {
             Arc::new(workspace::WorkspaceReadTool),
             Arc::new(workspace::WorkspaceWriteTool),
             Arc::new(skill::SkillCreateTool),
+            Arc::new(task::TaskCreateTool),
             Arc::new(db::DbQueryTool::new(client.clone())),
             Arc::new(fetch::DataFetchTool),
             Arc::new(model::ModelInferTool),
