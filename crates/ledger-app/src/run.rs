@@ -45,6 +45,13 @@ pub struct RunService {
     deps_cache: PathBuf,
 }
 
+/// Host state that must hold before any run reaches the engine.
+struct Prepared {
+    engine: EngineKind,
+    version: String,
+    digest: String,
+}
+
 impl RunService {
     pub fn new(
         workspace: Option<PathBuf>,
@@ -63,43 +70,11 @@ impl RunService {
 
     /// Runs a command through the gate shared by manual and tool triggers.
     pub async fn execute(&self, request: RunRequest) -> Result<RunRecord, Error> {
-        let engine = self
-            .engine
-            .ok_or_else(|| Error::invalid_request("select a container engine first"))?;
-
-        let outcome = blocking(move || image::ensure_image(engine))
-            .await?
-            .map_err(Error::from)?;
-        // A self-check captured before the caller started must still count, so
-        // both the captured and the persisted report are consulted.
-        let covered = [self.self_check.as_ref(), self.persisted_self_check.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|report| report_covers(report, engine, &outcome.digest));
-        if !covered {
-            return Err(Error::invalid_request(
-                "environment check has not passed; prepare the environment first",
-            ));
-        }
-
+        let prepared = self.prepare().await?;
         // Runs mutate the workspace while snapshots and scans read it; keep one
         // workspace-mutating operation at a time (ADR-004).
         let _workspace = self.lock.lock().await;
-
-        let deps_root = self.deps_cache.clone();
-        blocking(move || {
-            let version = detect::engine_version(engine)?;
-            execution::execute(
-                engine,
-                &version,
-                image::BASE_IMAGE,
-                &outcome.digest,
-                &deps_root,
-                &request,
-            )
-        })
-        .await?
-        .map_err(Error::from)
+        self.run(prepared, request).await
     }
 
     /// Runs a saved task, or retries the task behind an analysis.
@@ -120,22 +95,76 @@ impl RunService {
             limits: ResourceLimits::default(),
             task_id: Some(task.id.clone()),
         };
-        let record = self.execute(request).await?;
+        let prepared = self.prepare().await?;
+
+        // Registration reads workspace files named by the task. Hold the same
+        // lock across execution and registration so no other workspace mutation
+        // can replace them in between.
+        let _workspace = self.lock.lock().await;
+        let record = self.run(prepared, request).await?;
 
         // Tasks declaring an analysis flow register a result from the run's
         // workspace-relative outputs (ADR-016). A registration failure must not
         // hide the run itself from the user, so it is reported beside the
         // record.
-        let mut analysis = None;
-        if task.analysis.is_some() {
-            let _workspace = self.lock.lock().await;
-            analysis = register(&workspace, &task, &record, retry_of);
-        }
+        let analysis = if task.analysis.is_some() {
+            register(&workspace, &task, &record, retry_of)
+        } else {
+            None
+        };
 
         Ok(TaskRunOutcome {
             run: record,
             analysis,
         })
+    }
+
+    /// Checks engine, base image and self-check coverage.
+    async fn prepare(&self) -> Result<Prepared, Error> {
+        let engine = self
+            .engine
+            .ok_or_else(|| Error::invalid_request("select a container engine first"))?;
+
+        let outcome = blocking(move || image::ensure_image(engine))
+            .await?
+            .map_err(Error::from)?;
+        // A self-check captured before the caller started must still count, so
+        // both the captured and the persisted report are consulted.
+        let covered = [self.self_check.as_ref(), self.persisted_self_check.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|report| report_covers(report, engine, &outcome.digest));
+        if !covered {
+            return Err(Error::invalid_request(
+                "environment check has not passed; prepare the environment first",
+            ));
+        }
+
+        let version = blocking(move || detect::engine_version(engine))
+            .await?
+            .map_err(Error::from)?;
+        Ok(Prepared {
+            engine,
+            version,
+            digest: outcome.digest,
+        })
+    }
+
+    /// Executes one prepared request; the caller holds the workspace lock.
+    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error> {
+        let deps_root = self.deps_cache.clone();
+        blocking(move || {
+            execution::execute(
+                prepared.engine,
+                &prepared.version,
+                image::BASE_IMAGE,
+                &prepared.digest,
+                &deps_root,
+                &request,
+            )
+        })
+        .await?
+        .map_err(Error::from)
     }
 }
 
