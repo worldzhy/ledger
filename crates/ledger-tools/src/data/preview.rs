@@ -10,7 +10,7 @@ use ledger_query_protocol::WorkerPreviewRequest;
 use serde_json::Value;
 
 use crate::data::query_worker;
-use crate::error::{ErrorCode, ToolError};
+use crate::error::ToolError;
 use crate::workspace::paths::{resolve_existing, resolve_existing_internal};
 
 const TABLE_BYTES: u64 = 256 * 1024;
@@ -72,7 +72,7 @@ fn table_preview(
         max_rows,
     };
     query_worker::preview(&request).map_err(|error| ToolError::Data {
-        code: error.code.parse().unwrap_or(ErrorCode::Internal),
+        code: error.code,
         message: error.message,
     })
 }

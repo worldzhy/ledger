@@ -4,6 +4,7 @@
 //! One request and one response per worker process in P1; both are JSON lines
 //! on stdin/stdout. Paths are absolute and never leave the host report.
 
+use ledger_codes::ErrorCode;
 use ledger_core::{ColumnSchema, DiffCounts, SchemaDelta};
 use serde::{Deserialize, Serialize};
 
@@ -77,7 +78,7 @@ pub struct WorkerQueryResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerError {
-    pub code: String,
+    pub code: ErrorCode,
     pub message: String,
 }
 

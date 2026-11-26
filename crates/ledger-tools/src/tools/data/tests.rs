@@ -234,7 +234,7 @@ fn discover_without_a_connector_is_rejected() {
         )
         .err()
         .expect("no connector");
-    assert_eq!(error.code(), ErrorCode::ConnectorUnavailable.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ConnectorUnavailable);
 }
 
 #[test]
@@ -430,14 +430,14 @@ fn retry_targets_must_exist() {
     };
     let error = validate_extraction_retry(&ctx, CONNECTION, "orders", Some(&missing))
         .expect_err("missing batch");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 
     let missing = RecordRef {
         kind: RecordKind::Diff,
         id: String::from("20260101T000000Z-abcdef"),
     };
     let error = validate_diff_retry(&ctx, Some(&missing)).expect_err("missing diff");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 
     let wrong_kind = RecordRef {
         kind: RecordKind::Diff,
@@ -445,7 +445,7 @@ fn retry_targets_must_exist() {
     };
     let error = validate_extraction_retry(&ctx, CONNECTION, "orders", Some(&wrong_kind))
         .expect_err("wrong kind");
-    assert_eq!(error.code(), ErrorCode::InvalidRequest.as_str());
+    assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
 }
 
 #[test]

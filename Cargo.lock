@@ -3550,6 +3550,7 @@ dependencies = [
  "async-trait",
  "csv",
  "ledger-agent",
+ "ledger-codes",
  "ledger-core",
  "ledger-engine",
  "ledger-tools",
@@ -3669,6 +3670,7 @@ dependencies = [
 name = "ledger-query-protocol"
 version = "0.1.0"
 dependencies = [
+ "ledger-codes",
  "ledger-core",
  "serde",
  "serde_json",
@@ -3700,6 +3702,7 @@ dependencies = [
  "futures-util",
  "keyring",
  "ledger-batch",
+ "ledger-codes",
  "ledger-connector-protocol",
  "ledger-core",
  "ledger-query-protocol",

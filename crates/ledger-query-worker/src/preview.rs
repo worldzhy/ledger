@@ -43,7 +43,7 @@ pub fn run(request: WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError
 
 fn failure(error: BatchError) -> WorkerError {
     WorkerError {
-        code: error.code().to_string(),
+        code: error.code(),
         message: error.message(),
     }
 }

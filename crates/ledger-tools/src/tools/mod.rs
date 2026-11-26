@@ -267,7 +267,9 @@ impl ToolPlan {
                 outcome.duration_ms = duration_ms;
                 outcome
             }
-            Err(error) => ToolResult::failed(error.code(), error.to_string(), duration_ms),
+            Err(error) => {
+                ToolResult::failed(error.error_code().as_str(), error.to_string(), duration_ms)
+            }
         }
     }
 }

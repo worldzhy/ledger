@@ -186,9 +186,9 @@ impl ToolResult {
     pub fn denied(message: impl Into<String>, duration_ms: u64) -> Self {
         Self {
             status: ToolStatus::Denied,
-            error_code: Some(String::from("denied")),
+            error_code: Some(String::from("DENIED")),
             error_message: Some(message.into()),
-            ..Self::failed("denied", String::new(), duration_ms)
+            ..Self::failed("DENIED", String::new(), duration_ms)
         }
     }
 }

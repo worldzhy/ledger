@@ -88,7 +88,7 @@ fn execute<T: DeserializeOwned>(
     let stderr = collect(stderr_reader);
     if timed_out {
         return Err(WorkerError {
-            code: ErrorCode::Timeout.to_string(),
+            code: ErrorCode::Timeout,
             message: format!(
                 "query worker exceeded its {} ms deadline",
                 timeout.as_millis()
@@ -163,7 +163,7 @@ fn terminate(child: &mut std::process::Child) {
 
 fn internal(message: impl Into<String>) -> WorkerError {
     WorkerError {
-        code: ErrorCode::Internal.to_string(),
+        code: ErrorCode::Internal,
         message: message.into(),
     }
 }
@@ -248,13 +248,13 @@ mod tests {
     #[test]
     fn returns_a_worker_failure_even_with_nonzero_exit() {
         let envelope = WorkerEnvelope::<WorkerDiffResponse>::Failed(WorkerError {
-            code: ErrorCode::InvalidRequest.to_string(),
+            code: ErrorCode::InvalidRequest,
             message: String::from("bad request"),
         });
         let body = serde_json::to_vec(&envelope).expect("envelope");
         let status = fixture("crash").output().expect("fixture").status;
         let error = decode_response::<WorkerDiffResponse>(&body, status).expect_err("failure");
-        assert_eq!(error.code, "INVALID_REQUEST");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
         assert_eq!(error.message, "bad request");
     }
 
@@ -263,7 +263,7 @@ mod tests {
         let error =
             execute::<WorkerDiffResponse>(fixture("malformed"), &request(), Duration::from_secs(1))
                 .expect_err("malformed");
-        assert_eq!(error.code, "INTERNAL");
+        assert_eq!(error.code, ErrorCode::Internal);
         assert!(error.message.contains("invalid query worker response"));
     }
 
@@ -272,7 +272,7 @@ mod tests {
         let error =
             execute::<WorkerDiffResponse>(fixture("crash"), &request(), Duration::from_secs(1))
                 .expect_err("crash");
-        assert_eq!(error.code, "INTERNAL");
+        assert_eq!(error.code, ErrorCode::Internal);
         assert!(error.message.contains("without a valid response"));
     }
 
@@ -285,7 +285,7 @@ mod tests {
             Duration::from_millis(30),
         )
         .expect_err("timeout");
-        assert_eq!(error.code, "TIMEOUT");
+        assert_eq!(error.code, ErrorCode::Timeout);
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
@@ -295,7 +295,7 @@ mod tests {
         command.arg("--version");
         let error = execute::<WorkerDiffResponse>(command, &request(), Duration::from_secs(1))
             .expect_err("missing binary");
-        assert_eq!(error.code, "INTERNAL");
+        assert_eq!(error.code, ErrorCode::Internal);
         assert!(error.message.contains("failed to start query worker"));
     }
 

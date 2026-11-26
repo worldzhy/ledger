@@ -15,14 +15,14 @@ use ledger_query_protocol::{WorkerDiffRequest, WorkerDiffResponse};
 
 #[derive(Debug, Clone)]
 pub struct DiffFailure {
-    pub code: String,
+    pub code: ErrorCode,
     pub message: String,
 }
 
 impl DiffFailure {
     fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
-            code: code.to_string(),
+            code,
             message: message.into(),
         }
     }
@@ -718,7 +718,7 @@ mod tests {
             vec![vec![Some(ScalarValue::Int64(1)), None]],
         );
         let error = run(request(&directory, &["id"])).expect_err("duplicate");
-        assert_eq!(error.code, ErrorCode::DuplicateKey.to_string());
+        assert_eq!(error.code, ErrorCode::DuplicateKey);
 
         let null = tempfile::tempdir().expect("temp");
         write(
@@ -732,7 +732,7 @@ mod tests {
             vec![vec![Some(ScalarValue::Int64(1)), None]],
         );
         let error = run(request(&null, &["name"])).expect_err("null key");
-        assert_eq!(error.code, ErrorCode::NullKey.to_string());
+        assert_eq!(error.code, ErrorCode::NullKey);
     }
 
     #[test]
@@ -757,6 +757,6 @@ mod tests {
             ]],
         );
         let error = run(request(&directory, &["id"])).expect_err("reserved");
-        assert_eq!(error.code, ErrorCode::ReservedColumn.to_string());
+        assert_eq!(error.code, ErrorCode::ReservedColumn);
     }
 }

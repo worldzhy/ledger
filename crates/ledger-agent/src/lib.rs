@@ -496,7 +496,7 @@ impl AgentRuntime {
                 artifact_path: None,
                 artifact_hash: None,
                 row_count: None,
-                error_code: Some(String::from("denied")),
+                error_code: Some(String::from("DENIED")),
                 error_message: Some(String::from("用户拒绝了本次工具调用")),
                 started_at: started_at.clone(),
                 finished_at: store::now(),
@@ -584,7 +584,7 @@ impl AgentRuntime {
             .is_some_and(|tool| !tool.chat_exposed())
         {
             let result = ToolResult::failed(
-                "denied",
+                "DENIED",
                 format!("{} 不在会话循环内可用；请让用户通过显式入口发起", call.tool),
                 0,
             );
@@ -603,7 +603,7 @@ impl AgentRuntime {
                 artifact_path: None,
                 artifact_hash: None,
                 row_count: None,
-                error_code: Some(String::from("denied")),
+                error_code: Some(String::from("DENIED")),
                 error_message: result.error_message.clone(),
                 started_at: store::now(),
                 finished_at: store::now(),
@@ -623,7 +623,7 @@ impl AgentRuntime {
         {
             Ok(plan) => plan,
             Err(error) => {
-                let result = ToolResult::failed(error.code(), error.to_string(), 0);
+                let result = ToolResult::failed(error.error_code().as_str(), error.to_string(), 0);
                 let record = ToolCallRecord {
                     id: call.id.clone(),
                     tool: call.tool.clone(),

@@ -733,7 +733,7 @@ fn io_failure(context: &str, error: std::io::Error) -> WorkerError {
 
 fn failure(code: ErrorCode, message: impl Into<String>) -> WorkerError {
     WorkerError {
-        code: code.to_string(),
+        code,
         message: message.into(),
     }
 }
@@ -991,7 +991,7 @@ mod tests {
                 10,
             ))
             .expect_err("invalid alias");
-            assert_eq!(error.code, "INVALID_REQUEST");
+            assert_eq!(error.code, ErrorCode::InvalidRequest);
             assert!(!directory.path().join("result.parquet").exists());
         }
 
@@ -1005,7 +1005,7 @@ mod tests {
             10,
         ))
         .expect_err("duplicate alias");
-        assert_eq!(error.code, "INVALID_REQUEST");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
     }
 
     #[test]
@@ -1025,13 +1025,13 @@ mod tests {
             max_rows: 10,
         })
         .expect_err("relative input");
-        assert_eq!(error.code, "INVALID_REQUEST");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
 
         let result = directory.path().join("result.parquet");
         fs::write(&result, b"keep").expect("existing");
         let error = run(request(directory.path(), "SELECT 1", Vec::new(), 10))
             .expect_err("existing result");
-        assert_eq!(error.code, "WRITE_CONFLICT");
+        assert_eq!(error.code, ErrorCode::WriteConflict);
         assert_eq!(fs::read(result).expect("existing contents"), b"keep");
     }
 
@@ -1054,7 +1054,8 @@ mod tests {
             let directory = TempDir::new().expect("temp");
             let error = run(request(directory.path(), sql, Vec::new(), 10)).expect_err(sql);
             assert_eq!(
-                error.code, "INVALID_REQUEST",
+                error.code,
+                ErrorCode::InvalidRequest,
                 "SQL: {sql}; error: {error:?}"
             );
             assert!(
@@ -1077,7 +1078,7 @@ mod tests {
         let sql = format!("SELECT * FROM read_parquet('{}')", secret.display());
         let error =
             run(request(directory.path(), &sql, Vec::new(), 10)).expect_err("undeclared input");
-        assert_eq!(error.code, "INVALID_REQUEST");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
         assert!(!directory.path().join("result.parquet").exists());
     }
 
@@ -1101,7 +1102,7 @@ mod tests {
             4,
         ))
         .expect_err("overflow");
-        assert_eq!(error.code, "TOO_LARGE");
+        assert_eq!(error.code, ErrorCode::TooLarge);
         assert!(!overflow.path().join("result.parquet").exists());
         assert_no_staging(overflow.path());
     }
@@ -1116,7 +1117,7 @@ mod tests {
             HARD_MAX_ROWS + 1,
         ))
         .expect_err("hard limit");
-        assert_eq!(error.code, "TOO_LARGE");
+        assert_eq!(error.code, ErrorCode::TooLarge);
         assert!(!directory.path().join("result.parquet").exists());
     }
 
@@ -1130,7 +1131,7 @@ mod tests {
             10,
         ))
         .expect_err("unsupported");
-        assert_eq!(error.code, "UNSUPPORTED_TYPE");
+        assert_eq!(error.code, ErrorCode::UnsupportedType);
         assert!(!directory.path().join("result.parquet").exists());
         assert_no_staging(directory.path());
     }

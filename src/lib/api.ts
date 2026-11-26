@@ -50,7 +50,7 @@ function refArgs(ref?: SessionRef) {
 }
 
 /** Structured error returned by every Tauri command. */
-export type CommandError = { code: string; message: string; retryable: boolean };
+export type CommandError = { code?: string; message: string; retryable: boolean };
 
 /** Message to display for an error thrown by `invoke`. */
 export function errorMessage(caught: unknown): string {

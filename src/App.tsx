@@ -84,7 +84,6 @@ export default function App() {
           <div className="pointer-events-none absolute left-0 right-0 top-0 z-40">
             <ErrorNotice
               variant="banner"
-              code={error.code}
               message={error.message}
               retryable={error.retryable}
               onDismiss={() => setError(null)}
@@ -141,7 +140,7 @@ export default function App() {
                   const outcome = await api.runTask(task.id);
                   if (outcome.analysis?.message) {
                     setError({
-                      code: outcome.analysis.record.errorCode ?? "analysis_failed",
+                      code: outcome.analysis.record.errorCode ?? undefined,
                       message: outcome.analysis.message,
                       retryable: false,
                     });
@@ -154,7 +153,7 @@ export default function App() {
                   const outcome = await api.retryAnalysis(analysisId);
                   if (outcome.analysis?.message) {
                     setError({
-                      code: outcome.analysis.record.errorCode ?? "analysis_failed",
+                      code: outcome.analysis.record.errorCode ?? undefined,
                       message: outcome.analysis.message,
                       retryable: false,
                     });

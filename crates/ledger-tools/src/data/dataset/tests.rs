@@ -65,7 +65,7 @@ fn commit_moves_staging_and_refuses_existing_target() {
 
     store::ensure_dir(&staging).expect("dir again");
     let error = commit_staging(&staging, &target).expect_err("conflict");
-    assert_eq!(error.code(), ErrorCode::WriteConflict.as_str());
+    assert_eq!(error.error_code(), ErrorCode::WriteConflict);
 }
 
 #[test]
@@ -149,11 +149,11 @@ fn query_results_require_a_successful_manifest_and_matching_hashes() {
         sha256: String::from("00"),
     };
     let error = resolve_table_ref(workspace, &wrong_reference).expect_err("wrong hash");
-    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+    assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
     fs::write(&result, b"tampered").expect("tamper");
     let error = resolve_table_ref(workspace, &reference).expect_err("tampered");
-    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+    assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
     let failed_id = "20260102T000000Z-eeeeee";
     let failed = query_dir(workspace, failed_id).expect("failed dir");
@@ -172,7 +172,7 @@ fn query_results_require_a_successful_manifest_and_matching_hashes() {
         },
     )
     .expect_err("failed query");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn resource_locks_report_busy_instead_of_queueing() {
     let error = locks
         .try_acquire("fake-abc123", "orders")
         .expect_err("busy");
-    assert_eq!(error.code(), ErrorCode::ReadBusy.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ReadBusy);
     drop(guard);
     assert!(locks.try_acquire("fake-abc123", "orders").is_ok());
 }
@@ -449,7 +449,7 @@ fn deleting_a_batch_that_a_diff_references_reports_read_busy() {
     );
 
     let error = delete_extraction(workspace, &batch).expect_err("referenced");
-    assert_eq!(error.code(), ErrorCode::ReadBusy.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ReadBusy);
 
     delete_diff(workspace, diff_id).expect("delete diff");
     assert!(!diff_dir(workspace, diff_id).expect("dir").exists());
@@ -464,9 +464,9 @@ fn deleting_a_batch_that_a_diff_references_reports_read_busy() {
     .exists());
 
     let error = delete_extraction(workspace, &batch).expect_err("gone");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
     let error = delete_diff(workspace, diff_id).expect_err("gone");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn resolve_diff_result_checks_the_recorded_hash() {
 
     fs::write(&result, b"tampered").expect("tamper");
     let error = resolve_diff_result(workspace, diff_id).expect_err("changed");
-    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+    assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
     let failed_id = "20260102T000000Z-abcdef";
     write_diff(
@@ -513,7 +513,7 @@ fn resolve_diff_result_checks_the_recorded_hash() {
         None,
     );
     let error = resolve_diff_result(workspace, failed_id).expect_err("failed");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use serde::{Serialize, Serializer};
 
-pub use ledger_connector_protocol::ErrorCode;
+pub use ledger_codes::ErrorCode;
 
 /// Builds a structured dataset failure; ingestion code never passes bare
 /// strings around.
@@ -50,23 +50,26 @@ pub enum ToolError {
 }
 
 impl ToolError {
-    /// Stable code persisted in audit records and returned to the model.
-    pub fn code(&self) -> &'static str {
+    /// Failure code persisted in audit records and returned to the model.
+    ///
+    /// Every tool failure speaks the shared vocabulary; retryability follows
+    /// from [`ErrorCode::retryable`], never from this error's variant.
+    pub fn error_code(&self) -> ErrorCode {
         match self {
-            ToolError::InvalidRequest(_) => "invalid_request",
-            ToolError::UnknownTool(_) => "unknown_tool",
-            ToolError::Denied(_) => "denied",
-            ToolError::Unauthorized(_) => "unauthorized",
-            ToolError::Timeout(_) => "timeout",
-            ToolError::Unreachable(_) => "unreachable",
-            ToolError::TooLarge(_) => "too_large",
-            ToolError::Database(_) => "db_error",
-            ToolError::Protocol(_) => "protocol_error",
-            ToolError::Engine(_) => "engine_error",
-            ToolError::Credential(_) => "unauthorized",
-            ToolError::Data { code, .. } => code.as_str(),
-            ToolError::Io(_) => "io_error",
-            ToolError::Json(_) => "protocol_error",
+            ToolError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+            ToolError::UnknownTool(_) => ErrorCode::UnknownTool,
+            ToolError::Denied(_) => ErrorCode::Denied,
+            ToolError::Unauthorized(_) => ErrorCode::Unauthorized,
+            ToolError::Timeout(_) => ErrorCode::Timeout,
+            ToolError::Unreachable(_) => ErrorCode::Unreachable,
+            ToolError::TooLarge(_) => ErrorCode::TooLarge,
+            ToolError::Database(_) => ErrorCode::Internal,
+            ToolError::Protocol(_) => ErrorCode::Internal,
+            ToolError::Engine(_) => ErrorCode::Internal,
+            ToolError::Credential(_) => ErrorCode::Unauthorized,
+            ToolError::Data { code, .. } => *code,
+            ToolError::Io(_) => ErrorCode::Internal,
+            ToolError::Json(_) => ErrorCode::Internal,
         }
     }
 }

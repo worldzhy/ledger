@@ -718,7 +718,7 @@ where
 {
     tauri::async_runtime::spawn_blocking(task)
         .await
-        .map_err(|error| AppError::new("command_failed", error.to_string(), true))
+        .map_err(|error| AppError::internal(error.to_string()))
 }
 
 #[cfg(test)]

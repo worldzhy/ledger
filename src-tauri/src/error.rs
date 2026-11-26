@@ -1,47 +1,55 @@
 //! Structured command errors shared by the Tauri command layer.
 
-use serde::Serialize;
+use ledger_codes::ErrorCode;
+use serde::ser::{Serialize, SerializeStruct, Serializer};
 
 /// Error returned to the interface.
 ///
-/// The interface switches on `code` and may offer a retry when `retryable` is
-/// set; `message` is the text shown to the user.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// `code` is the shared error vocabulary (ADR-018); `retryable` is derived from
+/// it, so no layer can claim that a deterministic failure may be retried.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppError {
-    pub code: String,
+    pub code: ErrorCode,
     pub message: String,
-    pub retryable: bool,
 }
 
 impl AppError {
-    pub fn new(code: &str, message: impl Into<String>, retryable: bool) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
-            code: code.to_string(),
+            code,
             message: message.into(),
-            retryable,
         }
     }
 
     /// Input the user can fix, such as a missing workspace selection.
     pub fn invalid_input(message: impl Into<String>) -> Self {
-        Self::new("invalid_input", message, false)
+        Self::new(ErrorCode::InvalidRequest, message)
     }
 
     /// A referenced record or resource does not exist.
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self::new("not_found", message, false)
+        Self::new(ErrorCode::NotFound, message)
     }
 
     /// A broken internal invariant, such as a poisoned lock.
     pub fn internal(message: impl Into<String>) -> Self {
-        Self::new("internal", message, false)
+        Self::new(ErrorCode::Internal, message)
+    }
+}
+
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("AppError", 3)?;
+        state.serialize_field("code", self.code.as_str())?;
+        state.serialize_field("message", &self.message)?;
+        state.serialize_field("retryable", &self.code.retryable())?;
+        state.end()
     }
 }
 
 impl From<String> for AppError {
     fn from(message: String) -> Self {
-        Self::new("command_failed", message, false)
+        Self::new(ErrorCode::Internal, message)
     }
 }
 
@@ -53,13 +61,18 @@ impl From<&str> for AppError {
 
 impl From<ledger_tools::ToolError> for AppError {
     fn from(error: ledger_tools::ToolError) -> Self {
-        Self::from(error.to_string())
+        Self::new(error.error_code(), error.to_string())
     }
 }
 
 impl From<ledger_engine::EngineError> for AppError {
     fn from(error: ledger_engine::EngineError) -> Self {
-        Self::from(error.to_string())
+        let code = match error {
+            ledger_engine::EngineError::RunNotFound(_) => ErrorCode::NotFound,
+            ledger_engine::EngineError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
+            _ => ErrorCode::Internal,
+        };
+        Self::new(code, error.to_string())
     }
 }
 

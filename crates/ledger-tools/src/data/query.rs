@@ -41,14 +41,14 @@ impl AttemptError {
 
     fn from_tool(error: ToolError) -> Self {
         Self {
-            code: error.code().to_string(),
+            code: error.error_code().to_string(),
             message: error.to_string(),
         }
     }
 
     fn from_worker(error: ledger_query_protocol::WorkerError) -> Self {
         Self {
-            code: error.code,
+            code: error.code.to_string(),
             message: error.message,
         }
     }

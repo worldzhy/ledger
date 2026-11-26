@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
+use ledger_codes::ErrorCode;
 use ledger_query_protocol::{WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerRequest};
 use ledger_query_worker::run;
 use serde::Serialize;
@@ -9,7 +10,7 @@ fn main() -> ExitCode {
     let mut input = String::new();
     if let Err(error) = std::io::stdin().read_to_string(&mut input) {
         return respond(Err::<WorkerDiffResponse, _>(failure(
-            "INTERNAL",
+            ErrorCode::Internal,
             error.to_string(),
         )));
     }
@@ -17,7 +18,7 @@ fn main() -> ExitCode {
         Ok(request) => request,
         Err(error) => {
             return respond(Err::<WorkerDiffResponse, _>(failure(
-                "INVALID_REQUEST",
+                ErrorCode::InvalidRequest,
                 error.to_string(),
             )));
         }
@@ -32,9 +33,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn failure(code: &str, message: impl Into<String>) -> WorkerError {
+fn failure(code: ErrorCode, message: impl Into<String>) -> WorkerError {
     WorkerError {
-        code: code.to_string(),
+        code,
         message: message.into(),
     }
 }

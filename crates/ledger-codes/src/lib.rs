@@ -21,6 +21,12 @@ pub enum ErrorCode {
     /// No connector implementation is registered for the connection kind.
     ConnectorUnavailable,
     ResourceNotFound,
+    /// No record, task, analysis or connection carries the requested id.
+    NotFound,
+    /// The caller may not perform this action.
+    Denied,
+    /// No tool is registered under the requested name.
+    UnknownTool,
     SchemaMismatch,
     WriteConflict,
     /// Another request holds the same connection or resource.
@@ -48,11 +54,14 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order; used by round-trip tests.
-    pub const ALL: [ErrorCode; 24] = [
+    pub const ALL: [ErrorCode; 27] = [
         ErrorCode::InvalidRequest,
         ErrorCode::VersionUnsupported,
         ErrorCode::ConnectorUnavailable,
         ErrorCode::ResourceNotFound,
+        ErrorCode::NotFound,
+        ErrorCode::Denied,
+        ErrorCode::UnknownTool,
         ErrorCode::SchemaMismatch,
         ErrorCode::WriteConflict,
         ErrorCode::ReadBusy,
@@ -82,6 +91,9 @@ impl ErrorCode {
             ErrorCode::VersionUnsupported => "VERSION_UNSUPPORTED",
             ErrorCode::ConnectorUnavailable => "CONNECTOR_UNAVAILABLE",
             ErrorCode::ResourceNotFound => "RESOURCE_NOT_FOUND",
+            ErrorCode::NotFound => "NOT_FOUND",
+            ErrorCode::Denied => "DENIED",
+            ErrorCode::UnknownTool => "UNKNOWN_TOOL",
             ErrorCode::SchemaMismatch => "SCHEMA_MISMATCH",
             ErrorCode::WriteConflict => "WRITE_CONFLICT",
             ErrorCode::ReadBusy => "READ_BUSY",

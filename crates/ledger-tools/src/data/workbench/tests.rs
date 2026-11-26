@@ -239,7 +239,7 @@ async fn extract_without_a_catalog_reports_resource_not_found() {
     )
     .await
     .expect_err("no catalog");
-    assert_eq!(error.code(), ErrorCode::ResourceNotFound.as_str());
+    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 }
 
 #[tokio::test]
@@ -376,7 +376,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         .join(dataset::RESULT_FILE);
     std::fs::write(&result, b"tampered").expect("tamper");
     let error = preview_table(workspace, &query_ref).expect_err("tampered query");
-    assert_eq!(error.code(), ErrorCode::InputChanged.as_str());
+    assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
     let failed = query(
         workspace,

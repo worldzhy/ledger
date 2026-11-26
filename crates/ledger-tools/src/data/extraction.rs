@@ -637,7 +637,7 @@ mod tests {
         let error = extract(workspace, &client, "", &params(&connection, &resource))
             .await
             .expect_err("duplicate");
-        assert_eq!(error.code(), ErrorCode::DuplicateKey.as_str());
+        assert_eq!(error.error_code(), ErrorCode::DuplicateKey);
 
         let batch = failed_batch(workspace, &connection, "orders");
         let record = dataset::read_extraction_manifest(&batch).expect("manifest");
@@ -660,7 +660,7 @@ mod tests {
         let error = extract(workspace, &client, "", &params(&connection, &resource))
             .await
             .expect_err("extra file");
-        assert_eq!(error.code(), ErrorCode::Internal.as_str());
+        assert_eq!(error.error_code(), ErrorCode::Internal);
 
         let batch = failed_batch(workspace, &connection, "orders");
         let record = dataset::read_extraction_manifest(&batch).expect("manifest");
@@ -682,7 +682,7 @@ mod tests {
         let error = extract(workspace, &client, "", &params(&connection, &resource))
             .await
             .expect_err("schema hash");
-        assert_eq!(error.code(), ErrorCode::SchemaMismatch.as_str());
+        assert_eq!(error.error_code(), ErrorCode::SchemaMismatch);
 
         let batch = failed_batch(workspace, &connection, "orders");
         assert_eq!(
@@ -711,7 +711,7 @@ mod tests {
         )
         .await
         .expect_err("busy");
-        assert_eq!(error.code(), ErrorCode::ReadBusy.as_str());
+        assert_eq!(error.error_code(), ErrorCode::ReadBusy);
         drop(guard);
     }
 

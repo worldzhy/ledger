@@ -40,7 +40,7 @@ impl AttemptError {
 
     fn from_tool(error: ToolError) -> Self {
         Self {
-            code: error.code().to_string(),
+            code: error.error_code().to_string(),
             message: error.to_string(),
             key_columns: None,
         }
@@ -137,7 +137,7 @@ fn attempt(
         result_path: result_path.display().to_string(),
     };
     let response = query_worker::diff(&request).map_err(|error| AttemptError {
-        code: error.code,
+        code: error.code.to_string(),
         message: error.message,
         key_columns: Some(keys.clone()),
     })?;
