@@ -1,10 +1,11 @@
 use std::collections::{hash_map::DefaultHasher, HashSet};
 use std::fs;
+use std::fs::File;
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
-use ledger_core::{ContextFileDetail, SamplePolicy};
+use ledger_core::{ContextFileDetail, DocumentSummary, SamplePolicy};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::data::scalar::cell as scalar_cell;
@@ -18,6 +19,10 @@ const MAX_COLUMNS: usize = 40;
 const MAX_EXCEL_PROFILE_BYTES: u64 = 64 * 1024 * 1024;
 /// JSON documents are parsed into memory as well.
 const MAX_JSON_PROFILE_BYTES: u64 = 16 * 1024 * 1024;
+/// PDF and Word files are parsed in-process, so only profile modest files.
+const MAX_DOCUMENT_PROFILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Guards DOCX parsing against a zip bomb hiding a huge document body.
+const MAX_DOCX_XML_BYTES: u64 = 64 * 1024 * 1024;
 /// Nested JSON values become one table cell; keep that cell small.
 const MAX_CELL_CHARS: usize = 200;
 /// ADR-008 caps L3 at five rows per file.
@@ -26,7 +31,7 @@ const MAX_SAMPLE_ROWS: u32 = 5;
 const MAX_DISTINCT_TRACK: usize = 2_000;
 
 /// Version of the sampling and masking rules; recorded with every model call.
-pub const RULES_VERSION: &str = "context-v2";
+pub const RULES_VERSION: &str = "context-v1";
 
 /// Column-name markers that keep a column out of L3 even when a project lists
 /// it in the whitelist. Matching ignores case, punctuation and separators, so
@@ -109,6 +114,7 @@ struct FileInfo {
     kind: String,
     size: u64,
     profile: Option<TableProfile>,
+    document: Option<DocumentSummary>,
     note: Option<&'static str>,
 }
 
@@ -213,6 +219,7 @@ pub fn build(
             sampled_columns: Vec::new(),
             sensitive_columns: Vec::new(),
             estimated_tokens: 0,
+            document: None,
         };
         let mut sample = None;
         if let Some(profile) = &file.profile {
@@ -247,6 +254,11 @@ pub fn build(
                     }
                 }
             }
+        }
+        if let Some(document) = &file.document {
+            detail.layers = String::from("L1+L2");
+            // Documents stay out of L3: there is no column whitelist to mask.
+            detail.document = Some(*document);
         }
         prepared.push(PreparedFile {
             line: format!("- {}\n", render_file(file)),
@@ -407,6 +419,7 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
         kind,
         size,
         profile: None,
+        document: None,
         note: None,
     };
     let excel = extension == "xlsx" || extension == "xls";
@@ -433,8 +446,133 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
                 Err(note) => info.note = Some(note),
             }
         }
+    } else if extension == "pdf" || extension == "docx" {
+        if size > MAX_DOCUMENT_PROFILE_BYTES {
+            info.note = Some("文档较大，未解析结构");
+        } else {
+            let profile = if extension == "pdf" {
+                profile_pdf(path)
+            } else {
+                profile_docx(path)
+            };
+            match profile {
+                Ok(document) => info.document = Some(document),
+                Err(note) => info.note = Some(note),
+            }
+        }
     }
     info
+}
+
+/// Counts PDF pages and, when extraction succeeds, text volume.
+///
+/// Encrypted or unusually encoded documents keep the page count alone, so a
+/// partial profile still reaches L2 instead of dropping back to L1.
+fn profile_pdf(path: &Path) -> Result<DocumentSummary, &'static str> {
+    let document = lopdf::Document::load(path).map_err(|_| "PDF 无法解析")?;
+    let pages: Vec<u32> = document.get_pages().keys().copied().collect();
+    let mut summary = DocumentSummary {
+        pages: Some(pages.len() as u64),
+        paragraphs: None,
+        characters: None,
+        headings: None,
+        tables: None,
+        images: None,
+    };
+    if let Ok(text) = document.extract_text(&pages) {
+        summary.characters = Some(
+            text.chars()
+                .filter(|character| !character.is_whitespace())
+                .count() as u64,
+        );
+        summary.paragraphs = Some(
+            text.split("\n\n")
+                .filter(|paragraph| !paragraph.trim().is_empty())
+                .count() as u64,
+        );
+    }
+    Ok(summary)
+}
+
+/// Counts Word paragraphs, headings, tables, images and characters.
+///
+/// Only `word/document.xml` is read and its size is capped, so a crafted
+/// archive cannot expand into an unbounded parse.
+fn profile_docx(path: &Path) -> Result<DocumentSummary, &'static str> {
+    let file = File::open(path).map_err(|_| "DOCX 无法读取")?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| "DOCX 无法解析")?;
+    let mut body = archive
+        .by_name("word/document.xml")
+        .map_err(|_| "DOCX 缺少正文")?;
+    let mut bytes = Vec::new();
+    (&mut body)
+        .take(MAX_DOCX_XML_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "DOCX 无法读取")?;
+    if bytes.len() as u64 > MAX_DOCX_XML_BYTES {
+        return Err("DOCX 正文过大");
+    }
+
+    let mut reader = quick_xml::Reader::from_reader(bytes.as_slice());
+    reader.config_mut().trim_text(false);
+    let mut paragraphs = 0u64;
+    let mut headings = 0u64;
+    let mut tables = 0u64;
+    let mut images = 0u64;
+    let mut characters = 0u64;
+    let mut in_text = false;
+    let mut heading_paragraph = false;
+
+    loop {
+        let event = reader.read_event().map_err(|_| "DOCX 正文无法解析")?;
+        match event {
+            quick_xml::events::Event::Start(ref element)
+            | quick_xml::events::Event::Empty(ref element) => match element.local_name().as_ref() {
+                "p" => {
+                    paragraphs += 1;
+                    heading_paragraph = false;
+                }
+                "tbl" => tables += 1,
+                "drawing" | "pict" => images += 1,
+                "t" => in_text = true,
+                "pStyle" => heading_paragraph |= is_heading(element),
+                _ => {}
+            },
+            quick_xml::events::Event::Text(ref text) => {
+                if in_text {
+                    characters += text.chars().count() as u64;
+                }
+            }
+            quick_xml::events::Event::End(ref element) => match element.local_name().as_ref() {
+                "p" => {
+                    if heading_paragraph {
+                        headings += 1;
+                        heading_paragraph = false;
+                    }
+                }
+                "t" => in_text = false,
+                _ => {}
+            },
+            quick_xml::events::Event::Eof => break,
+            _ => {}
+        }
+    }
+
+    Ok(DocumentSummary {
+        pages: None,
+        paragraphs: Some(paragraphs),
+        characters: Some(characters),
+        headings: Some(headings),
+        tables: Some(tables),
+        images: Some(images),
+    })
+}
+
+fn is_heading(element: &quick_xml::events::BytesStart<'_>) -> bool {
+    element.attributes().flatten().any(|attribute| {
+        attribute.key.local_name().as_ref() == "val"
+            && attribute.value.as_ref().starts_with("Heading")
+    })
 }
 
 fn render_file(file: &FileInfo) -> String {
@@ -481,6 +619,9 @@ fn render_file(file: &FileInfo) -> String {
                 line.push_str("，…");
             }
         }
+    } else if let Some(document) = &file.document {
+        line.push_str(" | ");
+        line.push_str(&render_document(document));
     } else if let Some(note) = file.note {
         line.push_str(" | ");
         line.push_str(note);
@@ -491,6 +632,34 @@ fn render_file(file: &FileInfo) -> String {
 /// One-line fallback used when a profiled line no longer fits the budget.
 fn render_compact(file: &FileInfo) -> String {
     format!("{} | {} | {} B", file.relative, file.kind, file.size)
+}
+
+/// Renders document statistics without any text content.
+fn render_document(document: &DocumentSummary) -> String {
+    let mut parts = Vec::new();
+    if let Some(pages) = document.pages {
+        parts.push(format!("{pages} 页"));
+    }
+    if let Some(paragraphs) = document.paragraphs {
+        parts.push(format!("{paragraphs} 段"));
+    }
+    if let Some(characters) = document.characters {
+        parts.push(format!("{characters} 字符"));
+    }
+    if let Some(headings) = document.headings.filter(|count| *count > 0) {
+        parts.push(format!("{headings} 标题"));
+    }
+    if let Some(tables) = document.tables.filter(|count| *count > 0) {
+        parts.push(format!("{tables} 表格"));
+    }
+    if let Some(images) = document.images.filter(|count| *count > 0) {
+        parts.push(format!("{images} 图片"));
+    }
+    if parts.is_empty() {
+        String::from("未解析结构")
+    } else {
+        parts.join(" | ")
+    }
 }
 
 /// Profiles a CSV or Excel worksheet through the shared table reader.
@@ -1001,6 +1170,131 @@ mod tests {
             "id,amount,phone,note\n1,10,13800000000,alpha\n2,,13800000001,beta\n3,30,13800000002,gamma\n",
         )
         .expect("write csv");
+    }
+
+    fn write_pdf(path: &Path) {
+        use lopdf::{dictionary, Document, Object, Stream};
+
+        let mut document = Document::with_version("1.7");
+        let pages_id = document.new_object_id();
+        let font_id = document.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Helvetica",
+        });
+        let content_id = document.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 24 Tf 72 720 Td (Hello ledger) Tj ET".to_vec(),
+        ));
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "Contents" => content_id,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        document.trailer.set("Root", catalog_id);
+        document.save(path).expect("write pdf");
+    }
+
+    const DOCX_BODY: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>年度报告</w:t></w:r></w:p>
+    <w:p><w:r><w:t>这是正文。</w:t></w:r></w:p>
+    <w:tbl/>
+  </w:body>
+</w:document>"#;
+
+    fn write_docx(path: &Path) {
+        use std::io::Write;
+
+        let file = File::create(path).expect("docx file");
+        let mut archive = zip::ZipWriter::new(file);
+        archive
+            .start_file(
+                "word/document.xml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .expect("docx entry");
+        archive.write_all(DOCX_BODY.as_bytes()).expect("docx body");
+        archive.finish().expect("docx finish");
+    }
+
+    #[test]
+    fn context_profiles_pdf_and_docx_structure_only() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        write_pdf(&workspace.join("report.pdf"));
+        write_docx(&workspace.join("notes.docx"));
+        let policy = SamplePolicy {
+            rows: 5,
+            columns: vec![String::from("content")],
+            allowed_endpoints: vec![String::from("local")],
+        };
+
+        let bundle = build(workspace, &policy, true, 0).expect("context");
+        assert_eq!(bundle.layers, "L0+L1+L2");
+        assert!(bundle.text.contains("report.pdf"));
+        assert!(bundle.text.contains("1 页"));
+        assert!(bundle.text.contains("notes.docx"));
+        assert!(bundle.text.contains("2 段"));
+        assert!(!bundle.text.contains("年度报告"));
+        assert!(!bundle.text.contains("这是正文"));
+
+        let pdf = bundle
+            .details
+            .iter()
+            .find(|detail| detail.path == "report.pdf")
+            .expect("pdf detail");
+        assert_eq!(pdf.layers, "L1+L2");
+        assert_eq!(pdf.document.expect("pdf summary").pages, Some(1));
+        assert_eq!(pdf.sampled_rows, 0);
+
+        let docx = bundle
+            .details
+            .iter()
+            .find(|detail| detail.path == "notes.docx")
+            .expect("docx detail");
+        assert_eq!(docx.sampled_rows, 0);
+        let summary = docx.document.expect("docx summary");
+        assert_eq!(summary.paragraphs, Some(2));
+        assert_eq!(summary.headings, Some(1));
+        assert_eq!(summary.tables, Some(1));
+        assert_eq!(summary.characters, Some(9));
+    }
+
+    #[test]
+    fn broken_and_oversized_documents_fall_back_to_l1() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        fs::write(workspace.join("broken.pdf"), b"not a pdf").expect("bad pdf");
+        fs::write(workspace.join("broken.docx"), b"not a zip").expect("bad docx");
+        let large = File::create(workspace.join("large.pdf")).expect("large pdf");
+        large
+            .set_len(MAX_DOCUMENT_PROFILE_BYTES + 1)
+            .expect("large size");
+
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+        assert!(bundle.text.contains("PDF 无法解析"));
+        assert!(bundle.text.contains("DOCX 无法解析"));
+        assert!(bundle.text.contains("文档较大，未解析结构"));
+        for detail in &bundle.details {
+            assert_eq!(detail.layers, "L1");
+            assert!(detail.document.is_none());
+        }
     }
 
     #[test]

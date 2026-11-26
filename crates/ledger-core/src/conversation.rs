@@ -80,6 +80,20 @@ pub struct ConversationSummary {
     pub message_count: u64,
 }
 
+/// Structure statistics for one PDF or Word document (ADR-008 L2).
+///
+/// Only counts are recorded; the document text never enters the context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentSummary {
+    pub pages: Option<u64>,
+    pub paragraphs: Option<u64>,
+    pub characters: Option<u64>,
+    pub headings: Option<u64>,
+    pub tables: Option<u64>,
+    pub images: Option<u64>,
+}
+
 /// One file's contribution to a model request (ADR-008 decision four).
 ///
 /// Records composition, never the sampled values themselves.
@@ -100,6 +114,9 @@ pub struct ContextFileDetail {
     /// Estimated tokens this file's entry and sample contributed.
     #[serde(default)]
     pub estimated_tokens: u64,
+    /// L2 document statistics; absent for tabular files.
+    #[serde(default)]
+    pub document: Option<DocumentSummary>,
 }
 
 /// One line of `context.jsonl`: what was actually sent to a model (ADR-008).

@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import type { ContextRecord } from "@/lib/generated";
+import type { ContextRecord, DocumentSummary } from "@/lib/generated";
 import { formatBytes, formatTime } from "@/lib/labels";
 
 export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] | null; onClose: () => void }) {
@@ -44,6 +44,7 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
                 <li key={`${detail.path}-${detail.layers}`} className="font-mono">
                   {detail.path} · {detail.layers}
                   {detail.columns > 0 && ` · ${detail.columns} 列 · ${detail.rows} 行`}
+                  {detail.document && documentSummary(detail.document)}
                   {detail.sampledRows > 0 && ` · 样本 ${detail.sampledRows} 行（${detail.sampledColumns.join("，")}）`}
                   {detail.sensitiveColumns.length > 0 && ` · 敏感列未发送：${detail.sensitiveColumns.join("，")}`}
                   {detail.estimatedTokens > 0 && ` · ≈${detail.estimatedTokens} tokens`}
@@ -55,4 +56,15 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
       ))}
     </div>
   );
+}
+
+/** Structure counts only; document text never enters the context list. */
+function documentSummary(document: DocumentSummary): string {
+  const parts: string[] = [];
+  if (document.pages != null) parts.push(`${document.pages} 页`);
+  if (document.paragraphs != null) parts.push(`${document.paragraphs} 段`);
+  if (document.characters != null) parts.push(`${document.characters} 字符`);
+  if (document.tables) parts.push(`${document.tables} 表格`);
+  if (document.images) parts.push(`${document.images} 图片`);
+  return parts.length > 0 ? ` · 文档 ${parts.join(" · ")}` : "";
 }

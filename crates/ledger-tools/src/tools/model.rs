@@ -313,6 +313,7 @@ pub async fn execute_infer(
                 sampled_columns: Vec::new(),
                 sensitive_columns: Vec::new(),
                 estimated_tokens,
+                document: None,
             }],
             estimated_tokens,
             token_budget: None,

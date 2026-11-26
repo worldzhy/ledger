@@ -88,7 +88,7 @@
 - L3 只读取 CSV 的前 40 列，每文件最多 5 行；只登记列名与行数，样本值不写入 `context.jsonl`。
 - 样本按端点逐个授权：设置页从 `model_endpoint_views` 读取已配置端点，按私网/公网分组勾选。私网端点同样需要显式勾选；当前端点不在集合内时不发送样本，且不产生提示。分组由后端 `is_private_endpoint` 判定，覆盖 `localhost`、`.local`/`.internal`、回环、RFC1918、链路本地与 IPv6 ULA/链路本地；单标签内网主机名按公网处理。
 - L4 仍只允许本机或私网端点：公网端点即使已被勾选接收样本也一律拒绝；入口仍是显式 `model.infer` 且逐次审批。
-- 规则版本统一为 `context-v2`（`model.infer` 记为 `context-v2+infer`）。`context.jsonl` 增加 `details`：每文件的层级、列数、行数、样本行数与样本列名，不含样本值。
+- 规则版本统一为 `context-v1`（`model.infer` 记为 `context-v1+infer`）。`context.jsonl` 增加 `details`：每文件的层级、列数、行数、样本行数与样本列名，不含样本值。
 - 设置页新增“上下文与样本”卡，`save_context_policy` 只替换 `context` 段，不改动既有授权。
 
 ## M4.2 实现说明（2026-11-26）

@@ -9,6 +9,18 @@
       "format": "uint64",
       "minimum": 0
     },
+    "document": {
+      "description": "L2 document statistics; absent for tabular files.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DocumentSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "estimatedTokens": {
       "description": "Estimated tokens this file's entry and sample contributed.",
       "type": "integer",
@@ -55,5 +67,61 @@
     "rows",
     "sampledRows",
     "sampledColumns"
-  ]
+  ],
+  "$defs": {
+    "DocumentSummary": {
+      "description": "Structure statistics for one PDF or Word document (ADR-008 L2).\n\nOnly counts are recorded; the document text never enters the context.",
+      "type": "object",
+      "properties": {
+        "characters": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "headings": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "images": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "paragraphs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tables": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      }
+    }
+  }
 }

@@ -30,6 +30,7 @@ export type { ConnectionGrant } from "./ConnectionGrant";
 export type { ConnectionKind } from "./ConnectionKind";
 export type { ConnectionProfile } from "./ConnectionProfile";
 export type { ContextFileDetail } from "./ContextFileDetail";
+export type { DocumentSummary } from "./DocumentSummary";
 export type { ContextPolicy } from "./ContextPolicy";
 export type { ConversationSession } from "./ConversationSession";
 export type { ConversationSummary } from "./ConversationSummary";

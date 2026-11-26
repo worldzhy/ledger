@@ -148,7 +148,7 @@ export function SettingsPanel({
             )}
 
             {projectSection === "context" && (
-              <Section description="控制发给模型的文件元数据、数据样本与上下文预算。完整文件内容仅在显式调用模型时发送，且仅限本机或私网。">
+              <Section description="控制发给模型的文件元数据与结构统计：CSV / Excel / JSON / PDF / Word，加上数据样本与上下文预算。完整文件内容仅在显式调用模型时发送，且仅限本机或私网。">
                 {hasWorkspace ? (
                   <div className="space-y-4">
                     {policyError && <p className="text-xs text-destructive">{policyError}</p>}
