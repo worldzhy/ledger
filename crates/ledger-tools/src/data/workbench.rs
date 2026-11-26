@@ -7,26 +7,19 @@
 use std::path::Path;
 
 use ledger_core::{
-    ArtifactPreview, Catalog, Connection, ExtractionBatchSummary, Initiator, QueryInput, TableRef,
+    ArtifactPreview, Catalog, ExtractionBatchSummary, Initiator, QueryInput, TableRef,
 };
 
-use crate::config;
+use super::access;
 use crate::connector_client::ConnectorClient;
 use crate::credentials::CredentialStore;
 use crate::dataset;
 use crate::diff::{self, DiffOutcome};
-use crate::error::{data_error, ErrorCode, ToolError};
+use crate::error::ToolError;
 use crate::extraction::{self, ExtractParams};
 use crate::preview;
 use crate::query::{self, QueryOutcome};
 use crate::store;
-
-fn auth(connection: &Connection, credentials: &dyn CredentialStore) -> Result<String, ToolError> {
-    if connection.credential_ref.is_empty() {
-        return Ok(String::new());
-    }
-    credentials.get(&connection.credential_ref)
-}
 
 /// Runs discovery and records the catalog next to the connection.
 pub async fn discover(
@@ -35,9 +28,8 @@ pub async fn discover(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<Catalog, ToolError> {
-    let connection = config::resolve_connection(workspace, connection_id)?;
-    let auth = auth(&connection, credentials)?;
-    extraction::discover(workspace, &connection, client, &auth).await
+    let resolved = access::resolve(workspace, connection_id, &[], client, credentials)?;
+    extraction::discover(workspace, &resolved.connection, client, &resolved.auth).await
 }
 
 /// Extracts one catalog resource without an incremental cursor override.
@@ -48,36 +40,16 @@ pub async fn extract(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ExtractionBatchSummary, ToolError> {
-    let connection = config::resolve_connection(workspace, connection_id)?;
-    let catalog = dataset::read_catalog(workspace, connection_id)?.ok_or_else(|| {
-        data_error(
-            ErrorCode::ResourceNotFound,
-            "catalog is missing; discover the connection first",
-        )
-    })?;
-    let resource = catalog
-        .resources
-        .into_iter()
-        .find(|entry| entry.resource == resource_name)
-        .ok_or_else(|| {
-            data_error(
-                ErrorCode::ResourceNotFound,
-                format!("resource `{resource_name}` is not in the catalog"),
-            )
-        })?;
-    let auth = auth(&connection, credentials)?;
-    let cursor = dataset::load_cursors(workspace, connection_id)?
-        .cursors
-        .into_iter()
-        .find(|entry| entry.resource == resource.resource)
-        .map(|entry| entry.cursor);
+    let resolved = access::resolve(workspace, connection_id, &[], client, credentials)?;
+    let resource = access::catalog_resource(workspace, connection_id, resource_name)?;
+    let cursor = access::stored_cursor(workspace, connection_id, &resource.resource)?;
 
     let record = extraction::extract(
         workspace,
         client,
-        &auth,
+        &resolved.auth,
         &ExtractParams {
-            connection: &connection,
+            connection: &resolved.connection,
             resource: &resource,
             cursor,
             initiator: Initiator::Manual,

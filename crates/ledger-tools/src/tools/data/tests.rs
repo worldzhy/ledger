@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_core::{
-    Catalog, ColumnSchema, DiffStatus, LogicalType, ModelSettings, ResourceKind, ScalarValue,
-    ToolResult, ToolStatus, WriteMode,
+    Catalog, ColumnSchema, ConnectionKind, DiffStatus, LogicalType, ModelSettings, Resource,
+    ResourceKind, ScalarValue, ToolResult, ToolStatus, WriteMode,
 };
 
 use super::*;
+use crate::config;
 use crate::connector_client::HostHealth;
 use crate::credentials::{CredentialStore, MemoryStore};
 use crate::tools::Registry;
@@ -235,6 +236,41 @@ fn discover_without_a_connector_is_rejected() {
         .err()
         .expect("no connector");
     assert_eq!(error.error_code(), ErrorCode::ConnectorUnavailable);
+}
+
+/// A missing catalog must read the same to a manual click and to an agent
+/// call; both go through the shared data-plane resolver.
+#[tokio::test]
+async fn manual_and_agent_share_the_missing_catalog_error() {
+    let directory = tempfile::tempdir().expect("temp");
+    let workspace = directory.path();
+    let ctx = context(workspace);
+    let mut file = config::ConnectionsFile::default();
+    file.connections.push(profile());
+    config::save_connections(workspace, &file).expect("connections");
+    let client = fake();
+
+    let manual = crate::workbench::extract(
+        workspace,
+        CONNECTION,
+        "orders",
+        client.as_ref(),
+        &MemoryStore::default(),
+    )
+    .await
+    .expect_err("manual extract without a catalog");
+    let agent = Registry::with_client(client)
+        .plan(
+            "data.extract",
+            &json!({ "connectionId": CONNECTION, "resource": "orders" }).to_string(),
+            &ctx,
+        )
+        .err()
+        .expect("agent plan without a catalog");
+
+    assert_eq!(manual.error_code(), ErrorCode::ResourceNotFound);
+    assert_eq!(manual.error_code(), agent.error_code());
+    assert_eq!(manual.to_string(), agent.to_string());
 }
 
 #[test]
@@ -464,7 +500,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
         read_only: true,
     };
 
-    let before = destination(&ctx, &connection);
+    let before = destination(&connection, "");
     let mut policy = ProjectPolicy::default();
     let key = ConnectionKey {
         connection_id: connection.connection_id.clone(),
@@ -476,7 +512,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
     assert!(is_connection_granted(&policy, &key));
 
     connection.endpoint = String::from("https://example.com/b");
-    let after = destination(&ctx, &connection);
+    let after = destination(&connection, "");
     assert_ne!(before, after);
     assert!(!is_connection_granted(
         &policy,

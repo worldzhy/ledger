@@ -1,5 +1,6 @@
 //! File, table, artifact and context operations.
 
+pub mod access;
 pub mod analysis;
 pub mod connector_client;
 pub mod context;

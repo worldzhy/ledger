@@ -22,16 +22,16 @@ impl DiscoverInput {
         ctx: &ToolContext,
         client: &dyn ConnectorClient,
     ) -> Result<PreparedCall, ToolError> {
-        let connection = load_connection(ctx, &self.connection_id)?;
-        require_client(client, connection.kind)?;
+        let resolved = resolve(ctx, client, &self.connection_id)?;
+        let connection = &resolved.connection;
         Ok(PreparedCall {
             tool: String::from("data.discover"),
-            target: destination(ctx, &connection),
+            target: destination(connection, &resolved.auth),
             category: ToolCategory::InboundRead,
             summary: format!(
                 "发现 {}（{}）的资源目录",
                 connection.label,
-                kind_label(connection.kind)
+                access::kind_label(connection.kind)
             ),
             impact: format!(
                 "只读取源端元数据，写入 .ledger/connections/{}/catalog.json，不抽取数据",
@@ -40,7 +40,7 @@ impl DiscoverInput {
             reversible: true,
             fields: vec![
                 format!("连接：{}", connection.label),
-                format!("类型：{}", kind_label(connection.kind)),
+                format!("类型：{}", access::kind_label(connection.kind)),
                 format!(
                     "端点：{}",
                     if connection.endpoint.is_empty() {
@@ -56,7 +56,7 @@ impl DiscoverInput {
                 connection_id: connection.connection_id.clone(),
                 resource: String::from(ledger_core::ANY_RESOURCE),
                 action: ledger_core::PolicyAction::Read,
-                fingerprint: destination(ctx, &connection),
+                fingerprint: destination(connection, &resolved.auth),
             }),
         })
     }
@@ -111,11 +111,14 @@ impl Tool for DataDiscoverTool {
         call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: DiscoverInput = parse_args(args)?;
-        let connection = load_connection(ctx, &input.connection_id)?;
-        require_client(self.client.as_ref(), connection.kind)?;
-        let auth = auth_for(ctx, &connection)?;
-        let catalog =
-            extraction::discover(&ctx.workspace, &connection, self.client.as_ref(), &auth).await?;
+        let resolved = resolve(ctx, self.client.as_ref(), &input.connection_id)?;
+        let catalog = extraction::discover(
+            &ctx.workspace,
+            &resolved.connection,
+            self.client.as_ref(),
+            &resolved.auth,
+        )
+        .await?;
 
         let resources: Vec<Value> = catalog
             .resources

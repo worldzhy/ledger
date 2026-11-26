@@ -29,9 +29,10 @@ impl ExtractInput {
         ctx: &ToolContext,
         client: &dyn ConnectorClient,
     ) -> Result<PreparedCall, ToolError> {
-        let connection = load_connection(ctx, &self.connection_id)?;
-        require_client(client, connection.kind)?;
-        let resource = catalog_resource(ctx, &self.connection_id, &self.resource)?;
+        let resolved = resolve(ctx, client, &self.connection_id)?;
+        let connection = &resolved.connection;
+        let resource =
+            access::catalog_resource(&ctx.workspace, &self.connection_id, &self.resource)?;
         validate_extraction_retry(
             ctx,
             &self.connection_id,
@@ -40,7 +41,7 @@ impl ExtractInput {
         )?;
         let cursor = match &self.cursor {
             Some(cursor) => serde_json::to_string(cursor).unwrap_or_default(),
-            None => stored_cursor(ctx, &self.connection_id, &self.resource)?
+            None => access::stored_cursor(&ctx.workspace, &self.connection_id, &self.resource)?
                 .map(|cursor| serde_json::to_string(&cursor).unwrap_or_default())
                 .unwrap_or_else(|| String::from("无（从头读取）")),
         };
@@ -51,7 +52,7 @@ impl ExtractInput {
             .unwrap_or(0);
         Ok(PreparedCall {
             tool: String::from("data.extract"),
-            target: destination(ctx, &connection),
+            target: destination(connection, &resolved.auth),
             category: ToolCategory::InboundRead,
             summary: format!("从 {} 抽取资源 {}", connection.label, resource.resource),
             impact: format!(
@@ -65,7 +66,7 @@ impl ExtractInput {
                 format!(
                     "连接：{}（{}）",
                     connection.label,
-                    kind_label(connection.kind)
+                    access::kind_label(connection.kind)
                 ),
                 format!("资源：{}（{} 列）", resource.resource, columns),
                 format!("写入模式：{:?}", resource.write_mode),
@@ -92,7 +93,7 @@ impl ExtractInput {
                 connection_id: connection.connection_id.clone(),
                 resource: resource.resource.clone(),
                 action: ledger_core::PolicyAction::Read,
-                fingerprint: destination(ctx, &connection),
+                fingerprint: destination(connection, &resolved.auth),
             }),
         })
     }
@@ -164,9 +165,9 @@ impl Tool for DataExtractTool {
         call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: ExtractInput = parse_args(args)?;
-        let connection = load_connection(ctx, &input.connection_id)?;
-        require_client(self.client.as_ref(), connection.kind)?;
-        let resource = catalog_resource(ctx, &input.connection_id, &input.resource)?;
+        let resolved = resolve(ctx, self.client.as_ref(), &input.connection_id)?;
+        let resource =
+            access::catalog_resource(&ctx.workspace, &input.connection_id, &input.resource)?;
         validate_extraction_retry(
             ctx,
             &input.connection_id,
@@ -175,19 +176,23 @@ impl Tool for DataExtractTool {
         )?;
         let cursor = match &input.cursor {
             Some(cursor) => Some(cursor.clone()),
-            None => stored_cursor(ctx, &input.connection_id, &input.resource)?,
+            None => access::stored_cursor(&ctx.workspace, &input.connection_id, &input.resource)?,
         };
-        let auth = auth_for(ctx, &connection)?;
         let params = ExtractParams {
-            connection: &connection,
+            connection: &resolved.connection,
             resource: &resource,
             cursor,
             initiator: agent(ctx, call_id),
             retry_of: input.retry_of.clone(),
             run_id: None,
         };
-        let record =
-            extraction::extract(&ctx.workspace, self.client.as_ref(), &auth, &params).await?;
+        let record = extraction::extract(
+            &ctx.workspace,
+            self.client.as_ref(),
+            &resolved.auth,
+            &params,
+        )
+        .await?;
 
         let directory = dataset::extraction_dir(
             &ctx.workspace,

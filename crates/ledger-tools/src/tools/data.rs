@@ -1,13 +1,11 @@
 //! Dataset tools: `data.discover`, `data.extract` and `data.diff`
 //! (ADR-011, ADR-012, ADR-013, ADR-014).
 
-use ledger_core::{
-    Catalog, Connection, ConnectionKind, Initiator, RecordKind, RecordRef, Resource, TableRef,
-};
+use ledger_core::{Connection, Initiator, RecordKind, RecordRef, TableRef};
 use serde_json::{json, Value};
 
 use super::{parse_args, PolicyScope, PreparedCall, Tool, ToolContext};
-use crate::config;
+use crate::access;
 use crate::connector_client::ConnectorClient;
 use crate::dataset;
 use crate::error::{data_error, ErrorCode, ToolError};
@@ -25,55 +23,23 @@ pub use extract::{DataExtractTool, ExtractInput};
 /// Upper bound of the JSON summary fed back to the model.
 const MAX_TEXT: usize = 8_000;
 
-fn load_connection(ctx: &ToolContext, connection_id: &str) -> Result<Connection, ToolError> {
-    // `ctx.connections` is a snapshot of the saved connections; fall back to
-    // disk when a context was built without them.
-    if let Some(connection) = ctx
-        .connections
-        .iter()
-        .find(|connection| connection.connection_id == connection_id)
-    {
-        return Ok(connection.clone());
-    }
-    config::resolve_connection(&ctx.workspace, connection_id)
+/// Resolves the connection through the shared data-plane prologue.
+fn resolve(
+    ctx: &ToolContext,
+    client: &dyn ConnectorClient,
+    connection_id: &str,
+) -> Result<access::ResolvedConnection, ToolError> {
+    access::resolve(
+        &ctx.workspace,
+        connection_id,
+        &ctx.connections,
+        client,
+        ctx.credentials.as_ref(),
+    )
 }
 
-fn kind_label(kind: ConnectionKind) -> &'static str {
-    match kind {
-        ConnectionKind::Postgres => "postgres",
-        ConnectionKind::Sqlite => "sqlite",
-        ConnectionKind::S3 => "s3",
-        ConnectionKind::Http => "http",
-        ConnectionKind::Snowflake => "snowflake",
-    }
-}
-
-fn require_client(client: &dyn ConnectorClient, kind: ConnectionKind) -> Result<(), ToolError> {
-    if client.health().serves(kind) {
-        return Ok(());
-    }
-    Err(data_error(
-        ErrorCode::ConnectorUnavailable,
-        format!(
-            "no connector is available for {}; the connector host is not wired to this build",
-            kind_label(kind)
-        ),
-    ))
-}
-
-fn auth_for(ctx: &ToolContext, connection: &Connection) -> Result<String, ToolError> {
-    if connection.credential_ref.is_empty() {
-        return Ok(String::new());
-    }
-    ctx.credentials.get(&connection.credential_ref)
-}
-
-fn destination(ctx: &ToolContext, connection: &Connection) -> String {
-    let material = ctx
-        .credentials
-        .get(&connection.credential_ref)
-        .unwrap_or_default();
-    crate::policy::destination_key(&connection.connection_id, &connection.endpoint, &material)
+fn destination(connection: &Connection, auth: &str) -> String {
+    crate::policy::destination_key(&connection.connection_id, &connection.endpoint, auth)
 }
 
 fn agent(ctx: &ToolContext, call_id: &str) -> Initiator {
@@ -81,31 +47,6 @@ fn agent(ctx: &ToolContext, call_id: &str) -> Initiator {
         session_id: ctx.session_id.clone(),
         tool_call_id: call_id.to_string(),
     }
-}
-
-fn catalog_resource(
-    ctx: &ToolContext,
-    connection_id: &str,
-    resource: &str,
-) -> Result<Resource, ToolError> {
-    let path = dataset::catalog_file(&ctx.workspace, connection_id)?;
-    if !path.is_file() {
-        return Err(data_error(
-            ErrorCode::ResourceNotFound,
-            "catalog is missing; run data.discover first",
-        ));
-    }
-    let catalog: Catalog = store::read_json_required(&path)?;
-    catalog
-        .resources
-        .into_iter()
-        .find(|entry| entry.resource == resource)
-        .ok_or_else(|| {
-            data_error(
-                ErrorCode::ResourceNotFound,
-                format!("resource `{resource}` is not in the catalog"),
-            )
-        })
 }
 
 /// Rejects a retry reference that does not name an existing batch of the
@@ -164,20 +105,6 @@ fn validate_diff_retry(ctx: &ToolContext, retry_of: Option<&RecordRef>) -> Resul
         ));
     }
     Ok(())
-}
-
-/// Stored cursor of `(connection, resource)`, used when the call omits one.
-fn stored_cursor(
-    ctx: &ToolContext,
-    connection_id: &str,
-    resource: &str,
-) -> Result<Option<Value>, ToolError> {
-    let cursors = dataset::load_cursors(&ctx.workspace, connection_id)?;
-    Ok(cursors
-        .cursors
-        .into_iter()
-        .find(|entry| entry.resource == resource)
-        .map(|entry| entry.cursor))
 }
 
 fn bounded_text(value: &Value) -> (String, bool) {
