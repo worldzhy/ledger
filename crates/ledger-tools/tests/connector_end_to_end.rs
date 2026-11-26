@@ -76,6 +76,7 @@ fn context(workspace: &Path, dsn: &str) -> ToolContext {
     store::ensure_dir(&artifact_dir).expect("artifact dir");
     ToolContext {
         workspace: workspace.to_path_buf(),
+        global_root: workspace.join("global"),
         session_id: String::from("e2e"),
         artifact_dir,
         credentials: Arc::new(MemoryStore::default()),

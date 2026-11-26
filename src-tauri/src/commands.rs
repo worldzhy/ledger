@@ -109,13 +109,14 @@ pub async fn create_project(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let root = PathBuf::from(&workspace);
+    let root = expand_home(&workspace);
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     if !root.is_dir() {
         return Err(AppError::invalid_input(format!(
             "could not create workspace `{workspace}`"
         )));
     }
+    let workspace = root.to_string_lossy().into_owned();
 
     let config = update_config(&state, |config| {
         config.projects.retain(|path| path != &workspace);
@@ -125,6 +126,19 @@ pub async fn create_project(
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config, self_check)).await
+}
+
+/// Resolves a leading `~` against the current user's home directory.
+fn expand_home(path: &str) -> PathBuf {
+    let rest = match path {
+        "~" => Some(""),
+        _ => path.strip_prefix("~/"),
+    };
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match (rest, home) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(path),
+    }
 }
 
 #[tauri::command]
@@ -567,7 +581,30 @@ pub async fn save_task(
             created_at: ledger_tools::store::now(),
             analysis,
         };
-        ledger_tools::tasks::add(root, task).map_err(|error| AppError::from(error.to_string()))
+        // Saving a reviewable flow registers the origin run right away, so the
+        // result the user just previewed is what gets reviewed (ADR-016).
+        let tasks = ledger_tools::tasks::add(root, task.clone())
+            .map_err(|error| AppError::from(error.to_string()))?;
+        if let Some(spec) = task.analysis.as_ref() {
+            let params = ledger_tools::analysis::params_from_spec(spec);
+            let context = ledger_tools::analysis::RunContext {
+                id: &record.id,
+                started_at: &record.started_at,
+                finished_at: &record.finished_at,
+                exit_code: record.exit_code,
+                timed_out: record.timed_out,
+                retry_of: None,
+            };
+            if let Err(error) =
+                ledger_tools::analysis::register_from_run(root, &task, context, &params)
+            {
+                eprintln!(
+                    "analysis registration failed for run {}: {error}",
+                    record.id
+                );
+            }
+        }
+        Ok(tasks)
     })
     .await?
 }

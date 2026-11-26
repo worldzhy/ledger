@@ -1,7 +1,7 @@
 //! Model endpoint settings. Endpoints are application-level: every project and
 //! session shares one `model.json` under the app config directory.
 
-use ledger_core::{ModelSettings, TestOutcome};
+use ledger_core::{ModelEndpointView, ModelSettings, TestOutcome};
 use ledger_tools::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
 use tauri::{AppHandle, State};
@@ -14,6 +14,23 @@ use crate::AppState;
 pub async fn model_settings(app: AppHandle) -> CommandResult<ModelSettings> {
     let path = crate::storage::model_path(&app)?;
     config::load_model_file(&path).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub async fn model_endpoint_views(app: AppHandle) -> CommandResult<Vec<ModelEndpointView>> {
+    let path = crate::storage::model_path(&app)?;
+    let settings = config::load_model_file(&path).map_err(AppError::from)?;
+    Ok(settings
+        .endpoints
+        .into_iter()
+        .map(|endpoint| ModelEndpointView {
+            is_private: ledger_core::is_private_endpoint(&endpoint.base_url),
+            id: endpoint.id,
+            label: endpoint.label,
+            base_url: endpoint.base_url,
+            model: endpoint.model,
+        })
+        .collect())
 }
 
 #[tauri::command]

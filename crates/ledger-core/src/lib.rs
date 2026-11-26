@@ -1,3 +1,4 @@
+pub mod capabilities;
 pub mod conversation;
 pub mod data;
 pub mod settings;
@@ -5,6 +6,7 @@ pub mod tools;
 pub mod trace;
 pub mod types;
 
+pub use capabilities::*;
 pub use conversation::*;
 pub use data::*;
 pub use settings::*;

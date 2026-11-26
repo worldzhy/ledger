@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { api, errorMessage } from "@/lib/api";
-import type { TraceGraph, TraceNode } from "@/lib/generated";
-import { traceEdgeLabel } from "@/lib/labels";
+import type { AnalysisRecord, TraceGraph, TraceNode } from "@/lib/generated";
+import { formatTime, traceEdgeLabel } from "@/lib/labels";
 
 const EDGE_LIMIT = 40;
+const ANALYSIS_LIMIT = 20;
 
 export function TraceCard({ workspace, refreshKey }: { workspace: string | null; refreshKey: string | null }) {
   const [graph, setGraph] = useState<TraceGraph | null>(null);
+  const [analyses, setAnalyses] = useState<AnalysisRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,14 +20,16 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
     setError(null);
     if (!workspace) {
       setGraph(null);
+      setAnalyses([]);
       return;
     }
     setLoading(true);
     void (async () => {
       try {
-        const next = await api.traceGraph();
+        const [nextGraph, nextAnalyses] = await Promise.all([api.traceGraph(), api.listAnalyses()]);
         if (!cancelled) {
-          setGraph(next);
+          setGraph(nextGraph);
+          setAnalyses(nextAnalyses);
         }
       } catch (caught) {
         if (!cancelled) {
@@ -43,7 +46,9 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
     };
   }, [workspace, refreshKey]);
 
-  const labels = new Map<string, TraceNode>((graph?.nodes ?? []).map((node) => [node.id, node]));
+  const nodes = new Map<string, TraceNode>((graph?.nodes ?? []).map((node) => [node.id, node]));
+  const records = new Map(analyses.map((record) => [`analysis:${record.analysisId}`, record]));
+  const analysisNodes = (graph?.nodes ?? []).filter((node) => node.kind === "analysis");
   const counts = (graph?.nodes ?? []).reduce(
     (total, node) => {
       total[node.kind] += 1;
@@ -53,51 +58,199 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
   );
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>依赖与产物溯源</CardTitle>
-        <CardDescription>
-          只读视图，由工具调用与运行记录生成。容器内进程对文件的读写无法观测，不在此图中。
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {error && <ErrorNotice variant="compact" message={error} />}
+    <div className="space-y-3">
+      <header className="space-y-1">
+        <h2 className="text-sm font-medium">执行追溯</h2>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          按分析结果组织声明输入、运行和产物。容器内未声明的文件读写不可见，不作推断。
+        </p>
+      </header>
 
-        {!workspace ? (
-          <p className="text-xs text-muted-foreground">选择工作区后显示观测到的数据流。</p>
-        ) : loading && !graph ? (
-          <p className="text-xs text-muted-foreground">正在读取工具调用与运行记录…</p>
-        ) : !graph || graph.edges.length === 0 ? (
-          <p className="text-xs text-muted-foreground">还没有可观测的数据流。先发起一次会话或运行。</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">工具调用 {counts.toolCall}</Badge>
-              <Badge variant="outline">运行 {counts.run}</Badge>
-              <Badge variant="outline">分析 {counts.analysis}</Badge>
-              <Badge variant="outline">文件 {counts.artifact}</Badge>
+      {error && <ErrorNotice variant="compact" message={error} />}
+
+      {!workspace ? (
+        <EmptyTrace text="选择工作区后显示观测到的执行链路。" />
+      ) : loading && !graph ? (
+        <EmptyTrace text="正在读取工具调用、运行与分析记录…" />
+      ) : !graph || graph.nodes.length === 0 ? (
+        <EmptyTrace text="还没有可观测的执行记录。先发起一次会话或运行。" />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="outline">分析 {counts.analysis}</Badge>
+            <Badge variant="outline">运行 {counts.run}</Badge>
+            <Badge variant="outline">文件 {counts.artifact}</Badge>
+            <Badge variant="outline">工具调用 {counts.toolCall}</Badge>
+          </div>
+
+          {analysisNodes.length > 0 && (
+            <div className="space-y-3">
+              {analysisNodes.slice(0, ANALYSIS_LIMIT).map((analysis) => (
+                <AnalysisTrace
+                  key={analysis.id}
+                  analysis={analysis}
+                  record={records.get(analysis.id)}
+                  graph={graph}
+                  nodes={nodes}
+                />
+              ))}
+              {analysisNodes.length > ANALYSIS_LIMIT && (
+                <p className="text-[11px] text-muted-foreground">
+                  仅显示前 {ANALYSIS_LIMIT} 条分析，共 {analysisNodes.length} 条。
+                </p>
+              )}
             </div>
-            <ul className="divide-y rounded-md border">
+          )}
+
+          <details className="rounded-md border px-3 py-2" open={analysisNodes.length === 0}>
+            <summary className="cursor-pointer text-[11px] text-muted-foreground">
+              全部观测记录（{graph.edges.length} 条边）
+            </summary>
+            <ul className="mt-2 divide-y">
               {graph.edges.slice(0, EDGE_LIMIT).map((edge, index) => (
-                <li key={`${edge.from}-${edge.to}-${edge.kind}-${index}`} className="px-3 py-2 text-xs">
+                <li key={`${edge.from}-${edge.to}-${edge.kind}-${index}`} className="py-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant="secondary">{traceEdgeLabel(edge.kind)}</Badge>
-                    <span className="break-all font-mono">{labels.get(edge.from)?.label ?? edge.from}</span>
+                    <span className="break-all font-mono">{nodes.get(edge.from)?.label ?? edge.from}</span>
                     <span className="text-muted-foreground">→</span>
-                    <span className="break-all font-mono">{labels.get(edge.to)?.label ?? edge.to}</span>
+                    <span className="break-all font-mono">{nodes.get(edge.to)?.label ?? edge.to}</span>
                   </div>
-                  <div className="mt-0.5 break-all text-muted-foreground">{edge.detail}</div>
+                  <p className="mt-0.5 break-all text-muted-foreground">{edge.detail}</p>
                 </li>
               ))}
             </ul>
             {graph.edges.length > EDGE_LIMIT && (
-              <p className="text-xs text-muted-foreground">
+              <p className="pb-1 text-[11px] text-muted-foreground">
                 仅显示前 {EDGE_LIMIT} 条，共 {graph.edges.length} 条。
               </p>
             )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+          </details>
+        </>
+      )}
+    </div>
   );
+}
+
+function AnalysisTrace({
+  analysis,
+  record,
+  graph,
+  nodes,
+}: {
+  analysis: TraceNode;
+  record?: AnalysisRecord;
+  graph: TraceGraph;
+  nodes: Map<string, TraceNode>;
+}) {
+  const incoming = graph.edges.filter((edge) => edge.to === analysis.id);
+  const inputs = incoming
+    .map((edge) => nodes.get(edge.from))
+    .filter((node): node is TraceNode => node?.kind === "artifact" || node?.kind === "analysis");
+  const producerRun = incoming.map((edge) => nodes.get(edge.from)).find((node) => node?.kind === "run");
+  const trigger = producerRun
+    ? graph.edges.find((edge) => edge.to === producerRun.id && edge.kind === "triggered")
+    : undefined;
+  const triggerNode = trigger ? nodes.get(trigger.from) : undefined;
+  const outputs = producerRun
+    ? graph.edges
+        .filter((edge) => edge.from === producerRun.id && (edge.kind === "produced" || edge.kind === "changed"))
+        .map((edge) => nodes.get(edge.to))
+        .filter((node): node is TraceNode => node?.kind === "artifact")
+    : [];
+
+  const outputPaths = new Set(outputs.map((node) => node.label));
+  for (const path of [record?.resultRef, record?.evidenceRef]) {
+    if (path && !outputPaths.has(path)) {
+      outputs.push({ id: `declared:${path}`, kind: "artifact", label: path, detail: "分析声明产物" });
+      outputPaths.add(path);
+    }
+  }
+
+  const status = record?.status === "failed" ? "失败" : "成功";
+  const startedAt = record ? formatTime(record.startedAt) : null;
+
+  return (
+    <article className="space-y-3 rounded-md border p-3">
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="break-all text-xs font-medium">{analysis.label}</p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">
+            {record?.rowCount !== null && record?.rowCount !== undefined ? `${record.rowCount} 行` : "分析结果"}
+            {startedAt ? ` · ${startedAt}` : ""}
+          </p>
+        </div>
+        <Badge variant={status === "成功" ? "secondary" : "destructive"} className="shrink-0">
+          {status}
+        </Badge>
+      </header>
+
+      <TraceStage title="声明输入">
+        {inputs.length > 0 ? <NodeList nodes={inputs} /> : <MutedText text="无可展示的文件或上游分析输入" />}
+      </TraceStage>
+
+      <TraceStage title="执行运行">
+        {producerRun ? (
+          <div className="space-y-0.5">
+            <p className="break-all font-mono text-[11px]">{producerRun.label}</p>
+            <MutedText text={producerRun.detail} />
+            {triggerNode && <MutedText text={`由 ${triggerNode.label} 发起`} />}
+          </div>
+        ) : (
+          <MutedText text="产生该结果的运行不在当前记录范围内" />
+        )}
+      </TraceStage>
+
+      <TraceStage title="输出产物">
+        {outputs.length > 0 ? <NodeList nodes={outputs} /> : <MutedText text="未登记产物" />}
+      </TraceStage>
+
+      <TraceStage title="复核状态">
+        <MutedText text={reviewText(analysis, record)} />
+      </TraceStage>
+    </article>
+  );
+}
+
+function TraceStage({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-1 border-l pl-3">
+      <h3 className="text-[10px] font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function NodeList({ nodes }: { nodes: TraceNode[] }) {
+  return (
+    <ul className="space-y-1">
+      {nodes.map((node) => (
+        <li key={node.id} className="min-w-0">
+          <p className="break-all font-mono text-[11px]">{node.label}</p>
+          {node.detail && <MutedText text={node.detail} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MutedText({ text }: { text: string }) {
+  return <p className="break-all text-[10px] leading-relaxed text-muted-foreground">{text}</p>;
+}
+
+function EmptyTrace({ text }: { text: string }) {
+  return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{text}</p>;
+}
+
+function reviewText(analysis: TraceNode, record?: AnalysisRecord): string {
+  if (!record) {
+    return analysis.detail;
+  }
+  if (record.status === "failed") {
+    return record.errorCode ? `执行失败 · ${record.errorCode}` : "执行失败";
+  }
+  if (!record.reviewCounts) {
+    return "该流程无需人工复核";
+  }
+  const counts = record.reviewCounts;
+  return `待复核 ${counts.pending} · 接受 ${counts.accepted} · 拒绝 ${counts.rejected} · 暂缓 ${counts.deferred}`;
 }

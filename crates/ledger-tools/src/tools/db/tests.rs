@@ -73,6 +73,7 @@ fn context(workspace: &std::path::Path, driver: DbDriver) -> ToolContext {
         .expect("store dsn");
     ToolContext {
         workspace: workspace.to_path_buf(),
+        global_root: workspace.join("global"),
         session_id: String::from("test-session"),
         artifact_dir,
         credentials,

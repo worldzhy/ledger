@@ -16,9 +16,14 @@ import type {
   DiffRecord,
   EngineKind,
   ExtractionBatchSummary,
+  ModelEndpointView,
   ModelSettings,
   PolicyAction,
   ProjectPolicy,
+  PromptCapabilities,
+  PromptCapabilityInput,
+  PromptCapabilityKind,
+  PromptCapabilitySource,
   QueryAttempt,
   QueryInput,
   RepeatableTask,
@@ -124,13 +129,20 @@ export const api = {
   toggleSessionPinned: (sessionId: string) => invoke<ConversationSession>("toggle_session_pinned", { sessionId }),
   contextRecords: (sessionId: string, scope: SessionScope = "project") =>
     invoke<ContextRecord[]>("context_records", { sessionId, scope }),
-  sendMessage: (sessionId: string, text: string, scope: SessionScope = "project") =>
-    invoke<ConversationSession>("send_message", { sessionId, text, scope }),
+  promptCapabilities: (source?: PromptCapabilitySource) =>
+    invoke<PromptCapabilities>("prompt_capabilities", { source: source ?? null }),
+  savePromptCapability: (input: PromptCapabilityInput) =>
+    invoke<PromptCapabilities>("save_prompt_capability", { input }),
+  deletePromptCapability: (kind: PromptCapabilityKind, source: PromptCapabilitySource, slug: string) =>
+    invoke<PromptCapabilities>("delete_prompt_capability", { kind, source, slug }),
+  sendMessage: (sessionId: string, text: string, scope: SessionScope = "project", skillIds: string[] = []) =>
+    invoke<ConversationSession>("send_message", { sessionId, text, scope, skillIds }),
   resolveApproval: (sessionId: string, callId: string, action: ApprovalAction) =>
     invoke<void>("resolve_approval", { sessionId, callId, action }),
   pendingApprovals: (sessionId: string) => invoke<ApprovalRequest[]>("pending_approvals", { sessionId }),
 
   modelSettings: () => invoke<ModelSettings>("model_settings"),
+  modelEndpointViews: () => invoke<ModelEndpointView[]>("model_endpoint_views"),
   saveModelSettings: (settings: ModelSettings) => invoke<ModelSettings>("save_model_settings", { settings }),
   saveModelCredential: (endpointId: string, apiKey: string) =>
     invoke<void>("save_model_credential", { endpointId, apiKey }),

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { BrandLogo } from "@/components/brand-logo";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { ConversationView } from "@/features/conversation/conversation-view";
 import type { SettingsTab } from "@/features/settings/settings-panel";
@@ -68,81 +69,102 @@ export default function App() {
   const disabled = busy !== null;
 
   return (
-    <div className="relative flex h-screen overflow-hidden bg-background">
-      {/* Error / notice banners */}
-      {error && (
-        <div className="pointer-events-none absolute left-0 right-0 top-0 z-40">
-          <ErrorNotice
-            variant="banner"
-            code={error.code}
-            message={error.message}
-            retryable={error.retryable}
-            onDismiss={() => setError(null)}
-          />
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      {/* Title bar: the window uses an overlay title bar, so the logo shares
+          the row with the traffic lights and the strip drags the window. */}
+      <header data-tauri-drag-region className="flex h-7 shrink-0 select-none items-center justify-center">
+        <div className="pointer-events-none">
+          <BrandLogo />
         </div>
-      )}
-      {notice && (
-        <div className="pointer-events-none absolute left-0 right-0 top-0 z-40 border-b border-success/40 bg-success/5 px-4 py-2 text-sm text-success">
-          {notice}
-        </div>
-      )}
+      </header>
 
-      <div className="min-h-0 flex-1">
-        {loading ? (
-          <p className="p-6 text-sm text-muted-foreground">正在读取会话…</p>
-        ) : (
-          <ConversationView
-            snapshot={snapshot}
-            workspace={snapshot?.workspace ?? null}
-            projects={snapshot?.projects ?? []}
-            disabled={disabled}
-            runs={snapshot?.runs ?? []}
-            inspectorTab={inspectorTab}
-            onInspectorTabChange={setInspectorTab}
-            settingsTab={settingsTab}
-            onSettingsTabChange={setSettingsTab}
-            onOpenRun={() => setInspectorTab("runs")}
-            onSwitchProject={(path) => {
-              void perform("正在切换项目", () => api.setWorkspace(path));
-            }}
-            onRefreshSnapshot={() => {
-              void perform("正在重新探测执行环境", () => api.snapshot());
-            }}
-            onSelectEngine={(kind) => {
-              void perform("正在切换容器引擎", () => api.selectEngine(kind));
-            }}
-            onPrepareEnvironment={() =>
-              perform("正在构建基础镜像并自检", () => api.prepareEnvironment(), { banner: false })
-            }
-            onRunTask={(task) => {
-              setInspectorTab("runs");
-              void perform(`正在重跑 ${task.name}`, async () => {
-                const outcome = await api.runTask(task.id);
-                if (outcome.analysis?.message) {
-                  setError({
-                    code: outcome.analysis.record.errorCode ?? "analysis_failed",
-                    message: outcome.analysis.message,
-                    retryable: false,
-                  });
-                }
-                return outcome.run;
-              });
-            }}
-            onRetryAnalysis={async (analysisId) => {
-              await perform("正在重试分析流程", async () => {
-                const outcome = await api.retryAnalysis(analysisId);
-                if (outcome.analysis?.message) {
-                  setError({
-                    code: outcome.analysis.record.errorCode ?? "analysis_failed",
-                    message: outcome.analysis.message,
-                    retryable: false,
-                  });
-                }
-                return outcome.run;
-              });
-            }}
-          />
+      <div className="relative min-h-0 flex-1">
+        {/* Error / notice banners */}
+        {error && (
+          <div className="pointer-events-none absolute left-0 right-0 top-0 z-40">
+            <ErrorNotice
+              variant="banner"
+              code={error.code}
+              message={error.message}
+              retryable={error.retryable}
+              onDismiss={() => setError(null)}
+            />
+          </div>
         )}
+        {notice && (
+          <div className="pointer-events-none absolute left-0 right-0 top-0 z-40 border-b border-success/40 bg-success/5 px-4 py-2 text-sm text-success">
+            {notice}
+          </div>
+        )}
+
+        <div className="h-full">
+          {loading ? (
+            <p className="p-6 text-sm text-muted-foreground">正在读取会话…</p>
+          ) : (
+            <ConversationView
+              key={snapshot?.workspace ?? "no-workspace"}
+              snapshot={snapshot}
+              workspace={snapshot?.workspace ?? null}
+              projects={snapshot?.projects ?? []}
+              disabled={disabled}
+              runs={snapshot?.runs ?? []}
+              inspectorTab={inspectorTab}
+              onInspectorTabChange={setInspectorTab}
+              settingsTab={settingsTab}
+              onSettingsTabChange={setSettingsTab}
+              onOpenRun={() => setInspectorTab("runs")}
+              onSwitchProject={(path) => {
+                void perform("正在切换项目", () => api.setWorkspace(path));
+              }}
+              onCreateProject={(path) => perform("正在创建项目", () => api.createProject(path))}
+              onReloadSnapshot={() => {
+                void (async () => {
+                  try {
+                    setSnapshot(await api.snapshot());
+                  } catch {
+                    // Keep the current snapshot; the next user action reports failures.
+                  }
+                })();
+              }}
+              onRefreshSnapshot={() => {
+                void perform("正在重新探测执行环境", () => api.snapshot());
+              }}
+              onSelectEngine={(kind) => {
+                void perform("正在切换容器引擎", () => api.selectEngine(kind));
+              }}
+              onPrepareEnvironment={() =>
+                perform("正在构建基础镜像并自检", () => api.prepareEnvironment(), { banner: false })
+              }
+              onRunTask={(task) => {
+                setInspectorTab("runs");
+                void perform(`正在重跑 ${task.name}`, async () => {
+                  const outcome = await api.runTask(task.id);
+                  if (outcome.analysis?.message) {
+                    setError({
+                      code: outcome.analysis.record.errorCode ?? "analysis_failed",
+                      message: outcome.analysis.message,
+                      retryable: false,
+                    });
+                  }
+                  return outcome.run;
+                });
+              }}
+              onRetryAnalysis={async (analysisId) => {
+                await perform("正在重试分析流程", async () => {
+                  const outcome = await api.retryAnalysis(analysisId);
+                  if (outcome.analysis?.message) {
+                    setError({
+                      code: outcome.analysis.record.errorCode ?? "analysis_failed",
+                      message: outcome.analysis.message,
+                      retryable: false,
+                    });
+                  }
+                  return outcome.run;
+                });
+              }}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

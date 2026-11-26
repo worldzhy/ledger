@@ -138,6 +138,7 @@ fn context(workspace: &Path) -> ToolContext {
     let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryStore::default());
     ToolContext {
         workspace: workspace.to_path_buf(),
+        global_root: workspace.join("global"),
         session_id: String::from("test-session"),
         artifact_dir,
         credentials,

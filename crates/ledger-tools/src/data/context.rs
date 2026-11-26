@@ -157,7 +157,7 @@ impl ColumnHint {
 pub fn build(
     workspace: &Path,
     samples: &SamplePolicy,
-    private_endpoint: bool,
+    endpoint_allowed: bool,
     token_budget: u32,
 ) -> Result<ContextBundle, ToolError> {
     let instructions = "\
@@ -193,7 +193,7 @@ pub fn build(
 
     files.sort_by(|left, right| left.relative.cmp(&right.relative));
 
-    let (send_samples, mut sample_note) = sample_decision(samples, private_endpoint);
+    let (send_samples, mut sample_note) = sample_decision(samples, endpoint_allowed);
     let limit = samples.rows.clamp(1, MAX_SAMPLE_ROWS) as usize;
     let allowed_names: HashSet<String> = samples
         .columns
@@ -713,22 +713,22 @@ fn accumulate_rows(
     }
 }
 
-fn sample_decision(policy: &SamplePolicy, private_endpoint: bool) -> (bool, Option<String>) {
-    if !policy.enabled {
+/// Decides whether this turn may carry L3 samples. Samples need both an
+/// endpoint granted by the project and a non-empty column whitelist.
+fn sample_decision(policy: &SamplePolicy, endpoint_allowed: bool) -> (bool, Option<String>) {
+    if policy.allowed_endpoints.is_empty() {
         return (false, None);
+    }
+    if !endpoint_allowed {
+        return (
+            false,
+            Some(String::from("当前模型端点未在样本授权列表中，未发送样本")),
+        );
     }
     if policy.columns.iter().all(|column| column.trim().is_empty()) {
         return (
             false,
             Some(String::from("项目策略未列出样本白名单列，未发送任何样本")),
-        );
-    }
-    if !private_endpoint && !policy.allow_public_endpoint {
-        return (
-            false,
-            Some(String::from(
-                "模型端点不是本机或私网，且项目未允许公网样本，未发送样本",
-            )),
         );
     }
     (true, None)
@@ -1080,14 +1080,13 @@ mod tests {
         let workspace = directory.path();
         write_records_json(workspace);
         let policy = SamplePolicy {
-            enabled: true,
             rows: 2,
             columns: vec![
                 String::from("id"),
                 String::from("phone"),
                 String::from("meta"),
             ],
-            allow_public_endpoint: false,
+            allowed_endpoints: vec![String::from("local")],
         };
 
         let bundle = build(workspace, &policy, true, 0).expect("context");
@@ -1142,7 +1141,6 @@ mod tests {
         let workspace = directory.path();
         write_sales(workspace);
         let policy = SamplePolicy {
-            enabled: true,
             rows: 2,
             columns: vec![
                 String::from("id"),
@@ -1150,7 +1148,7 @@ mod tests {
                 String::from("phone"),
                 String::from("note"),
             ],
-            allow_public_endpoint: false,
+            allowed_endpoints: vec![String::from("local")],
         };
 
         let bundle = build(workspace, &policy, true, 0).expect("context");
@@ -1166,15 +1164,14 @@ mod tests {
     }
 
     #[test]
-    fn samples_are_withheld_for_public_endpoints_without_an_opt_in() {
+    fn samples_are_withheld_for_endpoints_outside_the_allowlist() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
         write_sales(workspace);
         let policy = SamplePolicy {
-            enabled: true,
             rows: 3,
             columns: vec![String::from("id"), String::from("note")],
-            allow_public_endpoint: false,
+            allowed_endpoints: vec![String::from("local")],
         };
 
         let bundle = build(workspace, &policy, false, 0).expect("context");
@@ -1187,18 +1184,34 @@ mod tests {
             .contains("未发送样本"));
 
         let mut allowed = policy;
-        allowed.allow_public_endpoint = true;
-        let bundle = build(workspace, &allowed, false, 0).expect("context");
+        allowed.allowed_endpoints.push(String::from("public"));
+        let bundle = build(workspace, &allowed, true, 0).expect("context");
         assert_eq!(bundle.layers, "L0+L1+L2+L3");
     }
 
     #[test]
-    fn an_empty_whitelist_sends_no_samples_even_when_enabled() {
+    fn no_allowed_endpoints_sends_no_samples_without_a_note() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
         write_sales(workspace);
         let policy = SamplePolicy {
-            enabled: true,
+            columns: vec![String::from("id"), String::from("note")],
+            ..SamplePolicy::default()
+        };
+
+        let bundle = build(workspace, &policy, true, 0).expect("context");
+        assert_eq!(bundle.layers, "L0+L1+L2");
+        assert_eq!(bundle.sampled_rows, 0);
+        assert!(bundle.sample_note.is_none());
+    }
+
+    #[test]
+    fn an_empty_whitelist_sends_no_samples_even_when_allowed() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        write_sales(workspace);
+        let policy = SamplePolicy {
+            allowed_endpoints: vec![String::from("local")],
             ..SamplePolicy::default()
         };
 
@@ -1221,14 +1234,13 @@ mod tests {
         )
         .expect("write csv");
         let policy = SamplePolicy {
-            enabled: true,
             rows: 3,
             columns: vec![
                 String::from("id"),
                 String::from("contact"),
                 String::from("birthday"),
             ],
-            allow_public_endpoint: false,
+            allowed_endpoints: vec![String::from("local")],
         };
 
         let bundle = build(workspace, &policy, true, 0).expect("context");
@@ -1269,10 +1281,9 @@ mod tests {
         }
         fs::write(workspace.join("rows.csv"), text).expect("write csv");
         let policy = SamplePolicy {
-            enabled: true,
             rows: 99,
             columns: vec![String::from("id")],
-            allow_public_endpoint: false,
+            allowed_endpoints: vec![String::from("local")],
         };
 
         let bundle = build(workspace, &policy, true, 0).expect("context");
@@ -1325,14 +1336,13 @@ mod tests {
         let workspace = directory.path();
         write_sales(workspace);
         let policy = SamplePolicy {
-            enabled: true,
             rows: 3,
             columns: vec![
                 String::from("id"),
                 String::from("amount"),
                 String::from("note"),
             ],
-            allow_public_endpoint: false,
+            allowed_endpoints: vec![String::from("local")],
         };
 
         let unlimited = build(workspace, &policy, true, 0).expect("context");

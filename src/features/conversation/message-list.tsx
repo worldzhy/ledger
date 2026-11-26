@@ -32,7 +32,7 @@ export function MessageList({
   onDecide: (id: string, action: ApprovalAction) => void;
 }) {
   return (
-    <div className="max-h-[calc(100vh-380px)] min-h-[320px] space-y-3 overflow-y-auto rounded-md border bg-muted/20 p-3">
+    <div className="space-y-3">
       {!active && <p className="text-sm text-muted-foreground">新建会话后，用自然语言描述你想完成的数据工作。</p>}
       {active?.messages.map((message) => (
         <MessageBubble

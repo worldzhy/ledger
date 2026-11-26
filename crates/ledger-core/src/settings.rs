@@ -59,6 +59,20 @@ pub struct ModelEndpoint {
     pub credential_ref: String,
 }
 
+/// An endpoint as shown in the interface, annotated with the locality rule.
+///
+/// `is_private` is computed by the backend so the interface does not have to
+/// duplicate `is_private_endpoint`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelEndpointView {
+    pub id: String,
+    pub label: String,
+    pub base_url: String,
+    pub model: String,
+    pub is_private: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ModelSettings {
@@ -112,28 +126,26 @@ pub struct ConnectionGrant {
 
 /// L3 sample policy (ADR-008 decisions two and three).
 ///
-/// The default is closed: no samples leave the device until a project enables
-/// them and names the columns that may be sent. `rows` is clamped by the
-/// assembler to 1..=5.
+/// The default is closed: no samples leave the device until a project names
+/// both the endpoints that may receive them and the columns that may be sent.
+/// Private and public endpoints are granted alike, so a local model is not
+/// preferred implicitly. `rows` is clamped by the assembler to 1..=5.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SamplePolicy {
-    pub enabled: bool,
     pub rows: u32,
     /// Column names explicitly allowed to leave the device; empty means none.
     pub columns: Vec<String>,
-    /// Samples may go to a public endpoint only with this project-level opt-in.
-    /// Raw data (L4) never may, regardless of this switch.
-    pub allow_public_endpoint: bool,
+    /// Endpoint ids that may receive samples; empty means no samples at all.
+    pub allowed_endpoints: Vec<String>,
 }
 
 impl Default for SamplePolicy {
     fn default() -> Self {
         Self {
-            enabled: false,
             rows: 3,
             columns: Vec::new(),
-            allow_public_endpoint: false,
+            allowed_endpoints: Vec::new(),
         }
     }
 }
@@ -267,10 +279,20 @@ mod tests {
     #[test]
     fn sample_policy_is_closed_by_default() {
         let policy = ProjectPolicy::default();
-        assert!(!policy.context.samples.enabled);
         assert!(policy.context.samples.columns.is_empty());
-        assert!(!policy.context.samples.allow_public_endpoint);
+        assert!(policy.context.samples.allowed_endpoints.is_empty());
         assert_eq!(policy.context.samples.rows, 3);
         assert_eq!(policy.context.token_budget, 12_000);
+    }
+
+    #[test]
+    fn legacy_sample_policy_deserializes_to_closed() {
+        let policy: SamplePolicy = serde_json::from_str(
+            r#"{"enabled":true,"rows":4,"columns":["id"],"allowPublicEndpoint":true}"#,
+        )
+        .expect("legacy policy should still parse");
+        assert_eq!(policy.rows, 4);
+        assert_eq!(policy.columns, vec![String::from("id")]);
+        assert!(policy.allowed_endpoints.is_empty());
     }
 }

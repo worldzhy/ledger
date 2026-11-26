@@ -14,9 +14,8 @@
       "$ref": "#/$defs/ContextPolicy",
       "default": {
         "samples": {
-          "allowPublicEndpoint": false,
+          "allowedEndpoints": [],
           "columns": [],
-          "enabled": false,
           "rows": 3
         },
         "tokenBudget": 12000
@@ -72,9 +71,8 @@
         "samples": {
           "$ref": "#/$defs/SamplePolicy",
           "default": {
-            "allowPublicEndpoint": false,
+            "allowedEndpoints": [],
             "columns": [],
-            "enabled": false,
             "rows": 3
           }
         },
@@ -120,13 +118,16 @@
       ]
     },
     "SamplePolicy": {
-      "description": "L3 sample policy (ADR-008 decisions two and three).\n\nThe default is closed: no samples leave the device until a project enables\nthem and names the columns that may be sent. `rows` is clamped by the\nassembler to 1..=5.",
+      "description": "L3 sample policy (ADR-008 decisions two and three).\n\nThe default is closed: no samples leave the device until a project names\nboth the endpoints that may receive them and the columns that may be sent.\nPrivate and public endpoints are granted alike, so a local model is not\npreferred implicitly. `rows` is clamped by the assembler to 1..=5.",
       "type": "object",
       "properties": {
-        "allowPublicEndpoint": {
-          "description": "Samples may go to a public endpoint only with this project-level opt-in.\nRaw data (L4) never may, regardless of this switch.",
-          "type": "boolean",
-          "default": false
+        "allowedEndpoints": {
+          "description": "Endpoint ids that may receive samples; empty means no samples at all.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "columns": {
           "description": "Column names explicitly allowed to leave the device; empty means none.",
@@ -135,10 +136,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "enabled": {
-          "type": "boolean",
-          "default": false
         },
         "rows": {
           "type": "integer",

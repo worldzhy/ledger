@@ -1,10 +1,9 @@
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ChevronUp,
   Eye,
   GitBranch,
   ListChecks,
-  Package,
   PanelRight,
   ShieldCheck,
   ClipboardList,
@@ -12,7 +11,6 @@ import {
   User,
 } from "lucide-react";
 
-import { BrandLogo } from "@/components/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -25,17 +23,7 @@ import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
 import { api, errorMessage, type SessionRef } from "@/lib/api";
-import { formatBytes, formatTime } from "@/lib/labels";
-import type {
-  AppSnapshot,
-  ArtifactPreview,
-  DiffRecord,
-  EngineKind,
-  ExtractionBatchSummary,
-  RepeatableTask,
-  RunRecord,
-  WorkspaceDataFile,
-} from "@/lib/generated";
+import type { AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { ConversationSidePanel } from "./context-side-panel";
@@ -54,6 +42,8 @@ export function ConversationView({
   onSettingsTabChange,
   onOpenRun,
   onSwitchProject,
+  onCreateProject,
+  onReloadSnapshot,
   onRefreshSnapshot,
   onSelectEngine,
   onPrepareEnvironment,
@@ -71,6 +61,8 @@ export function ConversationView({
   onSettingsTabChange: (tab: SettingsTab | null) => void;
   onOpenRun: (runId: string) => void;
   onSwitchProject: (path: string) => void;
+  onCreateProject: (path: string) => Promise<string | null>;
+  onReloadSnapshot: () => void;
   onRefreshSnapshot: () => void;
   onSelectEngine: (kind: EngineKind) => void;
   onPrepareEnvironment: () => Promise<string | null>;
@@ -83,6 +75,7 @@ export function ConversationView({
     streaming,
     approvals,
     records,
+    capabilitiesRevision,
     draft,
     setDraft,
     error,
@@ -105,7 +98,7 @@ export function ConversationView({
     createSession,
     refreshContext,
     refresh: refreshSessions,
-  } = useConversation({ workspace, disabled });
+  } = useConversation({ workspace, disabled, onTurnEnd: onReloadSnapshot });
 
   const target: SessionRef | null = active
     ? { scope: active.scope, sessionId: active.id }
@@ -116,6 +109,7 @@ export function ConversationView({
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [tasksRevision, setTasksRevision] = useState(0);
 
   useEffect(() => {
     if (activeRunId && !runs.some((run) => run.id === activeRunId)) {
@@ -124,13 +118,11 @@ export function ConversationView({
   }, [activeRunId, runs]);
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
 
-  type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "review" | "runs";
+  type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
   const currentTab = inspectorTab as InspectorTabKey | null;
 
-  const switchToPreview = useCallback(() => onInspectorTabChange("preview"), [onInspectorTabChange]);
   const TABS: { key: InspectorTabKey; label: string; icon: React.ReactNode; count?: number }[] = [
     { key: "approvals", label: "审批", icon: <ShieldCheck className="size-4" />, count: approvals.length },
-    { key: "artifacts", label: "产物", icon: <Package className="size-4" /> },
     { key: "lineage", label: "溯源", icon: <GitBranch className="size-4" /> },
     { key: "review", label: "复核", icon: <ListChecks className="size-4" /> },
     { key: "preview", label: "预览", icon: <Eye className="size-4" /> },
@@ -175,9 +167,6 @@ export function ConversationView({
     <ViewShell
       side={
         <div className="flex h-full min-h-0 flex-col">
-          <div className="flex h-10 shrink-0 items-center border-b px-3">
-            <BrandLogo />
-          </div>
           {/* Left header: project selector + settings button */}
           <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
             <div className="min-w-0 flex-1">
@@ -186,7 +175,7 @@ export function ConversationView({
                 value={workspace}
                 disabled={disabled}
                 onCreate={async (path) => {
-                  await api.createProject(path);
+                  await onCreateProject(path);
                 }}
                 onSelect={(path) => onSwitchProject(path)}
               />
@@ -230,6 +219,7 @@ export function ConversationView({
               onExtractOne={(connectionId, resource) => void workbench.extractOne(connectionId, resource)}
               onRunTask={onRunTask}
               onRunQuery={workbench.runQuery}
+              tasksRevision={tasksRevision}
               onPreviewBatch={(batch) => void workbench.previewTable(batch)}
               onPreviewQuery={() => {
                 if (workbench.preview?.value) {
@@ -275,6 +265,7 @@ export function ConversationView({
             onClose={() => onSettingsTabChange(null)}
             disabled={disabled}
             hasWorkspace={!!workspace}
+            capabilitiesRevision={capabilitiesRevision}
             onRefresh={onRefreshSnapshot}
             onSelectEngine={onSelectEngine}
             onPrepareEnvironment={onPrepareEnvironment}
@@ -306,7 +297,7 @@ export function ConversationView({
             </div>
 
             {/* Middle: messages scroll */}
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide px-6 pb-2 pt-4">
               <MessageList
                 active={active}
                 streaming={streaming}
@@ -319,14 +310,16 @@ export function ConversationView({
             </div>
 
             {/* Bottom: composer fixed */}
-            <div className="shrink-0 border-t bg-background/40 px-6 py-3">
+            <div className="shrink-0 border-t bg-background/40 px-6 py-2">
               {error && <ErrorNotice className="mb-2" message={error} onDismiss={clearError} />}
               <Composer
+                workspace={workspace}
+                capabilitiesRevision={capabilitiesRevision}
                 draft={draft}
                 locked={locked}
                 hasApprovals={approvals.length > 0}
                 onChange={setDraft}
-                onSend={() => void send()}
+                onSend={(skillIds) => void send(skillIds)}
                 onImportFile={() => void importFile()}
               />
             </div>
@@ -340,9 +333,7 @@ export function ConversationView({
             tab={currentTab}
             onSelect={(key) => onInspectorTabChange(key)}
             approvals={approvals}
-            dataFiles={dataFiles}
             workbench={workbench}
-            diffs={diffs}
             preview={preview}
             previewError={previewError}
             diffPreview={diffPreview}
@@ -358,23 +349,10 @@ export function ConversationView({
             onRetryAnalysis={onRetryAnalysis}
             runActionsDisabled={locked || workbench.busy !== null}
             onRestore={restoreSnapshot}
+            onTaskSaved={() => setTasksRevision((value) => value + 1)}
             workspace={workspace}
             traceRefreshKey={`${active?.id ?? ""}:${runs[0]?.id ?? ""}`}
             onTogglePreview={togglePreview}
-            onPreviewBatch={(batch) => {
-              void workbench.previewTable(batch);
-              switchToPreview();
-            }}
-            onPreviewQuery={() => {
-              if (workbench.preview?.value) {
-                setPreview(workbench.preview.value);
-                switchToPreview();
-              }
-            }}
-            onPreviewDiff={(id) => {
-              void previewDiff(id);
-              switchToPreview();
-            }}
             onClearPreview={() => {
               setPreview(null);
               setPreviewError(null);
@@ -387,7 +365,7 @@ export function ConversationView({
   );
 }
 
-type InspectorTabKey = "approvals" | "artifacts" | "lineage" | "preview" | "review" | "runs";
+type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
 
 function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
   const [open, setOpen] = useState(false);
@@ -437,9 +415,7 @@ function InspectorPanel({
   tab,
   onSelect,
   approvals,
-  dataFiles,
   workbench,
-  diffs,
   preview,
   previewError,
   diffPreview,
@@ -452,12 +428,10 @@ function InspectorPanel({
   onRetryAnalysis,
   runActionsDisabled,
   onRestore,
+  onTaskSaved,
   workspace,
   traceRefreshKey,
   onTogglePreview,
-  onPreviewBatch,
-  onPreviewQuery,
-  onPreviewDiff,
   onClearPreview,
   onClearDiff,
 }: {
@@ -465,9 +439,7 @@ function InspectorPanel({
   tab: InspectorTabKey;
   onSelect: (key: InspectorTabKey) => void;
   approvals: { id: string; tool: string; summary: string }[];
-  dataFiles: WorkspaceDataFile[] | null;
   workbench: ReturnType<typeof useDataWorkbench>;
-  diffs: DiffRecord[];
   preview: ArtifactPreview | null;
   previewError: string | null;
   diffPreview: ArtifactPreview | null;
@@ -480,12 +452,10 @@ function InspectorPanel({
   onRetryAnalysis: (analysisId: string) => Promise<void>;
   runActionsDisabled: boolean;
   onRestore: (runId: string) => Promise<void>;
+  onTaskSaved: () => void;
   workspace: string | null;
   traceRefreshKey: string;
   onTogglePreview: (path: string) => void;
-  onPreviewBatch: (batch: ExtractionBatchSummary) => void;
-  onPreviewQuery: () => void;
-  onPreviewDiff: (id: string) => void;
   onClearPreview: () => void;
   onClearDiff: () => void;
 }) {
@@ -546,91 +516,6 @@ function InspectorPanel({
               ))}
             </div>
           )
-        ) : tab === "artifacts" ? (
-          <div className="space-y-2 text-xs">
-            {dataFiles && dataFiles.length > 0 && (
-              <section className="space-y-1">
-                <p className="text-[10px] text-muted-foreground">工作区文件</p>
-                {dataFiles.slice(0, 8).map((file) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    className="w-full rounded-md px-2 py-1 text-left hover:bg-accent"
-                    onClick={() => onTogglePreview(file.path)}
-                  >
-                    <span className="block break-all font-mono">{file.path}</span>
-                    <span className="block text-[10px] text-muted-foreground">
-                      {formatBytes(file.bytes)} · {formatTime(file.modifiedAt)}
-                    </span>
-                  </button>
-                ))}
-              </section>
-            )}
-            {workbench.batches.length > 0 && (
-              <section className="space-y-1">
-                <p className="text-[10px] text-muted-foreground">批次</p>
-                {workbench.batches.slice(0, 6).map((batch) => (
-                  <button
-                    key={batch.extractionId}
-                    type="button"
-                    className="w-full rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
-                    disabled={batch.status !== "committed"}
-                    onClick={() => onPreviewBatch(batch)}
-                  >
-                    <span className="block break-all font-mono">{batch.resource}</span>
-                    <span className="block text-[10px] text-muted-foreground">
-                      {batch.rowCount.toLocaleString("zh-CN")} 行
-                    </span>
-                  </button>
-                ))}
-              </section>
-            )}
-            {workbench.queryAttempt && (
-              <section className="space-y-1">
-                <p className="text-[10px] text-muted-foreground">最近查询</p>
-                <button
-                  type="button"
-                  className="w-full rounded-md px-2 py-1 text-left hover:bg-accent"
-                  onClick={onPreviewQuery}
-                >
-                  <span className="block break-all font-mono">{workbench.queryAttempt.record.queryId}</span>
-                  <span className="block text-[10px] text-muted-foreground">
-                    {workbench.queryAttempt.record.status === "succeeded"
-                      ? `${workbench.queryAttempt.record.rowCount?.toLocaleString("zh-CN") ?? "?"} 行`
-                      : (workbench.queryAttempt.record.errorCode ?? "失败")}
-                  </span>
-                </button>
-              </section>
-            )}
-            {diffs.length > 0 && (
-              <section className="space-y-1">
-                <p className="text-[10px] text-muted-foreground">对比结果</p>
-                {diffs.slice(0, 6).map((diff) => (
-                  <button
-                    key={diff.diffId}
-                    type="button"
-                    className="w-full rounded-md px-2 py-1 text-left hover:bg-accent"
-                    onClick={() => onPreviewDiff(diff.diffId)}
-                  >
-                    <span className="block break-all font-mono text-[11px]">{diff.diffId}</span>
-                    <span className="block text-[10px] text-muted-foreground">
-                      {diff.counts
-                        ? `+${diff.counts.added} −${diff.counts.removed} ~${diff.counts.changed}`
-                        : diff.status}
-                    </span>
-                  </button>
-                ))}
-              </section>
-            )}
-            {(!dataFiles || dataFiles.length === 0) &&
-              workbench.batches.length === 0 &&
-              !workbench.queryAttempt &&
-              diffs.length === 0 && (
-                <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-                  还没有可查看的产物。运行 agent、抽批次、跑查询或做对比后，结果会出现在这里。
-                </p>
-              )}
-          </div>
         ) : tab === "lineage" ? (
           <TraceCard workspace={workspace} refreshKey={traceRefreshKey} />
         ) : tab === "review" ? (
@@ -643,6 +528,7 @@ function InspectorPanel({
               onBack={onCloseRun}
               onRestore={onRestore}
               onPreview={onTogglePreview}
+              onTaskSaved={onTaskSaved}
             />
           ) : runs.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">

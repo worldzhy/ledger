@@ -20,7 +20,15 @@ import { useSessionList } from "./use-session-list";
 
 const AGENT_EVENT = "agent://event";
 
-export function useConversation({ workspace, disabled }: { workspace: string | null; disabled: boolean }) {
+export function useConversation({
+  workspace,
+  disabled,
+  onTurnEnd,
+}: {
+  workspace: string | null;
+  disabled: boolean;
+  onTurnEnd?: () => void;
+}) {
   const [active, setActive] = useState<ConversationSession | null>(null);
   const [draft, setDraft] = useState("");
   const [inferOpen, setInferOpen] = useState(false);
@@ -29,6 +37,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
   const [contextOpen, setContextOpen] = useState(false);
   const [contexts, setContexts] = useState<ContextRecord[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const activeId = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
@@ -88,6 +97,9 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
       setActive((current) => (current ? { ...current, messages: mergeMessage(current.messages, message) } : current));
     },
     onToolFinished: (record: ToolCallRecord | null) => {
+      if (record?.tool === "skill.create" && record.status === "succeeded") {
+        setCapabilitiesRevision((current) => current + 1);
+      }
       if (record?.tool === "data.diff") {
         void contextData.applyDiffRecord(record);
       }
@@ -96,6 +108,9 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     onTurnFinished: () => {
       setBusy(null);
       void contextData.reload();
+      // Runs and workspace output change during a turn; refresh the snapshot so
+      // the run list and lineage see them without a restart.
+      onTurnEnd?.();
     },
     onFailed: (message: string | null) => {
       setError(message ?? "本轮执行失败");
@@ -160,26 +175,29 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     return created;
   }, [active, refreshSessions, workspace]);
 
-  const send = useCallback(async () => {
-    const text = draft.trim();
-    if (!text || busy || stream.approvals.length > 0) {
-      return;
-    }
-    setBusy("等待模型响应");
-    setError(null);
-    setDraft("");
-    try {
-      const session = await ensureSession();
-      const updated = await api.sendMessage(session.id, text, session.scope);
-      setActive(updated);
-      stream.beginTurn();
-      await refreshSessions();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, [busy, draft, ensureSession, refreshSessions, stream.approvals.length, stream.beginTurn]);
+  const send = useCallback(
+    async (skillIds: string[] = []) => {
+      const text = draft.trim();
+      if (!text || busy || stream.approvals.length > 0) {
+        return;
+      }
+      setBusy("等待模型响应");
+      setError(null);
+      setDraft("");
+      try {
+        const session = await ensureSession();
+        const updated = await api.sendMessage(session.id, text, session.scope, skillIds);
+        setActive(updated);
+        stream.beginTurn();
+        await refreshSessions();
+      } catch (caught) {
+        setError(errorMessage(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [busy, draft, ensureSession, refreshSessions, stream.approvals.length, stream.beginTurn],
+  );
 
   const decide = useCallback(
     async (id: string, action: ApprovalAction) => {
@@ -227,19 +245,23 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
 
   const importFile = useCallback(async () => {
     const selected = await open({
-      multiple: false,
+      multiple: true,
       directory: false,
       title: "选择要引用的数据文件",
     });
-    if (typeof selected !== "string") {
+    const files = Array.isArray(selected) ? selected : typeof selected === "string" ? [selected] : [];
+    if (files.length === 0) {
       return;
     }
-    setBusy("正在导入文件");
+    setBusy(files.length > 1 ? `正在导入 ${files.length} 个文件` : "正在导入文件");
     setError(null);
     try {
       const target: SessionRef = active ? { scope: active.scope, sessionId: active.id } : { scope: "project" };
-      const relative = await api.importWorkspaceFile(selected, target);
-      insertReference(`[引用] ${relative}`);
+      const imported: string[] = [];
+      for (const file of files) {
+        imported.push(await api.importWorkspaceFile(file, target));
+      }
+      insertReference(imported.map((relative) => `[引用] ${relative}`).join("\n"));
       await contextData.reload();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -273,6 +295,7 @@ export function useConversation({ workspace, disabled }: { workspace: string | n
     streaming: stream.streaming,
     approvals: stream.approvals,
     records: stream.records,
+    capabilitiesRevision,
     draft,
     setDraft,
     inferOpen,

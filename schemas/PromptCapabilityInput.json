@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PromptCapabilityInput",
+  "description": "Editable Markdown definition from a settings panel.",
+  "type": "object",
+  "properties": {
+    "content": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/PromptCapabilityKind"
+    },
+    "name": {
+      "type": "string"
+    },
+    "previousSlug": {
+      "description": "Previous file/directory slug when renaming an existing definition.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "slug": {
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/PromptCapabilitySource"
+    }
+  },
+  "required": [
+    "kind",
+    "source",
+    "slug",
+    "name",
+    "description",
+    "content"
+  ],
+  "$defs": {
+    "PromptCapabilityKind": {
+      "type": "string",
+      "enum": [
+        "command",
+        "skill"
+      ]
+    },
+    "PromptCapabilitySource": {
+      "type": "string",
+      "enum": [
+        "global",
+        "project"
+      ]
+    }
+  }
+}

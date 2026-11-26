@@ -3,17 +3,17 @@
 /**
  * L3 sample policy (ADR-008 decisions two and three).
  *
- * The default is closed: no samples leave the device until a project enables
- * them and names the columns that may be sent. `rows` is clamped by the
- * assembler to 1..=5.
+ * The default is closed: no samples leave the device until a project names
+ * both the endpoints that may receive them and the columns that may be sent.
+ * Private and public endpoints are granted alike, so a local model is not
+ * preferred implicitly. `rows` is clamped by the assembler to 1..=5.
  */
-export type SamplePolicy = { enabled: boolean, rows: number, 
+export type SamplePolicy = { rows: number, 
 /**
  * Column names explicitly allowed to leave the device; empty means none.
  */
 columns: Array<string>, 
 /**
- * Samples may go to a public endpoint only with this project-level opt-in.
- * Raw data (L4) never may, regardless of this switch.
+ * Endpoint ids that may receive samples; empty means no samples at all.
  */
-allowPublicEndpoint: boolean, };
+allowedEndpoints: Array<string>, };

@@ -31,7 +31,7 @@ export function ViewShell({
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 p-3">
+    <div className="flex h-full min-h-0 px-2 pb-2">
       {side && (
         <>
           <aside

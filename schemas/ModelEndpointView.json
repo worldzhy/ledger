@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelEndpointView",
+  "description": "An endpoint as shown in the interface, annotated with the locality rule.\n\n`is_private` is computed by the backend so the interface does not have to\nduplicate `is_private_endpoint`.",
+  "type": "object",
+  "properties": {
+    "baseUrl": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "isPrivate": {
+      "type": "boolean"
+    },
+    "label": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "label",
+    "baseUrl",
+    "model",
+    "isPrivate"
+  ]
+}

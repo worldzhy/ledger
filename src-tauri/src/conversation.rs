@@ -1,8 +1,10 @@
 //! Conversation commands: session lifecycle, the model loop entry points and
 //! the approval cards that gate it.
 
-use ledger_core::{ConversationSession, ConversationSummary};
-use ledger_tools::{audit, session, store};
+use std::path::PathBuf;
+
+use ledger_core::{ConversationSession, ConversationSummary, PromptCapabilitySource};
+use ledger_tools::{audit, capabilities, session, store};
 use tauri::{AppHandle, State};
 
 use crate::error::{AppError, CommandResult};
@@ -39,17 +41,74 @@ pub async fn context_records(
     store::read_jsonl(&dir.join(audit::CONTEXT_FILE)).map_err(AppError::from)
 }
 
+fn capability_root(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    source: PromptCapabilitySource,
+) -> CommandResult<PathBuf> {
+    match source {
+        PromptCapabilitySource::Global => crate::storage::config_dir(app).map_err(AppError::from),
+        PromptCapabilitySource::Project => Ok(workspace::project(state)
+            .map_err(AppError::from)?
+            .join(".ledger")),
+    }
+}
+
+#[tauri::command]
+pub fn prompt_capabilities(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: Option<PromptCapabilitySource>,
+) -> CommandResult<ledger_core::PromptCapabilities> {
+    if let Some(source) = source {
+        let root = capability_root(&app, &state, source)?;
+        return capabilities::load_scope(&root, source).map_err(AppError::from);
+    }
+    let personal = crate::storage::config_dir(&app).map_err(AppError::from)?;
+    let workspace = workspace::project(&state).ok();
+    capabilities::load(&personal, workspace.as_deref()).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn save_prompt_capability(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: ledger_core::PromptCapabilityInput,
+) -> CommandResult<ledger_core::PromptCapabilities> {
+    let source = input.source;
+    let root = capability_root(&app, &state, source)?;
+    capabilities::save(&root, &input).map_err(AppError::from)?;
+    capabilities::load_scope(&root, source).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn delete_prompt_capability(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: ledger_core::PromptCapabilityKind,
+    source: PromptCapabilitySource,
+    slug: String,
+) -> CommandResult<ledger_core::PromptCapabilities> {
+    let root = capability_root(&app, &state, source)?;
+    capabilities::delete(&root, kind, &slug).map_err(AppError::from)?;
+    capabilities::load_scope(&root, source).map_err(AppError::from)
+}
+
 #[tauri::command]
 pub async fn send_message(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
     text: String,
+    skill_ids: Vec<String>,
 ) -> CommandResult<ConversationSession> {
     let workspace = workspace::resolve(&state)?;
+    let personal = crate::storage::config_dir(&app).map_err(AppError::from)?;
+    let catalog = capabilities::load(&personal, Some(&workspace)).map_err(AppError::from)?;
+    let skills = capabilities::resolve_skills(&catalog, &skill_ids).map_err(AppError::from)?;
     let runtime = runtime_for(app, &state, workspace)?;
     runtime
-        .send_turn(&session_id, &text)
+        .send_turn(&session_id, &text, &skills)
         .await
         .map_err(AppError::from)
 }

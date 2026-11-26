@@ -3,6 +3,7 @@ pub mod db;
 pub mod fetch;
 pub mod model;
 pub mod run;
+pub mod skill;
 pub mod workspace;
 
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use crate::store;
 /// Everything a tool needs at execution time. Built per conversation turn.
 pub struct ToolContext {
     pub workspace: PathBuf,
+    pub global_root: PathBuf,
     pub session_id: String,
     pub artifact_dir: PathBuf,
     pub credentials: Arc<dyn CredentialStore>,
@@ -33,6 +35,7 @@ pub struct ToolContext {
 impl ToolContext {
     pub fn load(
         workspace: &Path,
+        global_root: &Path,
         model_path: &Path,
         session_id: &str,
         credentials: Arc<dyn CredentialStore>,
@@ -44,6 +47,7 @@ impl ToolContext {
         let model_settings = config::load_model_file(model_path)?;
         Ok(Self {
             workspace: workspace.to_path_buf(),
+            global_root: global_root.to_path_buf(),
             session_id: session_id.to_string(),
             artifact_dir,
             credentials,
@@ -172,6 +176,7 @@ impl Registry {
         vec![
             Arc::new(workspace::WorkspaceReadTool),
             Arc::new(workspace::WorkspaceWriteTool),
+            Arc::new(skill::SkillCreateTool),
             Arc::new(db::DbQueryTool::new(client.clone())),
             Arc::new(fetch::DataFetchTool),
             Arc::new(model::ModelInferTool),

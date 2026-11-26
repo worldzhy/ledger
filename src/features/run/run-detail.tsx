@@ -21,6 +21,7 @@ import {
 } from "@/lib/labels";
 
 import { Field } from "./record-field";
+import { SaveTaskForm } from "./save-task-form";
 
 const CHECK_TONE = {
   passed: "success",
@@ -38,12 +39,14 @@ export function RunDetail({
   onBack,
   onRestore,
   onPreview,
+  onTaskSaved,
 }: {
   run: RunRecord;
   disabled: boolean;
   onBack: () => void;
   onRestore: (runId: string) => Promise<void>;
   onPreview: (path: string) => void;
+  onTaskSaved?: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -203,6 +206,15 @@ export function RunDetail({
           </ul>
         )}
       </Section>
+
+      {succeeded && (!verification || !verification.applicable || verification.passed) && (
+        <Section title="固化为任务">
+          <p className="text-muted-foreground">
+            把本次运行固化为可重跑的任务；勾选分析后，本次结果会立即登记，可直接去「复核」处理。
+          </p>
+          <SaveTaskForm key={run.id} run={run} disabled={disabled} onSaved={() => onTaskSaved?.()} />
+        </Section>
+      )}
 
       <Section title="快照">
         {run.snapshot ? (

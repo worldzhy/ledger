@@ -768,7 +768,10 @@ mod tests {
 
     #[test]
     fn record_kind_includes_analysis() {
-        assert_eq!(serde_json::to_value(RecordKind::Analysis).unwrap(), json!("analysis"));
+        assert_eq!(
+            serde_json::to_value(RecordKind::Analysis).unwrap(),
+            json!("analysis")
+        );
     }
 
     #[test]

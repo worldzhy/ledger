@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::AppConfig;
 
-fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let directory = app
         .path()
         .app_config_dir()

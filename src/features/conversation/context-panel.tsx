@@ -7,9 +7,14 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
   return (
     <div className="space-y-2 rounded-md border bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          模型实际收到的内容清单；只含元数据、样本列登记与哈希，样本值不会写入清单。
-        </p>
+        <div>
+          <p className="text-xs text-muted-foreground">
+            模型实际收到的内容清单；只含元数据、样本列登记与哈希，样本值不会写入清单。
+          </p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+            L0 规则 · L1 元数据 · L2 结构统计 · L3 样本 · L4 原始数据
+          </p>
+        </div>
         <Button size="sm" variant="ghost" onClick={onClose}>
           收起
         </Button>

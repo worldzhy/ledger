@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Plus } from "lucide-react";
+import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
+import { Check, ChevronDown, FolderOpen, Plus } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -12,12 +13,11 @@ type Props = {
   onSelect: (path: string) => void;
 };
 
-const DEFAULT_PROJECTS_DIR = "/Users";
-
 export function ProjectSelector({ projects, value, disabled, onCreate, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [parent, setParent] = useState("~");
   const [pending, setPending] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -42,10 +42,22 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
 
   const display = value ? projectName(value) : "未选择项目";
 
+  async function chooseParent() {
+    const selected = await pickDirectory({
+      directory: true,
+      multiple: false,
+      title: "选择项目位置",
+    });
+    if (typeof selected === "string") {
+      setParent(selected);
+    }
+  }
+
   async function submitCreate() {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const targetDir = trimmed.startsWith("/") ? trimmed : `${DEFAULT_PROJECTS_DIR}/${trimmed}`;
+    const targetDir =
+      trimmed.startsWith("/") || trimmed.startsWith("~") ? trimmed : `${parent.replace(/[\\/]+$/, "")}/${trimmed}`;
     setPending(true);
     try {
       await onCreate(targetDir);
@@ -53,6 +65,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
       setPending(false);
       setCreating(false);
       setName("");
+      setParent("~");
       setOpen(false);
     }
   }
@@ -89,6 +102,20 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                 }}
                 className="h-7"
               />
+              <div className="mt-1 flex items-center gap-1 rounded border border-input bg-background px-2 py-1">
+                <FolderOpen className="size-3 shrink-0 text-muted-foreground" />
+                <span className="truncate text-[11px] text-muted-foreground" title={parent}>
+                  {displayParent(parent)}
+                </span>
+                <button
+                  type="button"
+                  className="ml-auto shrink-0 text-[11px] text-primary hover:underline disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() => void chooseParent()}
+                >
+                  更改
+                </button>
+              </div>
               <div className="mt-1 flex gap-1">
                 <button
                   type="button"
@@ -115,7 +142,10 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
             <button
               type="button"
               className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-              onClick={() => setCreating(true)}
+              onClick={() => {
+                setParent("~");
+                setCreating(true);
+              }}
             >
               <Plus className="size-3" />
               新建项目
@@ -155,4 +185,9 @@ function projectName(path: string) {
   const trimmed = path.replace(/[\\/]+$/, "");
   const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}
+
+/// Shortens the current user's home prefix to `~` for display.
+function displayParent(path: string) {
+  return path.replace(/^\/(?:Users|home)\/[^/]+/, "~");
 }

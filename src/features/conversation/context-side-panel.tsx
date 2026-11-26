@@ -78,6 +78,7 @@ type Props = {
   onPreview: (path: string) => void;
   onPreviewDiff: (diffId: string) => void;
   onRunTask: (task: RepeatableTask) => void;
+  tasksRevision: number;
   onSwitchProject: (path: string) => void;
   onOpenSession: (session: ConversationSummary) => void;
   onCreateSession: (scope: SessionScope) => void;
@@ -156,17 +157,18 @@ export function ConversationSidePanel(props: Props) {
             <Rules policy={props.policy} />
           </Section>
 
-          <Section title="技能">
+          <Section title="任务">
             <TasksCard
               record={props.activeRun}
               workspace={props.workspace}
               disabled={props.busy}
+              refreshKey={props.tasksRevision}
               onRun={props.onRunTask}
             />
           </Section>
         </>
       ) : (
-        <p className="px-2 py-1 text-[11px] text-muted-foreground">新建或选择会话后，这里显示数据源、规则与技能。</p>
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">新建或选择会话后，这里显示数据源、规则与任务。</p>
       )}
     </div>
   );
@@ -770,11 +772,11 @@ function Rules({ policy }: { policy: ProjectPolicy | null }) {
   if (!policy) return <p className="text-[11px] text-muted-foreground">正在读取策略…</p>;
   const samples = policy.context.samples;
   const rows: [string, string][] = [
-    ["采样", samples.enabled ? `${samples.rows} 行` : "关闭"],
+    ["采样", samples.allowedEndpoints.length > 0 ? `${samples.rows} 行` : "关闭"],
     ["白名单列", samples.columns.length > 0 ? `${samples.columns.length} 列` : "无"],
     ["工具授权", `${policy.grants.length} 条`],
     ["连接授权", `${policy.connectionGrants.length} 条`],
-    ["公网样本", samples.allowPublicEndpoint ? "允许" : "禁止"],
+    ["样本端点", `${samples.allowedEndpoints.length} 个`],
     ["token 预算", policy.context.tokenBudget > 0 ? `${policy.context.tokenBudget}` : "不限"],
   ];
   return (

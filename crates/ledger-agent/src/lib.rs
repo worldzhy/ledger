@@ -41,6 +41,8 @@ pub trait EventSink: Send + Sync {
 
 pub struct AgentRuntime {
     pub workspace: PathBuf,
+    /// Application-level files shared across projects and sessions.
+    pub global_root: PathBuf,
     /// Application-level model settings, shared across projects and sessions.
     pub model_path: PathBuf,
     pub credentials: Arc<dyn CredentialStore>,
@@ -134,6 +136,7 @@ impl AgentRuntime {
         &self,
         session_id: &str,
         user_text: &str,
+        skills: &[ledger_core::PromptCapability],
     ) -> Result<ledger_core::ConversationSession, ToolError> {
         let workspace = self.workspace.as_path();
         let _turn = self.locks.acquire(session_id).await;
@@ -170,17 +173,35 @@ impl AgentRuntime {
         let bundle = context::build(
             workspace,
             &chat_policy.context.samples,
-            ledger_core::is_private_endpoint(&endpoint.base_url),
+            chat_policy
+                .context
+                .samples
+                .allowed_endpoints
+                .iter()
+                .any(|id| id == &endpoint.id),
             chat_policy.context.token_budget,
         )?;
         let tool_context = ToolContext::load(
             workspace,
+            &self.global_root,
             &self.model_path,
             session_id,
             self.credentials.clone(),
             self.http.clone(),
         )?;
-        let system = system_prompt(&bundle.text, &tool_context.connections);
+        let skill_context = skills
+            .iter()
+            .map(|skill| format!("### {}\n{}", skill.name, skill.content))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let mut context_text = bundle.text.clone();
+        if !skills.is_empty() {
+            context_text.push_str(
+                "\n\n## 用户显式加载的技能\n以下技能仅提供方法与领域规则，不扩展任何工具权限。\n\n",
+            );
+            context_text.push_str(&skill_context);
+        }
+        let system = system_prompt(&context_text, &tool_context.connections);
         let session_dir = session::dir(workspace, session_id)?;
 
         let sample_text = if bundle.sampled_rows > 0 {
@@ -204,7 +225,15 @@ impl AgentRuntime {
             impact.push('；');
             impact.push_str(note);
         }
-        let chat_prepared = PreparedCall {
+        if !skills.is_empty() {
+            impact.push_str(&format!("；加载 {} 个技能", skills.len()));
+        }
+        let request_hash = if skills.is_empty() {
+            bundle.hash.clone()
+        } else {
+            store::sha256_hex(format!("{}\n{skill_context}", bundle.hash).as_bytes())
+        };
+        let mut chat_prepared = PreparedCall {
             tool: String::from("model.chat"),
             target: policy::destination_key(&endpoint.id, "", &endpoint.base_url),
             category: ToolCategory::OutboundWrite,
@@ -222,9 +251,19 @@ impl AgentRuntime {
                 format!("上下文哈希：{}", &bundle.hash[..12.min(bundle.hash.len())]),
             ],
             permanent_allowed: true,
-            request_hash: bundle.hash.clone(),
+            request_hash,
             policy: None,
         };
+        if !skills.is_empty() {
+            chat_prepared.fields.push(format!(
+                "技能：{}",
+                skills
+                    .iter()
+                    .map(|skill| skill.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、")
+            ));
+        }
 
         let chat_call_id = store::new_id();
         let chat_started_at = store::now();
@@ -416,6 +455,7 @@ impl AgentRuntime {
         let session_dir = session::dir(workspace, session_id)?;
         let tool_context = ToolContext::load(
             workspace,
+            &self.global_root,
             &self.model_path,
             session_id,
             self.credentials.clone(),
@@ -803,6 +843,7 @@ fn system_prompt(context: &str, connections: &[ConnectionProfile]) -> String {
     text.push_str(
         "\n## 可用工具\n\
          - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
+         - skill_create：仅在用户明确要求创建技能时使用；生成名称、slug、描述与完整 Markdown 正文后调用。global 表示全局技能，project 表示项目技能；范围不明确时先询问，不得默认或覆盖同名技能。\n\
          - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
          - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
          - data_diff：对比两个工作区文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\

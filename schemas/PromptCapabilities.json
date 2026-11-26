@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PromptCapabilities",
+  "type": "object",
+  "properties": {
+    "commands": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PromptCapability"
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PromptCapability"
+      }
+    }
+  },
+  "required": [
+    "commands",
+    "skills"
+  ],
+  "$defs": {
+    "PromptCapability": {
+      "description": "One Markdown-backed command or skill.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "Markdown body without frontmatter.",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable ID including its source, e.g. `project:data-quality`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/PromptCapabilitySource"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "source",
+        "content"
+      ]
+    },
+    "PromptCapabilitySource": {
+      "type": "string",
+      "enum": [
+        "global",
+        "project"
+      ]
+    }
+  }
+}

@@ -1,12 +1,39 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { X } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
-import type { ContextPolicy, ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
+import type { ContextPolicy, ModelEndpointView, ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
+
+/** Mirrors the backend column-name normalisation used for whitelist matching. */
+function normalizedColumn(name: string): string {
+  return name.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+}
+
+function splitColumns(text: string): string[] {
+  return text
+    .split(/[,，;；\n\r\t]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function mergeColumns(existing: string[], additions: string[]): string[] {
+  const seen = new Set(existing.map(normalizedColumn));
+  const merged = [...existing];
+  for (const name of additions) {
+    const key = normalizedColumn(name);
+    if (!key || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    merged.push(name);
+  }
+  return merged;
+}
 
 export function ContextPolicyCard({
   disabled,
@@ -17,16 +44,39 @@ export function ContextPolicyCard({
   policy: ProjectPolicy | null;
   onChange: (policy: ProjectPolicy) => void;
 }) {
-  const [sampleColumns, setSampleColumns] = useState("");
+  const [sampleColumns, setSampleColumns] = useState<string[]>([]);
+  const [columnDraft, setColumnDraft] = useState("");
+  const [endpoints, setEndpoints] = useState<ModelEndpointView[]>([]);
+  const [endpointsError, setEndpointsError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
 
   useEffect(() => {
     if (policy) {
-      setSampleColumns(policy.context.samples.columns.join(", "));
+      setSampleColumns(policy.context.samples.columns);
     }
   }, [policy]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .modelEndpointViews()
+      .then((views) => {
+        if (active) {
+          setEndpoints(views);
+          setEndpointsError(null);
+        }
+      })
+      .catch((caught) => {
+        if (active) {
+          setEndpointsError(errorMessage(caught));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const updateContext = useCallback(
     (patch: Partial<ContextPolicy>) => {
@@ -54,6 +104,14 @@ export function ContextPolicyCard({
     [onChange, policy],
   );
 
+  const commitDraft = useCallback(() => {
+    if (!columnDraft.trim()) {
+      return;
+    }
+    setSampleColumns((current) => mergeColumns(current, splitColumns(columnDraft)));
+    setColumnDraft("");
+  }, [columnDraft]);
+
   const saveContext = useCallback(async () => {
     if (!policy) {
       return;
@@ -61,78 +119,166 @@ export function ContextPolicyCard({
     setBusy("正在保存上下文策略");
     setError(null);
     try {
+      const columns = mergeColumns(sampleColumns, splitColumns(columnDraft));
       const saved = await api.saveContextPolicy({
         ...policy.context,
         samples: {
           ...policy.context.samples,
-          columns: sampleColumns
-            .split(",")
-            .map((column) => column.trim())
-            .filter(Boolean),
+          columns,
         },
       });
       onChange(saved);
-      setSampleColumns(saved.context.samples.columns.join(", "));
+      setSampleColumns(saved.context.samples.columns);
+      setColumnDraft("");
       setOutcome({ ok: true, detail: "上下文策略已保存。" });
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [onChange, policy, sampleColumns]);
+  }, [columnDraft, onChange, policy, sampleColumns]);
 
   const locked = disabled || busy !== null;
+  const allowedEndpoints = policy?.context.samples.allowedEndpoints ?? [];
+  const columnsLocked = locked || !policy || allowedEndpoints.length === 0;
+
+  const toggleEndpoint = (id: string) => {
+    const next = allowedEndpoints.includes(id)
+      ? allowedEndpoints.filter((value) => value !== id)
+      : [...allowedEndpoints, id];
+    updateSamples({ allowedEndpoints: next });
+  };
+
+  const groups = [
+    { key: "private", label: "私网端点", hint: "本机与内网地址", private: true },
+    { key: "public", label: "公网端点", hint: "域名与公网地址", private: false },
+  ] as const;
 
   return (
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
-      <Card>
-        <CardHeader>
-          <CardTitle>上下文与样本</CardTitle>
-          <CardDescription>
-            默认只发送文件元数据与 CSV 结构。L3 样本需显式开启并列出白名单列，命中敏感列名的列会被剔除；L4
-            原始数据只允许发往本机或私网端点。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4"
-              checked={policy?.context.samples.enabled ?? false}
-              disabled={locked || !policy}
-              onChange={(event) => updateSamples({ enabled: event.target.checked })}
-            />
-            发送 L3 样本
-          </label>
-          <div className="grid gap-2 md:grid-cols-[8rem_1fr]">
-            <Input
-              type="number"
-              min={1}
-              max={5}
-              value={policy?.context.samples.rows ?? 3}
-              disabled={locked || !policy}
-              onChange={(event) => updateSamples({ rows: Math.min(5, Math.max(1, Number(event.target.value) || 1)) })}
-            />
-            <Input
-              value={sampleColumns}
-              placeholder="白名单列，逗号分隔，例如 id, amount"
-              disabled={locked || !policy}
-              spellCheck={false}
-              onChange={(event) => setSampleColumns(event.target.value)}
-            />
+      <div className="space-y-6">
+        <div className="space-y-3">
+          <div>
+            <h4 className="text-xs font-medium">数据样本</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              按白名单列发送每个文件的前几行；命中敏感规则的列自动剔除。只有勾选的模型端点会收到样本，全部不勾选即不发送。
+            </p>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4"
-              checked={policy?.context.samples.allowPublicEndpoint ?? false}
-              disabled={locked || !policy}
-              onChange={(event) => updateSamples({ allowPublicEndpoint: event.target.checked })}
-            />
-            允许把样本发到公网端点（原始数据仍不允许）
-          </label>
-          <div className="grid gap-2 md:grid-cols-[8rem_1fr]">
+          {endpointsError && <p className="text-xs text-destructive">{endpointsError}</p>}
+          {groups.map((group) => {
+            const items = endpoints.filter((endpoint) => endpoint.isPrivate === group.private);
+            return (
+              <div key={group.key} className="space-y-1.5">
+                <p className="text-xs font-medium">
+                  {group.label}
+                  <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{group.hint}</span>
+                </p>
+                {items.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">尚未配置{group.label}。</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {items.map((endpoint) => (
+                      <li key={endpoint.id}>
+                        <label className="flex items-start gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={allowedEndpoints.includes(endpoint.id)}
+                            disabled={locked || !policy}
+                            onChange={() => toggleEndpoint(endpoint.id)}
+                          />
+                          <span className="min-w-0">
+                            <span className="font-medium">{endpoint.label}</span>
+                            <span className="block break-all font-mono text-[11px] text-muted-foreground">
+                              {endpoint.model} · {endpoint.baseUrl}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+          <p className="text-[11px] text-muted-foreground">完整文件（L4）只能送往本机或私网端点，与这里的勾选无关。</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1 text-xs text-muted-foreground">
+              每个文件样本行数（1–5）
+              <Input
+                type="number"
+                min={1}
+                max={5}
+                value={policy?.context.samples.rows ?? 3}
+                disabled={locked || !policy || allowedEndpoints.length === 0}
+                onChange={(event) => updateSamples({ rows: Math.min(5, Math.max(1, Number(event.target.value) || 1)) })}
+              />
+            </label>
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <div className="flex items-baseline justify-between">
+                <span>白名单列</span>
+                <span className="text-[11px] tabular-nums">{sampleColumns.length} 列</span>
+              </div>
+              <div className="flex min-h-9 flex-wrap content-start items-center gap-1 rounded-md border border-input px-1.5 py-1">
+                {sampleColumns.map((column) => (
+                  <span
+                    key={column}
+                    className="inline-flex items-center gap-0.5 rounded bg-muted py-0.5 pl-1.5 pr-0.5 text-[11px] text-foreground"
+                  >
+                    {column}
+                    <button
+                      type="button"
+                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                      aria-label={`移除 ${column}`}
+                      disabled={columnsLocked}
+                      onClick={() => setSampleColumns((current) => current.filter((value) => value !== column))}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  className="h-6 min-w-24 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-50"
+                  value={columnDraft}
+                  placeholder={sampleColumns.length === 0 ? "输入后回车，或直接粘贴多列" : "继续添加…"}
+                  disabled={columnsLocked}
+                  spellCheck={false}
+                  onChange={(event) => setColumnDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === "," || event.key === "，") {
+                      event.preventDefault();
+                      commitDraft();
+                    } else if (event.key === "Backspace" && columnDraft === "" && sampleColumns.length > 0) {
+                      event.preventDefault();
+                      setSampleColumns((current) => current.slice(0, -1));
+                    }
+                  }}
+                  onBlur={commitDraft}
+                  onPaste={(event) => {
+                    const text = event.clipboardData.getData("text");
+                    if (!/[,，;；\n\r\t]/.test(text)) {
+                      return;
+                    }
+                    event.preventDefault();
+                    setSampleColumns((current) => mergeColumns(current, splitColumns(text)));
+                  }}
+                />
+              </div>
+              <span className="block text-[11px]">支持逗号、分号、换行或制表符分隔；大量列可直接粘贴。</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <h4 className="text-xs font-medium">上下文预算</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              限制每次请求的上下文总量；超出时先减少样本行，再把文件信息压缩为一行。
+            </p>
+          </div>
+          <label className="block max-w-xs space-y-1 text-xs text-muted-foreground">
+            token 预算（0 表示不限制）
             <Input
               type="number"
               min={0}
@@ -140,18 +286,15 @@ export function ContextPolicyCard({
               disabled={locked || !policy}
               onChange={(event) => updateContext({ tokenBudget: Math.max(0, Number(event.target.value) || 0) })}
             />
-            <p className="self-center text-xs text-muted-foreground">
-              上下文 token 预算（0 表示不限制）。超出时先裁剪样本，再把文件元数据降级为一行。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
-              保存上下文策略
-            </Button>
-            <span className="text-xs text-muted-foreground">规则版本 context-v2</span>
-          </div>
-        </CardContent>
-      </Card>
+          </label>
+        </div>
+
+        <div>
+          <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
+            保存上下文策略
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

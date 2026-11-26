@@ -1,0 +1,284 @@
+import { Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { api, errorMessage } from "@/lib/api";
+import type {
+  PromptCapabilities,
+  PromptCapability,
+  PromptCapabilityKind,
+  PromptCapabilitySource,
+} from "@/lib/generated";
+
+import { Notice } from "./notice";
+
+type Draft = {
+  kind: PromptCapabilityKind;
+  originalSlug: string | null;
+  slug: string;
+  name: string;
+  description: string;
+  content: string;
+};
+
+const KIND_LABELS: Record<PromptCapabilityKind, string> = {
+  command: "命令",
+  skill: "技能",
+};
+
+export function PromptCapabilitiesCard({
+  source,
+  capabilitiesRevision,
+  disabled,
+}: {
+  source: PromptCapabilitySource;
+  capabilitiesRevision: number;
+  disabled: boolean;
+}) {
+  const [catalog, setCatalog] = useState<PromptCapabilities | null>(null);
+  const [kind, setKind] = useState<PromptCapabilityKind>("command");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const sourceRef = useRef(source);
+
+  useEffect(() => {
+    let active = true;
+    const sourceChanged = sourceRef.current !== source;
+    sourceRef.current = source;
+    if (sourceChanged) {
+      setCatalog(null);
+      setDraft(null);
+    }
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+    api
+      .promptCapabilities(source)
+      .then((loaded) => {
+        if (active) setCatalog(loaded);
+      })
+      .catch((caught) => {
+        if (active) setError(errorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [source, capabilitiesRevision]);
+
+  const locked = disabled || loading || busy !== null;
+  const scopeLabel = source === "project" ? "项目" : "全局";
+  const labelFor = (value: PromptCapabilityKind) => `${scopeLabel}${KIND_LABELS[value]}`;
+  const items = catalog ? (kind === "command" ? catalog.commands : catalog.skills) : [];
+
+  const selectKind = (next: PromptCapabilityKind) => {
+    setKind(next);
+    setDraft(null);
+    setError(null);
+    setNotice(null);
+  };
+
+  const create = () => {
+    setDraft({ kind, originalSlug: null, slug: "", name: "", description: "", content: "" });
+    setError(null);
+    setNotice(null);
+  };
+
+  const edit = (item: PromptCapability) => {
+    setDraft({
+      kind,
+      originalSlug: capabilitySlug(item),
+      slug: capabilitySlug(item),
+      name: item.name,
+      description: item.description,
+      content: item.content,
+    });
+    setError(null);
+    setNotice(null);
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    setBusy("save");
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await api.savePromptCapability({
+        kind: draft.kind,
+        source,
+        slug: draft.slug,
+        name: draft.name,
+        description: draft.description,
+        content: draft.content,
+        previousSlug: draft.originalSlug,
+      });
+      setCatalog(saved);
+      setDraft({ ...draft, originalSlug: draft.slug });
+      setNotice(`${labelFor(draft.kind)}已保存。`);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!draft?.originalSlug) return;
+    setBusy("delete");
+    setError(null);
+    setNotice(null);
+    try {
+      setCatalog(await api.deletePromptCapability(draft.kind, source, draft.originalSlug));
+      setNotice(`${labelFor(draft.kind)}已删除。`);
+      setDraft(null);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Notice error={error} outcome={notice ? { ok: true, detail: notice } : null} />
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1">
+          {(["command", "skill"] as const).map((value) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={kind === value ? "secondary" : "ghost"}
+              disabled={locked}
+              onClick={() => selectKind(value)}
+            >
+              {labelFor(value)}
+            </Button>
+          ))}
+        </div>
+        <Button size="sm" variant="outline" disabled={locked} onClick={create}>
+          <Plus />
+          新建{labelFor(kind)}
+        </Button>
+      </div>
+
+      {loading ? (
+        <p className="py-4 text-sm text-muted-foreground">正在读取…</p>
+      ) : items.length === 0 ? (
+        <p className="border-y py-4 text-sm text-muted-foreground">还没有{labelFor(kind)}。</p>
+      ) : (
+        <div className="divide-y border-y">
+          {items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="flex w-full items-center gap-3 px-1 py-3 text-left hover:bg-muted/40 disabled:opacity-50"
+              disabled={locked}
+              onClick={() => edit(item)}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{item.name}</span>
+                <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                  {item.description || "无描述"}
+                </span>
+              </span>
+              <code className="shrink-0 text-xs text-muted-foreground">/{capabilitySlug(item)}</code>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {draft && (
+        <div className="space-y-4 border-t pt-5">
+          <h3 className="text-sm font-medium">
+            {draft.originalSlug ? "编辑" : "新建"}
+            {labelFor(draft.kind)}
+          </h3>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1 text-xs text-muted-foreground">
+              名称
+              <Input
+                value={draft.name}
+                placeholder={draft.kind === "command" ? "例如：整理周报" : "例如：SQL 审查"}
+                disabled={locked}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">
+              标识
+              <Input
+                value={draft.slug}
+                placeholder="weekly-report"
+                disabled={locked}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
+              />
+            </label>
+          </div>
+          <p className="-mt-2 text-[11px] text-muted-foreground">标识仅支持字母、数字、- 和 _，用于文件名与 / 调用。</p>
+          <label className="block space-y-1 text-xs text-muted-foreground">
+            描述
+            <Input
+              value={draft.description}
+              placeholder="简要说明用途"
+              disabled={locked}
+              onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+            />
+          </label>
+          <label className="block space-y-1 text-xs text-muted-foreground">
+            Markdown 内容
+            <Textarea
+              className="min-h-48"
+              value={draft.content}
+              placeholder={
+                draft.kind === "command" ? "选中命令后填入输入框的指令内容" : "选中技能后注入下一次 Agent 请求的上下文"
+              }
+              disabled={locked}
+              spellCheck={false}
+              onChange={(event) => setDraft({ ...draft, content: event.target.value })}
+            />
+          </label>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              {draft.originalSlug && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive"
+                  disabled={locked}
+                  onClick={() => void remove()}
+                >
+                  {busy === "delete" ? "删除中…" : "删除"}
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDraft(null)}>
+                取消
+              </Button>
+              <Button
+                size="sm"
+                disabled={locked || !draft.name.trim() || !draft.slug.trim() || !draft.content.trim()}
+                onClick={() => void save()}
+              >
+                {busy === "save" ? "保存中…" : "保存"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function capabilitySlug(item: PromptCapability): string {
+  return item.id.slice(item.id.indexOf(":") + 1);
+}

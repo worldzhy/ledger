@@ -342,12 +342,15 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
         let mut policy = ProjectPolicy::default();
-        policy.context.samples.enabled = true;
         policy.context.samples.rows = 5;
         policy.context.samples.columns = vec![String::from("order_id")];
+        policy.context.samples.allowed_endpoints = vec![String::from("local")];
         save(workspace, &policy).expect("save");
         let loaded = load(workspace).expect("load");
-        assert!(loaded.context.samples.enabled);
+        assert_eq!(
+            loaded.context.samples.allowed_endpoints,
+            vec!["local".to_string()]
+        );
         assert_eq!(loaded.context.samples.rows, 5);
         assert_eq!(loaded.context.samples.columns, vec!["order_id"]);
     }
@@ -366,7 +369,7 @@ mod tests {
         assert_eq!(loaded.version, POLICY_VERSION);
         assert_eq!(loaded.grants.len(), 1);
         assert!(loaded.connection_grants.is_empty());
-        assert!(!loaded.context.samples.enabled);
+        assert!(loaded.context.samples.allowed_endpoints.is_empty());
         assert!(loaded.context.samples.columns.is_empty());
     }
 }

@@ -139,6 +139,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
     let events = Arc::new(RecordingEvents::default());
     let runtime = AgentRuntime {
         workspace: workspace.path().to_path_buf(),
+        global_root: workspace.path().join("global"),
         model_path: config::model_path(workspace.path()),
         credentials,
         approval: approvals.clone(),
@@ -153,7 +154,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
     let session_id = session.id.clone();
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        runtime.send_turn(&session_id, "按地区统计销售额"),
+        runtime.send_turn(&session_id, "按地区统计销售额", &[]),
     )
     .await
     .expect("turn timed out")
@@ -248,6 +249,7 @@ async fn model_infer_records_context_and_annotates_output() {
     let session = session::create(workspace.path()).expect("session");
     let context = ToolContext::load(
         workspace.path(),
+        &workspace.path().join("global"),
         &config::model_path(workspace.path()),
         &session.id,
         credentials,
