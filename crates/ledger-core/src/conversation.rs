@@ -146,6 +146,9 @@ pub struct ContextRecord {
     /// Files discovered but not listed because the budget ran out.
     #[serde(default)]
     pub trimmed_files: u64,
+    /// Files kept with fewer details than their full L2 entry.
+    #[serde(default)]
+    pub compressed_files: u64,
 }
 
 /// Event kind pushed to the interface while a turn runs.

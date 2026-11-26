@@ -318,6 +318,7 @@ pub async fn execute_infer(
             estimated_tokens,
             token_budget: None,
             trimmed_files: 0,
+            compressed_files: 0,
         },
     )?;
 

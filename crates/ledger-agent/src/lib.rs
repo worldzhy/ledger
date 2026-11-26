@@ -328,6 +328,7 @@ impl AgentRuntime {
                     estimated_tokens: bundle.estimated_tokens,
                     token_budget: bundle.token_budget,
                     trimmed_files: bundle.trimmed_files,
+                    compressed_files: bundle.compressed_files,
                 },
             )?;
 

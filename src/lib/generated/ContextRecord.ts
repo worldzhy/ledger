@@ -24,4 +24,8 @@ tokenBudget?: number | null,
 /**
  * Files discovered but not listed because the budget ran out.
  */
-trimmedFiles: number, };
+trimmedFiles: number, 
+/**
+ * Files kept with fewer details than their full L2 entry.
+ */
+compressedFiles: number, };

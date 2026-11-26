@@ -1,4 +1,4 @@
-use std::collections::{hash_map::DefaultHasher, HashSet};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::fs::File;
 use std::hash::{Hash, Hasher};
@@ -29,6 +29,10 @@ const MAX_CELL_CHARS: usize = 200;
 const MAX_SAMPLE_ROWS: u32 = 5;
 /// Distinct values tracked per column for the L2 cardinality statistic.
 const MAX_DISTINCT_TRACK: usize = 2_000;
+/// Directories expanded in the summary of files that no longer fit.
+const MAX_SUMMARY_DIRS: usize = 5;
+/// Shared column names listed once instead of per file.
+const MAX_SHARED_COLUMNS: usize = 8;
 
 /// Version of the sampling and masking rules; recorded with every model call.
 pub const RULES_VERSION: &str = "context-v1";
@@ -92,12 +96,18 @@ pub struct ContextBundle {
     pub token_budget: Option<u64>,
     /// Files discovered but not listed because the budget ran out.
     pub trimmed_files: u64,
+    /// Files kept, but with fewer details than their full L2 entry.
+    pub compressed_files: u64,
 }
 
 /// One file's candidate metadata line and optional sample block, decided
 /// before the budget is applied.
 struct PreparedFile {
+    kind: String,
+    size: u64,
+    headers: Vec<String>,
     line: String,
+    columns: String,
     compact: String,
     detail: ContextFileDetail,
     sample: Option<SampleBlock>,
@@ -261,7 +271,15 @@ pub fn build(
             detail.document = Some(*document);
         }
         prepared.push(PreparedFile {
+            kind: file.kind.clone(),
+            size: file.size,
+            headers: file
+                .profile
+                .as_ref()
+                .map(|profile| profile.headers.clone())
+                .unwrap_or_default(),
             line: format!("- {}\n", render_file(file)),
+            columns: render_columns_line(file),
             compact: format!("- {}\n", render_compact(file)),
             detail,
             sample,
@@ -291,13 +309,22 @@ pub fn build(
         "文件总数：{file_count}，已列出 __LISTED__ 个（{budget_text}）\n"
     ));
     let mut used = estimate_tokens(&text);
-    let mut listed = 0usize;
     let mut details = Vec::with_capacity(prepared.len());
     let mut samples_ready = Vec::new();
+    let mut listed = 0usize;
+    let mut compressed = 0usize;
+    let all_headers: Vec<Vec<String>> = prepared.iter().map(|file| file.headers.clone()).collect();
 
+    // Each level gets its own water line so later files are never starved by
+    // the full entries of earlier ones.
+    let full_limit = budget.map(|cap| cap * 50 / 100);
+    let columns_limit = budget.map(|cap| cap * 75 / 100);
+
+    // Round 1: full L2 entries.
+    let mut pending = Vec::new();
     for prepared in prepared {
         let line_cost = estimate_tokens(&prepared.line);
-        if budget.map_or(true, |cap| used + line_cost <= cap) {
+        if full_limit.map_or(true, |limit| used + line_cost <= limit) {
             used += line_cost;
             text.push_str(&prepared.line);
             let mut detail = prepared.detail;
@@ -307,29 +334,81 @@ pub fn build(
             }
             details.push(detail);
             listed += 1;
-            continue;
+        } else {
+            pending.push(prepared);
         }
+    }
 
-        // Degrade one file to its L1 line before dropping it entirely.
+    // Round 2: keep only column names, so every file retains its schema.
+    let mut pending_paths = Vec::new();
+    for prepared in pending {
+        let compact_cost = estimate_tokens(&prepared.columns);
+        if !prepared.columns.is_empty()
+            && columns_limit.map_or(true, |limit| used + compact_cost <= limit)
+        {
+            used += compact_cost;
+            text.push_str(&prepared.columns);
+            let mut detail = prepared.detail;
+            detail.layers = String::from("L1+L2");
+            detail.estimated_tokens = compact_cost;
+            details.push(detail);
+            listed += 1;
+            compressed += 1;
+        } else {
+            pending_paths.push(prepared);
+        }
+    }
+
+    // Round 3: keep only the L1 path line.
+    let mut unlisted = Vec::new();
+    for prepared in pending_paths {
         let compact_cost = estimate_tokens(&prepared.compact);
         if budget.map_or(true, |cap| used + compact_cost <= cap) {
             used += compact_cost;
             text.push_str(&prepared.compact);
             let mut detail = prepared.detail;
             detail.layers = String::from("L1");
-            detail.columns = 0;
-            detail.rows = 0;
             detail.estimated_tokens = compact_cost;
             details.push(detail);
             listed += 1;
+            compressed += 1;
+        } else {
+            unlisted.push(prepared);
         }
     }
 
-    let trimmed_files = file_count.saturating_sub(listed) as u64;
+    // Round 4: aggregate the rest by directory instead of dropping them.
+    let mut aggregated = 0usize;
+    if !unlisted.is_empty() {
+        let summary = summarize_unlisted(&unlisted);
+        let chosen = if budget.map_or(true, |cap| used + estimate_tokens(&summary.full) <= cap) {
+            Some(summary.full)
+        } else if budget.map_or(true, |cap| used + estimate_tokens(&summary.short) <= cap) {
+            Some(summary.short)
+        } else {
+            None
+        };
+        if let Some(line) = chosen {
+            used += estimate_tokens(&line);
+            text.push_str(&line);
+            aggregated = unlisted.len();
+            compressed += unlisted.len();
+        }
+    }
+
+    if let Some(shared) = shared_columns(&all_headers) {
+        let cost = estimate_tokens(&shared);
+        if budget.map_or(true, |cap| used + cost <= cap) {
+            used += cost;
+            text.push_str(&shared);
+        }
+    }
+
+    let trimmed_files = file_count.saturating_sub(listed + aggregated) as u64;
     if trimmed_files > 0 {
         text.push_str(&format!("\n（其余 {trimmed_files} 个文件未列出）\n"));
     }
-    text = text.replace("__LISTED__", &listed.to_string());
+    text = text.replace("__LISTED__", &(listed + aggregated).to_string());
 
     let sample_header = "\n## 样本（L3）\n只包含项目策略显式允许的列；命中敏感列名的列已剔除。\n\n";
     let mut sampled_rows = 0u64;
@@ -381,6 +460,7 @@ pub fn build(
         estimated_tokens,
         token_budget: budget,
         trimmed_files,
+        compressed_files: compressed as u64,
     })
 }
 
@@ -629,6 +709,40 @@ fn render_file(file: &FileInfo) -> String {
     line
 }
 
+/// Renders a schema-only line used when full statistics do not fit.
+fn render_columns_line(file: &FileInfo) -> String {
+    if let Some(profile) = &file.profile {
+        if profile.headers.is_empty() {
+            return String::new();
+        }
+        let mut line = format!(
+            "- {} | {} | {} B | 列：",
+            file.relative, file.kind, file.size
+        );
+        for (index, header) in profile.headers.iter().take(MAX_COLUMNS).enumerate() {
+            if index > 0 {
+                line.push('，');
+            }
+            line.push_str(header);
+        }
+        if profile.headers.len() > MAX_COLUMNS {
+            line.push_str("，…");
+        }
+        line.push('\n');
+        return line;
+    }
+    if let Some(document) = &file.document {
+        return format!(
+            "- {} | {} | {} B | {}\n",
+            file.relative,
+            file.kind,
+            file.size,
+            render_document(document)
+        );
+    }
+    String::new()
+}
+
 /// One-line fallback used when a profiled line no longer fits the budget.
 fn render_compact(file: &FileInfo) -> String {
     format!("{} | {} | {} B", file.relative, file.kind, file.size)
@@ -659,6 +773,130 @@ fn render_document(document: &DocumentSummary) -> String {
         String::from("未解析结构")
     } else {
         parts.join(" | ")
+    }
+}
+
+struct UnlistedSummary {
+    full: String,
+    short: String,
+}
+
+#[derive(Default)]
+struct DirectoryStats {
+    files: usize,
+    bytes: u64,
+    extensions: BTreeMap<String, usize>,
+}
+
+/// Groups files that no longer fit the budget by directory, so the model keeps
+/// an overview instead of a bare count of omitted files.
+fn summarize_unlisted(files: &[PreparedFile]) -> UnlistedSummary {
+    let mut groups: BTreeMap<String, DirectoryStats> = BTreeMap::new();
+    for file in files {
+        let path = file.detail.path.as_str();
+        let directory = path
+            .rsplit_once('/')
+            .map(|(directory, _)| directory)
+            .filter(|directory| !directory.is_empty())
+            .unwrap_or("根目录");
+        let stats = groups.entry(directory.to_string()).or_default();
+        stats.files += 1;
+        stats.bytes += file.size;
+        *stats.extensions.entry(file.kind.clone()).or_default() += 1;
+    }
+    let mut entries: Vec<(String, DirectoryStats)> = groups.into_iter().collect();
+    entries.sort_by(|left, right| {
+        right
+            .1
+            .files
+            .cmp(&left.1.files)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    let total = files.len();
+    let expanded: Vec<String> = entries
+        .iter()
+        .take(MAX_SUMMARY_DIRS)
+        .map(|(directory, stats)| {
+            let mut kinds: Vec<(&String, &usize)> = stats.extensions.iter().collect();
+            kinds.sort_by(|left, right| right.1.cmp(left.1).then_with(|| left.0.cmp(right.0)));
+            let kinds = kinds
+                .iter()
+                .take(4)
+                .map(|(kind, count)| format!("{kind} {count}"))
+                .collect::<Vec<_>>()
+                .join("，");
+            format!(
+                "{directory} {} 个（{kinds}，{}）",
+                stats.files,
+                format_size(stats.bytes)
+            )
+        })
+        .collect();
+    let remaining_dirs = entries.len().saturating_sub(MAX_SUMMARY_DIRS);
+    let full = if remaining_dirs > 0 {
+        format!(
+            "\n（未展开：{}；等 {remaining_dirs} 个目录）\n",
+            expanded.join("；")
+        )
+    } else {
+        format!("\n（未展开：{}）\n", expanded.join("；"))
+    };
+    let short: Vec<String> = entries
+        .iter()
+        .take(MAX_SUMMARY_DIRS)
+        .map(|(directory, stats)| format!("{directory} {}", stats.files))
+        .collect();
+    let short_line = if remaining_dirs > 0 {
+        format!(
+            "\n（未展开 {total} 个文件：{}；等 {remaining_dirs} 个目录）\n",
+            short.join("，")
+        )
+    } else {
+        format!("\n（未展开 {total} 个文件：{}）\n", short.join("，"))
+    };
+    UnlistedSummary {
+        full,
+        short: short_line,
+    }
+}
+
+/// Columns that appear in more than one table, shown once instead of per file.
+fn shared_columns(files: &[Vec<String>]) -> Option<String> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for headers in files {
+        let unique: BTreeSet<&String> = headers.iter().collect();
+        for header in unique {
+            if !header.trim().is_empty() {
+                *counts.entry(header.clone()).or_default() += 1;
+            }
+        }
+    }
+    let mut shared: Vec<(String, usize)> = counts
+        .into_iter()
+        .filter(|(_, count)| *count >= 2)
+        .collect();
+    if shared.is_empty() {
+        return None;
+    }
+    shared.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    let text = shared
+        .iter()
+        .take(MAX_SHARED_COLUMNS)
+        .map(|(name, count)| format!("{name}（{count} 个文件）"))
+        .collect::<Vec<_>>()
+        .join("，");
+    Some(format!("\n共享字段：{text}\n"))
+}
+
+fn format_size(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * 1024;
+    if bytes >= MB {
+        format!("{:.1} MB", bytes as f64 / MB as f64)
+    } else if bytes >= KB {
+        format!("{:.1} KB", bytes as f64 / KB as f64)
+    } else {
+        format!("{bytes} B")
     }
 }
 
@@ -1601,6 +1839,116 @@ mod tests {
     }
 
     #[test]
+    fn budget_keeps_column_names_before_paths() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        let headers: Vec<String> = (0..60).map(|index| format!("column{index}")).collect();
+        for index in 0..6 {
+            fs::write(
+                workspace.join(format!("table{index}.csv")),
+                format!("{}\n1,2\n", headers.join(",")),
+            )
+            .expect("write csv");
+        }
+
+        let blank = tempfile::tempdir().expect("blank dir");
+        let header_tokens = build(blank.path(), &SamplePolicy::default(), true, 0)
+            .expect("context")
+            .estimated_tokens;
+        let unlimited = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+        assert_eq!(unlimited.details.len(), 6);
+
+        // Enough for roughly two full entries; the rest must degrade, not vanish.
+        let per_file = (unlimited.estimated_tokens - header_tokens) / 6;
+        let budget = (header_tokens + per_file * 2) as u32;
+        let compressed = build(workspace, &SamplePolicy::default(), true, budget).expect("context");
+        assert_eq!(compressed.details.len(), 6);
+        assert_eq!(compressed.trimmed_files, 0);
+        assert!(compressed.compressed_files >= 1);
+        assert!(compressed.text.contains("列："));
+        assert!(compressed.text.contains("table5.csv"));
+    }
+
+    #[test]
+    fn unlisted_summary_groups_files_by_directory() {
+        let files = vec![
+            prepared_file("data/a.csv", "csv", 1024),
+            prepared_file("data/b.csv", "csv", 2048),
+            prepared_file("reports/c.pdf", "pdf", 5 * 1024 * 1024),
+        ];
+        let summary = summarize_unlisted(&files);
+        assert!(summary.full.contains("data 2 个"));
+        assert!(summary.full.contains("csv 2"));
+        assert!(summary.full.contains("reports 1 个"));
+        assert!(summary.full.contains("pdf 1"));
+        assert!(summary.full.contains("5.0 MB"));
+        assert!(summary.short.contains("未展开 3 个文件"));
+    }
+
+    #[test]
+    fn shared_columns_only_reports_reused_names() {
+        let shared = shared_columns(&[
+            vec![String::from("id"), String::from("amount")],
+            vec![String::from("id"), String::from("region")],
+        ])
+        .expect("shared columns");
+        assert!(shared.contains("id（2 个文件）"));
+        assert!(!shared.contains("amount"));
+
+        assert!(shared_columns(&[vec![String::from("id")]]).is_none());
+    }
+
+    #[test]
+    fn budget_aggregates_unlisted_directories_before_dropping() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        for index in 0..20 {
+            fs::write(
+                workspace.join(format!("data{index}.csv")),
+                "id,amount\n1,10\n",
+            )
+            .expect("write csv");
+        }
+        let blank = tempfile::tempdir().expect("blank dir");
+        let header_tokens = build(blank.path(), &SamplePolicy::default(), true, 0)
+            .expect("context")
+            .estimated_tokens;
+
+        // The water lines fit only a few full entries, so the rest must be
+        // summarized instead of silently omitted.
+        let budget = (header_tokens + 40) as u32;
+        let bundle = build(workspace, &SamplePolicy::default(), true, budget).expect("context");
+        assert!(bundle.compressed_files > 0);
+        assert!(
+            bundle.text.contains("未展开") || bundle.trimmed_files > 0,
+            "unlisted files must be summarized or reported"
+        );
+    }
+
+    fn prepared_file(path: &str, kind: &str, size: u64) -> PreparedFile {
+        PreparedFile {
+            kind: kind.to_string(),
+            size,
+            headers: Vec::new(),
+            line: String::new(),
+            columns: String::new(),
+            compact: String::new(),
+            detail: ContextFileDetail {
+                path: path.to_string(),
+                layers: String::from("L1"),
+                columns: 0,
+                rows: 0,
+                sampled_rows: 0,
+                sampled_columns: Vec::new(),
+                sensitive_columns: Vec::new(),
+                estimated_tokens: 0,
+                document: None,
+            },
+            sample: None,
+        }
+    }
+
+    #[test]
     fn token_budget_trims_files_and_reports_the_remainder() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
@@ -1628,21 +1976,28 @@ mod tests {
     fn token_budget_drops_samples_before_metadata() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
-        write_sales(workspace);
+        let headers: Vec<String> = (0..20).map(|index| format!("c{index}")).collect();
+        let value = "x".repeat(100);
+        let mut csv = headers.join(",");
+        for _ in 0..6 {
+            csv.push('\n');
+            let row: Vec<&str> = headers.iter().map(|_| value.as_str()).collect();
+            csv.push_str(&row.join(","));
+        }
+        fs::write(workspace.join("wide.csv"), csv).expect("write csv");
         let policy = SamplePolicy {
-            rows: 3,
-            columns: vec![
-                String::from("id"),
-                String::from("amount"),
-                String::from("note"),
-            ],
+            rows: 5,
+            columns: headers.clone(),
             allowed_endpoints: vec![String::from("local")],
         };
 
         let unlimited = build(workspace, &policy, true, 0).expect("context");
-        assert_eq!(unlimited.sampled_rows, 3);
+        assert_eq!(unlimited.sampled_rows, 5);
 
-        let budget = (unlimited.estimated_tokens - 20).max(1) as u32;
+        // Twice the metadata cost lets every full entry fit, while the long
+        // sample still cannot.
+        let metadata_only = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+        let budget = (metadata_only.estimated_tokens * 2 + 10) as u32;
         let trimmed = build(workspace, &policy, true, budget).expect("context");
         assert_eq!(trimmed.sampled_rows, 0);
         assert!(trimmed
@@ -1650,6 +2005,7 @@ mod tests {
             .as_deref()
             .unwrap_or_default()
             .contains("预算"));
+        assert!(!trimmed.details.is_empty());
         assert!(trimmed
             .details
             .iter()

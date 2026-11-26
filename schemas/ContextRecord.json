@@ -9,6 +9,13 @@
       "format": "uint64",
       "minimum": 0
     },
+    "compressedFiles": {
+      "description": "Files kept with fewer details than their full L2 entry.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
     "details": {
       "description": "Per-file composition; empty when the caller only logs totals.",
       "type": "array",

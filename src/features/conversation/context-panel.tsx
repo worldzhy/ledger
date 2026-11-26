@@ -35,6 +35,7 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
           <div className="text-muted-foreground">
             {record.files} 个文件 · {formatBytes(record.bytes)} · ≈{record.estimatedTokens} tokens
             {record.tokenBudget != null && ` / 预算 ${record.tokenBudget}`}
+            {record.compressedFiles > 0 && ` · 已压缩 ${record.compressedFiles} 个`}
             {record.trimmedFiles > 0 && ` · 未列出 ${record.trimmedFiles} 个`} · 规则 {record.rulesVersion} · 哈希{" "}
             <span className="font-mono">{record.hash.slice(0, 12)}</span>
           </div>
