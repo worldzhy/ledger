@@ -40,12 +40,12 @@ pub fn load(workspace: &Path, id: &str) -> Result<ConversationSession, ToolError
             "session `{id}` not found"
         )));
     }
-    store::read_json_required(&path)
+    Ok(store::read_json_required(&path)?)
 }
 
 pub fn save(workspace: &Path, session: &ConversationSession) -> Result<(), ToolError> {
     let path = dir(workspace, &session.id)?.join(SESSION_FILE);
-    store::write_json(&path, session)
+    Ok(store::write_json(&path, session)?)
 }
 
 pub fn list(workspace: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {

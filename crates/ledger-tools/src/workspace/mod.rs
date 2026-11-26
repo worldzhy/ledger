@@ -1,10 +1,10 @@
-//! Workspace-owned state and the rules for addressing it.
+//! Workspace-owned state that belongs to the host: sessions, audit, policy
+//! and capability detection.
+//!
+//! Storage primitives, credentials and connection config live in
+//! `ledger-data`; they are re-exported at the crate root.
 
 pub mod audit;
 pub mod capabilities;
-pub mod config;
-pub mod credentials;
-pub(crate) mod paths;
 pub mod policy;
 pub mod session;
-pub mod store;

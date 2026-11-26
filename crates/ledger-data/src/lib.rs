@@ -1,0 +1,28 @@
+//! Data plane: workspace storage, extraction, query, diff and context.
+//!
+//! This crate owns everything that turns a workspace into immutable datasets
+//! and back. It never knows about approvals, audit or the conversation
+//! runtime; `ledger-tools` builds those on top.
+
+pub mod access;
+pub mod analysis;
+pub mod config;
+pub mod connector_client;
+pub mod context;
+pub mod credentials;
+pub mod dataset;
+pub mod diff;
+pub mod error;
+pub mod extraction;
+pub(crate) mod failure;
+pub mod graph;
+pub mod paths;
+pub mod preview;
+pub mod query;
+pub(crate) mod query_worker;
+pub mod scalar;
+pub mod store;
+pub mod tasks;
+pub mod workbench;
+
+pub use error::DataError;

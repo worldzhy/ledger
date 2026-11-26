@@ -12,7 +12,10 @@ pub const CONTEXT_FILE: &str = "context.jsonl";
 pub use ledger_core::ContextRecord as ContextManifest;
 
 pub fn append_tool_call(session_dir: &Path, record: &ToolCallRecord) -> Result<(), ToolError> {
-    store::append_jsonl(&session_dir.join(TOOL_CALLS_FILE), record)
+    Ok(store::append_jsonl(
+        &session_dir.join(TOOL_CALLS_FILE),
+        record,
+    )?)
 }
 
 /// Loads every recorded tool call of the workspace, oldest first. Used by the
@@ -38,7 +41,10 @@ pub fn load_tool_calls(workspace: &Path) -> Result<Vec<ToolCallRecord>, ToolErro
 }
 
 pub fn append_context(session_dir: &Path, manifest: &ContextManifest) -> Result<(), ToolError> {
-    store::append_jsonl(&session_dir.join(CONTEXT_FILE), manifest)
+    Ok(store::append_jsonl(
+        &session_dir.join(CONTEXT_FILE),
+        manifest,
+    )?)
 }
 
 #[cfg(test)]

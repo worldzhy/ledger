@@ -15,6 +15,7 @@ use crate::credentials::{CredentialStore, MemoryStore};
 use crate::tools::Registry;
 use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
+use ledger_data::error::{data_error, DataError};
 
 /// Locks are global per (connection, resource); keep this id distinct from
 /// the extraction tests so parallel runs cannot collide.
@@ -57,7 +58,7 @@ impl ConnectorClient for FakeConnector {
         }
     }
 
-    async fn discover(&self, connection: &Connection, _auth: &str) -> Result<Catalog, ToolError> {
+    async fn discover(&self, connection: &Connection, _auth: &str) -> Result<Catalog, DataError> {
         Ok(Catalog {
             connection_id: connection.connection_id.clone(),
             resources: vec![Resource {
@@ -72,7 +73,7 @@ impl ConnectorClient for FakeConnector {
         })
     }
 
-    async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
+    async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
         let index = self
             .reads
             .fetch_add(1, Ordering::SeqCst)
@@ -100,7 +101,7 @@ impl ConnectorClient for FakeConnector {
         })
     }
 
-    async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, ToolError> {
+    async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, DataError> {
         Err(data_error(
             ErrorCode::Internal,
             "fake connector does not query",

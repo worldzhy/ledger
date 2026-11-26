@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::data::scalar::cell;
+use crate::scalar::cell;
 use async_trait::async_trait;
 use ledger_connector_protocol::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
 use ledger_core::{
@@ -194,7 +194,7 @@ impl Tool for DbQueryTool {
             Ok(response) => response,
             Err(error) => {
                 let _ = tokio::fs::remove_file(&parquet).await;
-                return Err(error);
+                return Err(error.into());
             }
         };
         let truncated = match &response {

@@ -29,13 +29,13 @@ fn resolve(
     client: &dyn ConnectorClient,
     connection_id: &str,
 ) -> Result<access::ResolvedConnection, ToolError> {
-    access::resolve(
+    Ok(access::resolve(
         &ctx.workspace,
         connection_id,
         &ctx.connections,
         client,
         ctx.credentials.as_ref(),
-    )
+    )?)
 }
 
 fn destination(connection: &Connection, auth: &str) -> String {

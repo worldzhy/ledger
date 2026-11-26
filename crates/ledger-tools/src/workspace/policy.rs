@@ -37,7 +37,7 @@ fn migrate_grants(policy: &mut ProjectPolicy) {
 }
 
 pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), ToolError> {
-    store::write_json(&path(workspace), policy)
+    Ok(store::write_json(&path(workspace), policy)?)
 }
 
 /// Binds a permanent grant to the actual destination, so editing a profile's

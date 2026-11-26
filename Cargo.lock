@@ -3553,6 +3553,7 @@ dependencies = [
  "ledger-app",
  "ledger-codes",
  "ledger-core",
+ "ledger-data",
  "ledger-engine",
  "ledger-tools",
  "reqwest 0.12.28",
@@ -3572,6 +3573,7 @@ dependencies = [
  "ledger-batch",
  "ledger-connector-protocol",
  "ledger-core",
+ "ledger-data",
  "ledger-tools",
  "reqwest 0.12.28",
  "serde_json",
@@ -3661,6 +3663,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledger-data"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "calamine",
+ "chrono",
+ "csv",
+ "keyring",
+ "ledger-batch",
+ "ledger-codes",
+ "ledger-connector-protocol",
+ "ledger-core",
+ "ledger-query-protocol",
+ "ledger-table",
+ "lopdf",
+ "quick-xml",
+ "rust_xlsxwriter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "walkdir",
+ "zip",
+]
+
+[[package]]
 name = "ledger-engine"
 version = "0.1.0"
 dependencies = [
@@ -3726,32 +3757,22 @@ name = "ledger-tools"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "calamine",
- "chrono",
  "csv",
  "futures-util",
- "keyring",
  "ledger-batch",
  "ledger-codes",
  "ledger-connector-protocol",
  "ledger-core",
- "ledger-query-protocol",
- "ledger-table",
- "lopdf",
- "quick-xml",
+ "ledger-data",
  "reqwest 0.12.28",
- "rust_xlsxwriter",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "url",
  "uuid",
- "walkdir",
- "zip",
 ]
 
 [[package]]

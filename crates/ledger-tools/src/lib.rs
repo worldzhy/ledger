@@ -1,18 +1,19 @@
 //! Host-side external capabilities: tools, approvals, sessions, audit and
 //! configuration (ADR-007). The conversation loop lives in `ledger-agent`.
+//!
+//! Everything below the tools — workspace storage, extraction, query, diff,
+//! context and credentials — lives in `ledger-data` and is re-exported here
+//! so existing consumers keep using `ledger_tools::<module>`.
 
-mod data;
 pub mod error;
 pub mod tools;
 mod workspace;
 
-// Public facade: existing consumers keep using `ledger_tools::<module>`, while
-// ownership and dependency direction are enforced inside the three layers.
-pub use workspace::{audit, capabilities, config, credentials, policy, session, store};
-
-pub use data::{
-    access, analysis, connector_client, context, dataset, diff, extraction, graph, preview, query,
-    tasks, workbench,
+pub use ledger_data::{
+    access, analysis, config, connector_client, context, credentials, dataset, diff, extraction,
+    graph, paths, preview, query, scalar, store, tasks, workbench,
 };
+pub use workspace::{audit, capabilities, policy, session};
 
 pub use error::ToolError;
+pub use ledger_data::DataError;

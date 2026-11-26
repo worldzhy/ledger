@@ -15,9 +15,11 @@ use ledger_core::{
     ChatRole, ColumnSchema, Connection, ConnectionKind, LogicalType, ModelEndpoint, ModelSettings,
     PolicyAction, ScalarValue, ToolStatus,
 };
+use ledger_data::error::{data_error, DataError};
 use ledger_tools::config::{self, ConnectionsFile};
 use ledger_tools::connector_client::{ConnectorClient, HostHealth};
 use ledger_tools::credentials::{CredentialStore, MemoryStore};
+use ledger_tools::error::ErrorCode;
 use ledger_tools::tools::{self, ToolContext};
 use ledger_tools::{policy, session, store, ToolError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -37,15 +39,15 @@ impl ConnectorClient for FakeConnector {
         }
     }
 
-    async fn discover(&self, _connection: &Connection, _auth: &str) -> Result<Catalog, ToolError> {
-        Err(ToolError::Protocol(String::from("not used in this test")))
+    async fn discover(&self, _connection: &Connection, _auth: &str) -> Result<Catalog, DataError> {
+        Err(data_error(ErrorCode::Internal, "not used in this test"))
     }
 
-    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
-        Err(ToolError::Protocol(String::from("not used in this test")))
+    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
+        Err(data_error(ErrorCode::Internal, "not used in this test"))
     }
 
-    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, ToolError> {
+    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, DataError> {
         let columns = vec![
             ColumnSchema {
                 name: String::from("region"),
@@ -69,16 +71,9 @@ impl ConnectorClient for FakeConnector {
             ],
         ];
         let path = std::path::Path::new(request.output.path());
-        let mut sink = ledger_batch::BatchSink::create(path, &columns)
-            .map_err(|error| ToolError::Protocol(error.to_string()))?;
-        sink.write(
-            &ledger_batch::record_batch(&columns, &rows)
-                .map_err(|error| ToolError::Protocol(error.to_string()))?,
-        )
-        .map_err(|error| ToolError::Protocol(error.to_string()))?;
-        let summary = sink
-            .finish()
-            .map_err(|error| ToolError::Protocol(error.to_string()))?;
+        let mut sink = ledger_batch::BatchSink::create(path, &columns)?;
+        sink.write(&ledger_batch::record_batch(&columns, &rows)?)?;
+        let summary = sink.finish()?;
         Ok(QueryResponse::Preview {
             columns,
             row_count: summary.row_count,

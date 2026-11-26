@@ -1,0 +1,71 @@
+use serde::{Serialize, Serializer};
+
+pub use ledger_codes::ErrorCode;
+
+/// Builds a structured data-plane failure; ingestion code never passes bare
+/// strings around.
+pub fn data_error(code: ErrorCode, message: impl Into<String>) -> DataError {
+    DataError::Coded {
+        code,
+        message: message.into(),
+    }
+}
+
+/// Failure of the data plane: workspace storage, extraction, query, diff and
+/// context assembly.
+///
+/// The data plane does not know about approvals, audit or the conversation
+/// runtime. `ledger-tools` maps this error into its own `DataError` at the
+/// boundary, so every variant must already speak the shared vocabulary.
+///
+/// Messages must stay safe to show to the user and to the model: no DSNs, no
+/// API keys, no host stack traces.
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
+    #[error("permission denied: {0}")]
+    Denied(String),
+    #[error("unauthorized: {0}")]
+    Unauthorized(String),
+    #[error("credential error: {0}")]
+    Credential(String),
+    #[error("too large: {0}")]
+    TooLarge(String),
+    /// Failure that already carries a structured code.
+    #[error("{message}")]
+    Coded { code: ErrorCode, message: String },
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl DataError {
+    /// Failure code persisted in records and returned to callers.
+    pub fn error_code(&self) -> ErrorCode {
+        match self {
+            DataError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+            DataError::Denied(_) => ErrorCode::Denied,
+            DataError::Unauthorized(_) | DataError::Credential(_) => ErrorCode::Unauthorized,
+            DataError::TooLarge(_) => ErrorCode::TooLarge,
+            DataError::Coded { code, .. } => *code,
+            DataError::Io(_) | DataError::Json(_) => ErrorCode::Internal,
+        }
+    }
+}
+
+impl Serialize for DataError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl From<ledger_batch::BatchError> for DataError {
+    fn from(error: ledger_batch::BatchError) -> Self {
+        match error {
+            ledger_batch::BatchError::Data { code, message } => DataError::Coded { code, message },
+            ledger_batch::BatchError::Io(error) => DataError::Io(error),
+        }
+    }
+}

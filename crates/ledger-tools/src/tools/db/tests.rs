@@ -7,6 +7,7 @@ use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
     Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
 };
+use ledger_data::error::{data_error, DataError};
 use std::sync::Mutex;
 
 struct FakeConnector {
@@ -28,28 +29,24 @@ impl ConnectorClient for FakeConnector {
         &self,
         _connection: &ledger_core::Connection,
         _auth: &str,
-    ) -> Result<Catalog, ToolError> {
+    ) -> Result<Catalog, DataError> {
         Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
+    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
         Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn query(&self, request: &WireQueryRequest) -> Result<QueryResponse, ToolError> {
+    async fn query(&self, request: &WireQueryRequest) -> Result<QueryResponse, DataError> {
         self.seen_params
             .lock()
             .expect("params")
             .push(request.params.clone());
         let path = std::path::PathBuf::from(request.output.path());
-        let mut sink = BatchSink::create(&path, &self.columns)
-            .map_err(|error| ToolError::Protocol(error.to_string()))?;
-        let batch = record_batch(&self.columns, &self.rows)
-            .map_err(|error| ToolError::Protocol(error.to_string()))?;
-        sink.write(&batch)
-            .map_err(|error| ToolError::Protocol(error.to_string()))?;
-        sink.finish()
-            .map_err(|error| ToolError::Protocol(error.to_string()))?;
+        let mut sink = BatchSink::create(&path, &self.columns)?;
+        let batch = record_batch(&self.columns, &self.rows)?;
+        sink.write(&batch)?;
+        sink.finish()?;
         let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         let sha256 = store::hash_file(&path)?;
         Ok(QueryResponse::Preview {
@@ -247,7 +244,7 @@ impl ConnectorClient for DiscoveryConnector {
         &self,
         connection: &ledger_core::Connection,
         _auth: &str,
-    ) -> Result<Catalog, ToolError> {
+    ) -> Result<Catalog, DataError> {
         Ok(Catalog {
             connection_id: connection.connection_id.clone(),
             resources: vec![Resource {
@@ -262,11 +259,11 @@ impl ConnectorClient for DiscoveryConnector {
         })
     }
 
-    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, ToolError> {
+    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
         Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn query(&self, _request: &WireQueryRequest) -> Result<QueryResponse, ToolError> {
+    async fn query(&self, _request: &WireQueryRequest) -> Result<QueryResponse, DataError> {
         Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 }
