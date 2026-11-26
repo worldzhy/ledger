@@ -1,5 +1,7 @@
 # UI 重设计 Implementation Plan
 
+> 状态（2026-11-26）：主界面已落地。左栏拆为 `src/features/conversation/sidebar/`，异步状态收敛到 `useConversationSidebar`；右栏抽为 `src/features/inspector/inspector-panel.tsx`，props 按 lineage / runs / preview / review 分组。下文为实施时的历史方案。
+
 ## Repository Research
 
 ### 当前界面结构

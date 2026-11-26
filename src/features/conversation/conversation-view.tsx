@@ -11,19 +11,14 @@ import {
   User,
 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
-import { RunDetail } from "@/features/run/run-detail";
-import { TraceCard } from "@/features/run/trace-card";
 import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
-import { ReviewPanel } from "@/features/data/review-panel";
-import type { DataWorkbench } from "@/features/data/use-data-workbench";
+import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
 import { api, type SessionRef } from "@/lib/api";
-import type { AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
+import type { AppSnapshot, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { MessageList } from "./message-list";
@@ -146,10 +141,9 @@ export function ConversationView({
   });
   const { workbench } = sidebar;
 
-  type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
   const currentTab = inspectorTab as InspectorTabKey | null;
 
-  const TABS: { key: InspectorTabKey; label: string; icon: React.ReactNode; count?: number }[] = [
+  const TABS: InspectorTab[] = [
     { key: "approvals", label: "审批", icon: <ShieldCheck className="size-4" />, count: approvals.length },
     { key: "lineage", label: "溯源", icon: <GitBranch className="size-4" /> },
     { key: "review", label: "复核", icon: <ListChecks className="size-4" /> },
@@ -277,36 +271,40 @@ export function ConversationView({
             tab={currentTab}
             onSelect={(key) => onInspectorTabChange(key)}
             approvals={approvals}
-            workbench={workbench}
-            preview={sidebar.preview}
-            previewError={sidebar.previewError}
-            diffPreview={diffPreview}
-            diffError={diffError}
-            runs={runs}
-            activeRunId={activeRunId}
-            onOpenRun={(runId) => {
-              setActiveRunId(runId);
-              onOpenRun(runId);
-            }}
-            onCloseRun={() => setActiveRunId(null)}
             onDecide={decide}
-            onRetryAnalysis={onRetryAnalysis}
-            runActionsDisabled={locked || workbench.busy !== null}
-            onRestore={restoreSnapshot}
-            onTaskSaved={() => setTasksRevision((value) => value + 1)}
-            workspace={workspace}
-            traceRefreshKey={`${active?.id ?? ""}:${runs[0]?.id ?? ""}`}
-            onTogglePreview={sidebar.togglePreview}
-            onClearPreview={sidebar.clearPreview}
-            onClearDiff={clearDiffPreview}
+            lineage={{
+              workspace,
+              refreshKey: `${active?.id ?? ""}:${runs[0]?.id ?? ""}`,
+            }}
+            runs={{
+              list: runs,
+              activeRunId,
+              actionsDisabled: locked || workbench.busy !== null,
+              onOpen: (runId) => {
+                setActiveRunId(runId);
+                onOpenRun(runId);
+              },
+              onClose: () => setActiveRunId(null),
+              onRestore: restoreSnapshot,
+              onTaskSaved: () => setTasksRevision((value) => value + 1),
+            }}
+            preview={{
+              workbench,
+              artifact: sidebar.preview,
+              error: sidebar.previewError,
+              diffArtifact: diffPreview,
+              diffError,
+              onToggle: sidebar.togglePreview,
+              onClear: sidebar.clearPreview,
+              onClearDiff: clearDiffPreview,
+            }}
+            review={{ onRetryAnalysis }}
           />
         ) : undefined
       }
     />
   );
 }
-
-type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
 
 function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
   const [open, setOpen] = useState(false);
@@ -347,181 +345,6 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
         <span>设置</span>
         <ChevronUp className={`size-3 transition-transform ${open ? "" : "rotate-180"}`} />
       </button>
-    </div>
-  );
-}
-
-function InspectorPanel({
-  tabs,
-  tab,
-  onSelect,
-  approvals,
-  workbench,
-  preview,
-  previewError,
-  diffPreview,
-  diffError,
-  runs,
-  activeRunId,
-  onOpenRun,
-  onCloseRun,
-  onDecide,
-  onRetryAnalysis,
-  runActionsDisabled,
-  onRestore,
-  onTaskSaved,
-  workspace,
-  traceRefreshKey,
-  onTogglePreview,
-  onClearPreview,
-  onClearDiff,
-}: {
-  tabs: { key: InspectorTabKey; label: string; icon: React.ReactNode; count?: number }[];
-  tab: InspectorTabKey;
-  onSelect: (key: InspectorTabKey) => void;
-  approvals: { id: string; tool: string; summary: string }[];
-  workbench: DataWorkbench;
-  preview: ArtifactPreview | null;
-  previewError: string | null;
-  diffPreview: ArtifactPreview | null;
-  diffError: string | null;
-  runs: RunRecord[];
-  activeRunId: string | null;
-  onOpenRun: (runId: string) => void;
-  onCloseRun: () => void;
-  onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
-  onRetryAnalysis: (analysisId: string) => Promise<void>;
-  runActionsDisabled: boolean;
-  onRestore: (runId: string) => Promise<void>;
-  onTaskSaved: () => void;
-  workspace: string | null;
-  traceRefreshKey: string;
-  onTogglePreview: (path: string) => void;
-  onClearPreview: () => void;
-  onClearDiff: () => void;
-}) {
-  const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
-
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-1 border-b px-2">
-        {tabs.map((t) => (
-          <Button
-            key={t.key}
-            size="sm"
-            variant={tab === t.key ? "secondary" : "ghost"}
-            className="h-7 gap-1 text-xs"
-            onClick={() => onSelect(t.key)}
-          >
-            {t.icon}
-            {t.label}
-            {t.count !== undefined && t.count > 0 && (
-              <Badge variant="outline" className="h-5 px-1 text-[10px] tabular-nums">
-                {t.count > 99 ? "99+" : t.count}
-              </Badge>
-            )}
-          </Button>
-        ))}
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {tab === "approvals" ? (
-          approvals.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              暂无待审批的工具调用。agent 运行需要批准时会出现在这里。
-            </p>
-          ) : (
-            <div className="space-y-2 text-xs">
-              {approvals.map((approval) => (
-                <div key={approval.id} className="rounded-md border p-2">
-                  <p className="font-mono">{approval.tool}</p>
-                  <p className="mt-1 text-muted-foreground">{approval.summary}</p>
-                  <div className="mt-2 flex gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 text-xs"
-                      onClick={() => void onDecide(approval.id, "allowOnce")}
-                    >
-                      允许一次
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 text-xs"
-                      onClick={() => void onDecide(approval.id, "deny")}
-                    >
-                      拒绝
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
-        ) : tab === "lineage" ? (
-          <TraceCard workspace={workspace} refreshKey={traceRefreshKey} />
-        ) : tab === "review" ? (
-          <ReviewPanel disabled={runActionsDisabled} onOpenRun={onOpenRun} onRetryAnalysis={onRetryAnalysis} />
-        ) : tab === "runs" ? (
-          activeRun ? (
-            <RunDetail
-              run={activeRun}
-              disabled={runActionsDisabled}
-              onBack={onCloseRun}
-              onRestore={onRestore}
-              onPreview={onTogglePreview}
-              onTaskSaved={onTaskSaved}
-            />
-          ) : runs.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              还没有命令执行记录。agent 或手动跑的命令会出现在这里。
-            </p>
-          ) : (
-            <div className="space-y-1 text-xs">
-              {runs.map((run) => {
-                const success = run.exitCode === 0 && !run.timedOut;
-                return (
-                  <button
-                    key={run.id}
-                    type="button"
-                    className={`w-full rounded-md border p-2 text-left hover:bg-accent ${
-                      activeRunId === run.id ? "border-primary bg-accent" : ""
-                    }`}
-                    onClick={() => onOpenRun(run.id)}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`shrink-0 text-[10px] font-semibold ${success ? "text-success" : "text-destructive"}`}
-                      >
-                        {run.exitCode === null ? "运行中" : run.timedOut ? "超时" : `退出码 ${run.exitCode}`}
-                      </span>
-                      <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        {run.taskId ? <span className="rounded bg-muted px-1 py-0.5 text-[9px]">任务重跑</span> : null}
-                        {run.durationMs.toLocaleString("zh-CN")} ms · {run.engine}
-                      </span>
-                    </div>
-                    <p className="mt-1 break-all font-mono text-[11px]">{run.command}</p>
-                    <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{run.workingDirectory}</p>
-                  </button>
-                );
-              })}
-            </div>
-          )
-        ) : diffPreview ? (
-          <ArtifactPreviewPanel preview={diffPreview} onClose={onClearDiff} />
-        ) : preview ? (
-          <ArtifactPreviewPanel preview={preview} onClose={onClearPreview} />
-        ) : workbench.preview ? (
-          <ArtifactPreviewPanel preview={workbench.preview.value} onClose={() => void workbench.closePreview()} />
-        ) : diffError ? (
-          <ErrorNotice message={diffError} onDismiss={onClearDiff} />
-        ) : previewError ? (
-          <ErrorNotice message={previewError} onDismiss={onClearPreview} />
-        ) : (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            点击文件、批次、查询或 Diff 结果来预览表格内容。
-          </p>
-        )}
-      </div>
     </div>
   );
 }
