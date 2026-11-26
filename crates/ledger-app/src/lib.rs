@@ -5,8 +5,11 @@
 //! capability crates only: `ledger-app` → `ledger-core` / `ledger-engine` /
 //! `ledger-tools`.
 
+mod blocking;
 mod error;
 mod run;
+mod workspace;
 
 pub use error::Error;
 pub use run::{report_covers, RunEnvironment, RunService, RunTrigger};
+pub use workspace::{build_snapshot, cleanup_stale_staging, SnapshotRequest, WorkspaceService};

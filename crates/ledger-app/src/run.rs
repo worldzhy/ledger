@@ -15,6 +15,7 @@ use ledger_core::{
 use ledger_engine::{detect, execute as execution, image};
 use tokio::sync::Mutex;
 
+use crate::blocking::blocking;
 use crate::Error;
 
 /// Inputs the host supplies for one run: the selected engine, the self-check
@@ -265,16 +266,6 @@ pub fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str)
         && report.engine == engine
         && report.image == image::BASE_IMAGE
         && report.image_digest == digest
-}
-
-async fn blocking<T, F>(task: F) -> Result<T, Error>
-where
-    F: FnOnce() -> T + Send + 'static,
-    T: Send + 'static,
-{
-    tokio::task::spawn_blocking(task)
-        .await
-        .map_err(|error| Error::internal(error.to_string()))
 }
 
 #[cfg(test)]

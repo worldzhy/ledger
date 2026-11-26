@@ -1,14 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ledger_app::{RunEnvironment, RunService, RunTrigger};
+use ledger_app::{
+    build_snapshot, cleanup_stale_staging, RunEnvironment, RunService, RunTrigger, SnapshotRequest,
+    WorkspaceService,
+};
 use ledger_core::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ReviewEntry,
     ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
 };
-use ledger_engine::{
-    detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
-};
+use ledger_engine::{detect, execute as execution, image, selfcheck};
 use ledger_tools::store;
 use tauri::{AppHandle, Manager, State};
 
@@ -20,7 +21,7 @@ use crate::{storage, AppConfig, AppState};
 pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
-    blocking(move || build_snapshot(config, self_check)).await
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 #[tauri::command]
@@ -43,7 +44,7 @@ pub async fn select_engine(
     storage::save(&app, &config)?;
     clear_self_check(&state)?;
     storage::clear_self_check(&app)?;
-    blocking(move || build_snapshot(config, None)).await
+    blocking(move || build_snapshot(config.into(), None)).await
 }
 
 #[tauri::command]
@@ -78,7 +79,7 @@ pub async fn prepare_environment(
         *guard = Some(report);
     }
 
-    blocking(move || build_snapshot(config, Some(snapshot_report))).await
+    blocking(move || build_snapshot(config.into(), Some(snapshot_report))).await
 }
 
 #[tauri::command]
@@ -102,9 +103,9 @@ pub async fn set_workspace(
         config.workspace = Some(workspace);
     })?;
     storage::save(&app, &config)?;
-    let _ = blocking(move || ledger_tools::dataset::cleanup_stale_staging(&cleanup_root)).await;
+    let _ = cleanup_stale_staging(cleanup_root).await;
     let self_check = read_self_check(&state)?;
-    blocking(move || build_snapshot(config, self_check)).await
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 #[tauri::command]
@@ -130,7 +131,7 @@ pub async fn create_project(
     })?;
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
-    blocking(move || build_snapshot(config, self_check)).await
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 /// Resolves a leading `~` against the current user's home directory.
@@ -155,7 +156,7 @@ pub async fn clear_workspace(
     let config = update_config(&state, |config| config.workspace = None)?;
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
-    blocking(move || build_snapshot(config, self_check)).await
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 #[tauri::command]
@@ -173,7 +174,7 @@ pub async fn remove_project(
     })?;
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
-    blocking(move || build_snapshot(config, self_check)).await
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 #[tauri::command]
@@ -442,27 +443,15 @@ pub async fn restore_snapshot(
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
-    let workspace = config
-        .workspace
-        .clone()
-        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
-
-    let workspace_lock = state.workspace_lock.clone();
-    let _workspace = workspace_lock.lock().await;
-
-    blocking(move || {
-        let root = Path::new(&workspace);
-        let record = execution::find_run(root, &run_id)?;
-        let info = record.snapshot.ok_or_else(|| {
-            EngineError::InvalidSnapshot(format!("run `{run_id}` has no snapshot"))
-        })?;
-        snapshot::restore(root, &info)
-    })
-    .await?
-    .map_err(|error| error.to_string())?;
+    WorkspaceService::new(
+        config.workspace.as_deref().map(PathBuf::from),
+        state.workspace_lock.clone(),
+    )
+    .restore_snapshot(&run_id)
+    .await?;
 
     let self_check = read_self_check(&state)?;
-    blocking(move || build_snapshot(config, self_check)).await
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 /// Disk usage of the workspace snapshots kept under `.ledger/snapshots`.
@@ -470,59 +459,23 @@ pub async fn restore_snapshot(
 #[specta::specta]
 pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
     let config = read_config(&state)?;
-    let Some(workspace) = config.workspace else {
-        return Ok(SnapshotUsage { count: 0, bytes: 0 });
-    };
-    blocking(move || {
-        snapshot::usage(Path::new(&workspace)).map_err(|error| AppError::from(error.to_string()))
-    })
-    .await?
+    WorkspaceService::new(
+        config.workspace.as_deref().map(PathBuf::from),
+        state.workspace_lock.clone(),
+    )
+    .snapshot_usage()
+    .await
+    .map_err(AppError::from)
 }
 
-fn build_snapshot(config: AppConfig, self_check: Option<SelfCheckReport>) -> AppSnapshot {
-    let engines = detect::detect_engines();
-    let image_ready = config.engine.map(image::image_exists).unwrap_or(false);
-    let image_digest = if image_ready {
-        config
-            .engine
-            .and_then(|engine| image::image_digest(engine).ok())
-    } else {
-        None
-    };
-    let self_check = match (config.engine, image_digest.as_deref()) {
-        (Some(engine), Some(digest)) => {
-            self_check.filter(|report| ledger_app::report_covers(report, engine, digest))
+impl From<AppConfig> for SnapshotRequest {
+    fn from(config: AppConfig) -> Self {
+        Self {
+            engine: config.engine,
+            workspace: config.workspace,
+            projects: config.projects,
+            limits: config.limits,
         }
-        _ => None,
-    };
-
-    let workspace_summary = config.workspace.as_deref().and_then(|path| {
-        let root = Path::new(path);
-        if root.is_dir() {
-            workspace::summarize(root).ok()
-        } else {
-            None
-        }
-    });
-
-    let runs = config
-        .workspace
-        .as_deref()
-        .map(|path| execution::list_runs(Path::new(path), 10).unwrap_or_default())
-        .unwrap_or_default();
-
-    AppSnapshot {
-        engines,
-        selected_engine: config.engine,
-        base_image: String::from(image::BASE_IMAGE),
-        image_ready,
-        image_digest,
-        self_check,
-        workspace: config.workspace,
-        projects: config.projects,
-        workspace_summary,
-        limits: config.limits,
-        runs,
     }
 }
 
