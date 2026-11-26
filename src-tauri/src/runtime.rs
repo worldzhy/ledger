@@ -45,7 +45,6 @@ pub(crate) fn runtime_for(
     };
     let runner = Arc::new(EngineRunner {
         app: app.clone(),
-        config: config_snapshot.clone(),
         self_check,
     });
     let global_root = crate::storage::config_dir(&app)?;

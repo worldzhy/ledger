@@ -6,13 +6,13 @@ use async_trait::async_trait;
 use ledger_core::{RunRecord, RunRequest, SelfCheckReport};
 use ledger_tools::error::ToolError;
 use ledger_tools::tools::run::CommandRunner;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
-use crate::{commands, AppConfig};
+use crate::AppState;
 
 pub struct EngineRunner {
     pub app: AppHandle,
-    pub config: AppConfig,
+    /// Self-check captured when the turn started.
     pub self_check: Option<SelfCheckReport>,
 }
 
@@ -23,8 +23,14 @@ impl CommandRunner for EngineRunner {
         _workspace: &Path,
         request: RunRequest,
     ) -> Result<RunRecord, ToolError> {
-        commands::execute_in_workspace(&self.app, &self.config, self.self_check.as_ref(), request)
+        let service = {
+            let state = self.app.state::<AppState>();
+            crate::commands::run_service(&self.app, &state, self.self_check.clone())
+                .map_err(|error| ToolError::Engine(error.message))?
+        };
+        service
+            .execute(request)
             .await
-            .map_err(|error| ToolError::Engine(error.message))
+            .map_err(|error| ToolError::Engine(error.message().to_string()))
     }
 }

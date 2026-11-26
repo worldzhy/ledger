@@ -59,6 +59,7 @@ crates/ledger-engine/        Engine probing, image bootstrap, self-check, execut
 crates/ledger-query-protocol/ Wire protocol shared by the control plane and the query worker
 crates/ledger-query-worker/  Query worker built on DuckDB
 crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews
+crates/ledger-app/           Application services: run orchestration, run gate, analysis registration
 crates/ledger-agent/         Conversation loop, tool orchestration, turn locks
 src/                         React workbench
 src-tauri/                   Tauri command layer and persisted configuration

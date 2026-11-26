@@ -3550,6 +3550,7 @@ dependencies = [
  "async-trait",
  "csv",
  "ledger-agent",
+ "ledger-app",
  "ledger-codes",
  "ledger-core",
  "ledger-engine",
@@ -3576,6 +3577,17 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ledger-app"
+version = "0.1.0"
+dependencies = [
+ "ledger-codes",
+ "ledger-core",
+ "ledger-engine",
+ "ledger-tools",
  "tokio",
 ]
 

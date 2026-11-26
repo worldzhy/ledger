@@ -65,14 +65,15 @@ impl From<ledger_tools::ToolError> for AppError {
     }
 }
 
+impl From<ledger_app::Error> for AppError {
+    fn from(error: ledger_app::Error) -> Self {
+        Self::new(error.code(), error.message().to_string())
+    }
+}
+
 impl From<ledger_engine::EngineError> for AppError {
     fn from(error: ledger_engine::EngineError) -> Self {
-        let code = match error {
-            ledger_engine::EngineError::RunNotFound(_) => ErrorCode::NotFound,
-            ledger_engine::EngineError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
-            _ => ErrorCode::Internal,
-        };
-        Self::new(code, error.to_string())
+        AppError::from(ledger_app::Error::from(error))
     }
 }
 

@@ -1,10 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ledger_app::{RunEnvironment, RunService, RunTrigger};
 use ledger_core::{
-    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RecordKind, RecordRef,
-    RepeatableTask, ResourceLimits, ReviewEntry, ReviewStatus, RunRecord, RunRequest,
-    SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
+    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ReviewEntry,
+    ReviewStatus, RunRecord, RunRequest, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec,
+    TaskRunOutcome, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -196,9 +197,9 @@ pub async fn run_command(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<RunRecord> {
-    let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
-    execute_in_workspace(&app, &config, self_check.as_ref(), request).await
+    let service = run_service(&app, &state, self_check)?;
+    service.execute(request).await.map_err(AppError::from)
 }
 
 /// Re-runs a saved task through the engine, producing a fresh run record.
@@ -208,68 +209,12 @@ pub async fn run_task(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<TaskRunOutcome> {
-    let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
-    let workspace = config
-        .workspace
-        .clone()
-        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
-    let task = {
-        let root = Path::new(&workspace);
-        ledger_tools::tasks::load(root)
-            .map_err(|error| error.to_string())?
-            .tasks
-            .into_iter()
-            .find(|task| task.id == id)
-            .ok_or_else(|| AppError::not_found("task not found"))?
-    };
-    let request = RunRequest {
-        workspace: workspace.clone(),
-        command: task.command.clone(),
-        network: task.network,
-        limits: ResourceLimits::default(),
-        task_id: Some(id),
-    };
-    let record = execute_in_workspace(&app, &config, self_check.as_ref(), request).await?;
-
-    // Tasks declaring an analysis flow register a result from the run's
-    // workspace-relative outputs (ADR-016). A registration failure must not
-    // hide the run itself from the user, so it is reported beside the record.
-    let mut analysis = None;
-    if task.analysis.is_some() {
-        let workspace_lock = state.workspace_lock.clone();
-        let _workspace = workspace_lock.lock().await;
-        let params = task
-            .analysis
-            .as_ref()
-            .map(ledger_tools::analysis::params_from_spec)
-            .unwrap_or_default();
-        let context = ledger_tools::analysis::RunContext {
-            id: &record.id,
-            started_at: &record.started_at,
-            finished_at: &record.finished_at,
-            exit_code: record.exit_code,
-            timed_out: record.timed_out,
-            retry_of: None,
-        };
-        match ledger_tools::analysis::register_from_run(
-            Path::new(&workspace),
-            &task,
-            context,
-            &params,
-        ) {
-            Ok(attempt) => analysis = Some(attempt),
-            Err(error) => eprintln!(
-                "analysis registration failed for run {}: {error}",
-                record.id
-            ),
-        }
-    }
-
-    Ok(TaskRunOutcome {
-        run: record,
-        analysis,
-    })
+    let service = run_service(&app, &state, self_check)?;
+    service
+        .start(RunTrigger::Task(&id))
+        .await
+        .map_err(AppError::from)
 }
 
 /// Re-runs the task that produced an analysis, linking the new record to it
@@ -280,128 +225,34 @@ pub async fn retry_analysis(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<TaskRunOutcome> {
-    let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
-    let workspace = config
-        .workspace
-        .clone()
-        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
-    let root = Path::new(&workspace);
-
-    let analysis = ledger_tools::analysis::load(root, &analysis_id)
-        .map_err(|error| AppError::not_found(error.to_string()))?;
-    let run_id = analysis
-        .run_id
-        .clone()
-        .ok_or_else(|| AppError::invalid_input("this analysis is not linked to a run"))?;
-    let run = execution::find_run(root, &run_id).map_err(|error| error.to_string())?;
-    let task_id = run
-        .task_id
-        .clone()
-        .ok_or_else(|| AppError::invalid_input("this analysis was not produced by a saved task"))?;
-    let task = ledger_tools::tasks::load(root)
-        .map_err(|error| error.to_string())?
-        .tasks
-        .into_iter()
-        .find(|task| task.id == task_id)
-        .ok_or_else(|| AppError::not_found("the task that produced this analysis is gone"))?;
-    if task.analysis.is_none() {
-        return Err(AppError::invalid_input(
-            "the task no longer declares an analysis flow",
-        ));
-    }
-
-    let request = RunRequest {
-        workspace: workspace.clone(),
-        command: task.command.clone(),
-        network: task.network,
-        limits: ResourceLimits::default(),
-        task_id: Some(task_id),
-    };
-    let record = execute_in_workspace(&app, &config, self_check.as_ref(), request).await?;
-
-    let workspace_lock = state.workspace_lock.clone();
-    let _workspace = workspace_lock.lock().await;
-    let params = task
-        .analysis
-        .as_ref()
-        .map(ledger_tools::analysis::params_from_spec)
-        .unwrap_or_default();
-    let context = ledger_tools::analysis::RunContext {
-        id: &record.id,
-        started_at: &record.started_at,
-        finished_at: &record.finished_at,
-        exit_code: record.exit_code,
-        timed_out: record.timed_out,
-        retry_of: Some(RecordRef {
-            kind: RecordKind::Analysis,
-            id: analysis_id,
-        }),
-    };
-    let analysis = match ledger_tools::analysis::register_from_run(root, &task, context, &params) {
-        Ok(attempt) => Some(attempt),
-        Err(error) => {
-            eprintln!(
-                "analysis retry registration failed for run {}: {error}",
-                record.id
-            );
-            None
-        }
-    };
-
-    Ok(TaskRunOutcome {
-        run: record,
-        analysis,
-    })
+    let service = run_service(&app, &state, self_check)?;
+    service
+        .start(RunTrigger::AnalysisRetry(&analysis_id))
+        .await
+        .map_err(AppError::from)
 }
 
-/// Shared by the manual run command and `container.run` in the conversation.
-pub(crate) async fn execute_in_workspace(
+/// Assembles the application service for one call from the current state.
+pub(crate) fn run_service(
     app: &AppHandle,
-    config: &AppConfig,
-    self_check: Option<&SelfCheckReport>,
-    request: RunRequest,
-) -> CommandResult<RunRecord> {
-    let engine = config
-        .engine
-        .ok_or_else(|| AppError::invalid_input("select a container engine first"))?;
-
-    let outcome = blocking(move || image::ensure_image(engine))
-        .await?
-        .map_err(|error| error.to_string())?;
-    // The conversation captures the self-check when a turn starts; a check
-    // that finishes while the model is still thinking must still count, so
-    // also consult the persisted report at execution time.
-    let persisted = storage::load_self_check(app);
-    let covered = [self_check, persisted.as_ref()]
-        .into_iter()
-        .flatten()
-        .any(|report| report_covers(report, engine, &outcome.digest));
-    if !covered {
-        return Err(AppError::invalid_input(
-            "environment check has not passed; prepare the environment first",
-        ));
-    }
-
-    // Runs mutate the workspace while snapshots and scans read it; keep one
-    // workspace-mutating operation at a time (ADR-004).
-    let workspace_lock = app.state::<AppState>().workspace_lock.clone();
-    let _workspace = workspace_lock.lock().await;
-
-    let deps_root = deps_cache_dir(app)?;
-    blocking(move || {
-        let version = detect::engine_version(engine)?;
-        execution::execute(
-            engine,
-            &version,
-            image::BASE_IMAGE,
-            &outcome.digest,
-            &deps_root,
-            &request,
-        )
-    })
-    .await?
-    .map_err(|error| AppError::from(error.to_string()))
+    state: &State<'_, AppState>,
+    self_check: Option<SelfCheckReport>,
+) -> CommandResult<RunService> {
+    let config = read_config(state)?;
+    Ok(RunService::new(
+        config.workspace.map(PathBuf::from),
+        state.workspace_lock.clone(),
+        RunEnvironment {
+            engine: config.engine,
+            self_check,
+            // The conversation captures the self-check when a turn starts; a
+            // check that finishes while the model is still thinking must still
+            // count, so also consult the persisted report at execution time.
+            persisted_self_check: storage::load_self_check(app),
+            deps_cache: deps_cache_dir(app)?,
+        },
+    ))
 }
 
 /// Prepared environments live in the application cache, not in the workspace.
@@ -619,14 +470,6 @@ pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<Snapsho
     .await?
 }
 
-/// A stored self-check only covers the engine and image it was run against.
-fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str) -> bool {
-    report.passed
-        && report.engine == engine
-        && report.image == image::BASE_IMAGE
-        && report.image_digest == digest
-}
-
 fn build_snapshot(config: AppConfig, self_check: Option<SelfCheckReport>) -> AppSnapshot {
     let engines = detect::detect_engines();
     let image_ready = config.engine.map(image::image_exists).unwrap_or(false);
@@ -639,7 +482,7 @@ fn build_snapshot(config: AppConfig, self_check: Option<SelfCheckReport>) -> App
     };
     let self_check = match (config.engine, image_digest.as_deref()) {
         (Some(engine), Some(digest)) => {
-            self_check.filter(|report| report_covers(report, engine, digest))
+            self_check.filter(|report| ledger_app::report_covers(report, engine, digest))
         }
         _ => None,
     };
@@ -719,32 +562,4 @@ where
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|error| AppError::internal(error.to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn report(engine: EngineKind, digest: &str, passed: bool) -> SelfCheckReport {
-        SelfCheckReport {
-            engine,
-            engine_version: String::from("28.5.1"),
-            image: String::from(image::BASE_IMAGE),
-            image_digest: String::from(digest),
-            passed,
-            steps: Vec::new(),
-            checked_at: String::new(),
-        }
-    }
-
-    #[test]
-    fn report_covers_only_the_matching_engine_and_digest() {
-        let stored = report(EngineKind::Docker, "sha256:aaa", true);
-        assert!(report_covers(&stored, EngineKind::Docker, "sha256:aaa"));
-        assert!(!report_covers(&stored, EngineKind::Podman, "sha256:aaa"));
-        assert!(!report_covers(&stored, EngineKind::Docker, "sha256:bbb"));
-
-        let failed = report(EngineKind::Docker, "sha256:aaa", false);
-        assert!(!report_covers(&failed, EngineKind::Docker, "sha256:aaa"));
-    }
 }
