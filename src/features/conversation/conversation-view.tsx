@@ -19,16 +19,17 @@ import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
 import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
 import { ReviewPanel } from "@/features/data/review-panel";
-import { useDataWorkbench } from "@/features/data/use-data-workbench";
+import type { DataWorkbench } from "@/features/data/use-data-workbench";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
-import { api, errorMessage, type SessionRef } from "@/lib/api";
+import { api, type SessionRef } from "@/lib/api";
 import type { AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
-import { ConversationSidePanel } from "./context-side-panel";
 import { MessageList } from "./message-list";
+import { ConversationSidePanel } from "./sidebar";
 import { useConversation } from "./use-conversation";
+import { useConversationSidebar } from "./sidebar/use-conversation-sidebar";
 
 export function ConversationView({
   snapshot,
@@ -112,9 +113,6 @@ export function ConversationView({
     : workspace
       ? { scope: "project" }
       : null;
-  const workbench = useDataWorkbench(target ? { scope: target.scope, sessionId: target.sessionId } : undefined);
-  const [preview, setPreview] = useState<ArtifactPreview | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -123,6 +121,30 @@ export function ConversationView({
     }
   }, [activeRunId, runs]);
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
+
+  const sidebar = useConversationSidebar({
+    target,
+    workspace,
+    locked,
+    loading,
+    sessions,
+    activeSessionId: active?.id ?? null,
+    dataFiles,
+    diffs,
+    policy,
+    activeRun,
+    tasksRevision,
+    openSession,
+    createSession,
+    refreshSessions,
+    importFile,
+    insertReference,
+    previewDiff,
+    onRunTask,
+    onOpenSettings: () => onSettingsTabChange("project"),
+    onInspectorTab: onInspectorTabChange,
+  });
+  const { workbench } = sidebar;
 
   type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
   const currentTab = inspectorTab as InspectorTabKey | null;
@@ -135,36 +157,10 @@ export function ConversationView({
     { key: "runs", label: "运行", icon: <ClipboardList className="size-4" />, count: runs.length },
   ];
 
-  useEffect(() => {
-    setPreview(null);
-    setPreviewError(null);
-  }, [active?.id]);
-
-  async function togglePreview(path: string) {
-    if (preview?.path === path) {
-      setPreview(null);
-      setPreviewError(null);
-      return;
-    }
-    if (!target) {
-      return;
-    }
-    // Opening a file also brings the inspector forward on the preview tab.
-    onInspectorTabChange("preview");
-    setPreviewError(null);
-    try {
-      setPreview(await api.readArtifact(path, target));
-    } catch (error) {
-      setPreview(null);
-      setPreviewError(errorMessage(error));
-    }
-  }
-
   /** Roll the workspace back to the snapshot recorded for a run. */
   async function restoreSnapshot(runId: string) {
     await api.restoreSnapshot(runId);
-    setPreview(null);
-    setPreviewError(null);
+    sidebar.clearPreview();
     await refreshContext();
     onRefreshSnapshot();
   }
@@ -200,65 +196,7 @@ export function ConversationView({
           </div>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-hide p-4">
-            <ConversationSidePanel
-              dataFiles={dataFiles}
-              diffs={diffs}
-              policy={policy}
-              activeRun={activeRun}
-              target={target}
-              workspace={workspace}
-              projects={projects}
-              sessions={sessions}
-              activeSessionId={active?.id ?? null}
-              loading={loading}
-              busy={locked || workbench.busy !== null}
-              // Batch + SQL from workbench
-              connections={workbench.connections}
-              catalogs={workbench.catalogs}
-              batches={workbench.batches}
-              testResults={workbench.testResults}
-              queryAttempt={workbench.queryAttempt}
-              dataLoaded={workbench.loaded}
-              onRefreshConnections={workbench.refreshConnections}
-              onDiscoverOne={(id) => void workbench.discoverOne(id)}
-              onTestConnection={(id) => void workbench.testConnection(id)}
-              onExtractOne={(connectionId, resource) => void workbench.extractOne(connectionId, resource)}
-              onRunTask={onRunTask}
-              onRunQuery={workbench.runQuery}
-              tasksRevision={tasksRevision}
-              onPreviewBatch={(batch) => void workbench.previewTable(batch)}
-              onPreviewQuery={() => {
-                if (workbench.preview?.value) {
-                  setPreview(workbench.preview.value);
-                  onInspectorTabChange("preview");
-                }
-              }}
-              // Existing
-              onImport={() => void importFile()}
-              onInsert={insertReference}
-              onPreview={(path) => void togglePreview(path)}
-              onPreviewDiff={(diffId) => void previewDiff(diffId)}
-              onSwitchProject={onSwitchProject}
-              onOpenSession={(session) => void openSession(session.id, session.scope)}
-              onCreateSession={(scope) => {
-                void (async () => {
-                  await createSession(scope);
-                })();
-              }}
-              onOpenSettings={() => onSettingsTabChange("project")}
-              onRenameSession={(sessionId, title) => {
-                void (async () => {
-                  await api.renameSession(sessionId, title);
-                  await refreshSessions();
-                })();
-              }}
-              onToggleSessionPinned={(sessionId) => {
-                void (async () => {
-                  await api.toggleSessionPinned(sessionId);
-                  await refreshSessions();
-                })();
-              }}
-            />
+            <ConversationSidePanel {...sidebar.panel} />
           </div>
           <SideFooter disabled={disabled} onOpenSystemSettings={() => onSettingsTabChange("system")} />
         </div>
@@ -340,8 +278,8 @@ export function ConversationView({
             onSelect={(key) => onInspectorTabChange(key)}
             approvals={approvals}
             workbench={workbench}
-            preview={preview}
-            previewError={previewError}
+            preview={sidebar.preview}
+            previewError={sidebar.previewError}
             diffPreview={diffPreview}
             diffError={diffError}
             runs={runs}
@@ -358,11 +296,8 @@ export function ConversationView({
             onTaskSaved={() => setTasksRevision((value) => value + 1)}
             workspace={workspace}
             traceRefreshKey={`${active?.id ?? ""}:${runs[0]?.id ?? ""}`}
-            onTogglePreview={togglePreview}
-            onClearPreview={() => {
-              setPreview(null);
-              setPreviewError(null);
-            }}
+            onTogglePreview={sidebar.togglePreview}
+            onClearPreview={sidebar.clearPreview}
             onClearDiff={clearDiffPreview}
           />
         ) : undefined
@@ -445,7 +380,7 @@ function InspectorPanel({
   tab: InspectorTabKey;
   onSelect: (key: InspectorTabKey) => void;
   approvals: { id: string; tool: string; summary: string }[];
-  workbench: ReturnType<typeof useDataWorkbench>;
+  workbench: DataWorkbench;
   preview: ArtifactPreview | null;
   previewError: string | null;
   diffPreview: ArtifactPreview | null;

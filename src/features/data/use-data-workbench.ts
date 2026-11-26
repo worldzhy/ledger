@@ -244,3 +244,5 @@ export function useDataWorkbench(scopeRef?: SessionRef) {
     closePreview: () => setPreview(null),
   };
 }
+
+export type DataWorkbench = ReturnType<typeof useDataWorkbench>;
