@@ -6,7 +6,9 @@ use ts_rs::TS;
 
 use crate::tools::{ApprovalRequest, ToolCallRecord, ToolResult};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ChatRole {
     System,
@@ -16,7 +18,7 @@ pub enum ChatRole {
 }
 
 /// A tool call requested by the model, with raw JSON arguments.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelToolCall {
     pub id: String,
@@ -25,7 +27,7 @@ pub struct ModelToolCall {
 }
 
 /// One persisted message of a conversation.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMessage {
     pub id: String,
@@ -43,7 +45,7 @@ pub struct ChatMessage {
 }
 
 /// Full transcript of one conversation.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSession {
     pub id: String,
@@ -56,7 +58,7 @@ pub struct ConversationSession {
 }
 
 /// Compact entry for the session list.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSummary {
     pub id: String,
@@ -70,7 +72,9 @@ pub struct ConversationSummary {
 /// Structure statistics for one PDF or Word document (ADR-008 L2).
 ///
 /// Only counts are recorded; the document text never enters the context.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentSummary {
     pub pages: Option<u64>,
@@ -84,7 +88,7 @@ pub struct DocumentSummary {
 /// One file's contribution to a model request (ADR-008 decision four).
 ///
 /// Records composition, never the sampled values themselves.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextFileDetail {
     pub path: String,
@@ -107,7 +111,7 @@ pub struct ContextFileDetail {
 }
 
 /// One line of `context.jsonl`: what was actually sent to a model (ADR-008).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextRecord {
     pub endpoint: String,
@@ -139,7 +143,9 @@ pub struct ContextRecord {
 }
 
 /// Event kind pushed to the interface while a turn runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentEventKind {
     TurnStarted,
@@ -152,7 +158,7 @@ pub enum AgentEventKind {
 }
 
 /// Flat event envelope; only the fields relevant to `kind` are set.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentEvent {
     pub kind: AgentEventKind,

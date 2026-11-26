@@ -4,7 +4,8 @@ dist/
 target/
 src-tauri/target/
 
-# Generated from Rust by `npm run types:generate` (ts-rs / schemars).
+# Generated from Rust by `npm run types:generate` (ts-rs / schemars / tauri-specta).
 # Formatting these would be undone the next time the generator runs.
 src/lib/generated/
+src/lib/bindings.ts
 schemas/

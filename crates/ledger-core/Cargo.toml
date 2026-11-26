@@ -7,6 +7,7 @@ edition.workspace = true
 ledger-codes = { path = "../ledger-codes" }
 schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"

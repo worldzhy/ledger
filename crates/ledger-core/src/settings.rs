@@ -9,7 +9,7 @@ use ts_rs::TS;
 use crate::tools::ToolCategory;
 
 /// An OpenAI-compatible endpoint without its API key.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelEndpoint {
     pub id: String,
@@ -25,7 +25,7 @@ pub struct ModelEndpoint {
 ///
 /// `is_private` is computed by the backend so the interface does not have to
 /// duplicate `is_private_endpoint`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelEndpointView {
     pub id: String,
@@ -35,7 +35,7 @@ pub struct ModelEndpointView {
     pub is_private: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ModelSettings {
     pub endpoint_id: Option<String>,
@@ -43,7 +43,7 @@ pub struct ModelSettings {
 }
 
 /// A permanent project-level approval (ADR-007 decision three).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyGrant {
     pub tool: String,
@@ -53,7 +53,9 @@ pub struct PolicyGrant {
 }
 
 /// Which external effect a connection grant covers (ADR-011 decision five).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PolicyAction {
     Read,
@@ -76,7 +78,7 @@ pub const ANY_RESOURCE: &str = "*";
 ///
 /// `fingerprint` is the destination key of the connection at grant time, so
 /// changing the DSN or endpoint invalidates the grant.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionGrant {
     pub connection_id: String,
@@ -92,7 +94,7 @@ pub struct ConnectionGrant {
 /// both the endpoints that may receive them and the columns that may be sent.
 /// Private and public endpoints are granted alike, so a local model is not
 /// preferred implicitly. `rows` is clamped by the assembler to 1..=5.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SamplePolicy {
     pub rows: u32,
@@ -113,7 +115,7 @@ impl Default for SamplePolicy {
 }
 
 /// Which layers may leave the device (ADR-008 decision two).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ContextPolicy {
     pub samples: SamplePolicy,
@@ -131,7 +133,7 @@ impl Default for ContextPolicy {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectPolicy {
     pub version: u32,
@@ -196,7 +198,7 @@ fn endpoint_host(url: &str) -> &str {
 }
 
 /// Result of testing an endpoint or a connection.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TestOutcome {
     pub ok: bool,

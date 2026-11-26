@@ -13,16 +13,19 @@ use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
+#[specta::specta]
 pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<ConversationSummary>> {
     session::list(&workspace::project(&state)?, 50).map_err(AppError::from)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn create_session(state: State<'_, AppState>) -> CommandResult<ConversationSession> {
     session::create(&workspace::project(&state)?).map_err(AppError::from)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn load_session(
     state: State<'_, AppState>,
     session_id: String,
@@ -32,6 +35,7 @@ pub async fn load_session(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn context_records(
     state: State<'_, AppState>,
     session_id: String,
@@ -55,6 +59,7 @@ fn capability_root(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn prompt_capabilities(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -70,6 +75,7 @@ pub fn prompt_capabilities(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn save_prompt_capability(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -82,6 +88,7 @@ pub fn save_prompt_capability(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn delete_prompt_capability(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -95,6 +102,7 @@ pub fn delete_prompt_capability(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn send_message(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -114,6 +122,7 @@ pub async fn send_message(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn resolve_approval(
     state: State<'_, AppState>,
     session_id: String,
@@ -138,6 +147,7 @@ pub async fn resolve_approval(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn pending_approvals(
     state: State<'_, AppState>,
     session_id: String,
@@ -156,6 +166,7 @@ pub async fn pending_approvals(
 /// Explicit `model.infer` entry point. Never callable from the conversation
 /// loop, and always confirmed per call.
 #[tauri::command]
+#[specta::specta]
 pub async fn run_model_infer(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -179,6 +190,7 @@ pub async fn run_model_infer(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn rename_session(
     state: State<'_, AppState>,
     session_id: String,
@@ -189,6 +201,7 @@ pub async fn rename_session(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn toggle_session_pinned(
     state: State<'_, AppState>,
     session_id: String,

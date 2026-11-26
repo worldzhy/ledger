@@ -8,7 +8,18 @@ use ts_rs::TS;
 
 /// What one node of the trace graph represents.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    TS,
+    JsonSchema,
+    specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum TraceNodeKind {
@@ -25,7 +36,18 @@ pub enum TraceNodeKind {
 
 /// What kind of observed data flow one edge represents.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    TS,
+    JsonSchema,
+    specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum TraceEdgeKind {
@@ -40,7 +62,7 @@ pub enum TraceEdgeKind {
 }
 
 /// One observed step or file in the graph.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceNode {
     /// Stable identifier, unique inside one graph.
@@ -53,7 +75,7 @@ pub struct TraceNode {
 }
 
 /// One observed data flow between two nodes.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceEdge {
     /// Node identifier the flow starts from.
@@ -66,7 +88,7 @@ pub struct TraceEdge {
 }
 
 /// Read-only graph of recorded calls, runs and the files they touched.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceGraph {
     pub nodes: Vec<TraceNode>,

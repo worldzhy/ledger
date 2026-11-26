@@ -20,6 +20,7 @@ use crate::AppState;
 const LIST_LIMIT: usize = 50;
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_catalog(
     state: State<'_, AppState>,
     connection_id: String,
@@ -29,6 +30,7 @@ pub async fn data_catalog(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_discover(
     state: State<'_, AppState>,
     connection_id: String,
@@ -45,6 +47,7 @@ pub async fn data_discover(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_extract(
     state: State<'_, AppState>,
     connection_id: String,
@@ -63,6 +66,7 @@ pub async fn data_extract(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_batches(
     state: State<'_, AppState>,
     connection_id: Option<String>,
@@ -79,6 +83,7 @@ pub async fn data_batches(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_query(
     state: State<'_, AppState>,
     sql: String,
@@ -98,6 +103,7 @@ pub async fn data_query(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_diff(
     state: State<'_, AppState>,
     left: TableRef,
@@ -114,12 +120,14 @@ pub async fn data_diff(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRecord>> {
     let workspace = crate::workspace::resolve(&state)?;
     dataset::list_diffs(&workspace, LIST_LIMIT).map_err(AppError::from)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_preview(
     state: State<'_, AppState>,
     table: TableRef,
@@ -129,6 +137,7 @@ pub async fn data_preview(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_preview_diff(
     state: State<'_, AppState>,
     diff_id: String,
@@ -138,6 +147,7 @@ pub async fn data_preview_diff(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_delete_batch(
     state: State<'_, AppState>,
     connection_id: String,
@@ -162,6 +172,7 @@ pub async fn data_delete_batch(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn data_delete_diff(
     state: State<'_, AppState>,
     diff_id: String,

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { commands } from "@/lib/bindings";
 
 import type {
   AnalysisRecord,
@@ -30,17 +30,17 @@ import type {
   ReviewEntry,
   ReviewStatus,
   SnapshotUsage,
-  WorkspaceDataFile,
   TableRef,
   TaskAnalysisSpec,
   TaskRunOutcome,
   TestOutcome,
   ToolCategory,
   TraceGraph,
+  WorkspaceDataFile,
 } from "@/lib/generated";
 
 /** Structured error returned by every Tauri command. */
-export type CommandError = { code?: string; message: string; retryable: boolean };
+export type CommandError = { code?: string; message: string; retryable?: boolean };
 
 /** Message to display for an error thrown by `invoke`. */
 export function errorMessage(caught: unknown): string {
@@ -71,102 +71,104 @@ export function commandError(caught: unknown): CommandError {
   return { code: "command_failed", message: errorMessage(caught), retryable: false };
 }
 
+/**
+ * The generated bindings mark fields omitted by `skip_serializing_if` as
+ * `| undefined`; the JSON Schema types spell the same absence as `| null`.
+ * Runtime values are identical, so narrow the result to the canonical type
+ * here instead of weakening every consumer to `undefined`.
+ */
+function same<T>(value: Promise<unknown>): Promise<T> {
+  return value as Promise<T>;
+}
+
+/**
+ * Thin aliases over the generated bindings: invocation names and argument
+ * names come from the Rust surface, so a renamed or added command argument
+ * fails `npm run check` instead of being dropped at runtime.
+ */
 export const api = {
-  snapshot: () => invoke<AppSnapshot>("app_snapshot"),
-  selectEngine: (kind: EngineKind) => invoke<AppSnapshot>("select_engine", { kind }),
-  prepareEnvironment: () => invoke<AppSnapshot>("prepare_environment"),
-  setWorkspace: (workspace: string) => invoke<AppSnapshot>("set_workspace", { workspace }),
-  createProject: (workspace: string) => invoke<AppSnapshot>("create_project", { workspace }),
-  clearWorkspace: () => invoke<AppSnapshot>("clear_workspace"),
-  removeProject: (path: string) => invoke<AppSnapshot>("remove_project", { path }),
-  importWorkspaceFile: (source: string) => invoke<string>("import_workspace_file", { source }),
-  workspaceDataFiles: () => invoke<WorkspaceDataFile[]>("workspace_data_files"),
-  runTask: (id: string) => invoke<TaskRunOutcome>("run_task", { id }),
-  retryAnalysis: (analysisId: string) => invoke<TaskRunOutcome>("retry_analysis", { analysisId }),
-  readArtifact: (path: string) => invoke<ArtifactPreview>("read_artifact", { path }),
-  traceGraph: () => invoke<TraceGraph>("trace_graph"),
-  listTasks: () => invoke<RepeatableTask[]>("list_tasks"),
-  listAnalyses: () => invoke<AnalysisRecord[]>("list_analyses"),
+  snapshot: () => same<AppSnapshot>(commands.appSnapshot()),
+  selectEngine: (kind: EngineKind) => same<AppSnapshot>(commands.selectEngine(kind)),
+  prepareEnvironment: () => same<AppSnapshot>(commands.prepareEnvironment()),
+  setWorkspace: (workspace: string) => same<AppSnapshot>(commands.setWorkspace(workspace)),
+  createProject: (workspace: string) => same<AppSnapshot>(commands.createProject(workspace)),
+  clearWorkspace: () => same<AppSnapshot>(commands.clearWorkspace()),
+  removeProject: (path: string) => same<AppSnapshot>(commands.removeProject(path)),
+  importWorkspaceFile: (source: string) => commands.importWorkspaceFile(source),
+  workspaceDataFiles: () => same<WorkspaceDataFile[]>(commands.workspaceDataFiles()),
+  runTask: (id: string) => same<TaskRunOutcome>(commands.runTask(id)),
+  retryAnalysis: (analysisId: string) => same<TaskRunOutcome>(commands.retryAnalysis(analysisId)),
+  readArtifact: (path: string) => same<ArtifactPreview>(commands.readArtifact(path)),
+  traceGraph: () => same<TraceGraph>(commands.traceGraph()),
+  listTasks: () => same<RepeatableTask[]>(commands.listTasks()),
+  listAnalyses: () => same<AnalysisRecord[]>(commands.listAnalyses()),
   previewAnalysis: (analysisId: string, status?: ReviewStatus | null, limit?: number) =>
-    invoke<ArtifactPreview>("preview_analysis", { analysisId, status: status ?? null, limit: limit ?? null }),
+    same<ArtifactPreview>(commands.previewAnalysis(analysisId, status ?? null, limit ?? null)),
   reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
-    invoke<AnalysisRecord>("review_analysis_rows", { analysisId, rowIds, action, note: note ?? null }),
-  listReviewEntries: (analysisId: string) => invoke<ReviewEntry[]>("list_review_entries", { analysisId }),
+    same<AnalysisRecord>(commands.reviewAnalysisRows(analysisId, rowIds, action, note ?? null)),
+  listReviewEntries: (analysisId: string) => same<ReviewEntry[]>(commands.listReviewEntries(analysisId)),
   saveTask: (runId: string, name: string, analysis?: TaskAnalysisSpec) =>
-    invoke<RepeatableTask[]>("save_task", { runId, name, analysis }),
-  deleteTask: (id: string) => invoke<RepeatableTask[]>("delete_task", { id }),
-  restoreSnapshot: (runId: string) => invoke<AppSnapshot>("restore_snapshot", { runId }),
-  snapshotUsage: () => invoke<SnapshotUsage>("snapshot_usage"),
+    same<RepeatableTask[]>(commands.saveTask(runId, name, analysis ?? null)),
+  deleteTask: (id: string) => same<RepeatableTask[]>(commands.deleteTask(id)),
+  restoreSnapshot: (runId: string) => same<AppSnapshot>(commands.restoreSnapshot(runId)),
+  snapshotUsage: () => same<SnapshotUsage>(commands.snapshotUsage()),
 
-  listSessions: () => invoke<ConversationSummary[]>("list_sessions"),
-  createSession: () => invoke<ConversationSession>("create_session"),
-  loadSession: (sessionId: string) => invoke<ConversationSession>("load_session", { sessionId }),
+  listSessions: () => same<ConversationSummary[]>(commands.listSessions()),
+  createSession: () => same<ConversationSession>(commands.createSession()),
+  loadSession: (sessionId: string) => same<ConversationSession>(commands.loadSession(sessionId)),
   renameSession: (sessionId: string, title: string) =>
-    invoke<ConversationSession>("rename_session", { sessionId, title }),
-  toggleSessionPinned: (sessionId: string) => invoke<ConversationSession>("toggle_session_pinned", { sessionId }),
-  contextRecords: (sessionId: string) => invoke<ContextRecord[]>("context_records", { sessionId }),
+    same<ConversationSession>(commands.renameSession(sessionId, title)),
+  toggleSessionPinned: (sessionId: string) => same<ConversationSession>(commands.toggleSessionPinned(sessionId)),
+  contextRecords: (sessionId: string) => same<ContextRecord[]>(commands.contextRecords(sessionId)),
   promptCapabilities: (source?: PromptCapabilitySource) =>
-    invoke<PromptCapabilities>("prompt_capabilities", { source: source ?? null }),
+    same<PromptCapabilities>(commands.promptCapabilities(source ?? null)),
   savePromptCapability: (input: PromptCapabilityInput) =>
-    invoke<PromptCapabilities>("save_prompt_capability", { input }),
+    same<PromptCapabilities>(commands.savePromptCapability(input)),
   deletePromptCapability: (kind: PromptCapabilityKind, source: PromptCapabilitySource, slug: string) =>
-    invoke<PromptCapabilities>("delete_prompt_capability", { kind, source, slug }),
+    same<PromptCapabilities>(commands.deletePromptCapability(kind, source, slug)),
   sendMessage: (sessionId: string, text: string, skillIds: string[] = []) =>
-    invoke<ConversationSession>("send_message", { sessionId, text, skillIds }),
+    same<ConversationSession>(commands.sendMessage(sessionId, text, skillIds)),
   resolveApproval: (sessionId: string, callId: string, action: ApprovalAction) =>
-    invoke<void>("resolve_approval", { sessionId, callId, action }),
-  pendingApprovals: (sessionId: string) => invoke<ApprovalRequest[]>("pending_approvals", { sessionId }),
+    commands.resolveApproval(sessionId, callId, action),
+  pendingApprovals: (sessionId: string) => same<ApprovalRequest[]>(commands.pendingApprovals(sessionId)),
 
-  modelSettings: () => invoke<ModelSettings>("model_settings"),
-  modelEndpointViews: () => invoke<ModelEndpointView[]>("model_endpoint_views"),
-  saveModelSettings: (settings: ModelSettings) => invoke<ModelSettings>("save_model_settings", { settings }),
-  saveModelCredential: (endpointId: string, apiKey: string) =>
-    invoke<void>("save_model_credential", { endpointId, apiKey }),
-  testModel: (endpointId: string) => invoke<TestOutcome>("test_model", { endpointId }),
-  modelKeyHints: () => invoke<Record<string, string>>("model_key_hints"),
+  modelSettings: () => same<ModelSettings>(commands.modelSettings()),
+  modelEndpointViews: () => same<ModelEndpointView[]>(commands.modelEndpointViews()),
+  saveModelSettings: (settings: ModelSettings) => same<ModelSettings>(commands.saveModelSettings(settings)),
+  saveModelCredential: (endpointId: string, apiKey: string) => commands.saveModelCredential(endpointId, apiKey),
+  testModel: (endpointId: string) => same<TestOutcome>(commands.testModel(endpointId)),
+  modelKeyHints: () => same<Record<string, string>>(commands.modelKeyHints()),
 
-  connections: () => invoke<Connection[]>("connections"),
+  connections: () => same<Connection[]>(commands.connections()),
   saveConnection: (connection: Connection, credential?: string) =>
-    invoke<Connection[]>("save_connection", { connection, credential }),
-  deleteConnection: (id: string) => invoke<Connection[]>("delete_connection", { id }),
-  testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
+    same<Connection[]>(commands.saveConnection(connection, credential ?? null)),
+  deleteConnection: (id: string) => same<Connection[]>(commands.deleteConnection(id)),
+  testConnection: (id: string) => same<TestOutcome>(commands.testConnection(id)),
 
-  dataCatalog: (connectionId: string) => invoke<Catalog | null>("data_catalog", { connectionId }),
-  dataDiscover: (connectionId: string) => invoke<Catalog>("data_discover", { connectionId }),
+  dataCatalog: (connectionId: string) => same<Catalog | null>(commands.dataCatalog(connectionId)),
+  dataDiscover: (connectionId: string) => same<Catalog>(commands.dataDiscover(connectionId)),
   dataExtract: (connectionId: string, resource: string) =>
-    invoke<ExtractionBatchSummary>("data_extract", { connectionId, resource }),
+    same<ExtractionBatchSummary>(commands.dataExtract(connectionId, resource)),
   dataBatches: (connectionId?: string, resource?: string) =>
-    invoke<ExtractionBatchSummary[]>("data_batches", {
-      connectionId: connectionId ?? null,
-      resource: resource ?? null,
-    }),
+    same<ExtractionBatchSummary[]>(commands.dataBatches(connectionId ?? null, resource ?? null)),
   dataQuery: (sql: string, inputs: QueryInput[], maxRows?: number) =>
-    invoke<QueryAttempt>("data_query", { sql, inputs, maxRows: maxRows ?? null }),
+    same<QueryAttempt>(commands.dataQuery(sql, inputs, maxRows ?? null)),
   dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
-    invoke<DiffAttempt>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
-  dataDiffs: () => invoke<DiffRecord[]>("data_diffs"),
-  dataPreview: (table: TableRef) => invoke<ArtifactPreview>("data_preview", { table }),
-  dataPreviewDiff: (diffId: string) => invoke<ArtifactPreview>("data_preview_diff", { diffId }),
+    same<DiffAttempt>(commands.dataDiff(left, right, keyColumns ?? null)),
+  dataDiffs: () => same<DiffRecord[]>(commands.dataDiffs()),
+  dataPreview: (table: TableRef) => same<ArtifactPreview>(commands.dataPreview(table)),
+  dataPreviewDiff: (diffId: string) => same<ArtifactPreview>(commands.dataPreviewDiff(diffId)),
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
-    invoke<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }),
-  dataDeleteDiff: (diffId: string) => invoke<DiffRecord[]>("data_delete_diff", { diffId }),
+    same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
+  dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
 
-  projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
-  saveContextPolicy: (context: ContextPolicy) => invoke<ProjectPolicy>("save_context_policy", { context }),
+  projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),
+  saveContextPolicy: (context: ContextPolicy) => same<ProjectPolicy>(commands.saveContextPolicy(context)),
   revokeGrant: (tool: string, target: string, category: ToolCategory) =>
-    invoke<ProjectPolicy>("revoke_grant", { tool, target, category }),
+    same<ProjectPolicy>(commands.revokeGrant(tool, target, category)),
   revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction) =>
-    invoke<ProjectPolicy>("revoke_connection_grant", {
-      connectionId,
-      resource,
-      action,
-    }),
+    same<ProjectPolicy>(commands.revokeConnectionGrant(connectionId, resource, action)),
 
   runModelInfer: (sessionId: string, inputPath: string, instruction: string, endpointId?: string) =>
-    invoke<ConversationSession>("run_model_infer", {
-      sessionId,
-      endpointId: endpointId ?? null,
-      inputPath,
-      instruction,
-    }),
+    same<ConversationSession>(commands.runModelInfer(sessionId, endpointId ?? null, inputPath, instruction)),
 };

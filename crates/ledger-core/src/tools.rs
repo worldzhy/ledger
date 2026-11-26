@@ -8,7 +8,9 @@ use ts_rs::TS;
 pub const TOOL_PROTOCOL: &str = "1";
 
 /// Direction of a tool call across the workspace boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ToolCategory {
     /// Reading from an external system into the workspace.
@@ -36,7 +38,9 @@ impl ToolCategory {
 }
 
 /// Lifecycle of one tool call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ToolStatus {
     PendingApproval,
@@ -47,7 +51,9 @@ pub enum ToolStatus {
 }
 
 /// What the user chose on an approval card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ApprovalAction {
     AllowOnce,
@@ -56,7 +62,9 @@ pub enum ApprovalAction {
 }
 
 /// Where the authorization for a tool call came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum AuthorizationSource {
     RunOnce,
@@ -65,7 +73,7 @@ pub enum AuthorizationSource {
 }
 
 /// The four mandatory pieces of an approval card (ADR-004).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalRequest {
     /// Identifier shared with the tool call record.
@@ -86,7 +94,7 @@ pub struct ApprovalRequest {
     pub permanent_allowed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalDecision {
     pub action: ApprovalAction,
@@ -108,7 +116,7 @@ impl ApprovalDecision {
 }
 
 /// One column of a tabular tool result.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnInfo {
     pub name: String,
@@ -116,7 +124,7 @@ pub struct ColumnInfo {
 }
 
 /// Compact view of one container run, safe to feed back to the model.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RunObservation {
     pub run_id: String,
@@ -136,7 +144,7 @@ pub struct RunObservation {
 }
 
 /// Structured result of one tool call.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolResult {
     pub protocol: String,
@@ -194,7 +202,7 @@ impl ToolResult {
 }
 
 /// One line of `tool-calls.jsonl` (ADR-007 decision four).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCallRecord {
     pub id: String,

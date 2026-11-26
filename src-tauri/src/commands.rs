@@ -16,6 +16,7 @@ use crate::error::{AppError, CommandResult};
 use crate::{storage, AppConfig, AppState};
 
 #[tauri::command]
+#[specta::specta]
 pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
@@ -23,6 +24,7 @@ pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapsh
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn select_engine(
     kind: EngineKind,
     app: AppHandle,
@@ -45,6 +47,7 @@ pub async fn select_engine(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn prepare_environment(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -79,6 +82,7 @@ pub async fn prepare_environment(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn set_workspace(
     workspace: String,
     app: AppHandle,
@@ -104,6 +108,7 @@ pub async fn set_workspace(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn create_project(
     workspace: String,
     app: AppHandle,
@@ -142,6 +147,7 @@ fn expand_home(path: &str) -> PathBuf {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn clear_workspace(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -153,6 +159,7 @@ pub async fn clear_workspace(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn remove_project(
     path: String,
     app: AppHandle,
@@ -170,6 +177,7 @@ pub async fn remove_project(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn import_workspace_file(
     source: String,
     state: State<'_, AppState>,
@@ -182,6 +190,7 @@ pub async fn import_workspace_file(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn workspace_data_files(
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<ledger_core::WorkspaceDataFile>> {
@@ -192,6 +201,7 @@ pub async fn workspace_data_files(
 
 /// Re-runs a saved task through the engine, producing a fresh run record.
 #[tauri::command]
+#[specta::specta]
 pub async fn run_task(
     id: String,
     app: AppHandle,
@@ -208,6 +218,7 @@ pub async fn run_task(
 /// Re-runs the task that produced an analysis, linking the new record to it
 /// through `retryOf` (ADR-016 decision two).
 #[tauri::command]
+#[specta::specta]
 pub async fn retry_analysis(
     analysis_id: String,
     app: AppHandle,
@@ -256,6 +267,7 @@ fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
 
 /// Bounded preview of one artifact inside the session workspace.
 #[tauri::command]
+#[specta::specta]
 pub async fn read_artifact(
     path: String,
     state: State<'_, AppState>,
@@ -271,6 +283,7 @@ pub async fn read_artifact(
 
 /// Read-only provenance graph derived from recorded calls and runs (ADR-005).
 #[tauri::command]
+#[specta::specta]
 pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph> {
     let config = read_config(&state)?;
     let workspace = config
@@ -289,6 +302,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 
 /// Repeatable tasks stored in the workspace.
 #[tauri::command]
+#[specta::specta]
 pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
@@ -302,6 +316,7 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<Repeata
 
 /// Lists analysis result records newest first (ADR-016).
 #[tauri::command]
+#[specta::specta]
 pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<AnalysisRecord>> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
@@ -314,6 +329,7 @@ pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<Anal
 /// Bounded preview of one analysis result, optionally filtered by review state
 /// (ADR-016 decision four).
 #[tauri::command]
+#[specta::specta]
 pub async fn preview_analysis(
     analysis_id: String,
     status: Option<ReviewStatus>,
@@ -331,6 +347,7 @@ pub async fn preview_analysis(
 
 /// Applies one review action to a set of result rows (ADR-016 decision four).
 #[tauri::command]
+#[specta::specta]
 pub async fn review_analysis_rows(
     analysis_id: String,
     row_ids: Vec<String>,
@@ -357,6 +374,7 @@ pub async fn review_analysis_rows(
 
 /// Audit log of review actions on one analysis, oldest first.
 #[tauri::command]
+#[specta::specta]
 pub async fn list_review_entries(
     analysis_id: String,
     state: State<'_, AppState>,
@@ -372,6 +390,7 @@ pub async fn list_review_entries(
 
 /// Freezes a successful run into a repeatable task.
 #[tauri::command]
+#[specta::specta]
 pub async fn save_task(
     run_id: String,
     name: String,
@@ -397,6 +416,7 @@ pub async fn save_task(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn delete_task(
     id: String,
     state: State<'_, AppState>,
@@ -416,6 +436,7 @@ pub async fn delete_task(
 ///
 /// Restoring never needs the self-check: it only touches the workspace.
 #[tauri::command]
+#[specta::specta]
 pub async fn restore_snapshot(
     run_id: String,
     state: State<'_, AppState>,
@@ -446,6 +467,7 @@ pub async fn restore_snapshot(
 
 /// Disk usage of the workspace snapshots kept under `.ledger/snapshots`.
 #[tauri::command]
+#[specta::specta]
 pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
     let config = read_config(&state)?;
     let Some(workspace) = config.workspace else {

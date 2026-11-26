@@ -1,5 +1,6 @@
 // Fails when the generated TypeScript bindings or JSON Schema files differ from
-// what crates/ledger-core emits. Run through `npm run types:check`.
+// what crates/ledger-core and the Tauri command surface emit. Run through
+// `npm run types:check`.
 
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -17,9 +18,20 @@ execFileSync(cargo, ["run", "-q", "-p", "ledger-core", "--bin", "export-types"],
   stdio: "inherit",
 });
 
+// `LEDGER_EXPORT_BINDINGS` guards the export test so a plain `cargo test` never
+// rewrites the committed bindings.
+execFileSync(
+  cargo,
+  ["test", "-q", "-p", "ledger", "--lib", "bindings::tests::export_typescript_bindings", "--", "--exact"],
+  {
+    stdio: "inherit",
+    env: { ...process.env, LEDGER_EXPORT_BINDINGS: "1" },
+  },
+);
+
 const dirty = execFileSync(
   "git",
-  ["status", "--porcelain", "--", "src/lib/generated", "schemas"],
+  ["status", "--porcelain", "--", "src/lib/generated", "src/lib/bindings.ts", "schemas"],
   { encoding: "utf8" },
 ).trim();
 

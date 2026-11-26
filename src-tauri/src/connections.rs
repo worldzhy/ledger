@@ -10,6 +10,7 @@ use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
+#[specta::specta]
 pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connection>> {
     let workspace = workspace::resolve(&state)?;
     Ok(config::load_connections(&workspace)
@@ -18,6 +19,7 @@ pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connec
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn save_connection(
     state: State<'_, AppState>,
     mut connection: Connection,
@@ -107,6 +109,7 @@ pub async fn save_connection(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn delete_connection(
     state: State<'_, AppState>,
     id: String,
@@ -128,6 +131,7 @@ pub async fn delete_connection(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn test_connection(state: State<'_, AppState>, id: String) -> CommandResult<TestOutcome> {
     let workspace = workspace::resolve(&state)?;
     let file = config::load_connections(&workspace).map_err(|error| error.to_string())?;

@@ -13,7 +13,7 @@ pub use ledger_codes::ErrorCode;
 pub const CHANGE_TYPE_COLUMN: &str = "_change_type";
 
 /// Logical type of one column (ADR-015 decision one).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum LogicalType {
     Boolean,
@@ -65,7 +65,7 @@ impl LogicalType {
 ///
 /// Nullability is recorded for display but never participates in type equality
 /// or in the schema hash (ADR-015 decision four).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnSchema {
     pub name: String,
@@ -196,7 +196,9 @@ fn scale_up(value: i128, from: i32, to: i32) -> Option<i128> {
 }
 
 /// Whether a resource receives whole snapshots or incremental rows (ADR-011).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum WriteMode {
     Replace,
@@ -208,7 +210,18 @@ pub enum WriteMode {
 /// Declared order is the reporting order of `Registry::kinds`, so a host's
 /// `Health` answer does not depend on registration order.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    TS,
+    JsonSchema,
+    specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionKind {
@@ -232,7 +245,9 @@ impl ConnectionKind {
 }
 
 /// Kind of a catalog resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ResourceKind {
     Table,
@@ -241,7 +256,7 @@ pub enum ResourceKind {
 }
 
 /// One declared resource of a connection (ADR-011).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Resource {
     pub resource: String,
@@ -256,7 +271,7 @@ pub struct Resource {
 }
 
 /// Output of `discover` (ADR-011).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
     pub connection_id: String,
@@ -266,7 +281,7 @@ pub struct Catalog {
 }
 
 /// A stored connection; secrets live in the keychain, never here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {
     pub connection_id: String,
@@ -279,7 +294,7 @@ pub struct Connection {
 }
 
 /// One file of an extraction batch (ADR-011).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchFile {
     /// Path relative to the batch directory.
@@ -288,7 +303,9 @@ pub struct BatchFile {
     pub row_count: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ExtractionStatus {
     Committed,
@@ -340,7 +357,7 @@ pub struct ExtractionCursor {
 }
 
 /// What a diff reads (ADR-013 decision one).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -367,7 +384,7 @@ pub enum TableRef {
 ///
 /// The manifest stays authoritative; this drops cursors and file details and
 /// carries the [`TableRef`] that preview and diff commands accept.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtractionBatchSummary {
     pub extraction_id: String,
@@ -409,7 +426,9 @@ impl ExtractionBatchSummary {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum RecordKind {
     Extraction,
@@ -417,7 +436,7 @@ pub enum RecordKind {
     Analysis,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordRef {
     pub kind: RecordKind,
@@ -425,7 +444,7 @@ pub struct RecordRef {
 }
 
 /// Who triggered a data event (ADR-014 decision two).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -440,14 +459,16 @@ pub enum Initiator {
 }
 
 /// One named input of a local SQL query.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryInput {
     pub alias: String,
     pub table: TableRef,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum QueryStatus {
     Succeeded,
@@ -455,7 +476,7 @@ pub enum QueryStatus {
 }
 
 /// Authority record of one local SQL query (`manifest.json`).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryRecord {
     pub query_id: String,
@@ -483,7 +504,7 @@ pub struct QueryRecord {
 
 /// One query attempt as the workbench sees it: the persisted record plus the
 /// human-readable failure detail that manifests do not store.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryAttempt {
     pub record: QueryRecord,
@@ -491,7 +512,9 @@ pub struct QueryAttempt {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum DiffStatus {
     Succeeded,
@@ -499,7 +522,7 @@ pub enum DiffStatus {
 }
 
 /// One side-only column of a diff (ADR-013 decision five).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SchemaDeltaEntry {
     pub name: String,
@@ -507,7 +530,9 @@ pub struct SchemaDeltaEntry {
 }
 
 /// Columns that exist on one side only, sorted by name.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct SchemaDelta {
     #[serde(default)]
@@ -524,7 +549,9 @@ impl SchemaDelta {
 
 /// Row and key counts of a diff. `changed` and `unchanged` count keys; the
 /// other two count rows (ADR-013 decision five).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffCounts {
     pub added: u64,
@@ -534,7 +561,7 @@ pub struct DiffCounts {
 }
 
 /// Record of one record-level diff (`manifest.json` under `.ledger/diffs`).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffRecord {
     pub diff_id: String,
@@ -566,7 +593,7 @@ pub struct DiffRecord {
 
 /// One diff attempt as the workbench sees it: the persisted record plus the
 /// human-readable failure detail that manifests do not store.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffAttempt {
     pub record: DiffRecord,
@@ -575,7 +602,9 @@ pub struct DiffAttempt {
 }
 
 /// `_change_type` values written to the diff result (ADR-013 decision five).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeType {
     Added,
@@ -619,7 +648,9 @@ pub const REVIEW_STATUS_COLUMN: &str = "_review_status";
 pub const REVIEW_ROW_ID_COLUMN: &str = "_row_id";
 
 /// Lifecycle state of one project-defined analysis run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum AnalysisStatus {
     Succeeded,
@@ -627,7 +658,9 @@ pub enum AnalysisStatus {
 }
 
 /// Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
     Pending,
@@ -649,7 +682,9 @@ impl ReviewStatus {
 }
 
 /// Row counts by review state; present only when the flow requires review.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewCounts {
     pub pending: u64,
@@ -660,7 +695,7 @@ pub struct ReviewCounts {
 
 /// One appended line of `reviews.jsonl`: an immutable audit entry for a
 /// row-level review action on one analysis result (ADR-016 decision four).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewEntry {
     /// Result file the row belongs to, relative to the analysis directory.
@@ -674,7 +709,7 @@ pub struct ReviewEntry {
 }
 
 /// The named, versioned flow that produced an analysis result (ADR-016 decision two).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisFlowRef {
     pub name: String,
@@ -688,7 +723,7 @@ pub struct AnalysisFlowRef {
 
 /// One content-fixed input of an analysis run. Broader than [`TableRef`]: an
 /// analysis can also consume a prior analysis result (ADR-016 decision six).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -707,7 +742,7 @@ pub enum AnalysisInput {
 /// Authority record of one project-defined analysis run (`manifest.json` under
 /// `.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype
 /// (ADR-014, ADR-016 decision one).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisRecord {
     pub analysis_id: String,
@@ -746,7 +781,7 @@ pub struct AnalysisRecord {
 
 /// One analysis attempt as the workbench sees it: the persisted record plus the
 /// human-readable failure detail that manifests do not store.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisAttempt {
     pub record: AnalysisRecord,

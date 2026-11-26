@@ -1,0 +1,94 @@
+//! Generated TypeScript bindings for the Tauri command surface.
+//!
+//! `npm run types:generate` runs the guarded test below in export mode; the
+//! generated file is committed and `npm run types:check` fails when a command
+//! argument or return type drifts from it.
+
+use tauri_specta::{collect_commands, Builder};
+
+/// The whole command surface, shared by the export test.
+pub fn builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
+        // These bindings mirror the `ts-rs` output, where counts and byte
+        // totals are JavaScript numbers; no value here can exceed 2^53, and
+        // the data types are the same on the way in and out of a command.
+        .dangerously_cast_bigints_to_number()
+        .disable_serde_phases()
+        .commands(collect_commands![
+            crate::commands::app_snapshot,
+            crate::commands::select_engine,
+            crate::commands::prepare_environment,
+            crate::commands::set_workspace,
+            crate::commands::create_project,
+            crate::commands::clear_workspace,
+            crate::commands::remove_project,
+            crate::commands::import_workspace_file,
+            crate::commands::workspace_data_files,
+            crate::commands::run_task,
+            crate::commands::retry_analysis,
+            crate::commands::read_artifact,
+            crate::commands::trace_graph,
+            crate::commands::list_tasks,
+            crate::commands::list_analyses,
+            crate::commands::preview_analysis,
+            crate::commands::review_analysis_rows,
+            crate::commands::list_review_entries,
+            crate::commands::save_task,
+            crate::commands::delete_task,
+            crate::commands::restore_snapshot,
+            crate::commands::snapshot_usage,
+            crate::conversation::list_sessions,
+            crate::conversation::create_session,
+            crate::conversation::load_session,
+            crate::conversation::context_records,
+            crate::conversation::prompt_capabilities,
+            crate::conversation::save_prompt_capability,
+            crate::conversation::delete_prompt_capability,
+            crate::conversation::send_message,
+            crate::conversation::resolve_approval,
+            crate::conversation::pending_approvals,
+            crate::conversation::run_model_infer,
+            crate::conversation::rename_session,
+            crate::conversation::toggle_session_pinned,
+            crate::model::model_settings,
+            crate::model::model_endpoint_views,
+            crate::model::save_model_settings,
+            crate::model::save_model_credential,
+            crate::model::model_key_hints,
+            crate::model::test_model,
+            crate::connections::connections,
+            crate::connections::save_connection,
+            crate::connections::delete_connection,
+            crate::connections::test_connection,
+            crate::policy::project_policy,
+            crate::policy::save_context_policy,
+            crate::policy::revoke_grant,
+            crate::policy::revoke_connection_grant,
+            crate::data::data_catalog,
+            crate::data::data_discover,
+            crate::data::data_extract,
+            crate::data::data_batches,
+            crate::data::data_query,
+            crate::data::data_diff,
+            crate::data::data_diffs,
+            crate::data::data_preview,
+            crate::data::data_preview_diff,
+            crate::data::data_delete_batch,
+            crate::data::data_delete_diff,
+        ])
+}
+
+#[cfg(test)]
+mod tests {
+    use specta_typescript::Typescript;
+
+    #[test]
+    fn export_typescript_bindings() {
+        if std::env::var_os("LEDGER_EXPORT_BINDINGS").is_none() {
+            return;
+        }
+        super::builder()
+            .export(Typescript::default(), "../src/lib/bindings.ts")
+            .expect("failed to export TypeScript bindings");
+    }
+}

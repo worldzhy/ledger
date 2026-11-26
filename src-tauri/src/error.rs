@@ -1,16 +1,18 @@
 //! Structured command errors shared by the Tauri command layer.
 
 use ledger_codes::ErrorCode;
-use serde::ser::{Serialize, SerializeStruct, Serializer};
+use serde::Serialize;
 
 /// Error returned to the interface.
 ///
 /// `code` is the shared error vocabulary (ADR-018); `retryable` is derived from
 /// it, so no layer can claim that a deterministic failure may be retried.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct AppError {
     pub code: ErrorCode,
     pub message: String,
+    pub retryable: bool,
 }
 
 impl AppError {
@@ -18,6 +20,7 @@ impl AppError {
         Self {
             code,
             message: message.into(),
+            retryable: code.retryable(),
         }
     }
 
@@ -34,16 +37,6 @@ impl AppError {
     /// A broken internal invariant, such as a poisoned lock.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Internal, message)
-    }
-}
-
-impl Serialize for AppError {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut state = serializer.serialize_struct("AppError", 3)?;
-        state.serialize_field("code", self.code.as_str())?;
-        state.serialize_field("message", &self.message)?;
-        state.serialize_field("retryable", &self.code.retryable())?;
-        state.end()
     }
 }
 

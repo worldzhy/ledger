@@ -1,4 +1,6 @@
 mod agent;
+#[cfg(test)]
+mod bindings;
 mod commands;
 mod connections;
 mod conversation;

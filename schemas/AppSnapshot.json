@@ -333,8 +333,9 @@
       "type": "object",
       "properties": {
         "cpuCount": {
-          "type": "number",
-          "format": "double"
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         },
         "memoryBytes": {
           "type": "integer",

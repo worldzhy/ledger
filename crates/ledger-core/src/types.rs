@@ -10,7 +10,9 @@ use ts_rs::TS;
 use crate::data::AnalysisAttempt;
 
 /// Container engine that runs generated code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum EngineKind {
     Docker,
@@ -34,7 +36,7 @@ impl EngineKind {
 }
 
 /// Result of probing one engine on the host.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineCandidate {
     pub kind: EngineKind,
@@ -49,7 +51,9 @@ pub struct EngineCandidate {
 ///
 /// Execution is offline by default (ADR-010); enabling it is an explicit
 /// per-run decision recorded in the run record.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum NetworkPolicy {
     Enabled,
@@ -58,11 +62,11 @@ pub enum NetworkPolicy {
 }
 
 /// Resource ceilings applied to one execution.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceLimits {
     pub memory_bytes: u64,
-    pub cpu_count: f64,
+    pub cpu_count: u32,
     pub time_limit_seconds: u64,
 }
 
@@ -70,14 +74,14 @@ impl Default for ResourceLimits {
     fn default() -> Self {
         ResourceLimits {
             memory_bytes: 2 * 1024 * 1024 * 1024,
-            cpu_count: 2.0,
+            cpu_count: 2,
             time_limit_seconds: 300,
         }
     }
 }
 
 /// One bind mount handed to the container.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MountSpec {
     pub host_path: String,
@@ -86,7 +90,7 @@ pub struct MountSpec {
 }
 
 /// One step of the first-start capability self-check.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SelfCheckStep {
     /// Stable identifier, translated by the interface layer.
@@ -96,7 +100,7 @@ pub struct SelfCheckStep {
 }
 
 /// Result of the first-start self-check container (ADR-003).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SelfCheckReport {
     pub engine: EngineKind,
@@ -109,7 +113,9 @@ pub struct SelfCheckReport {
 }
 
 /// What kind of change a run produced on a workspace file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ArtifactChange {
     Created,
@@ -117,7 +123,7 @@ pub enum ArtifactChange {
 }
 
 /// A file produced or changed by one run.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Artifact {
     /// Path relative to the workspace root.
@@ -128,14 +134,16 @@ pub struct Artifact {
 }
 
 /// Granularity of the workspace snapshot taken before a run (ADR-004).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum SnapshotGranularity {
     Full,
 }
 
 /// Workspace snapshot captured before a run started.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotInfo {
     pub id: String,
@@ -147,7 +155,9 @@ pub struct SnapshotInfo {
 }
 
 /// Disk usage of the snapshots kept for one workspace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotUsage {
     pub count: u64,
@@ -155,14 +165,16 @@ pub struct SnapshotUsage {
 }
 
 /// Dependency ecosystem prepared before a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum DependencyKind {
     Python,
 }
 
 /// Dependencies assembled before a run (ADR-003).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DependencyInfo {
     pub kind: DependencyKind,
@@ -186,7 +198,7 @@ pub struct DependencyInfo {
 
 /// A captured output stream. Content above the inline limit is kept on disk
 /// and only the path is returned (ADR-006).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputStream {
     /// Absolute path of the captured file.
@@ -197,7 +209,7 @@ pub struct OutputStream {
 }
 
 /// Complete record of one execution (ADR-006).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRecord {
     pub id: String,
@@ -243,7 +255,7 @@ pub struct RunRecord {
 ///
 /// The attempt carries the human-readable failure detail that the persisted
 /// manifest intentionally does not store.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRunOutcome {
     pub run: RunRecord,
@@ -252,7 +264,9 @@ pub struct TaskRunOutcome {
 }
 
 /// Outcome of one declared check (ADR-009).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum CheckStatus {
     Passed,
@@ -261,7 +275,7 @@ pub enum CheckStatus {
 }
 
 /// Result of one rule from `ledger.checks.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckRuleResult {
     /// Zero-based position in the rule list.
@@ -275,7 +289,7 @@ pub struct CheckRuleResult {
 }
 
 /// Trust verdict for one run, produced only by executing the check list.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VerificationResult {
     /// Hash of the rules copy captured before the run started.
@@ -297,7 +311,9 @@ fn default_true() -> bool {
 }
 
 /// How the interface should render a bounded artifact preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum PreviewKind {
     Table,
@@ -306,7 +322,7 @@ pub enum PreviewKind {
 }
 
 /// Bounded preview of one artifact; bulk data stays on disk (ADR-006).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactPreview {
     pub path: String,
@@ -319,7 +335,7 @@ pub struct ArtifactPreview {
 }
 
 /// One declared input parameter of a task-defined analysis flow (ADR-016 decision two).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskParameter {
     pub name: String,
@@ -331,7 +347,7 @@ pub struct TaskParameter {
 
 /// Declares that running a task produces a reviewable analysis result
 /// (ADR-016 decisions two and three).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskAnalysisSpec {
     pub name: String,
@@ -356,7 +372,7 @@ pub struct TaskAnalysisSpec {
 }
 
 /// A successful run saved for repeat use.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepeatableTask {
     pub id: String,
@@ -372,7 +388,7 @@ pub struct RepeatableTask {
 }
 
 /// One data file the conversation may reference, as listed from the workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDataFile {
     pub path: String,
@@ -381,7 +397,7 @@ pub struct WorkspaceDataFile {
 }
 
 /// Request for one execution, sent from the interface layer.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
     pub workspace: String,
@@ -394,7 +410,7 @@ pub struct RunRequest {
 }
 
 /// Summary of the selected workspace.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSummary {
     pub path: String,
@@ -403,7 +419,7 @@ pub struct WorkspaceSummary {
 }
 
 /// Everything the first screen needs to render.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
     pub engines: Vec<EngineCandidate>,

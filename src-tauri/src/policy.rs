@@ -8,6 +8,7 @@ use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
+#[specta::specta]
 pub async fn project_policy(state: State<'_, AppState>) -> CommandResult<ProjectPolicy> {
     let workspace = workspace::resolve(&state)?;
     ledger_tools::policy::load(&workspace).map_err(AppError::from)
@@ -16,6 +17,7 @@ pub async fn project_policy(state: State<'_, AppState>) -> CommandResult<Project
 /// Replaces the context section while keeping every existing grant, so
 /// tightening or opening samples never silently resets approvals.
 #[tauri::command]
+#[specta::specta]
 pub async fn save_context_policy(
     state: State<'_, AppState>,
     context: ContextPolicy,
@@ -29,6 +31,7 @@ pub async fn save_context_policy(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn revoke_grant(
     state: State<'_, AppState>,
     tool: String,
@@ -44,6 +47,7 @@ pub async fn revoke_grant(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn revoke_connection_grant(
     state: State<'_, AppState>,
     connection_id: String,
