@@ -229,8 +229,10 @@ mod tests {
     fn loading_a_v3_policy_moves_workspace_grants_to_local_categories() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
-        let mut legacy = ProjectPolicy::default();
-        legacy.version = 3;
+        let mut legacy = ProjectPolicy {
+            version: 3,
+            ..ProjectPolicy::default()
+        };
         for (tool, target, category) in [
             ("workspace.read", "data/in.csv", ToolCategory::InboundRead),
             (

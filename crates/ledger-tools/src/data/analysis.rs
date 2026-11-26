@@ -1403,7 +1403,10 @@ mod tests {
                 sha256: input_hash,
             },
         };
-        write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input.clone()]);
+        write_inputs_manifest(
+            &workspace.join("outputs/inputs.json"),
+            std::slice::from_ref(&input),
+        );
 
         let record = register_from_run(
             workspace,
@@ -1566,7 +1569,10 @@ mod tests {
             analysis_id: first.analysis_id.clone(),
             logical_hash: first.logical_hash.clone().expect("logical hash"),
         };
-        write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[valid.clone()]);
+        write_inputs_manifest(
+            &workspace.join("outputs/inputs.json"),
+            std::slice::from_ref(&valid),
+        );
         let second = register_from_run(
             workspace,
             &task_with_inputs("outputs/inputs.json"),

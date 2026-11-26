@@ -50,9 +50,11 @@ pub(crate) fn runtime_for(
     let global_root = crate::storage::config_dir(&app)?;
     let model_path = crate::storage::model_path(&app)?;
     Ok(agent::runtime(
-        workspace,
-        global_root,
-        model_path,
+        agent::RuntimePaths {
+            workspace,
+            global_root,
+            model_path,
+        },
         app,
         state.approvals.clone(),
         state.turn_locks.clone(),

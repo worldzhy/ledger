@@ -322,7 +322,7 @@ pub fn build(
     let mut pending = Vec::new();
     for prepared in prepared {
         let line_cost = estimate_tokens(&prepared.line);
-        if full_limit.map_or(true, |limit| used + line_cost <= limit) {
+        if full_limit.is_none_or(|limit| used + line_cost <= limit) {
             used += line_cost;
             text.push_str(&prepared.line);
             let mut detail = prepared.detail;
@@ -342,7 +342,7 @@ pub fn build(
     for prepared in pending {
         let compact_cost = estimate_tokens(&prepared.columns);
         if !prepared.columns.is_empty()
-            && columns_limit.map_or(true, |limit| used + compact_cost <= limit)
+            && columns_limit.is_none_or(|limit| used + compact_cost <= limit)
         {
             used += compact_cost;
             text.push_str(&prepared.columns);
@@ -361,7 +361,7 @@ pub fn build(
     let mut unlisted = Vec::new();
     for prepared in pending_paths {
         let compact_cost = estimate_tokens(&prepared.compact);
-        if budget.map_or(true, |cap| used + compact_cost <= cap) {
+        if budget.is_none_or(|cap| used + compact_cost <= cap) {
             used += compact_cost;
             text.push_str(&prepared.compact);
             let mut detail = prepared.detail;
@@ -379,9 +379,9 @@ pub fn build(
     let mut aggregated = 0usize;
     if !unlisted.is_empty() {
         let summary = summarize_unlisted(&unlisted);
-        let chosen = if budget.map_or(true, |cap| used + estimate_tokens(&summary.full) <= cap) {
+        let chosen = if budget.is_none_or(|cap| used + estimate_tokens(&summary.full) <= cap) {
             Some(summary.full)
-        } else if budget.map_or(true, |cap| used + estimate_tokens(&summary.short) <= cap) {
+        } else if budget.is_none_or(|cap| used + estimate_tokens(&summary.short) <= cap) {
             Some(summary.short)
         } else {
             None
@@ -396,7 +396,7 @@ pub fn build(
 
     if let Some(shared) = shared_columns(&all_headers) {
         let cost = estimate_tokens(&shared);
-        if budget.map_or(true, |cap| used + cost <= cap) {
+        if budget.is_none_or(|cap| used + cost <= cap) {
             used += cost;
             text.push_str(&shared);
         }
@@ -416,7 +416,7 @@ pub fn build(
         let mut skipped = 0usize;
         for (index, sample) in samples_ready {
             let cost = estimate_tokens(&sample.text);
-            if budget.map_or(true, |cap| used + header_cost + cost <= cap) {
+            if budget.is_none_or(|cap| used + header_cost + cost <= cap) {
                 used += cost;
                 body.push_str(&sample.text);
                 let detail = &mut details[index];
@@ -471,12 +471,12 @@ pub fn estimate_tokens(text: &str) -> u64 {
         if character.is_ascii() {
             ascii += 1;
         } else {
-            tokens += (ascii + 3) / 4;
+            tokens += ascii.div_ceil(4);
             ascii = 0;
             tokens += 1;
         }
     }
-    tokens + (ascii + 3) / 4
+    tokens + ascii.div_ceil(4)
 }
 
 fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
@@ -1185,7 +1185,7 @@ fn is_bank_card(value: &str) -> bool {
         }
         sum += digit;
     }
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 fn is_address(value: &str) -> bool {

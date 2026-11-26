@@ -194,7 +194,7 @@ impl Tool for RunCommandTool {
                 verification_applicable: record
                     .verification
                     .as_ref()
-                    .map_or(true, |result| result.applicable),
+                    .is_none_or(|result| result.applicable),
                 stdout_path: record.stdout.path.clone(),
                 stderr_path: record.stderr.path.clone(),
                 stdout_tail,

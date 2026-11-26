@@ -99,10 +99,16 @@ pub struct ToolServices {
     pub limits: ledger_core::ResourceLimits,
 }
 
+/// Location of the active workspace and the two global directories a runtime
+/// reads before it can start a turn.
+pub struct RuntimePaths {
+    pub workspace: PathBuf,
+    pub global_root: PathBuf,
+    pub model_path: PathBuf,
+}
+
 pub fn runtime(
-    workspace: PathBuf,
-    global_root: PathBuf,
-    model_path: PathBuf,
+    paths: RuntimePaths,
     app: AppHandle,
     pending: PendingApprovals,
     locks: ledger_agent::TurnLocks,
@@ -110,9 +116,9 @@ pub fn runtime(
     services: ToolServices,
 ) -> AgentRuntime {
     AgentRuntime {
-        workspace,
-        global_root,
-        model_path,
+        workspace: paths.workspace,
+        global_root: paths.global_root,
+        model_path: paths.model_path,
         credentials: Arc::new(KeychainStore::new()),
         approval: Arc::new(TauriApproval::new(app.clone(), pending)),
         events: Arc::new(TauriEvents { app }),

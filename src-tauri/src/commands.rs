@@ -297,7 +297,6 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         Ok::<_, AppError>(ledger_tools::graph::build(&calls, &runs, &analyses))
     })
     .await?
-    .map_err(AppError::from)
 }
 
 /// Repeatable tasks stored in the workspace.

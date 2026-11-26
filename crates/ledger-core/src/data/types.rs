@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(value["reviewCounts"]["pending"], 2);
         assert_eq!(value["status"], "succeeded");
         // Optional fields serialize as null or are absent; round-trip must still restore None.
-        assert!(value.get("schema").map_or(true, |v| v.is_null()));
+        assert!(value.get("schema").is_none_or(|v| v.is_null()));
 
         let decoded: AnalysisRecord = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), value);
