@@ -11,6 +11,11 @@ export type ContextFileDetail = { path: string,
  */
 layers: string, columns: number, rows: number, sampledRows: number, sampledColumns: Array<string>, 
 /**
+ * Whitelisted columns withheld because their values matched a sensitive
+ * pattern. Only names are recorded, never values.
+ */
+sensitiveColumns: Array<string>, 
+/**
  * Estimated tokens this file's entry and sample contributed.
  */
 estimatedTokens: number, };

@@ -40,6 +40,7 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
                   {detail.path} · {detail.layers}
                   {detail.columns > 0 && ` · ${detail.columns} 列 · ${detail.rows} 行`}
                   {detail.sampledRows > 0 && ` · 样本 ${detail.sampledRows} 行（${detail.sampledColumns.join("，")}）`}
+                  {detail.sensitiveColumns.length > 0 && ` · 敏感列未发送：${detail.sensitiveColumns.join("，")}`}
                   {detail.estimatedTokens > 0 && ` · ≈${detail.estimatedTokens} tokens`}
                 </li>
               ))}

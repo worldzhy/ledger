@@ -93,6 +93,10 @@ pub struct ContextFileDetail {
     pub rows: u64,
     pub sampled_rows: u64,
     pub sampled_columns: Vec<String>,
+    /// Whitelisted columns withheld because their values matched a sensitive
+    /// pattern. Only names are recorded, never values.
+    #[serde(default)]
+    pub sensitive_columns: Vec<String>,
     /// Estimated tokens this file's entry and sample contributed.
     #[serde(default)]
     pub estimated_tokens: u64,

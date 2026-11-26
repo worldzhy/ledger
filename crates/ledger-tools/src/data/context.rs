@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{hash_map::DefaultHasher, HashSet};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
@@ -21,6 +22,8 @@ const MAX_JSON_PROFILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CELL_CHARS: usize = 200;
 /// ADR-008 caps L3 at five rows per file.
 const MAX_SAMPLE_ROWS: u32 = 5;
+/// Distinct values tracked per column for the L2 cardinality statistic.
+const MAX_DISTINCT_TRACK: usize = 2_000;
 
 /// Version of the sampling and masking rules; recorded with every model call.
 pub const RULES_VERSION: &str = "context-v2";
@@ -60,6 +63,10 @@ const SENSITIVE_MARKERS: &[&str] = &[
     "apikey",
     "密码",
     "密钥",
+    "birth",
+    "dob",
+    "生日",
+    "出生",
 ];
 
 /// L0 + L1 + L2 context, plus L3 samples only when the project policy allows
@@ -115,6 +122,36 @@ struct TableProfile {
     column_samples: Vec<Vec<String>>,
     /// The first rows of the file, used only for L3 when allowed.
     row_samples: Vec<Vec<String>>,
+    /// Columns whose sampled values matched a sensitive pattern.
+    sensitive: Vec<bool>,
+    /// Approximate distinct non-empty values per column.
+    distinct: Vec<u64>,
+    /// Whether the distinct count stopped tracking (reported as `≥`).
+    distinct_capped: Vec<bool>,
+    /// Value family inferred from samples, used for the validity rate.
+    hint: Vec<ColumnHint>,
+    /// Values matching the inferred family.
+    valid: Vec<u64>,
+}
+
+/// Value family used to report a format-validity rate in L2.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColumnHint {
+    Other,
+    Email,
+    Phone,
+    Date,
+}
+
+impl ColumnHint {
+    fn label(self) -> &'static str {
+        match self {
+            ColumnHint::Other => "other",
+            ColumnHint::Email => "email",
+            ColumnHint::Phone => "phone",
+            ColumnHint::Date => "date",
+        }
+    }
 }
 
 pub fn build(
@@ -174,6 +211,7 @@ pub fn build(
             rows: 0,
             sampled_rows: 0,
             sampled_columns: Vec::new(),
+            sensitive_columns: Vec::new(),
             estimated_tokens: 0,
         };
         let mut sample = None;
@@ -182,6 +220,18 @@ pub fn build(
             detail.columns = profile.headers.len() as u64;
             detail.rows = profile.rows;
             if send_samples {
+                detail.sensitive_columns = profile
+                    .headers
+                    .iter()
+                    .enumerate()
+                    .take(MAX_COLUMNS)
+                    .filter(|(index, header)| {
+                        allowed_names.contains(&normalized(header))
+                            && !is_sensitive(header)
+                            && profile.sensitive[*index]
+                    })
+                    .map(|(_, header)| header.clone())
+                    .collect();
                 let selected = selected_columns(profile, &allowed_names);
                 let rows = limit.min(profile.row_samples.len());
                 if !selected.is_empty() && rows > 0 {
@@ -203,6 +253,18 @@ pub fn build(
             compact: format!("- {}\n", render_compact(file)),
             detail,
             sample,
+        });
+    }
+
+    let withheld_columns: usize = prepared
+        .iter()
+        .map(|file| file.detail.sensitive_columns.len())
+        .sum();
+    if withheld_columns > 0 {
+        let note = format!("{withheld_columns} 个白名单列因内容命中敏感模式未发送");
+        sample_note = Some(match sample_note {
+            Some(previous) => format!("{previous}；{note}"),
+            None => note,
         });
     }
 
@@ -395,10 +457,25 @@ fn render_file(file: &FileInfo) -> String {
                 } else {
                     profile.nulls[index] as f64 / profile.rows as f64 * 100.0
                 };
-                line.push_str(&format!(
-                    "{header} ({}, 空 {null_rate:.1}%)",
+                let distinct = if profile.distinct_capped[index] {
+                    format!("≥{}", profile.distinct[index])
+                } else {
+                    profile.distinct[index].to_string()
+                };
+                let mut cell = format!(
+                    "{header} ({}, 空 {null_rate:.1}%, 唯一 {distinct}",
                     infer_kind(&profile.column_samples[index])
-                ));
+                );
+                let non_null = profile.rows.saturating_sub(profile.nulls[index]);
+                if profile.hint[index] != ColumnHint::Other && non_null > 0 {
+                    let rate = profile.valid[index] as f64 / non_null as f64 * 100.0;
+                    cell.push_str(&format!(
+                        ", {} 格式 {rate:.1}%",
+                        profile.hint[index].label()
+                    ));
+                }
+                cell.push(')');
+                line.push_str(&cell);
             }
             if profile.headers.len() > MAX_COLUMNS {
                 line.push_str("，…");
@@ -548,7 +625,7 @@ fn json_cell(value: &serde_json::Value) -> String {
     short
 }
 
-/// Counts rows, nulls and sample values for any columnar source.
+/// Counts rows, nulls, sample values and L2 statistics for any columnar source.
 fn accumulate_rows(
     headers: Vec<String>,
     rows: impl IntoIterator<Item = Vec<String>>,
@@ -560,6 +637,11 @@ fn accumulate_rows(
     let mut nulls = vec![0u64; width];
     let mut column_samples = vec![Vec::new(); width];
     let mut row_samples: Vec<Vec<String>> = Vec::new();
+    let mut distinct_sets: Vec<HashSet<u64>> = vec![HashSet::new(); width];
+    let mut distinct_capped = vec![false; width];
+    let mut email_hits = vec![0u64; width];
+    let mut phone_hits = vec![0u64; width];
+    let mut date_hits = vec![0u64; width];
 
     for values in rows {
         // Blank worksheet rows are formatting, not data.
@@ -570,14 +652,51 @@ fn accumulate_rows(
         for (index, value) in values.iter().enumerate().take(width) {
             if value.is_empty() {
                 nulls[index] += 1;
-            } else if column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
+                continue;
+            }
+            if column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
                 column_samples[index].push(value.clone());
+            }
+            if is_email(value) {
+                email_hits[index] += 1;
+            }
+            if is_cn_mobile(value) {
+                phone_hits[index] += 1;
+            }
+            if is_date(value) {
+                date_hits[index] += 1;
+            }
+            if distinct_sets[index].len() < MAX_DISTINCT_TRACK {
+                let mut hasher = DefaultHasher::new();
+                value.hash(&mut hasher);
+                distinct_sets[index].insert(hasher.finish());
+            } else {
+                distinct_capped[index] = true;
             }
         }
         if row_samples.len() < MAX_SAMPLE_ROWS as usize {
             row_samples.push(values);
         }
     }
+
+    let sensitive: Vec<bool> = column_samples
+        .iter()
+        .map(|samples| content_sensitive(samples))
+        .collect();
+    let hint: Vec<ColumnHint> = column_samples
+        .iter()
+        .map(|samples| infer_hint(samples))
+        .collect();
+    let valid: Vec<u64> = hint
+        .iter()
+        .enumerate()
+        .map(|(index, hint)| match hint {
+            ColumnHint::Email => email_hits[index],
+            ColumnHint::Phone => phone_hits[index],
+            ColumnHint::Date => date_hits[index],
+            ColumnHint::Other => 0,
+        })
+        .collect();
 
     TableProfile {
         headers,
@@ -586,6 +705,11 @@ fn accumulate_rows(
         nulls,
         column_samples,
         row_samples,
+        sensitive,
+        distinct: distinct_sets.iter().map(|set| set.len() as u64).collect(),
+        distinct_capped,
+        hint,
+        valid,
     }
 }
 
@@ -616,7 +740,11 @@ fn selected_columns(profile: &TableProfile, allowed: &HashSet<String>) -> Vec<us
         .iter()
         .enumerate()
         .take(MAX_COLUMNS)
-        .filter(|(_, header)| allowed.contains(&normalized(header)) && !is_sensitive(header))
+        .filter(|(index, header)| {
+            allowed.contains(&normalized(header))
+                && !is_sensitive(header)
+                && !profile.sensitive[*index]
+        })
         .map(|(index, _)| index)
         .collect()
 }
@@ -689,6 +817,148 @@ fn infer_kind(samples: &[String]) -> &'static str {
         return "array";
     }
     "text"
+}
+
+/// Whether the sampled values look like data that must not leave the device,
+/// whatever the column is called. Errs towards false positives: a wrongly
+/// withheld column only loses a sample.
+fn content_sensitive(samples: &[String]) -> bool {
+    if samples.is_empty() {
+        return false;
+    }
+    let hits = samples
+        .iter()
+        .filter(|value| {
+            is_email(value)
+                || is_cn_mobile(value)
+                || is_id_card(value)
+                || is_bank_card(value)
+                || is_address(value)
+                || is_secret(value)
+        })
+        .count();
+    hits >= 3 || hits == samples.len()
+}
+
+/// Infers the dominant value family from up to five samples.
+fn infer_hint(samples: &[String]) -> ColumnHint {
+    if samples.is_empty() {
+        return ColumnHint::Other;
+    }
+    let threshold = if samples.len() >= 3 { 3 } else { samples.len() };
+    let email = samples.iter().filter(|value| is_email(value)).count();
+    if email >= threshold {
+        return ColumnHint::Email;
+    }
+    let phone = samples.iter().filter(|value| is_cn_mobile(value)).count();
+    if phone >= threshold {
+        return ColumnHint::Phone;
+    }
+    let date = samples.iter().filter(|value| is_date(value)).count();
+    if date >= threshold {
+        return ColumnHint::Date;
+    }
+    ColumnHint::Other
+}
+
+fn is_email(value: &str) -> bool {
+    let value = value.trim();
+    if value.len() > 254 || value.chars().any(char::is_whitespace) {
+        return false;
+    }
+    match value.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+        }
+        None => false,
+    }
+}
+
+fn is_cn_mobile(value: &str) -> bool {
+    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
+    let local = digits.strip_prefix("86").unwrap_or(&digits);
+    local.len() == 11 && local.starts_with('1') && matches!(local.as_bytes()[1], b'3'..=b'9')
+}
+
+fn is_id_card(value: &str) -> bool {
+    let bytes = value.trim().as_bytes();
+    bytes.len() == 18
+        && bytes[..17].iter().all(u8::is_ascii_digit)
+        && (bytes[17].is_ascii_digit() || bytes[17] == b'x' || bytes[17] == b'X')
+}
+
+fn is_bank_card(value: &str) -> bool {
+    let value = value.trim();
+    if value.chars().any(|character| !character.is_ascii_digit()) {
+        return false;
+    }
+    if !(13..=19).contains(&value.len()) {
+        return false;
+    }
+    let mut sum = 0u32;
+    for (index, byte) in value.bytes().rev().enumerate() {
+        let mut digit = u32::from(byte - b'0');
+        if index % 2 == 1 {
+            digit *= 2;
+            if digit > 9 {
+                digit -= 9;
+            }
+        }
+        sum += digit;
+    }
+    sum % 10 == 0
+}
+
+fn is_address(value: &str) -> bool {
+    let value = value.trim();
+    if value.chars().count() < 6 {
+        return false;
+    }
+    const MARKERS: &[&str] = &[
+        "省", "市", "区", "县", "镇", "街道", "路", "街", "号", "栋", "村", "室", "弄", "巷",
+    ];
+    MARKERS
+        .iter()
+        .filter(|marker| value.contains(*marker))
+        .count()
+        >= 2
+}
+
+fn is_secret(value: &str) -> bool {
+    let value = value.trim();
+    value.len() >= 24
+        && !value.chars().any(char::is_whitespace)
+        && value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_.+/=".contains(character))
+        && value.chars().any(|character| character.is_ascii_digit())
+        && value
+            .chars()
+            .any(|character| character.is_ascii_alphabetic())
+}
+
+fn is_date(value: &str) -> bool {
+    let value = value.trim();
+    let mut parts = value.split(['-', '/']);
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    if year.len() != 4 || month.len() > 2 || day.len() > 2 {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        year.parse::<u32>(),
+        month.parse::<u32>(),
+        day.parse::<u32>(),
+    ) else {
+        return false;
+    };
+    (1900..=2100).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day)
 }
 
 fn is_excluded(entry: &DirEntry) -> bool {
@@ -939,6 +1209,54 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("白名单"));
+    }
+
+    #[test]
+    fn content_sensitive_columns_are_withheld_from_samples() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        fs::write(
+            workspace.join("clients.csv"),
+            "id,contact,birthday\n1,alice@example.com,1990-01-01\n2,bob@example.com,1991-02-02\n3,carol@example.com,1992-03-03\n",
+        )
+        .expect("write csv");
+        let policy = SamplePolicy {
+            enabled: true,
+            rows: 3,
+            columns: vec![
+                String::from("id"),
+                String::from("contact"),
+                String::from("birthday"),
+            ],
+            allow_public_endpoint: false,
+        };
+
+        let bundle = build(workspace, &policy, true, 0).expect("context");
+        assert_eq!(bundle.details[0].sensitive_columns, vec!["contact"]);
+        assert_eq!(bundle.details[0].sampled_columns, vec!["id"]);
+        assert!(bundle.text.contains("id\n1\n2\n3"));
+        assert!(!bundle.text.contains("alice@example.com"));
+        assert!(bundle
+            .sample_note
+            .as_deref()
+            .unwrap_or_default()
+            .contains("敏感"));
+    }
+
+    #[test]
+    fn l2_reports_cardinality_and_format_rates() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        fs::write(
+            workspace.join("clients.csv"),
+            "email,birthday\na@example.com,1990-01-01\na@example.com,1991-02-02\nb@example.com,not-a-date\nc@example.com,1992-03-03\n",
+        )
+        .expect("write csv");
+
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+        assert!(bundle.text.contains("唯一 3"));
+        assert!(bundle.text.contains("email 格式 100.0%"));
+        assert!(bundle.text.contains("date 格式 75.0%"));
     }
 
     #[test]

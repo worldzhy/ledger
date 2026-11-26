@@ -38,6 +38,14 @@
       "type": "integer",
       "format": "uint64",
       "minimum": 0
+    },
+    "sensitiveColumns": {
+      "description": "Whitelisted columns withheld because their values matched a sensitive\npattern. Only names are recorded, never values.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
