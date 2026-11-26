@@ -85,7 +85,7 @@ ADR-014 把 `Diff` 定位为"分析结果"聚合，但它是一个特化成员�
 ## 落地路径
 
 1. **数据模型先行**：在 `ledger-core` 定义 `AnalysisRecord` 与复核状态、证据引用的类型，生成前端类型；不接 UI。
-2. **流程定义扩展**：`RepeatableTask` 增加输入参数 schema、`requiresReview`、流程版本字段；任务运行后能产出并登记 `AnalysisRecord`。
+2. **流程定义扩展**：`RepeatableTask` 增加输入参数 schema、`requiresReview`、流程版本字段；任务运行后能产出并登记 `AnalysisRecord`。保存声明了分析流程的任务时，同时对产生产物的那次运行登记结果，保存后即可复核，无需再跑一遍。
 3. **结果与证据**：运行容器按约定写出结果文件 + 证据文件；控制面登记记录、校验输入引用与哈希。用一个电话/邮箱规范化的确定性流程（`requiresReview=false`）做端到端验证。
 4. **复核视图**：对 `requiresReview=true` 的结果，在预览基础上加状态列过滤与行级状态写回 + `reviews.jsonl`。
 5. **接入溯源**：`AnalysisRecord` 进入溯源图节点；证据可从行跳转到运行记录。
