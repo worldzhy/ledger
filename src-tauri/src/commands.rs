@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use ledger_app::{RunEnvironment, RunService, RunTrigger};
 use ledger_core::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ReviewEntry,
-    ReviewStatus, RunRecord, RunRequest, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec,
-    TaskRunOutcome, TraceGraph,
+    ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -189,17 +188,6 @@ pub async fn workspace_data_files(
     let workspace = crate::workspace::resolve(&state)?;
     let files = blocking(move || store::list_data_files(&workspace)).await?;
     files.map_err(AppError::from)
-}
-
-#[tauri::command]
-pub async fn run_command(
-    request: RunRequest,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> CommandResult<RunRecord> {
-    let self_check = read_self_check(&state)?;
-    let service = run_service(&app, &state, self_check)?;
-    service.execute(request).await.map_err(AppError::from)
 }
 
 /// Re-runs a saved task through the engine, producing a fresh run record.

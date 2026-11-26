@@ -84,7 +84,6 @@ export type { SchemaDelta } from "./SchemaDelta";
 export type { SchemaDeltaEntry } from "./SchemaDeltaEntry";
 export type { SelfCheckReport } from "./SelfCheckReport";
 export type { SelfCheckStep } from "./SelfCheckStep";
-export type { SessionScope } from "./SessionScope";
 export type { SnapshotGranularity } from "./SnapshotGranularity";
 export type { SnapshotInfo } from "./SnapshotInfo";
 export type { SnapshotUsage } from "./SnapshotUsage";

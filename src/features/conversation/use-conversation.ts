@@ -9,10 +9,9 @@ import type {
   ChatMessage,
   ContextRecord,
   ConversationSession,
-  SessionScope,
   ToolCallRecord,
 } from "@/lib/generated";
-import { api, errorMessage, type SessionRef } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 
 import { useAgentStream } from "./use-agent-stream";
 import { useContextData } from "./use-context-data";
@@ -78,11 +77,11 @@ export function useConversation({
   }, []);
 
   const openSession = useCallback(
-    async (sessionId: string, scope: SessionScope) => {
+    async (sessionId: string) => {
       setBusy("正在读取会话");
       setError(null);
       try {
-        const session = await api.loadSession(sessionId, scope);
+        const session = await api.loadSession(sessionId);
         const pending = await api.pendingApprovals(sessionId);
         activate(session, pending);
       } catch (caught) {
@@ -154,7 +153,7 @@ export function useConversation({
       return;
     }
     try {
-      setContexts(await api.contextRecords(active.id, active.scope));
+      setContexts(await api.contextRecords(active.id));
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -173,7 +172,7 @@ export function useConversation({
     if (!workspace) {
       throw new Error("select a project first");
     }
-    const created = await api.createSession("project");
+    const created = await api.createSession();
     activeId.current = created.id;
     setActive(created);
     await refreshSessions();
@@ -191,7 +190,7 @@ export function useConversation({
       setDraft("");
       try {
         const session = await ensureSession();
-        const updated = await api.sendMessage(session.id, text, session.scope, skillIds);
+        const updated = await api.sendMessage(session.id, text, skillIds);
         setActive(updated);
         stream.beginTurn();
         await refreshSessions();
@@ -228,13 +227,7 @@ export function useConversation({
     setError(null);
     try {
       const session = await ensureSession();
-      const updated = await api.runModelInfer(
-        session.id,
-        inferPath.trim(),
-        inferInstruction.trim(),
-        undefined,
-        session.scope,
-      );
+      const updated = await api.runModelInfer(session.id, inferPath.trim(), inferInstruction.trim(), undefined);
       setActive(updated);
       setInferOpen(false);
       setInferPath("");
@@ -261,10 +254,9 @@ export function useConversation({
     setBusy(files.length > 1 ? `正在导入 ${files.length} 个文件` : "正在导入文件");
     setError(null);
     try {
-      const target: SessionRef = active ? { scope: active.scope, sessionId: active.id } : { scope: "project" };
       const imported: string[] = [];
       for (const file of files) {
-        imported.push(await api.importWorkspaceFile(file, target));
+        imported.push(await api.importWorkspaceFile(file));
       }
       insertReference(imported.map((relative) => `[引用] ${relative}`).join("\n"));
       await contextData.reload();
@@ -273,26 +265,23 @@ export function useConversation({
     } finally {
       setBusy(null);
     }
-  }, [active, contextData.reload, ensureSession, insertReference, workspace]);
+  }, [contextData.reload, insertReference]);
 
-  const createSession = useCallback(
-    async (scope: SessionScope) => {
-      setBusy("正在新建会话");
-      setError(null);
-      try {
-        const created = await api.createSession(scope);
-        activeId.current = created.id;
-        setActive(created);
-        stream.reset([]);
-        await refreshSessions();
-      } catch (caught) {
-        setError(errorMessage(caught));
-      } finally {
-        setBusy(null);
-      }
-    },
-    [refreshSessions, stream.reset],
-  );
+  const createSession = useCallback(async () => {
+    setBusy("正在新建会话");
+    setError(null);
+    try {
+      const created = await api.createSession();
+      activeId.current = created.id;
+      setActive(created);
+      stream.reset([]);
+      await refreshSessions();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }, [refreshSessions, stream.reset]);
 
   return {
     sessions,

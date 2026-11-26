@@ -17,7 +17,7 @@ import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-pa
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
-import { api, type SessionRef } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { AppSnapshot, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
@@ -103,11 +103,6 @@ export function ConversationView({
     onTasksChanged: () => setTasksRevision((current) => current + 1),
   });
 
-  const target: SessionRef | null = active
-    ? { scope: active.scope, sessionId: active.id }
-    : workspace
-      ? { scope: "project" }
-      : null;
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,7 +113,6 @@ export function ConversationView({
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
 
   const sidebar = useConversationSidebar({
-    target,
     workspace,
     locked,
     loading,

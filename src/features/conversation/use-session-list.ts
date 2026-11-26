@@ -12,7 +12,7 @@ type SessionListOptions = {
 };
 
 /**
- * Session list for the current scope plus the initial load: restores the last
+ * Session list for the active project plus the initial load: restores the last
  * session when it still exists, otherwise opens the first one.
  */
 export function useSessionList({ activeId, onOpen, onEmpty, onError }: SessionListOptions) {

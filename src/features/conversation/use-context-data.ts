@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type {
   ArtifactPreview,
@@ -8,7 +8,7 @@ import type {
   ToolCallRecord,
   WorkspaceDataFile,
 } from "@/lib/generated";
-import { api, errorMessage, type SessionRef } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 
 type ContextDataOptions = {
   workspace: string | null;
@@ -29,28 +29,15 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
   const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
 
-  const activeScope = active?.scope;
   const activeSessionId = active?.id;
 
-  /** Workspace used by the context panel: the active session, else the project. */
-  const contextRef = useMemo<SessionRef | null>(() => {
-    if (activeSessionId && activeScope) {
-      return { scope: activeScope, sessionId: activeSessionId };
-    }
-    return workspace ? { scope: "project" } : null;
-  }, [activeScope, activeSessionId, workspace]);
-
-  // Agent events arrive through a listener registered once, so artifact reads
-  // must look up the current target instead of closing over the first one.
-  const targetRef = useRef<SessionRef | null>(null);
   useEffect(() => {
-    targetRef.current = contextRef;
     setDiffPreview(null);
     setDiffError(null);
-  }, [contextRef]);
+  }, [activeSessionId]);
 
   const reload = useCallback(async () => {
-    if (!contextRef) {
+    if (!workspace) {
       setDataFiles([]);
       setPolicy(null);
       setDiffs([]);
@@ -58,9 +45,9 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
     }
     try {
       const [files, nextPolicy, nextDiffs] = await Promise.all([
-        api.workspaceDataFiles(contextRef),
-        api.projectPolicy(contextRef),
-        api.dataDiffs(contextRef),
+        api.workspaceDataFiles(),
+        api.projectPolicy(),
+        api.dataDiffs(),
       ]);
       setDataFiles(files);
       setPolicy(nextPolicy);
@@ -68,7 +55,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
     } catch (caught) {
       onError(errorMessage(caught));
     }
-  }, [contextRef, onError]);
+  }, [onError, workspace]);
 
   useEffect(() => {
     void reload();
@@ -76,13 +63,13 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
 
   const previewDiff = useCallback(
     async (diffId: string) => {
-      if (!contextRef) {
+      if (!workspace) {
         return;
       }
       onBusy("正在读取对比结果");
       onError(null);
       try {
-        setDiffPreview(await api.dataPreviewDiff(diffId, contextRef));
+        setDiffPreview(await api.dataPreviewDiff(diffId));
         setDiffError(null);
       } catch (caught) {
         setDiffPreview(null);
@@ -91,15 +78,14 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
         onBusy(null);
       }
     },
-    [contextRef, onBusy, onError],
+    [onBusy, onError, workspace],
   );
 
   /** Auto-preview for a finished `data.diff` tool call. */
   const applyDiffRecord = useCallback(async (record: ToolCallRecord) => {
-    const target = targetRef.current;
-    if (record.status === "succeeded" && record.artifactPath && target) {
+    if (record.status === "succeeded" && record.artifactPath) {
       try {
-        setDiffPreview(await api.readArtifact(record.artifactPath, target));
+        setDiffPreview(await api.readArtifact(record.artifactPath));
         setDiffError(null);
       } catch (caught) {
         setDiffError(errorMessage(caught));
@@ -111,7 +97,6 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
   }, []);
 
   return {
-    contextRef,
     dataFiles,
     policy,
     diffs,

@@ -29,9 +29,6 @@ import type {
   RepeatableTask,
   ReviewEntry,
   ReviewStatus,
-  RunRecord,
-  RunRequest,
-  SessionScope,
   SnapshotUsage,
   WorkspaceDataFile,
   TableRef,
@@ -41,13 +38,6 @@ import type {
   ToolCategory,
   TraceGraph,
 } from "@/lib/generated";
-
-/** Locates a session-scoped workspace: a project workspace or a scratch one. */
-export type SessionRef = { scope: SessionScope; sessionId?: string | null };
-
-function refArgs(ref?: SessionRef) {
-  return { scope: ref?.scope ?? null, sessionId: ref?.sessionId ?? null };
-}
 
 /** Structured error returned by every Tauri command. */
 export type CommandError = { code?: string; message: string; retryable: boolean };
@@ -89,15 +79,13 @@ export const api = {
   createProject: (workspace: string) => invoke<AppSnapshot>("create_project", { workspace }),
   clearWorkspace: () => invoke<AppSnapshot>("clear_workspace"),
   removeProject: (path: string) => invoke<AppSnapshot>("remove_project", { path }),
-  importWorkspaceFile: (source: string, ref?: SessionRef) =>
-    invoke<string>("import_workspace_file", { source, ...refArgs(ref) }),
-  workspaceDataFiles: (ref?: SessionRef) => invoke<WorkspaceDataFile[]>("workspace_data_files", refArgs(ref)),
-  run: (request: RunRequest) => invoke<RunRecord>("run_command", { request }),
+  importWorkspaceFile: (source: string) => invoke<string>("import_workspace_file", { source }),
+  workspaceDataFiles: () => invoke<WorkspaceDataFile[]>("workspace_data_files"),
   runTask: (id: string) => invoke<TaskRunOutcome>("run_task", { id }),
   retryAnalysis: (analysisId: string) => invoke<TaskRunOutcome>("retry_analysis", { analysisId }),
-  readArtifact: (path: string, ref?: SessionRef) => invoke<ArtifactPreview>("read_artifact", { path, ...refArgs(ref) }),
+  readArtifact: (path: string) => invoke<ArtifactPreview>("read_artifact", { path }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
-  listTasks: (ref?: SessionRef) => invoke<RepeatableTask[]>("list_tasks", refArgs(ref)),
+  listTasks: () => invoke<RepeatableTask[]>("list_tasks"),
   listAnalyses: () => invoke<AnalysisRecord[]>("list_analyses"),
   previewAnalysis: (analysisId: string, status?: ReviewStatus | null, limit?: number) =>
     invoke<ArtifactPreview>("preview_analysis", { analysisId, status: status ?? null, limit: limit ?? null }),
@@ -110,23 +98,21 @@ export const api = {
   restoreSnapshot: (runId: string) => invoke<AppSnapshot>("restore_snapshot", { runId }),
   snapshotUsage: () => invoke<SnapshotUsage>("snapshot_usage"),
 
-  listSessions: (scope: SessionScope = "project") => invoke<ConversationSummary[]>("list_sessions", { scope }),
-  createSession: (scope: SessionScope = "project") => invoke<ConversationSession>("create_session", { scope }),
-  loadSession: (sessionId: string, scope: SessionScope = "project") =>
-    invoke<ConversationSession>("load_session", { sessionId, scope }),
+  listSessions: () => invoke<ConversationSummary[]>("list_sessions"),
+  createSession: () => invoke<ConversationSession>("create_session"),
+  loadSession: (sessionId: string) => invoke<ConversationSession>("load_session", { sessionId }),
   renameSession: (sessionId: string, title: string) =>
     invoke<ConversationSession>("rename_session", { sessionId, title }),
   toggleSessionPinned: (sessionId: string) => invoke<ConversationSession>("toggle_session_pinned", { sessionId }),
-  contextRecords: (sessionId: string, scope: SessionScope = "project") =>
-    invoke<ContextRecord[]>("context_records", { sessionId, scope }),
+  contextRecords: (sessionId: string) => invoke<ContextRecord[]>("context_records", { sessionId }),
   promptCapabilities: (source?: PromptCapabilitySource) =>
     invoke<PromptCapabilities>("prompt_capabilities", { source: source ?? null }),
   savePromptCapability: (input: PromptCapabilityInput) =>
     invoke<PromptCapabilities>("save_prompt_capability", { input }),
   deletePromptCapability: (kind: PromptCapabilityKind, source: PromptCapabilitySource, slug: string) =>
     invoke<PromptCapabilities>("delete_prompt_capability", { kind, source, slug }),
-  sendMessage: (sessionId: string, text: string, scope: SessionScope = "project", skillIds: string[] = []) =>
-    invoke<ConversationSession>("send_message", { sessionId, text, scope, skillIds }),
+  sendMessage: (sessionId: string, text: string, skillIds: string[] = []) =>
+    invoke<ConversationSession>("send_message", { sessionId, text, skillIds }),
   resolveApproval: (sessionId: string, callId: string, action: ApprovalAction) =>
     invoke<void>("resolve_approval", { sessionId, callId, action }),
   pendingApprovals: (sessionId: string) => invoke<ApprovalRequest[]>("pending_approvals", { sessionId }),
@@ -139,12 +125,11 @@ export const api = {
   testModel: (endpointId: string) => invoke<TestOutcome>("test_model", { endpointId }),
   modelKeyHints: () => invoke<Record<string, string>>("model_key_hints"),
 
-  connections: (ref?: SessionRef) => invoke<Connection[]>("connections", refArgs(ref)),
-  saveConnection: (connection: Connection, credential?: string, ref?: SessionRef) =>
-    invoke<Connection[]>("save_connection", { connection, credential, ...refArgs(ref) }),
-  deleteConnection: (id: string, ref?: SessionRef) =>
-    invoke<Connection[]>("delete_connection", { id, ...refArgs(ref) }),
-  testConnection: (id: string, ref?: SessionRef) => invoke<TestOutcome>("test_connection", { id, ...refArgs(ref) }),
+  connections: () => invoke<Connection[]>("connections"),
+  saveConnection: (connection: Connection, credential?: string) =>
+    invoke<Connection[]>("save_connection", { connection, credential }),
+  deleteConnection: (id: string) => invoke<Connection[]>("delete_connection", { id }),
+  testConnection: (id: string) => invoke<TestOutcome>("test_connection", { id }),
 
   dataCatalog: (connectionId: string) => invoke<Catalog | null>("data_catalog", { connectionId }),
   dataDiscover: (connectionId: string) => invoke<Catalog>("data_discover", { connectionId }),
@@ -159,39 +144,29 @@ export const api = {
     invoke<QueryAttempt>("data_query", { sql, inputs, maxRows: maxRows ?? null }),
   dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
     invoke<DiffAttempt>("data_diff", { left, right, keyColumns: keyColumns ?? null }),
-  dataDiffs: (ref?: SessionRef) => invoke<DiffRecord[]>("data_diffs", { ...refArgs(ref) }),
+  dataDiffs: () => invoke<DiffRecord[]>("data_diffs"),
   dataPreview: (table: TableRef) => invoke<ArtifactPreview>("data_preview", { table }),
-  dataPreviewDiff: (diffId: string, ref?: SessionRef) =>
-    invoke<ArtifactPreview>("data_preview_diff", { diffId, ...refArgs(ref) }),
+  dataPreviewDiff: (diffId: string) => invoke<ArtifactPreview>("data_preview_diff", { diffId }),
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     invoke<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }),
   dataDeleteDiff: (diffId: string) => invoke<DiffRecord[]>("data_delete_diff", { diffId }),
 
-  projectPolicy: (ref?: SessionRef) => invoke<ProjectPolicy>("project_policy", refArgs(ref)),
-  saveContextPolicy: (context: ContextPolicy, ref?: SessionRef) =>
-    invoke<ProjectPolicy>("save_context_policy", { context, ...refArgs(ref) }),
-  revokeGrant: (tool: string, target: string, category: ToolCategory, ref?: SessionRef) =>
-    invoke<ProjectPolicy>("revoke_grant", { tool, target, category, ...refArgs(ref) }),
-  revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction, ref?: SessionRef) =>
+  projectPolicy: () => invoke<ProjectPolicy>("project_policy"),
+  saveContextPolicy: (context: ContextPolicy) => invoke<ProjectPolicy>("save_context_policy", { context }),
+  revokeGrant: (tool: string, target: string, category: ToolCategory) =>
+    invoke<ProjectPolicy>("revoke_grant", { tool, target, category }),
+  revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction) =>
     invoke<ProjectPolicy>("revoke_connection_grant", {
       connectionId,
       resource,
       action,
-      ...refArgs(ref),
     }),
 
-  runModelInfer: (
-    sessionId: string,
-    inputPath: string,
-    instruction: string,
-    endpointId?: string,
-    scope: SessionScope = "project",
-  ) =>
+  runModelInfer: (sessionId: string, inputPath: string, instruction: string, endpointId?: string) =>
     invoke<ConversationSession>("run_model_infer", {
       sessionId,
       endpointId: endpointId ?? null,
       inputPath,
       instruction,
-      scope,
     }),
 };

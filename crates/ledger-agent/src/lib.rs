@@ -827,7 +827,6 @@ mod tests {
         let mut conversation = ledger_core::ConversationSession {
             id: String::from("s"),
             title: String::from("t"),
-            scope: ledger_core::SessionScope::Project,
             created_at: String::from("a"),
             updated_at: String::from("a"),
             pinned: false,

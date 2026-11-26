@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
-import { api, errorMessage, type SessionRef } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type {
   ArtifactPreview,
   ConversationSummary,
@@ -9,14 +9,12 @@ import type {
   ProjectPolicy,
   RepeatableTask,
   RunRecord,
-  SessionScope,
   WorkspaceDataFile,
 } from "@/lib/generated";
 
 import type { ConversationSidePanelProps } from "./index";
 
 export type ConversationSidebarOptions = {
-  target: SessionRef | null;
   workspace: string | null;
   /** True while the conversation turn holds the session lock. */
   locked: boolean;
@@ -28,8 +26,8 @@ export type ConversationSidebarOptions = {
   policy: ProjectPolicy | null;
   activeRun: RunRecord | null;
   tasksRevision: number;
-  openSession: (sessionId: string, scope: SessionScope) => Promise<void>;
-  createSession: (scope: SessionScope) => Promise<void>;
+  openSession: (sessionId: string) => Promise<void>;
+  createSession: () => Promise<void>;
   refreshSessions: () => Promise<void>;
   importFile: () => Promise<void>;
   insertReference: (text: string) => void;
@@ -45,9 +43,7 @@ export type ConversationSidebarOptions = {
  * props object instead of a flat list of thirty-odd values.
  */
 export function useConversationSidebar(options: ConversationSidebarOptions) {
-  const workbench = useDataWorkbench(
-    options.target ? { scope: options.target.scope, sessionId: options.target.sessionId } : undefined,
-  );
+  const workbench = useDataWorkbench();
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
@@ -66,14 +62,14 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
       clearPreview();
       return;
     }
-    if (!options.target) {
+    if (!options.workspace) {
       return;
     }
     // Opening a file also brings the inspector forward on the preview tab.
     options.onInspectorTab("preview");
     setPreviewError(null);
     try {
-      setPreview(await api.readArtifact(path, options.target));
+      setPreview(await api.readArtifact(path));
     } catch (error) {
       setPreview(null);
       setPreviewError(errorMessage(error));
@@ -91,7 +87,6 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   }
 
   const panel: ConversationSidePanelProps = {
-    target: options.target,
     workspace: options.workspace,
     policy: options.policy,
     busy: options.locked || workbench.busy !== null,
@@ -99,8 +94,8 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     session: {
       sessions: options.sessions,
       activeSessionId: options.activeSessionId,
-      onOpenSession: (session) => void options.openSession(session.id, session.scope),
-      onCreateSession: (scope) => void options.createSession(scope),
+      onOpenSession: (session) => void options.openSession(session.id),
+      onCreateSession: () => void options.createSession(),
       onRename: (sessionId, title) => void renameSession(sessionId, title),
       onTogglePinned: (sessionId) => void toggleSessionPinned(sessionId),
     },

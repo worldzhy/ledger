@@ -83,7 +83,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TraceEdge => "TraceEdge",
         TraceGraph => "TraceGraph",
         ChatRole => "ChatRole",
-        SessionScope => "SessionScope",
         ModelToolCall => "ModelToolCall",
         ChatMessage => "ChatMessage",
         ConversationSession => "ConversationSession",

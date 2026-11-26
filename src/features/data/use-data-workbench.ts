@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { api, errorMessage, type SessionRef } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type {
   ArtifactPreview,
   Catalog,
@@ -33,7 +33,7 @@ type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
  * as the pending diff selection. Catalogs are cached per connection so the
  * left-side panel can show every connection without forcing a single active one.
  */
-export function useDataWorkbench(scopeRef?: SessionRef) {
+export function useDataWorkbench() {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections
@@ -57,14 +57,12 @@ export function useDataWorkbench(scopeRef?: SessionRef) {
     }
   }, []);
 
-  const scopeArgs = scopeRef ? { scope: scopeRef.scope, sessionId: scopeRef.sessionId } : undefined;
-
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setBusy("正在读取连接");
       try {
-        const [connectionList, diffList] = await Promise.all([api.connections(scopeArgs), api.dataDiffs()]);
+        const [connectionList, diffList] = await Promise.all([api.connections(), api.dataDiffs()]);
         if (!cancelled) {
           setConnections(connectionList);
           setDiffs(diffList);
@@ -83,17 +81,17 @@ export function useDataWorkbench(scopeRef?: SessionRef) {
     return () => {
       cancelled = true;
     };
-  }, [scopeRef?.scope, scopeRef?.sessionId]);
+  }, []);
 
   const refreshConnections = useCallback(async () => {
     await run("正在刷新连接", async () => {
-      const list = await api.connections(scopeArgs);
+      const list = await api.connections();
       setConnections(list);
       setCatalogs({});
       setBatches([]);
       setDiffs(await api.dataDiffs());
     });
-  }, [run, scopeArgs]);
+  }, [run]);
 
   /** Discover catalog + batches for a single connection (lazy, called when user expands it). */
   const discoverOne = useCallback(async (connectionId: string) => {
@@ -125,7 +123,7 @@ export function useDataWorkbench(scopeRef?: SessionRef) {
   const testConnection = useCallback(
     async (connectionId: string) => {
       await run("正在测试连接", async () => {
-        const outcome: TestOutcome = await api.testConnection(connectionId, scopeArgs);
+        const outcome: TestOutcome = await api.testConnection(connectionId);
         setTestResults((current) => ({
           ...current,
           [connectionId]: outcome.ok
@@ -134,7 +132,7 @@ export function useDataWorkbench(scopeRef?: SessionRef) {
         }));
       });
     },
-    [run, scopeArgs],
+    [run],
   );
 
   const extractOne = useCallback(

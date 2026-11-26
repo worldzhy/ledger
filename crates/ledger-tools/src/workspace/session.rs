@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ledger_core::{ChatMessage, ChatRole, ConversationSession, ConversationSummary, SessionScope};
+use ledger_core::{ChatMessage, ChatRole, ConversationSession, ConversationSummary};
 
 use crate::error::ToolError;
 use crate::store;
@@ -22,7 +22,6 @@ fn create_with_id(workspace: &Path, id: &str) -> Result<ConversationSession, Too
     let session = ConversationSession {
         id: id.to_string(),
         title: String::from("新会话"),
-        scope: SessionScope::Project,
         pinned: false,
         created_at: now.clone(),
         updated_at: now,
@@ -79,7 +78,6 @@ fn summary_of(session: &ConversationSession) -> ConversationSummary {
     ConversationSummary {
         id: session.id.clone(),
         title: session.title.clone(),
-        scope: session.scope,
         pinned: session.pinned,
         updated_at: session.updated_at.clone(),
         message_count: session.messages.len() as u64,
@@ -157,16 +155,16 @@ mod tests {
         let loaded = load(workspace, &session.id).expect("load");
         assert_eq!(loaded.messages.len(), 1);
         assert_eq!(loaded.title, "分析销售数据");
-        assert_eq!(loaded.scope, SessionScope::Project);
 
         let summaries = list(workspace, 10).expect("list");
         assert_eq!(summaries.len(), 1);
         assert_eq!(summaries[0].id, session.id);
-        assert_eq!(summaries[0].scope, SessionScope::Project);
     }
 
+    /// Sessions written before the scratch scope was removed still carry a
+    /// `scope` key; loading them must ignore it instead of failing.
     #[test]
-    fn legacy_sessions_default_to_project_scope() {
+    fn legacy_sessions_with_a_scope_key_still_load() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
         let session = create(workspace).expect("create");
@@ -174,16 +172,16 @@ mod tests {
         let legacy = serde_json::json!({
             "id": session.id,
             "title": "旧会话",
+            "scope": "project",
             "createdAt": session.created_at,
             "updatedAt": session.updated_at,
             "messages": [],
         });
         std::fs::write(&path, serde_json::to_string(&legacy).expect("json")).expect("write");
 
-        assert_eq!(
-            load(workspace, &session.id).expect("load").scope,
-            SessionScope::Project
-        );
+        let loaded = load(workspace, &session.id).expect("load");
+        assert_eq!(loaded.title, "旧会话");
+        assert!(loaded.messages.is_empty());
     }
 
     #[test]

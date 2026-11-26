@@ -114,7 +114,6 @@ pub fn run() {
             commands::remove_project,
             commands::import_workspace_file,
             commands::workspace_data_files,
-            commands::run_command,
             commands::run_task,
             commands::retry_analysis,
             commands::read_artifact,

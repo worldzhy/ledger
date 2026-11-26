@@ -24,15 +24,6 @@ pub struct ModelToolCall {
     pub arguments: String,
 }
 
-/// Where a conversation lives. Project sessions share the active project
-/// workspace; every session belongs to exactly one project.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum SessionScope {
-    #[default]
-    Project,
-}
-
 /// One persisted message of a conversation.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -58,8 +49,6 @@ pub struct ConversationSession {
     pub id: String,
     pub title: String,
     #[serde(default)]
-    pub scope: SessionScope,
-    #[serde(default)]
     pub pinned: bool,
     pub created_at: String,
     pub updated_at: String,
@@ -72,8 +61,6 @@ pub struct ConversationSession {
 pub struct ConversationSummary {
     pub id: String,
     pub title: String,
-    #[serde(default)]
-    pub scope: SessionScope,
     #[serde(default)]
     pub pinned: bool,
     pub updated_at: String,

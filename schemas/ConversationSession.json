@@ -20,10 +20,6 @@
       "type": "boolean",
       "default": false
     },
-    "scope": {
-      "$ref": "#/$defs/SessionScope",
-      "default": "project"
-    },
     "title": {
       "type": "string"
     },
@@ -237,13 +233,6 @@
         "stderrPath",
         "stdoutTail",
         "stderrTail"
-      ]
-    },
-    "SessionScope": {
-      "description": "Where a conversation lives. Project sessions share the active project\nworkspace; every session belongs to exactly one project.",
-      "type": "string",
-      "enum": [
-        "project"
       ]
     },
     "ToolResult": {
