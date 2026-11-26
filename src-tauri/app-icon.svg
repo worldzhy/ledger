@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="220" fill="#134e2e" />
+  <text
+    x="512"
+    y="542"
+    fill="#ffffff"
+    font-family="Fraunces, Georgia, 'Times New Roman', serif"
+    font-size="620"
+    font-weight="600"
+    text-anchor="middle"
+    dominant-baseline="central"
+  >l</text>
+</svg>

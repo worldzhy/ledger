@@ -1,10 +1,10 @@
 export function BrandLogo() {
   return (
-    <div className="flex items-center gap-2.5">
-      <span className="grid h-7 w-7 place-items-center rounded-[5px] bg-brand shadow-sm">
-        <span className="font-display text-[15px] font-semibold leading-none text-white">l</span>
+    <div className="flex items-center gap-1.5">
+      <span className="grid h-4 w-4 place-items-center rounded-[3px] bg-brand">
+        <span className="font-display text-[9px] font-semibold leading-none text-white">l</span>
       </span>
-      <span className="font-display text-[19px] font-semibold tracking-tight text-foreground">ledger</span>
+      <span className="font-display text-[13px] font-semibold tracking-tight text-foreground">ledger</span>
     </div>
   );
 }
