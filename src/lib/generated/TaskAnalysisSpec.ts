@@ -19,4 +19,10 @@ evidencePath?: string | null,
  * refs the run consumed; the control plane validates them before
  * registering the record (ADR-016 stage 3).
  */
-inputsPath?: string | null, params?: Array<TaskParameter>, };
+inputsPath?: string | null, 
+/**
+ * Workspace-relative files that make up the flow implementation. Their
+ * contents join `command` in the recorded script hash, so editing a
+ * script changes the flow version (ADR-016 decision two).
+ */
+implementationPaths: Array<string>, params?: Array<TaskParameter>, };

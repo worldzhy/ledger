@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ledger_core::{
-    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, RunRecord, ToolCallRecord,
-    TraceEdge, TraceEdgeKind, TraceGraph, TraceNode, TraceNodeKind,
+    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, RunRecord, TableRef,
+    ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph, TraceNode, TraceNodeKind,
 };
 
 const LABEL_LIMIT: usize = 96;
@@ -150,7 +150,9 @@ pub fn build(
 
         for input in &analysis.inputs {
             match input {
-                AnalysisInput::WorkspaceFile { path, .. } => {
+                AnalysisInput::Table {
+                    table: TableRef::WorkspaceFile { path, .. },
+                } => {
                     let file = file_node(&mut nodes, path, "工作区文件");
                     push(
                         &mut edges,
@@ -160,7 +162,7 @@ pub fn build(
                         format!("读取 {path}"),
                     );
                 }
-                AnalysisInput::AnalysisResult { analysis_id }
+                AnalysisInput::AnalysisResult { analysis_id, .. }
                     if known_analyses.contains(analysis_id.as_str()) =>
                 {
                     push(
@@ -437,9 +439,11 @@ mod tests {
         let produced = analysis(
             "a1",
             Some("r1"),
-            vec![AnalysisInput::WorkspaceFile {
-                path: String::from("data/in.csv"),
-                sha256: String::from("x"),
+            vec![AnalysisInput::Table {
+                table: TableRef::WorkspaceFile {
+                    path: String::from("data/in.csv"),
+                    sha256: String::from("x"),
+                },
             }],
             true,
         );
@@ -448,6 +452,7 @@ mod tests {
             Some("missing"),
             vec![AnalysisInput::AnalysisResult {
                 analysis_id: String::from("a1"),
+                logical_hash: String::from("l"),
             }],
             false,
         );

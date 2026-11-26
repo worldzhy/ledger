@@ -1,0 +1,1023 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TaskRunOutcome",
+  "description": "Outcome of running a saved task: the run plus the analysis attempt the run\nregistered, when the task declares an analysis flow (ADR-016).\n\nThe attempt carries the human-readable failure detail that the persisted\nmanifest intentionally does not store.",
+  "type": "object",
+  "properties": {
+    "analysis": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AnalysisAttempt"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "run": {
+      "$ref": "#/$defs/RunRecord"
+    }
+  },
+  "required": [
+    "run"
+  ],
+  "$defs": {
+    "AnalysisAttempt": {
+      "description": "One analysis attempt as the workbench sees it: the persisted record plus the\nhuman-readable failure detail that manifests do not store.",
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record": {
+          "$ref": "#/$defs/AnalysisRecord"
+        }
+      },
+      "required": [
+        "record"
+      ]
+    },
+    "AnalysisFlowRef": {
+      "description": "The named, versioned flow that produced an analysis result (ADR-016 decision two).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "paramHash": {
+          "description": "Hash of the normalized run parameters.",
+          "type": "string"
+        },
+        "requiresReview": {
+          "description": "Whether result rows require human review (ADR-016 decision three).",
+          "type": "boolean"
+        },
+        "scriptHash": {
+          "description": "Hash of the flow implementation (script or command body).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "scriptHash",
+        "paramHash",
+        "requiresReview"
+      ]
+    },
+    "AnalysisInput": {
+      "description": "One content-fixed input of an analysis run. Broader than [`TableRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+      "oneOf": [
+        {
+          "description": "A tabular artifact referenced through the shared [`TableRef`] contract.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "table"
+            },
+            "table": {
+              "$ref": "#/$defs/TableRef"
+            }
+          },
+          "required": [
+            "kind",
+            "table"
+          ]
+        },
+        {
+          "description": "A prior successful analysis, fixed by the semantic hash it published.",
+          "type": "object",
+          "properties": {
+            "analysisId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "analysisResult"
+            },
+            "logicalHash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "analysisId",
+            "logicalHash"
+          ]
+        }
+      ]
+    },
+    "AnalysisRecord": {
+      "description": "Authority record of one project-defined analysis run (`manifest.json` under\n`.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype\n(ADR-014, ADR-016 decision one).",
+      "type": "object",
+      "properties": {
+        "analysisId": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidenceRef": {
+          "description": "Relative path of `evidence.parquet`; success only (ADR-016 decision six).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "flow": {
+          "$ref": "#/$defs/AnalysisFlowRef"
+        },
+        "initiatedBy": {
+          "$ref": "#/$defs/Initiator"
+        },
+        "inputs": {
+          "description": "Content-fixed inputs in declaration order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AnalysisInput"
+          }
+        },
+        "logicalHash": {
+          "description": "Semantic hash over the flow version, inputs and parameters; `None` on failure.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resultHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resultRef": {
+          "description": "Relative path of `result.parquet`; success only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryOf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewCounts": {
+          "description": "Present only when `flow.requires_review` is true.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewCounts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rowCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "runId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ColumnSchema"
+          }
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AnalysisStatus"
+        }
+      },
+      "required": [
+        "analysisId",
+        "flow",
+        "inputs",
+        "status",
+        "initiatedBy",
+        "startedAt",
+        "finishedAt"
+      ]
+    },
+    "AnalysisStatus": {
+      "description": "Lifecycle state of one project-defined analysis run.",
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "failed"
+      ]
+    },
+    "Artifact": {
+      "description": "A file produced or changed by one run.",
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/ArtifactChange"
+        },
+        "contentHash": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Path relative to the workspace root.",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "sizeBytes",
+        "contentHash",
+        "change"
+      ]
+    },
+    "ArtifactChange": {
+      "description": "What kind of change a run produced on a workspace file.",
+      "type": "string",
+      "enum": [
+        "created",
+        "modified"
+      ]
+    },
+    "CheckRuleResult": {
+      "description": "Result of one rule from `ledger.checks.json`.",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "index": {
+          "description": "Zero-based position in the rule list.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rule": {
+          "description": "Rule kind, e.g. `rowCountConserved`.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "target": {
+          "description": "Files and columns the rule looked at.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "rule",
+        "target",
+        "status",
+        "detail"
+      ]
+    },
+    "CheckStatus": {
+      "description": "Outcome of one declared check (ADR-009).",
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "error"
+      ]
+    },
+    "ColumnSchema": {
+      "description": "One column of a normalized schema.\n\nNullability is recorded for display but never participates in type equality\nor in the schema hash (ADR-015 decision four).",
+      "type": "object",
+      "properties": {
+        "logicalType": {
+          "$ref": "#/$defs/LogicalType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "logicalType",
+        "nullable"
+      ]
+    },
+    "DependencyInfo": {
+      "description": "Dependencies assembled before a run (ADR-003).",
+      "type": "object",
+      "properties": {
+        "cacheHit": {
+          "type": "boolean"
+        },
+        "cacheKey": {
+          "description": "Cache key derived from lock hash, image digest and platform.",
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "installLog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputStream"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/DependencyKind"
+        },
+        "lockHash": {
+          "description": "Hash of the generated lock file.",
+          "type": "string"
+        },
+        "lockLog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputStream"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lockPath": {
+          "description": "Lock file name inside the workspace.",
+          "type": "string"
+        },
+        "manifestPath": {
+          "description": "Manifest file name inside the workspace.",
+          "type": "string"
+        },
+        "packageIndex": {
+          "description": "Package index the dependencies came from.",
+          "type": "string"
+        },
+        "platform": {
+          "description": "Container platform the cache entry belongs to, e.g. `linux/arm64`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "manifestPath",
+        "lockPath",
+        "lockHash",
+        "platform",
+        "packageIndex",
+        "cacheKey",
+        "cacheHit",
+        "durationMs"
+      ]
+    },
+    "DependencyKind": {
+      "description": "Dependency ecosystem prepared before a run.",
+      "type": "string",
+      "enum": [
+        "python"
+      ]
+    },
+    "EngineKind": {
+      "description": "Container engine that runs generated code.",
+      "type": "string",
+      "enum": [
+        "docker",
+        "podman"
+      ]
+    },
+    "Initiator": {
+      "description": "Who triggered a data event (ADR-014 decision two).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "agent"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "toolCallId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "sessionId",
+            "toolCallId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "manual"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "LogicalType": {
+      "description": "Logical type of one column (ADR-015 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "int64"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "double"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "decimal"
+            },
+            "precision": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "scale": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "required": [
+            "kind",
+            "precision",
+            "scale"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "binary"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "date"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timestampWithTimezone"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timestampWithoutTimezone"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "MountSpec": {
+      "description": "One bind mount handed to the container.",
+      "type": "object",
+      "properties": {
+        "containerPath": {
+          "type": "string"
+        },
+        "hostPath": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hostPath",
+        "containerPath",
+        "readOnly"
+      ]
+    },
+    "NetworkPolicy": {
+      "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
+      "type": "string",
+      "enum": [
+        "enabled",
+        "disabled"
+      ]
+    },
+    "OutputStream": {
+      "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "inline": {
+          "description": "Content when it fits the inline limit, otherwise `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Absolute path of the captured file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ]
+    },
+    "RecordKind": {
+      "type": "string",
+      "enum": [
+        "extraction",
+        "diff",
+        "analysis"
+      ]
+    },
+    "RecordRef": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RecordKind"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "ResourceLimits": {
+      "description": "Resource ceilings applied to one execution.",
+      "type": "object",
+      "properties": {
+        "cpuCount": {
+          "type": "number",
+          "format": "double"
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "timeLimitSeconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "memoryBytes",
+        "cpuCount",
+        "timeLimitSeconds"
+      ]
+    },
+    "ReviewCounts": {
+      "description": "Row counts by review state; present only when the flow requires review.",
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "deferred": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "pending",
+        "accepted",
+        "rejected",
+        "deferred"
+      ]
+    },
+    "RunRecord": {
+      "description": "Complete record of one execution (ADR-006).",
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        },
+        "command": {
+          "type": "string"
+        },
+        "contentHash": {
+          "description": "Combined hash over all artifacts of this run.",
+          "type": "string"
+        },
+        "dependencies": {
+          "description": "Dependencies installed before the run; older records have none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DependencyInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dependencyLockHash": {
+          "description": "Hash of the dependency lock file found in the workspace, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "engine": {
+          "$ref": "#/$defs/EngineKind"
+        },
+        "engineVersion": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "imageDigest": {
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/$defs/ResourceLimits"
+        },
+        "mounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MountSpec"
+          }
+        },
+        "network": {
+          "$ref": "#/$defs/NetworkPolicy"
+        },
+        "runDirectory": {
+          "description": "Directory holding the record and captured streams.",
+          "type": "string"
+        },
+        "snapshot": {
+          "description": "Workspace snapshot taken before the run; older records have none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnapshotInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "stderr": {
+          "$ref": "#/$defs/OutputStream"
+        },
+        "stdout": {
+          "$ref": "#/$defs/OutputStream"
+        },
+        "taskId": {
+          "description": "Task that triggered this run, when re-running a saved task.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "timedOut": {
+          "type": "boolean"
+        },
+        "verification": {
+          "description": "Outcome of the project check list; older records have none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerificationResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "workingDirectory": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "startedAt",
+        "finishedAt",
+        "durationMs",
+        "engine",
+        "engineVersion",
+        "image",
+        "imageDigest",
+        "mounts",
+        "network",
+        "limits",
+        "command",
+        "workingDirectory",
+        "timedOut",
+        "stdout",
+        "stderr",
+        "artifacts",
+        "contentHash",
+        "runDirectory"
+      ]
+    },
+    "SnapshotGranularity": {
+      "description": "Granularity of the workspace snapshot taken before a run (ADR-004).",
+      "type": "string",
+      "enum": [
+        "full"
+      ]
+    },
+    "SnapshotInfo": {
+      "description": "Workspace snapshot captured before a run started.",
+      "type": "object",
+      "properties": {
+        "fileCount": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "granularity": {
+          "$ref": "#/$defs/SnapshotGranularity"
+        },
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Absolute path of the snapshot directory.",
+          "type": "string"
+        },
+        "totalBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "granularity",
+        "path",
+        "fileCount",
+        "totalBytes"
+      ]
+    },
+    "TableRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "workspaceFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
+      ]
+    },
+    "VerificationResult": {
+      "description": "Trust verdict for one run, produced only by executing the check list.",
+      "type": "object",
+      "properties": {
+        "applicable": {
+          "description": "False when the run produced no artifacts, so checks were not applied.",
+          "type": "boolean",
+          "default": true
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "evaluatedAt": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CheckRuleResult"
+          }
+        },
+        "rulesHash": {
+          "description": "Hash of the rules copy captured before the run started.",
+          "type": "string"
+        },
+        "rulesPath": {
+          "description": "Workspace-relative path of that copy.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rulesHash",
+        "rulesPath",
+        "passed",
+        "evaluatedAt",
+        "durationMs",
+        "rules"
+      ]
+    }
+  }
+}

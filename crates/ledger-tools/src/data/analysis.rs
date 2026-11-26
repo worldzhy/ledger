@@ -10,14 +10,30 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactPreview, ColumnSchema,
-    Initiator, LogicalType, RepeatableTask, ReviewCounts, ReviewEntry, ReviewStatus, ScalarValue,
-    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus,
+    ArtifactPreview, ColumnSchema, Initiator, LogicalType, RepeatableTask, ReviewCounts,
+    ReviewEntry, ReviewStatus, ScalarValue, TableRef, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
-use crate::error::ToolError;
+use crate::error::{ErrorCode, ToolError};
 use crate::store;
+
+/// Failure detail of one analysis attempt. The stable code is persisted in the
+/// manifest; the message stays in memory for the workbench (ADR-016).
+struct AnalysisFailure {
+    code: ErrorCode,
+    message: String,
+}
+
+impl AnalysisFailure {
+    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
 
 pub const ANALYSES_DIR: &str = "analyses";
 pub const MANIFEST_FILE: &str = "manifest.json";
@@ -71,12 +87,15 @@ pub fn list(workspace: &Path) -> Result<Vec<AnalysisRecord>, ToolError> {
 /// Persists a built record, copying its result and evidence files into the
 /// analysis directory, enforcing the reviewable-result contract and
 /// recomputing content hashes.
-pub fn register(
+///
+/// Returns the attempt so a caller can surface the human-readable failure
+/// detail that the manifest does not store.
+fn register(
     workspace: &Path,
     mut record: AnalysisRecord,
     result_source: Option<&Path>,
     evidence_source: Option<&Path>,
-) -> Result<AnalysisRecord, ToolError> {
+) -> Result<AnalysisAttempt, ToolError> {
     store::validate_id(&record.analysis_id)?;
     let target = dir(workspace, &record.analysis_id);
     store::ensure_dir(&target)?;
@@ -93,16 +112,18 @@ pub fn register(
     // A reviewable result must carry stable row ids and per-row evidence before
     // any row may leave `pending` (ADR-016 decisions four and six). A flow that
     // violates the contract yields no reviewable record at all.
+    let mut message = None;
     if record.status == AnalysisStatus::Succeeded && record.flow.requires_review {
         match prepare_reviewable(&target) {
             Ok(counts) => record.review_counts = Some(counts),
-            Err(message) => {
+            Err(failure) => {
                 record.status = AnalysisStatus::Failed;
-                record.error_code = Some(message);
+                record.error_code = Some(failure.code.as_str().to_string());
                 record.result_ref = None;
                 record.evidence_ref = None;
                 record.review_counts = None;
                 record.logical_hash = None;
+                message = Some(failure.message);
                 for name in [RESULT_FILE, EVIDENCE_FILE] {
                     let _ = std::fs::remove_file(target.join(name));
                 }
@@ -119,45 +140,71 @@ pub fn register(
 
     let manifest = target.join(MANIFEST_FILE);
     store::write_json(&manifest, &record)?;
-    Ok(record)
+    Ok(AnalysisAttempt { record, message })
 }
 
 /// Enforces the reviewable-result contract on the copied files and appends the
 /// reserved status column initialized to `pending`.
-fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, String> {
+fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
     let result_path = target.join(RESULT_FILE);
-    let (columns, rows) = crate::batch::read_table(&result_path).map_err(|e| e.to_string())?;
+    let (columns, rows) = crate::batch::read_table(&result_path)
+        .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
     let id_index = columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
-        .ok_or_else(|| format!("reviewable result is missing the {REVIEW_ROW_ID_COLUMN} column"))?;
+        .ok_or_else(|| {
+            AnalysisFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("reviewable result is missing the {REVIEW_ROW_ID_COLUMN} column"),
+            )
+        })?;
 
     let mut ids: HashSet<String> = HashSet::new();
     for (offset, row) in rows.iter().enumerate() {
-        let id = row_id_of(row, id_index)
-            .ok_or_else(|| format!("row {} has no {REVIEW_ROW_ID_COLUMN}", offset + 1))?;
+        let id = row_id_of(row, id_index).ok_or_else(|| {
+            AnalysisFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("row {} has no {REVIEW_ROW_ID_COLUMN}", offset + 1),
+            )
+        })?;
         if !ids.insert(id.to_string()) {
-            return Err(format!("duplicate {REVIEW_ROW_ID_COLUMN}: {id}"));
+            return Err(AnalysisFailure::new(
+                ErrorCode::DuplicateKey,
+                format!("duplicate {REVIEW_ROW_ID_COLUMN}: {id}"),
+            ));
         }
     }
 
     let evidence_path = target.join(EVIDENCE_FILE);
     if !evidence_path.is_file() {
-        return Err(String::from("reviewable result requires an evidence file"));
+        return Err(AnalysisFailure::new(
+            ErrorCode::ResourceNotFound,
+            "reviewable result requires an evidence file",
+        ));
     }
     let (evidence_columns, evidence_rows) =
-        crate::batch::read_table(&evidence_path).map_err(|error| format!("evidence: {error}"))?;
+        crate::batch::read_table(&evidence_path).map_err(|error| {
+            AnalysisFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
+        })?;
     let evidence_index = evidence_columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
-        .ok_or_else(|| format!("evidence is missing the {REVIEW_ROW_ID_COLUMN} column"))?;
+        .ok_or_else(|| {
+            AnalysisFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("evidence is missing the {REVIEW_ROW_ID_COLUMN} column"),
+            )
+        })?;
     let covered: HashSet<&str> = evidence_rows
         .iter()
         .filter_map(|row| row_id_of(row, evidence_index))
         .collect();
     for id in &ids {
         if !covered.contains(id.as_str()) {
-            return Err(format!("no evidence row for {id}"));
+            return Err(AnalysisFailure::new(
+                ErrorCode::ResourceNotFound,
+                format!("no evidence row for {id}"),
+            ));
         }
     }
 
@@ -172,7 +219,8 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, String> {
     for row in &mut pending {
         row.push(Some(ScalarValue::String(label.clone())));
     }
-    write_table(&result_path, &review_columns, &pending)?;
+    write_table(&result_path, &review_columns, &pending)
+        .map_err(|error| AnalysisFailure::new(ErrorCode::Internal, error))?;
 
     Ok(ReviewCounts {
         pending: pending.len() as u64,
@@ -210,33 +258,71 @@ pub struct RunContext<'a> {
     pub started_at: &'a str,
     pub finished_at: &'a str,
     pub exit_code: Option<i32>,
+    pub timed_out: bool,
 }
 
-/// Builds and persists an analysis record from a task-declared flow and a
+/// Builds and persists an analysis attempt from a task-declared flow and a
 /// completed run (ADR-016 decisions two and three).
 pub fn register_from_run(
     workspace: &Path,
     task: &RepeatableTask,
     run: RunContext<'_>,
     params: &BTreeMap<String, String>,
-) -> Result<AnalysisRecord, ToolError> {
+) -> Result<AnalysisAttempt, ToolError> {
     let spec = task
         .analysis
         .as_ref()
         .ok_or_else(|| ToolError::InvalidRequest("task does not declare an analysis".into()))?;
 
-    let mut status = if run.exit_code == Some(0) {
-        AnalysisStatus::Succeeded
-    } else {
-        AnalysisStatus::Failed
+    // The run outcome is checked first: an unclean run leaves no trustworthy
+    // outputs to validate.
+    let mut failure = run_failure(&run);
+    let script_hash = match script_hash(workspace, task, spec) {
+        Ok(hash) => hash,
+        Err(error) => {
+            if failure.is_none() {
+                failure = Some(error);
+            }
+            store::sha256_hex(task.command.as_bytes())
+        }
     };
     let flow = AnalysisFlowRef {
         name: spec.name.clone(),
-        script_hash: store::sha256_hex(task.command.as_bytes()),
+        script_hash,
         param_hash: param_hash(params),
         requires_review: spec.requires_review,
     };
 
+    // A run may declare the inputs it consumed via a workspace-relative JSON
+    // manifest. The control plane validates every ref (existence + hash where
+    // the variant carries one); any failure voids the result's integrity
+    // (ADR-016 stage 3, decision six).
+    let inputs = if failure.is_none() {
+        match &spec.inputs_path {
+            Some(relative) => match read_input_manifest(workspace, relative) {
+                Ok(parsed) => match validate_inputs(workspace, &parsed) {
+                    Ok(()) => parsed,
+                    Err(error) => {
+                        failure = Some(error);
+                        Vec::new()
+                    }
+                },
+                Err(error) => {
+                    failure = Some(error);
+                    Vec::new()
+                }
+            },
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+
+    let status = if failure.is_none() {
+        AnalysisStatus::Succeeded
+    } else {
+        AnalysisStatus::Failed
+    };
     let result_source = if status == AnalysisStatus::Succeeded {
         existing_within(workspace, &spec.result_path)?
     } else {
@@ -251,24 +337,6 @@ pub fn register_from_run(
         None
     };
 
-    // A run may declare the inputs it consumed via a workspace-relative JSON
-    // manifest. The control plane validates every ref (existence + hash where
-    // the variant carries one); any failure voids the result's integrity
-    // (ADR-016 stage 3, decision six).
-    let (inputs, input_error) = match &spec.inputs_path {
-        Some(relative) => match read_input_manifest(workspace, relative) {
-            Ok(parsed) => match validate_inputs(workspace, &parsed) {
-                Ok(()) => (parsed, None),
-                Err(errors) => (Vec::new(), Some(errors.join("; "))),
-            },
-            Err(error) => (Vec::new(), Some(error.to_string())),
-        },
-        None => (Vec::new(), None),
-    };
-    if input_error.is_some() {
-        status = AnalysisStatus::Failed;
-    }
-
     let mut record = AnalysisRecord {
         analysis_id: store::new_id(),
         flow,
@@ -281,11 +349,9 @@ pub fn register_from_run(
         evidence_ref: None,
         review_counts: None,
         status,
-        error_code: if status == AnalysisStatus::Failed {
-            input_error.or_else(|| Some(String::from("non-zero exit")))
-        } else {
-            None
-        },
+        error_code: failure
+            .as_ref()
+            .map(|failure| failure.code.as_str().to_string()),
         initiated_by: Initiator::Manual,
         retry_of: None,
         run_id: Some(run.id.to_string()),
@@ -294,91 +360,262 @@ pub fn register_from_run(
     };
 
     if status == AnalysisStatus::Succeeded {
-        record.logical_hash = Some(logical_hash(&record.flow, &inputs, params));
+        match logical_hash(&record.flow, &inputs) {
+            Ok(hash) => record.logical_hash = Some(hash),
+            Err(error) => {
+                record.status = AnalysisStatus::Failed;
+                record.error_code = Some(error.code.as_str().to_string());
+                failure = Some(error);
+            }
+        }
     }
 
-    register(
+    let attempt = register(
         workspace,
         record,
         result_source.as_deref(),
         evidence_source.as_deref(),
-    )
+    )?;
+    Ok(AnalysisAttempt {
+        message: attempt
+            .message
+            .or_else(|| failure.map(|failure| failure.message)),
+        record: attempt.record,
+    })
+}
+
+/// Classifies an unclean run; a clean run yields no failure.
+fn run_failure(run: &RunContext<'_>) -> Option<AnalysisFailure> {
+    if run.timed_out {
+        return Some(AnalysisFailure::new(ErrorCode::Timeout, "run timed out"));
+    }
+    match run.exit_code {
+        Some(0) => None,
+        Some(code) => Some(AnalysisFailure::new(
+            ErrorCode::Internal,
+            format!("non-zero exit: {code}"),
+        )),
+        None => Some(AnalysisFailure::new(
+            ErrorCode::Internal,
+            "run ended without an exit code",
+        )),
+    }
+}
+
+/// Hashes the flow version: the command plus each declared implementation file.
+/// Paths are sorted and deduplicated so declaration order does not matter.
+fn script_hash(
+    workspace: &Path,
+    task: &RepeatableTask,
+    spec: &ledger_core::TaskAnalysisSpec,
+) -> Result<String, AnalysisFailure> {
+    let mut hasher = Sha256::new();
+    hasher.update(task.command.as_bytes());
+    hasher.update([0u8]);
+    let mut paths: Vec<&str> = spec
+        .implementation_paths
+        .iter()
+        .map(String::as_str)
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    for path in paths {
+        let resolved = store::resolve_within(workspace, path).map_err(|error| {
+            AnalysisFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("implementation path {path}: {error}"),
+            )
+        })?;
+        let bytes = std::fs::read(&resolved).map_err(|error| {
+            AnalysisFailure::new(
+                ErrorCode::ResourceNotFound,
+                format!("implementation file {path}: {error}"),
+            )
+        })?;
+        hasher.update(path.as_bytes());
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+        hasher.update([0u8]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// Reads a run-declared manifest of `AnalysisInput` refs from a
 /// workspace-relative path.
-fn read_input_manifest(workspace: &Path, relative: &str) -> Result<Vec<AnalysisInput>, ToolError> {
-    let path = store::resolve_within(workspace, relative)?;
-    let bytes = std::fs::read(&path)?;
-    let inputs = serde_json::from_slice(&bytes)?;
-    Ok(inputs)
+fn read_input_manifest(
+    workspace: &Path,
+    relative: &str,
+) -> Result<Vec<AnalysisInput>, AnalysisFailure> {
+    let path = store::resolve_within(workspace, relative).map_err(|error| {
+        AnalysisFailure::new(
+            ErrorCode::InvalidRequest,
+            format!("inputs manifest {relative}: {error}"),
+        )
+    })?;
+    let bytes = std::fs::read(&path).map_err(|error| {
+        AnalysisFailure::new(
+            ErrorCode::Internal,
+            format!("inputs manifest {relative}: {error}"),
+        )
+    })?;
+    serde_json::from_slice(&bytes).map_err(|error| {
+        AnalysisFailure::new(
+            ErrorCode::InvalidRequest,
+            format!("inputs manifest {relative}: {error}"),
+        )
+    })
 }
 
-/// Validates that every declared input resolves to an existing artifact and
-/// that content hashes match where the variant declares one. Returns all
-/// violations so the caller can report them together.
-fn validate_inputs(workspace: &Path, inputs: &[AnalysisInput]) -> Result<(), Vec<String>> {
-    let mut errors = Vec::new();
+/// Validates that every declared input resolves to the artifact it names.
+/// Violations are reported together; the first one's code names the failure.
+fn validate_inputs(workspace: &Path, inputs: &[AnalysisInput]) -> Result<(), AnalysisFailure> {
+    let mut failures = Vec::new();
     for input in inputs {
-        if let Err(message) = validate_input(workspace, input) {
-            errors.push(message);
+        if let Err(failure) = validate_input(workspace, input) {
+            failures.push(failure);
         }
     }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
+    let mut failures = failures.into_iter();
+    let first = match failures.next() {
+        Some(first) => first,
+        None => return Ok(()),
+    };
+    let mut message = first.message.clone();
+    for failure in failures {
+        message.push_str("; ");
+        message.push_str(&failure.message);
+    }
+    Err(AnalysisFailure {
+        code: first.code,
+        message,
+    })
+}
+
+fn validate_input(workspace: &Path, input: &AnalysisInput) -> Result<(), AnalysisFailure> {
+    match input {
+        AnalysisInput::Table { table } => validate_table(workspace, table),
+        AnalysisInput::AnalysisResult {
+            analysis_id,
+            logical_hash,
+        } => validate_analysis_input(workspace, analysis_id, logical_hash),
     }
 }
 
-fn validate_input(workspace: &Path, input: &AnalysisInput) -> Result<(), String> {
-    match input {
-        AnalysisInput::WorkspaceFile { path, sha256 } => {
-            let resolved = store::resolve_within(workspace, path)
-                .map_err(|error| format!("workspace file {path}: {error}"))?;
+fn validate_table(workspace: &Path, table: &TableRef) -> Result<(), AnalysisFailure> {
+    match table {
+        TableRef::WorkspaceFile { path, sha256 } => {
+            let resolved = store::resolve_within(workspace, path).map_err(|error| {
+                AnalysisFailure::new(
+                    ErrorCode::InvalidRequest,
+                    format!("workspace file {path}: {error}"),
+                )
+            })?;
             if !resolved.is_file() {
-                return Err(format!("workspace file not found: {path}"));
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!("workspace file not found: {path}"),
+                ));
             }
-            let actual = store::hash_file(&resolved)
-                .map_err(|error| format!("workspace file {path}: {error}"))?;
+            let actual = store::hash_file(&resolved).map_err(|error| {
+                AnalysisFailure::new(
+                    ErrorCode::Internal,
+                    format!("workspace file {path}: {error}"),
+                )
+            })?;
             if actual != *sha256 {
-                return Err(format!("workspace file hash mismatch: {path}"));
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("workspace file hash mismatch: {path}"),
+                ));
             }
             Ok(())
         }
-        AnalysisInput::ExtractionBatch {
+        TableRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
         } => {
             let directory =
                 crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| {
+                    AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
+                })?;
             if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
-                return Err(format!(
-                    "extraction batch not found: {connection_id}/{resource}/{extraction_id}"
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!(
+                        "extraction batch not found: {connection_id}/{resource}/{extraction_id}"
+                    ),
                 ));
             }
             Ok(())
         }
-        AnalysisInput::QueryResult { query_id, sha256 } => {
-            let directory = crate::dataset::query_dir(workspace, query_id)
-                .map_err(|error| error.to_string())?;
-            let manifest = crate::dataset::read_query_manifest(&directory)
-                .map_err(|error| format!("query result {query_id}: {error}"))?;
-            if manifest.result_hash.as_deref() != Some(sha256) {
-                return Err(format!("query result hash mismatch: {query_id}"));
+        TableRef::QueryResult { query_id, sha256 } => {
+            let directory = crate::dataset::query_dir(workspace, query_id).map_err(|error| {
+                AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
+            })?;
+            let manifest_path = directory.join(crate::dataset::MANIFEST_FILE);
+            if !manifest_path.is_file() {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!("query result not found: {query_id}"),
+                ));
             }
-            Ok(())
-        }
-        AnalysisInput::AnalysisResult { analysis_id } => {
-            store::validate_id(analysis_id).map_err(|error| error.to_string())?;
-            if !dir(workspace, analysis_id).join(MANIFEST_FILE).is_file() {
-                return Err(format!("analysis result not found: {analysis_id}"));
+            let manifest = crate::dataset::read_query_manifest(&directory).map_err(|error| {
+                AnalysisFailure::new(
+                    ErrorCode::Internal,
+                    format!("query result {query_id}: {error}"),
+                )
+            })?;
+            if manifest.result_hash.as_deref() != Some(sha256) {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("query result hash mismatch: {query_id}"),
+                ));
             }
             Ok(())
         }
     }
+}
+
+/// A prior analysis result must still be the successful record with the
+/// semantic hash the consumer fixed (ADR-016 decision six).
+fn validate_analysis_input(
+    workspace: &Path,
+    analysis_id: &str,
+    expected: &str,
+) -> Result<(), AnalysisFailure> {
+    store::validate_id(analysis_id)
+        .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
+    let manifest = dir(workspace, analysis_id).join(MANIFEST_FILE);
+    let record: AnalysisRecord = match store::read_json_required(&manifest) {
+        Ok(record) => record,
+        Err(_) if !manifest.is_file() => {
+            return Err(AnalysisFailure::new(
+                ErrorCode::ResourceNotFound,
+                format!("analysis result not found: {analysis_id}"),
+            ))
+        }
+        Err(error) => {
+            return Err(AnalysisFailure::new(
+                ErrorCode::Internal,
+                format!("analysis result {analysis_id}: {error}"),
+            ))
+        }
+    };
+    if record.status != AnalysisStatus::Succeeded {
+        return Err(AnalysisFailure::new(
+            ErrorCode::InputChanged,
+            format!("analysis result {analysis_id} did not succeed"),
+        ));
+    }
+    if record.logical_hash.as_deref() != Some(expected) {
+        return Err(AnalysisFailure::new(
+            ErrorCode::InputChanged,
+            format!("analysis result hash mismatch: {analysis_id}"),
+        ));
+    }
+    Ok(())
 }
 
 fn existing_within(workspace: &Path, relative: &str) -> Result<Option<PathBuf>, ToolError> {
@@ -580,20 +817,27 @@ fn param_hash(params: &BTreeMap<String, String>) -> String {
     store::sha256_hex(&serde_json::to_vec(params).unwrap_or_default())
 }
 
+/// Semantic identity of a result: the flow version (which already covers the
+/// command, implementation files and normalized parameters) plus the exact
+/// inputs. Inputs carrying a prior result's logical hash therefore propagate
+/// upstream content (ADR-016 decision six).
 fn logical_hash(
     flow: &AnalysisFlowRef,
     inputs: &[AnalysisInput],
-    params: &BTreeMap<String, String>,
-) -> String {
+) -> Result<String, AnalysisFailure> {
+    let encoded = serde_json::to_vec(inputs).map_err(|error| {
+        AnalysisFailure::new(
+            ErrorCode::Internal,
+            format!("inputs cannot be encoded: {error}"),
+        )
+    })?;
     let mut hasher = Sha256::new();
     hasher.update(flow.script_hash.as_bytes());
     hasher.update([0u8]);
     hasher.update(flow.param_hash.as_bytes());
     hasher.update([0u8]);
-    hasher.update(serde_json::to_vec(params).unwrap_or_default());
-    hasher.update([0u8]);
-    hasher.update(serde_json::to_vec(inputs).unwrap_or_default());
-    format!("{:x}", hasher.finalize())
+    hasher.update(encoded);
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 #[cfg(test)]
@@ -616,6 +860,7 @@ mod tests {
                 result_path: String::from("outputs/result.parquet"),
                 evidence_path: Some(String::from("outputs/evidence.parquet")),
                 inputs_path: None,
+                implementation_paths: Vec::new(),
                 params: Vec::new(),
             }),
         }
@@ -702,6 +947,7 @@ mod tests {
             &BTreeMap::new(),
         )
         .expect("register reviewable")
+        .record
     }
 
     fn run_context(exit_code: Option<i32>) -> RunContext<'static> {
@@ -710,6 +956,7 @@ mod tests {
             started_at: "2026-01-01T00:00:00Z",
             finished_at: "2026-01-01T00:00:01Z",
             exit_code,
+            timed_out: false,
         }
     }
 
@@ -787,10 +1034,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert!(record.error_code.unwrap().contains(REVIEW_ROW_ID_COLUMN));
+        assert_eq!(record.error_code.as_deref(), Some("INVALID_REQUEST"));
         assert!(record.result_ref.is_none());
         assert!(record.review_counts.is_none());
     }
@@ -807,10 +1055,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert!(record.error_code.unwrap().contains("evidence"));
+        assert_eq!(record.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
         assert!(record.result_ref.is_none());
     }
 
@@ -827,13 +1076,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert!(record
-            .error_code
-            .unwrap()
-            .contains("no evidence row for r2"));
+        assert_eq!(record.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
     }
 
     #[test]
@@ -946,7 +1193,8 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert!(record.review_counts.is_none());
         assert!(set_review_status(
@@ -971,7 +1219,8 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert!(record.review_counts.is_none());
         assert_eq!(record.row_count, Some(2));
@@ -982,7 +1231,7 @@ mod tests {
         let root = tempfile::tempdir().expect("temp dir");
         let workspace = root.path();
 
-        let record = register_from_run(
+        let attempt = register_from_run(
             workspace,
             &task_with_analysis(true),
             run_context(Some(1)),
@@ -990,11 +1239,17 @@ mod tests {
         )
         .expect("register failed run");
 
+        let record = attempt.record;
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert_eq!(record.error_code.as_deref(), Some("non-zero exit"));
+        assert_eq!(record.error_code.as_deref(), Some("INTERNAL"));
         assert!(record.result_ref.is_none());
         assert!(record.logical_hash.is_none());
         assert!(record.review_counts.is_none());
+        assert!(attempt
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("non-zero exit"));
     }
 
     #[test]
@@ -1024,14 +1279,16 @@ mod tests {
             run_context(Some(0)),
             &params_a,
         )
-        .expect("a");
+        .expect("a")
+        .record;
         let b = register_from_run(
             workspace,
             &task_with_analysis(false),
             run_context(Some(0)),
             &params_b,
         )
-        .expect("b");
+        .expect("b")
+        .record;
 
         assert_ne!(a.flow.param_hash, b.flow.param_hash);
         assert_ne!(a.logical_hash, b.logical_hash);
@@ -1047,9 +1304,11 @@ mod tests {
         write_parquet(&workspace.join("outputs/result.parquet"));
         let input_hash =
             store::hash_file(&workspace.join("inputs/contacts.parquet")).expect("hash");
-        let input = AnalysisInput::WorkspaceFile {
-            path: String::from("inputs/contacts.parquet"),
-            sha256: input_hash,
+        let input = AnalysisInput::Table {
+            table: TableRef::WorkspaceFile {
+                path: String::from("inputs/contacts.parquet"),
+                sha256: input_hash,
+            },
         };
         write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input.clone()]);
 
@@ -1059,7 +1318,8 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Succeeded);
         assert_eq!(record.inputs, vec![input]);
@@ -1071,7 +1331,8 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register without inputs");
+        .expect("register without inputs")
+        .record;
         assert_ne!(record.logical_hash, without.logical_hash);
     }
 
@@ -1086,9 +1347,11 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, content).unwrap();
             let sha256 = store::hash_file(&path).unwrap();
-            AnalysisInput::WorkspaceFile {
-                path: file.to_string(),
-                sha256,
+            AnalysisInput::Table {
+                table: TableRef::WorkspaceFile {
+                    path: file.to_string(),
+                    sha256,
+                },
             }
         };
         let input_a = make_input("inputs/a.bin", b"alpha");
@@ -1102,14 +1365,16 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("a");
+        .expect("a")
+        .record;
         let b = register_from_run(
             workspace,
             &task_with_inputs("outputs/inputs-b.json"),
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("b");
+        .expect("b")
+        .record;
         assert_ne!(a.logical_hash, b.logical_hash);
     }
 
@@ -1119,9 +1384,11 @@ mod tests {
         let workspace = root.path();
         write_parquet(&workspace.join("inputs/contacts.parquet"));
         write_parquet(&workspace.join("outputs/result.parquet"));
-        let input = AnalysisInput::WorkspaceFile {
-            path: String::from("inputs/contacts.parquet"),
-            sha256: "0".repeat(64),
+        let input = AnalysisInput::Table {
+            table: TableRef::WorkspaceFile {
+                path: String::from("inputs/contacts.parquet"),
+                sha256: "0".repeat(64),
+            },
         };
         write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input]);
 
@@ -1131,10 +1398,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert!(record.error_code.unwrap().contains("hash mismatch"));
+        assert_eq!(record.error_code.as_deref(), Some("INPUT_CHANGED"));
         assert!(record.inputs.is_empty());
         assert!(record.logical_hash.is_none());
         assert!(record.review_counts.is_none());
@@ -1152,10 +1420,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert!(record.error_code.is_some());
+        assert_eq!(record.error_code.as_deref(), Some("INTERNAL"));
         assert!(record.inputs.is_empty());
     }
 
@@ -1164,9 +1433,11 @@ mod tests {
         let root = tempfile::tempdir().expect("temp dir");
         let workspace = root.path();
         write_parquet(&workspace.join("outputs/result.parquet"));
-        let input = AnalysisInput::WorkspaceFile {
-            path: String::from("inputs/missing.parquet"),
-            sha256: "0".repeat(64),
+        let input = AnalysisInput::Table {
+            table: TableRef::WorkspaceFile {
+                path: String::from("inputs/missing.parquet"),
+                sha256: "0".repeat(64),
+            },
         };
         write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[input]);
 
@@ -1176,10 +1447,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("register");
+        .expect("register")
+        .record;
 
         assert_eq!(record.status, AnalysisStatus::Failed);
-        assert!(record.error_code.unwrap().contains("not found"));
+        assert_eq!(record.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
     }
 
     #[test]
@@ -1195,9 +1467,11 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("first");
+        .expect("first")
+        .record;
         let valid = AnalysisInput::AnalysisResult {
             analysis_id: first.analysis_id.clone(),
+            logical_hash: first.logical_hash.clone().expect("logical hash"),
         };
         write_inputs_manifest(&workspace.join("outputs/inputs.json"), &[valid.clone()]);
         let second = register_from_run(
@@ -1206,13 +1480,15 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("second");
+        .expect("second")
+        .record;
         assert_eq!(second.status, AnalysisStatus::Succeeded);
         assert_eq!(second.inputs, vec![valid]);
 
         // Referencing a nonexistent analysis fails validation.
         let bogus = AnalysisInput::AnalysisResult {
             analysis_id: String::from("does-not-exist"),
+            logical_hash: "0".repeat(64),
         };
         write_inputs_manifest(&workspace.join("outputs/inputs-bogus.json"), &[bogus]);
         let third = register_from_run(
@@ -1221,11 +1497,64 @@ mod tests {
             run_context(Some(0)),
             &BTreeMap::new(),
         )
-        .expect("third");
+        .expect("third")
+        .record;
         assert_eq!(third.status, AnalysisStatus::Failed);
-        assert!(third
-            .error_code
-            .unwrap()
-            .contains("analysis result not found"));
+        assert_eq!(third.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+
+        // A prior result whose semantic hash no longer matches is a changed input.
+        let stale = AnalysisInput::AnalysisResult {
+            analysis_id: first.analysis_id.clone(),
+            logical_hash: "0".repeat(64),
+        };
+        write_inputs_manifest(&workspace.join("outputs/inputs-stale.json"), &[stale]);
+        let fourth = register_from_run(
+            workspace,
+            &task_with_inputs("outputs/inputs-stale.json"),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("fourth")
+        .record;
+        assert_eq!(fourth.status, AnalysisStatus::Failed);
+        assert_eq!(fourth.error_code.as_deref(), Some("INPUT_CHANGED"));
+    }
+
+    #[test]
+    fn implementation_files_participate_in_the_script_hash() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+        fs::create_dir_all(workspace.join("scripts")).expect("dirs");
+        fs::write(workspace.join("scripts/dedupe.py"), b"print('a')").expect("script");
+
+        let task = || {
+            let mut task = task_with_analysis(false);
+            task.analysis
+                .as_mut()
+                .expect("analysis")
+                .implementation_paths = vec![String::from("scripts/dedupe.py")];
+            task
+        };
+
+        let before = register_from_run(workspace, &task(), run_context(Some(0)), &BTreeMap::new())
+            .expect("before")
+            .record;
+
+        fs::write(workspace.join("scripts/dedupe.py"), b"print('b')").expect("script");
+        let after = register_from_run(workspace, &task(), run_context(Some(0)), &BTreeMap::new())
+            .expect("after")
+            .record;
+
+        assert_ne!(before.flow.script_hash, after.flow.script_hash);
+        assert_ne!(before.logical_hash, after.logical_hash);
+
+        // A declared implementation file that is missing fails the record.
+        fs::remove_file(workspace.join("scripts/dedupe.py")).expect("remove");
+        let missing = register_from_run(workspace, &task(), run_context(Some(0)), &BTreeMap::new())
+            .expect("missing")
+            .record;
+        assert_eq!(missing.status, AnalysisStatus::Failed);
+        assert_eq!(missing.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
     }
 }

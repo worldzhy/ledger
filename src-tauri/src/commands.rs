@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use ledger_core::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ResourceLimits,
     ReviewEntry, ReviewStatus, RunRecord, RunRequest, SelfCheckReport, SnapshotUsage,
-    TaskAnalysisSpec, TraceGraph,
+    TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -193,7 +193,7 @@ pub async fn run_task(
     id: String,
     app: AppHandle,
     state: State<'_, AppState>,
-) -> CommandResult<RunRecord> {
+) -> CommandResult<TaskRunOutcome> {
     let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
     let workspace = config
@@ -219,8 +219,9 @@ pub async fn run_task(
     let record = execute_in_workspace(&app, &config, self_check.as_ref(), request).await?;
 
     // Tasks declaring an analysis flow register a result from the run's
-    // workspace-relative outputs (ADR-016). Best-effort: a registration
-    // failure must not hide a successful run from the user.
+    // workspace-relative outputs (ADR-016). A registration failure must not
+    // hide the run itself from the user, so it is reported beside the record.
+    let mut analysis = None;
     if task.analysis.is_some() {
         let workspace_lock = state.workspace_lock.clone();
         let _workspace = workspace_lock.lock().await;
@@ -230,21 +231,26 @@ pub async fn run_task(
             started_at: &record.started_at,
             finished_at: &record.finished_at,
             exit_code: record.exit_code,
+            timed_out: record.timed_out,
         };
-        if let Err(error) = ledger_tools::analysis::register_from_run(
+        match ledger_tools::analysis::register_from_run(
             Path::new(&workspace),
             &task,
             context,
             &params,
         ) {
-            eprintln!(
+            Ok(attempt) => analysis = Some(attempt),
+            Err(error) => eprintln!(
                 "analysis registration failed for run {}: {error}",
                 record.id
-            );
+            ),
         }
     }
 
-    Ok(record)
+    Ok(TaskRunOutcome {
+        run: record,
+        analysis,
+    })
 }
 
 /// Shared by the manual run command and `container.run` in the conversation.

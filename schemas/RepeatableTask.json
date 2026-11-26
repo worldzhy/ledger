@@ -63,6 +63,14 @@
             "null"
           ]
         },
+        "implementationPaths": {
+          "description": "Workspace-relative files that make up the flow implementation. Their\ncontents join `command` in the recorded script hash, so editing a\nscript changes the flow version (ADR-016 decision two).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "inputsPath": {
           "description": "Optional workspace-relative path to a JSON manifest of `AnalysisInput`\nrefs the run consumed; the control plane validates them before\nregistering the record (ADR-016 stage 3).",
           "type": [

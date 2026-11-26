@@ -85,6 +85,7 @@ export type { SnapshotUsage } from "./SnapshotUsage";
 export type { TableRef } from "./TableRef";
 export type { TaskAnalysisSpec } from "./TaskAnalysisSpec";
 export type { TaskParameter } from "./TaskParameter";
+export type { TaskRunOutcome } from "./TaskRunOutcome";
 export type { TestOutcome } from "./TestOutcome";
 export type { ToolCallRecord } from "./ToolCallRecord";
 export type { ToolCategory } from "./ToolCategory";

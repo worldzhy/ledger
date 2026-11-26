@@ -116,7 +116,17 @@ export default function App() {
             }
             onRunTask={(task) => {
               setInspectorTab("runs");
-              void perform(`正在重跑 ${task.name}`, () => api.runTask(task.id));
+              void perform(`正在重跑 ${task.name}`, async () => {
+                const outcome = await api.runTask(task.id);
+                if (outcome.analysis?.message) {
+                  setError({
+                    code: outcome.analysis.record.errorCode ?? "analysis_failed",
+                    message: outcome.analysis.message,
+                    retryable: false,
+                  });
+                }
+                return outcome.run;
+              });
             }}
           />
         )}

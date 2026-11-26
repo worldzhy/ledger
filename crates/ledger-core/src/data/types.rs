@@ -682,21 +682,12 @@ pub struct AnalysisFlowRef {
     tag = "kind"
 )]
 pub enum AnalysisInput {
-    ExtractionBatch {
-        connection_id: String,
-        resource: String,
-        extraction_id: String,
-    },
-    WorkspaceFile {
-        path: String,
-        sha256: String,
-    },
-    QueryResult {
-        query_id: String,
-        sha256: String,
-    },
+    /// A tabular artifact referenced through the shared [`TableRef`] contract.
+    Table { table: TableRef },
+    /// A prior successful analysis, fixed by the semantic hash it published.
     AnalysisResult {
         analysis_id: String,
+        logical_hash: String,
     },
 }
 
@@ -790,7 +781,10 @@ mod tests {
                 param_hash: "pha".into(),
                 requires_review: true,
             },
-            inputs: vec![AnalysisInput::AnalysisResult { analysis_id: "a0".into() }],
+            inputs: vec![AnalysisInput::AnalysisResult {
+                analysis_id: "a0".into(),
+                logical_hash: "lh".into(),
+            }],
             schema: None,
             row_count: Some(2),
             result_ref: Some("result.parquet".into()),

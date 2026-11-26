@@ -7,6 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::data::AnalysisAttempt;
+
 /// Container engine that runs generated code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -236,6 +238,19 @@ pub struct RunRecord {
     pub verification: Option<VerificationResult>,
 }
 
+/// Outcome of running a saved task: the run plus the analysis attempt the run
+/// registered, when the task declares an analysis flow (ADR-016).
+///
+/// The attempt carries the human-readable failure detail that the persisted
+/// manifest intentionally does not store.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRunOutcome {
+    pub run: RunRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<AnalysisAttempt>,
+}
+
 /// Outcome of one declared check (ADR-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -331,6 +346,11 @@ pub struct TaskAnalysisSpec {
     /// registering the record (ADR-016 stage 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inputs_path: Option<String>,
+    /// Workspace-relative files that make up the flow implementation. Their
+    /// contents join `command` in the recorded script hash, so editing a
+    /// script changes the flow version (ADR-016 decision two).
+    #[serde(default)]
+    pub implementation_paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<TaskParameter>,
 }

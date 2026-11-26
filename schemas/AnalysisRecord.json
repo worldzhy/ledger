@@ -148,70 +148,24 @@
       "description": "One content-fixed input of an analysis run. Broader than [`TableRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
       "oneOf": [
         {
-          "type": "object",
-          "properties": {
-            "connectionId": {
-              "type": "string"
-            },
-            "extractionId": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "extractionBatch"
-            },
-            "resource": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "connectionId",
-            "resource",
-            "extractionId"
-          ]
-        },
-        {
+          "description": "A tabular artifact referenced through the shared [`TableRef`] contract.",
           "type": "object",
           "properties": {
             "kind": {
               "type": "string",
-              "const": "workspaceFile"
+              "const": "table"
             },
-            "path": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
+            "table": {
+              "$ref": "#/$defs/TableRef"
             }
           },
           "required": [
             "kind",
-            "path",
-            "sha256"
+            "table"
           ]
         },
         {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "queryResult"
-            },
-            "queryId": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "queryId",
-            "sha256"
-          ]
-        },
-        {
+          "description": "A prior successful analysis, fixed by the semantic hash it published.",
           "type": "object",
           "properties": {
             "analysisId": {
@@ -220,11 +174,15 @@
             "kind": {
               "type": "string",
               "const": "analysisResult"
+            },
+            "logicalHash": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "analysisId"
+            "analysisId",
+            "logicalHash"
           ]
         }
       ]
@@ -471,6 +429,75 @@
         "accepted",
         "rejected",
         "deferred"
+      ]
+    },
+    "TableRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "workspaceFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
       ]
     }
   }
