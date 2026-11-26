@@ -1,0 +1,221 @@
+//! Validation of task-declared analysis flows and their inputs.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+
+use ledger_core::{
+    AnalysisInput, AnalysisRecord, AnalysisStatus, RecordRef, TableRef, TaskAnalysisSpec,
+};
+
+use super::store::{dir, MANIFEST_FILE};
+use super::AnalysisFailure;
+use crate::error::ErrorCode;
+use crate::store;
+
+/// Minimal facts needed from a completed run to register its analysis result.
+pub struct RunContext<'a> {
+    pub id: &'a str,
+    pub started_at: &'a str,
+    pub finished_at: &'a str,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    /// Previous analysis this run retries, when the caller asked for a retry.
+    pub retry_of: Option<RecordRef>,
+}
+
+/// Parameter values a run uses: each declared parameter's default.
+pub fn params_from_spec(spec: &TaskAnalysisSpec) -> BTreeMap<String, String> {
+    spec.params
+        .iter()
+        .filter_map(|param| {
+            param
+                .default
+                .as_ref()
+                .map(|value| (param.name.clone(), value.clone()))
+        })
+        .collect()
+}
+
+/// Validates a task-declared analysis flow before it is saved: every path must
+/// stay inside the workspace, and a flow must name a result file.
+pub fn validate_spec(workspace: &Path, spec: &TaskAnalysisSpec) -> Result<(), String> {
+    if spec.name.trim().is_empty() {
+        return Err(String::from("analysis flow name must not be empty"));
+    }
+    if spec.result_path.trim().is_empty() {
+        return Err(String::from("analysis result path must not be empty"));
+    }
+    for path in std::iter::once(&spec.result_path)
+        .chain(spec.evidence_path.iter())
+        .chain(spec.inputs_path.iter())
+        .chain(spec.implementation_paths.iter())
+    {
+        store::resolve_within(workspace, path).map_err(|error| error.to_string())?;
+    }
+    let mut names = HashSet::new();
+    for param in &spec.params {
+        let name = param.name.trim();
+        if name.is_empty() {
+            return Err(String::from("parameter names must not be empty"));
+        }
+        if !names.insert(name) {
+            return Err(format!("duplicate parameter `{name}`"));
+        }
+    }
+    Ok(())
+}
+
+/// Validates that every declared input resolves to the artifact it names.
+/// Violations are reported together; the first one's code names the failure.
+pub(super) fn validate_inputs(
+    workspace: &Path,
+    inputs: &[AnalysisInput],
+) -> Result<(), AnalysisFailure> {
+    let mut failures = Vec::new();
+    for input in inputs {
+        if let Err(failure) = validate_input(workspace, input) {
+            failures.push(failure);
+        }
+    }
+    let mut failures = failures.into_iter();
+    let first = match failures.next() {
+        Some(first) => first,
+        None => return Ok(()),
+    };
+    let mut message = first.message.clone();
+    for failure in failures {
+        message.push_str("; ");
+        message.push_str(&failure.message);
+    }
+    Err(AnalysisFailure {
+        code: first.code,
+        message,
+    })
+}
+
+fn validate_input(workspace: &Path, input: &AnalysisInput) -> Result<(), AnalysisFailure> {
+    match input {
+        AnalysisInput::Table { table } => validate_table(workspace, table),
+        AnalysisInput::AnalysisResult {
+            analysis_id,
+            logical_hash,
+        } => validate_analysis_input(workspace, analysis_id, logical_hash),
+    }
+}
+
+fn validate_table(workspace: &Path, table: &TableRef) -> Result<(), AnalysisFailure> {
+    match table {
+        TableRef::WorkspaceFile { path, sha256 } => {
+            let resolved = store::resolve_within(workspace, path).map_err(|error| {
+                AnalysisFailure::new(
+                    ErrorCode::InvalidRequest,
+                    format!("workspace file {path}: {error}"),
+                )
+            })?;
+            if !resolved.is_file() {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!("workspace file not found: {path}"),
+                ));
+            }
+            let actual = store::hash_file(&resolved).map_err(|error| {
+                AnalysisFailure::new(
+                    ErrorCode::Internal,
+                    format!("workspace file {path}: {error}"),
+                )
+            })?;
+            if actual != *sha256 {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("workspace file hash mismatch: {path}"),
+                ));
+            }
+            Ok(())
+        }
+        TableRef::ExtractionBatch {
+            connection_id,
+            resource,
+            extraction_id,
+        } => {
+            let directory =
+                crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)
+                    .map_err(|error| {
+                    AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
+                })?;
+            if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!(
+                        "extraction batch not found: {connection_id}/{resource}/{extraction_id}"
+                    ),
+                ));
+            }
+            Ok(())
+        }
+        TableRef::QueryResult { query_id, sha256 } => {
+            let directory = crate::dataset::query_dir(workspace, query_id).map_err(|error| {
+                AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
+            })?;
+            let manifest_path = directory.join(crate::dataset::MANIFEST_FILE);
+            if !manifest_path.is_file() {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!("query result not found: {query_id}"),
+                ));
+            }
+            let manifest = crate::dataset::read_query_manifest(&directory).map_err(|error| {
+                AnalysisFailure::new(
+                    ErrorCode::Internal,
+                    format!("query result {query_id}: {error}"),
+                )
+            })?;
+            if manifest.result_hash.as_deref() != Some(sha256) {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("query result hash mismatch: {query_id}"),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A prior analysis result must still be the successful record with the
+/// semantic hash the consumer fixed (ADR-016 decision six).
+fn validate_analysis_input(
+    workspace: &Path,
+    analysis_id: &str,
+    expected: &str,
+) -> Result<(), AnalysisFailure> {
+    store::validate_id(analysis_id)
+        .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
+    let manifest = dir(workspace, analysis_id).join(MANIFEST_FILE);
+    let record: AnalysisRecord = match store::read_json_required(&manifest) {
+        Ok(record) => record,
+        Err(_) if !manifest.is_file() => {
+            return Err(AnalysisFailure::new(
+                ErrorCode::ResourceNotFound,
+                format!("analysis result not found: {analysis_id}"),
+            ))
+        }
+        Err(error) => {
+            return Err(AnalysisFailure::new(
+                ErrorCode::Internal,
+                format!("analysis result {analysis_id}: {error}"),
+            ))
+        }
+    };
+    if record.status != AnalysisStatus::Succeeded {
+        return Err(AnalysisFailure::new(
+            ErrorCode::InputChanged,
+            format!("analysis result {analysis_id} did not succeed"),
+        ));
+    }
+    if record.logical_hash.as_deref() != Some(expected) {
+        return Err(AnalysisFailure::new(
+            ErrorCode::InputChanged,
+            format!("analysis result hash mismatch: {analysis_id}"),
+        ));
+    }
+    Ok(())
+}
