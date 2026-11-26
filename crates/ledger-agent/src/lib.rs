@@ -118,7 +118,7 @@ fn repair_dangling_tool_calls(session: &mut ledger_core::ConversationSession) ->
             message.tool_call_id = Some(call.id.clone());
             message.tool_name = Some(call.tool.clone());
             message.tool_result = Some(ToolResult::failed(
-                "interrupted",
+                ledger_tools::error::ErrorCode::Cancelled,
                 String::from("会话中断，工具没有返回结果"),
                 0,
             ));
@@ -594,7 +594,7 @@ impl AgentRuntime {
             Ok(plan) => plan,
             Err(error) => {
                 let result = ToolResult::failed(
-                    error.error_code().as_str(),
+                    error.error_code(),
                     error.to_string(),
                     started.elapsed().as_millis() as u64,
                 );

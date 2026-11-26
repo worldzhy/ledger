@@ -49,6 +49,8 @@ pub enum ErrorCode {
     /// The source holds more rows than the request's cap; no partial batch is
     /// committed.
     TooLarge,
+    /// A command exited non-zero.
+    CommandFailed,
     Timeout,
     Unauthorized,
     Unreachable,
@@ -58,7 +60,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order; used by round-trip tests.
-    pub const ALL: [ErrorCode; 27] = [
+    pub const ALL: [ErrorCode; 28] = [
         ErrorCode::InvalidRequest,
         ErrorCode::VersionUnsupported,
         ErrorCode::ConnectorUnavailable,
@@ -81,6 +83,7 @@ impl ErrorCode {
         ErrorCode::WriteModeMismatch,
         ErrorCode::ReservedColumn,
         ErrorCode::TooLarge,
+        ErrorCode::CommandFailed,
         ErrorCode::Timeout,
         ErrorCode::Unauthorized,
         ErrorCode::Unreachable,
@@ -113,6 +116,7 @@ impl ErrorCode {
             ErrorCode::WriteModeMismatch => "WRITE_MODE_MISMATCH",
             ErrorCode::ReservedColumn => "RESERVED_COLUMN",
             ErrorCode::TooLarge => "TOO_LARGE",
+            ErrorCode::CommandFailed => "COMMAND_FAILED",
             ErrorCode::Timeout => "TIMEOUT",
             ErrorCode::Unauthorized => "UNAUTHORIZED",
             ErrorCode::Unreachable => "UNREACHABLE",

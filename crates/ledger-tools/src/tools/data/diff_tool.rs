@@ -185,7 +185,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 "keyColumns": record.key_columns,
             }));
             let mut result = ToolResult::failed(
-                code.as_str(),
+                code,
                 message.unwrap_or_else(|| String::from("diff failed")),
                 0,
             );

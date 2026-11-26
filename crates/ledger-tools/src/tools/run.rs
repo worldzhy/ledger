@@ -5,6 +5,7 @@ use std::fs;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use ledger_codes::ErrorCode;
 use ledger_core::{
     NetworkPolicy, OutputStream, ResourceLimits, RunObservation, RunRecord, RunRequest,
     ToolCategory, ToolResult, ToolStatus,
@@ -150,13 +151,10 @@ impl Tool for RunCommandTool {
         let (error_code, error_message) = if succeeded {
             (None, None)
         } else if record.timed_out {
-            (
-                Some(String::from("timeout")),
-                Some(String::from("命令执行超时")),
-            )
+            (Some(ErrorCode::Timeout), Some(String::from("命令执行超时")))
         } else {
             (
-                Some(String::from("exit_code")),
+                Some(ErrorCode::CommandFailed),
                 Some(match record.exit_code {
                     Some(code) => format!("命令退出码 {code}"),
                     None => String::from("命令没有返回退出码"),

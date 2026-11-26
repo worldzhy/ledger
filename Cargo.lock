@@ -3595,10 +3595,12 @@ dependencies = [
 name = "ledger-app"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "ledger-codes",
  "ledger-core",
  "ledger-engine",
  "ledger-tools",
+ "tempfile",
  "tokio",
 ]
 

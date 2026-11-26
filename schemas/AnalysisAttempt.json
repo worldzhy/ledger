@@ -303,6 +303,11 @@
           "description": "The source holds more rows than the request's cap; no partial batch is\ncommitted.",
           "type": "string",
           "const": "TOO_LARGE"
+        },
+        {
+          "description": "A command exited non-zero.",
+          "type": "string",
+          "const": "COMMAND_FAILED"
         }
       ]
     },

@@ -519,7 +519,9 @@ export type ErrorCode =
  *  The source holds more rows than the request's cap; no partial batch is
  *  committed.
  */
-"TOO_LARGE" | "TIMEOUT" | "UNAUTHORIZED" | "UNREACHABLE" | "CANCELLED" | "INTERNAL";
+"TOO_LARGE" | 
+/**  A command exited non-zero. */
+"COMMAND_FAILED" | "TIMEOUT" | "UNAUTHORIZED" | "UNREACHABLE" | "CANCELLED" | "INTERNAL";
 
 /**
  *  Read model of one extraction batch for the workbench list and for picking
@@ -964,7 +966,7 @@ export type ToolCategory =
 export type ToolResult = {
 	protocol: string,
 	status: ToolStatus,
-	errorCode: string | null,
+	errorCode: ErrorCode | null,
 	errorMessage: string | null,
 	/**  Workspace-relative path of the produced file. */
 	artifactPath: string | null,

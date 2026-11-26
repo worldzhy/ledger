@@ -1,5 +1,6 @@
 //! Types for host-side external tools, approvals and audit (ADR-007).
 
+use ledger_codes::ErrorCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -149,7 +150,7 @@ pub struct RunObservation {
 pub struct ToolResult {
     pub protocol: String,
     pub status: ToolStatus,
-    pub error_code: Option<String>,
+    pub error_code: Option<ErrorCode>,
     pub error_message: Option<String>,
     /// Workspace-relative path of the produced file.
     pub artifact_path: Option<String>,
@@ -171,11 +172,11 @@ pub struct ToolResult {
 }
 
 impl ToolResult {
-    pub fn failed(code: &str, message: impl Into<String>, duration_ms: u64) -> Self {
+    pub fn failed(code: ErrorCode, message: impl Into<String>, duration_ms: u64) -> Self {
         Self {
             protocol: String::from(TOOL_PROTOCOL),
             status: ToolStatus::Failed,
-            error_code: Some(code.to_string()),
+            error_code: Some(code),
             error_message: Some(message.into()),
             artifact_path: None,
             bytes_in: 0,
@@ -194,9 +195,9 @@ impl ToolResult {
     pub fn denied(message: impl Into<String>, duration_ms: u64) -> Self {
         Self {
             status: ToolStatus::Denied,
-            error_code: Some(String::from("DENIED")),
+            error_code: Some(ErrorCode::Denied),
             error_message: Some(message.into()),
-            ..Self::failed("DENIED", String::new(), duration_ms)
+            ..Self::failed(ErrorCode::Denied, String::new(), duration_ms)
         }
     }
 }
@@ -221,7 +222,7 @@ pub struct ToolCallRecord {
     pub artifact_path: Option<String>,
     pub artifact_hash: Option<String>,
     pub row_count: Option<u64>,
-    pub error_code: Option<String>,
+    pub error_code: Option<ErrorCode>,
     pub error_message: Option<String>,
     pub started_at: String,
     pub finished_at: String,
@@ -293,7 +294,7 @@ impl ToolCallRecord {
         self.artifact_path = result.artifact_path.clone();
         self.artifact_hash = result.content_hash.clone();
         self.row_count = result.row_count;
-        self.error_code = result.error_code.clone();
+        self.error_code = result.error_code;
         self.error_message = result.error_message.clone();
         self.duration_ms = result.duration_ms;
         self.run_id = result.run.as_ref().map(|run| run.run_id.clone());

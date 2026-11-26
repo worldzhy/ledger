@@ -40,86 +40,37 @@ pub enum RunTrigger<'a> {
 pub struct RunService {
     workspace: Option<PathBuf>,
     lock: Arc<Mutex<()>>,
+    execution: Arc<dyn Execution>,
+}
+
+/// Host state that must hold before any run reaches the engine.
+pub struct Prepared {
+    engine: EngineKind,
+    version: String,
+    digest: String,
+}
+
+/// Engine work performed behind the run gate.
+///
+/// The production implementation talks to the container runtime; tests supply
+/// a recorder so the gate's ordering (prepare, lock, execute, register) can be
+/// exercised without Docker.
+#[async_trait::async_trait]
+pub trait Execution: Send + Sync {
+    async fn prepare(&self) -> Result<Prepared, Error>;
+    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error>;
+}
+
+/// Container-backed execution.
+struct ContainerExecution {
     engine: Option<EngineKind>,
     self_check: Option<SelfCheckReport>,
     persisted_self_check: Option<SelfCheckReport>,
     deps_cache: PathBuf,
 }
 
-/// Host state that must hold before any run reaches the engine.
-struct Prepared {
-    engine: EngineKind,
-    version: String,
-    digest: String,
-}
-
-impl RunService {
-    pub fn new(
-        workspace: Option<PathBuf>,
-        lock: Arc<Mutex<()>>,
-        environment: RunEnvironment,
-    ) -> Self {
-        Self {
-            workspace,
-            lock,
-            engine: environment.engine,
-            self_check: environment.self_check,
-            persisted_self_check: environment.persisted_self_check,
-            deps_cache: environment.deps_cache,
-        }
-    }
-
-    /// Runs a command through the gate shared by manual and tool triggers.
-    pub async fn execute(&self, request: RunRequest) -> Result<RunRecord, Error> {
-        let prepared = self.prepare().await?;
-        // Runs mutate the workspace while snapshots and scans read it; keep one
-        // workspace-mutating operation at a time (ADR-004).
-        let _workspace = self.lock.lock().await;
-        self.run(prepared, request).await
-    }
-
-    /// Runs a saved task, or retries the task behind an analysis.
-    ///
-    /// A retry is the same call carrying the previous analysis in `retryOf`
-    /// (ADR-016 decision two, ADR-018 decision three).
-    pub async fn start(&self, trigger: RunTrigger<'_>) -> Result<TaskRunOutcome, Error> {
-        let workspace = self
-            .workspace
-            .clone()
-            .ok_or_else(|| Error::invalid_request("select a workspace first"))?;
-        let (task, retry_of) = resolve(workspace.clone(), trigger).await?;
-
-        let request = RunRequest {
-            workspace: workspace.to_string_lossy().into_owned(),
-            command: task.command.clone(),
-            network: task.network,
-            limits: ResourceLimits::default(),
-            task_id: Some(task.id.clone()),
-        };
-        let prepared = self.prepare().await?;
-
-        // Registration reads workspace files named by the task. Hold the same
-        // lock across execution and registration so no other workspace mutation
-        // can replace them in between.
-        let _workspace = self.lock.lock().await;
-        let record = self.run(prepared, request).await?;
-
-        // Tasks declaring an analysis flow register a result from the run's
-        // workspace-relative outputs (ADR-016). A registration failure must not
-        // hide the run itself from the user, so it is reported beside the
-        // record.
-        let analysis = if task.analysis.is_some() {
-            register(&workspace, &task, &record, retry_of)
-        } else {
-            None
-        };
-
-        Ok(TaskRunOutcome {
-            run: record,
-            analysis,
-        })
-    }
-
+#[async_trait::async_trait]
+impl Execution for ContainerExecution {
     /// Checks engine, base image and self-check coverage.
     async fn prepare(&self) -> Result<Prepared, Error> {
         let engine = self
@@ -151,7 +102,6 @@ impl RunService {
         })
     }
 
-    /// Executes one prepared request; the caller holds the workspace lock.
     async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error> {
         let deps_root = self.deps_cache.clone();
         blocking(move || {
@@ -166,6 +116,90 @@ impl RunService {
         })
         .await?
         .map_err(Error::from)
+    }
+}
+
+impl RunService {
+    pub fn new(
+        workspace: Option<PathBuf>,
+        lock: Arc<Mutex<()>>,
+        environment: RunEnvironment,
+    ) -> Self {
+        let execution = Arc::new(ContainerExecution {
+            engine: environment.engine,
+            self_check: environment.self_check,
+            persisted_self_check: environment.persisted_self_check,
+            deps_cache: environment.deps_cache,
+        });
+        Self {
+            workspace,
+            lock,
+            execution,
+        }
+    }
+
+    #[cfg(test)]
+    fn with_execution(
+        workspace: Option<PathBuf>,
+        lock: Arc<Mutex<()>>,
+        execution: Arc<dyn Execution>,
+    ) -> Self {
+        Self {
+            workspace,
+            lock,
+            execution,
+        }
+    }
+
+    /// Runs a command through the gate shared by manual and tool triggers.
+    pub async fn execute(&self, request: RunRequest) -> Result<RunRecord, Error> {
+        let prepared = self.execution.prepare().await?;
+        // Runs mutate the workspace while snapshots and scans read it; keep one
+        // workspace-mutating operation at a time (ADR-004).
+        let _workspace = self.lock.lock().await;
+        self.execution.run(prepared, request).await
+    }
+
+    /// Runs a saved task, or retries the task behind an analysis.
+    ///
+    /// A retry is the same call carrying the previous analysis in `retryOf`
+    /// (ADR-016 decision two, ADR-018 decision three).
+    pub async fn start(&self, trigger: RunTrigger<'_>) -> Result<TaskRunOutcome, Error> {
+        let workspace = self
+            .workspace
+            .clone()
+            .ok_or_else(|| Error::invalid_request("select a workspace first"))?;
+        let (task, retry_of) = resolve(workspace.clone(), trigger).await?;
+
+        let request = RunRequest {
+            workspace: workspace.to_string_lossy().into_owned(),
+            command: task.command.clone(),
+            network: task.network,
+            limits: ResourceLimits::default(),
+            task_id: Some(task.id.clone()),
+        };
+        let prepared = self.execution.prepare().await?;
+
+        // Registration reads workspace files named by the task. Hold the same
+        // lock across execution and registration so no other workspace mutation
+        // can replace them in between.
+        let _workspace = self.lock.lock().await;
+        let record = self.execution.run(prepared, request).await?;
+
+        // Tasks declaring an analysis flow register a result from the run's
+        // workspace-relative outputs (ADR-016). A registration failure must not
+        // hide the run itself from the user, so it is reported beside the
+        // record.
+        let analysis = if task.analysis.is_some() {
+            register(&workspace, &task, &record, retry_of)
+        } else {
+            None
+        };
+
+        Ok(TaskRunOutcome {
+            run: record,
+            analysis,
+        })
     }
 }
 
@@ -271,7 +305,7 @@ pub fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::EngineKind;
+    use ledger_core::{EngineKind, NetworkPolicy, OutputStream, RepeatableTask, TaskAnalysisSpec};
 
     fn report(engine: EngineKind, digest: &str, passed: bool) -> SelfCheckReport {
         SelfCheckReport {
@@ -294,5 +328,125 @@ mod tests {
 
         let failed = report(EngineKind::Docker, "sha256:aaa", false);
         assert!(!report_covers(&failed, EngineKind::Docker, "sha256:aaa"));
+    }
+
+    fn run_record(request: &RunRequest) -> RunRecord {
+        RunRecord {
+            id: String::from("run-1"),
+            started_at: String::from("2026-01-01T00:00:00Z"),
+            finished_at: String::from("2026-01-01T00:00:01Z"),
+            duration_ms: 1,
+            engine: EngineKind::Docker,
+            engine_version: String::from("28.5.1"),
+            image: String::from(image::BASE_IMAGE),
+            image_digest: String::from("sha256:test"),
+            mounts: Vec::new(),
+            network: request.network,
+            limits: request.limits,
+            command: request.command.clone(),
+            task_id: request.task_id.clone(),
+            working_directory: request.workspace.clone(),
+            exit_code: Some(0),
+            timed_out: false,
+            stdout: OutputStream {
+                path: String::new(),
+                inline: Some(String::new()),
+                bytes: 0,
+            },
+            stderr: OutputStream {
+                path: String::new(),
+                inline: Some(String::new()),
+                bytes: 0,
+            },
+            artifacts: Vec::new(),
+            content_hash: String::new(),
+            dependency_lock_hash: None,
+            run_directory: String::new(),
+            snapshot: None,
+            dependencies: None,
+            verification: None,
+        }
+    }
+
+    /// Records that the gate handed it the workspace lock.
+    struct RecordingExecution {
+        lock: Arc<Mutex<()>>,
+        running: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl Execution for RecordingExecution {
+        async fn prepare(&self) -> Result<Prepared, Error> {
+            Ok(Prepared {
+                engine: EngineKind::Docker,
+                version: String::from("28.5.1"),
+                digest: String::from("sha256:test"),
+            })
+        }
+
+        async fn run(&self, _prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error> {
+            assert!(
+                self.lock.try_lock().is_err(),
+                "execution must run under the workspace lock"
+            );
+            self.running.notify_one();
+            Ok(run_record(&request))
+        }
+    }
+
+    #[tokio::test]
+    async fn registration_finishes_before_the_workspace_lock_is_released() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path().to_path_buf();
+        let task = RepeatableTask {
+            id: String::from("task-1"),
+            name: String::from("nightly"),
+            command: String::from("python pipeline.py"),
+            network: NetworkPolicy::Disabled,
+            origin_run_id: String::from("run-0"),
+            created_at: String::from("2026-01-01T00:00:00Z"),
+            analysis: Some(TaskAnalysisSpec {
+                name: String::from("sales"),
+                requires_review: false,
+                result_path: String::from("out/result.parquet"),
+                evidence_path: None,
+                inputs_path: None,
+                implementation_paths: Vec::new(),
+                params: Vec::new(),
+            }),
+        };
+        ledger_tools::tasks::add(&workspace, task).expect("task");
+
+        let lock = Arc::new(Mutex::new(()));
+        let running = Arc::new(tokio::sync::Notify::new());
+        let service = Arc::new(RunService::with_execution(
+            Some(workspace.clone()),
+            lock.clone(),
+            Arc::new(RecordingExecution {
+                lock: lock.clone(),
+                running: running.clone(),
+            }),
+        ));
+
+        let started = {
+            let service = service.clone();
+            tokio::spawn(async move { service.start(RunTrigger::Task("task-1")).await })
+        };
+        // `run` only starts once the gate holds the lock, so the waiter queued
+        // below can only acquire it after `start` has released it.
+        running.notified().await;
+        let waiter = {
+            let lock = lock.clone();
+            let workspace = workspace.clone();
+            tokio::spawn(async move {
+                let _guard = lock.lock().await;
+                ledger_tools::analysis::list(&workspace).map(|records| records.len())
+            })
+        };
+
+        let outcome = started.await.expect("join").expect("start");
+        assert!(outcome.analysis.is_some(), "analysis must be registered");
+        assert_eq!(waiter.await.expect("join").expect("list"), 1);
+        assert!(lock.try_lock().is_ok(), "the lock is released after start");
     }
 }

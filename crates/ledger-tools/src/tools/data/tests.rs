@@ -360,10 +360,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     )
     .await;
     assert_eq!(failed.status, ToolStatus::Failed);
-    assert_eq!(
-        failed.error_code.as_deref(),
-        Some(ErrorCode::KeyMismatch.as_str())
-    );
+    assert_eq!(failed.error_code, Some(ErrorCode::KeyMismatch));
     let diff_id = text_of(&failed)["diffId"]
         .as_str()
         .expect("diff id")
