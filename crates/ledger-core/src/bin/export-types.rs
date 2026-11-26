@@ -12,118 +12,12 @@ use std::path::{Path, PathBuf};
 use ledger_core::*;
 use ts_rs::TS;
 
-const TYPES: &[&str] = &[
-    "AgentEvent",
-    "AgentEventKind",
-    "AnalysisAttempt",
-    "AnalysisFlowRef",
-    "AnalysisInput",
-    "AnalysisRecord",
-    "AnalysisStatus",
-    "AppSnapshot",
-    "ApprovalAction",
-    "ApprovalDecision",
-    "ApprovalRequest",
-    "Artifact",
-    "ArtifactChange",
-    "ArtifactPreview",
-    "AuthorizationSource",
-    "BatchFile",
-    "Catalog",
-    "ChangeType",
-    "ChatMessage",
-    "ChatRole",
-    "CheckRuleResult",
-    "CheckStatus",
-    "ColumnInfo",
-    "ColumnSchema",
-    "Connection",
-    "ConnectionGrant",
-    "ConnectionKind",
-    "ContextFileDetail",
-    "DocumentSummary",
-    "ContextPolicy",
-    "ConversationSession",
-    "ConversationSummary",
-    "ContextRecord",
-    "DependencyInfo",
-    "DependencyKind",
-    "DiffAttempt",
-    "DiffCounts",
-    "DiffRecord",
-    "DiffStatus",
-    "EngineCandidate",
-    "EngineKind",
-    "ExtractionBatchSummary",
-    "ExtractionStatus",
-    "Initiator",
-    "LogicalType",
-    "ModelEndpoint",
-    "ModelEndpointView",
-    "ModelSettings",
-    "ModelToolCall",
-    "MountSpec",
-    "NetworkPolicy",
-    "OutputStream",
-    "PolicyAction",
-    "PolicyGrant",
-    "PreviewKind",
-    "ProjectPolicy",
-    "PromptCapabilities",
-    "PromptCapability",
-    "PromptCapabilityInput",
-    "PromptCapabilityKind",
-    "PromptCapabilitySource",
-    "QueryAttempt",
-    "QueryInput",
-    "QueryRecord",
-    "QueryStatus",
-    "RecordKind",
-    "RecordRef",
-    "RepeatableTask",
-    "Resource",
-    "ResourceKind",
-    "ResourceLimits",
-    "ReviewCounts",
-    "ReviewEntry",
-    "ReviewStatus",
-    "RunObservation",
-    "RunRecord",
-    "RunRequest",
-    "SamplePolicy",
-    "SchemaDelta",
-    "SchemaDeltaEntry",
-    "SelfCheckReport",
-    "SelfCheckStep",
-    "SessionScope",
-    "SnapshotGranularity",
-    "SnapshotInfo",
-    "SnapshotUsage",
-    "TableRef",
-    "TaskAnalysisSpec",
-    "TaskParameter",
-    "TaskRunOutcome",
-    "TestOutcome",
-    "ToolCallRecord",
-    "ToolCategory",
-    "ToolResult",
-    "ToolStatus",
-    "TraceEdge",
-    "TraceEdgeKind",
-    "TraceGraph",
-    "TraceNode",
-    "TraceNodeKind",
-    "VerificationResult",
-    "WorkspaceSummary",
-    "WorkspaceDataFile",
-    "WriteMode",
-];
-
 macro_rules! export {
-    ($config:expr, $schema_dir:expr, $($ty:ty => $name:literal),* $(,)?) => {
+    ($config:expr, $schema_dir:expr, $names:expr, $($ty:ty => $name:literal),* $(,)?) => {
         $(
             <$ty>::export_all($config)?;
             write_schema::<$ty>($schema_dir, $name)?;
+            $names.push($name);
         )*
     };
 }
@@ -142,9 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_out_dir(&types_dir)
         .with_large_int("number");
 
+    let mut exported: Vec<&'static str> = Vec::new();
     export!(
         &config,
         &schema_dir,
+        exported,
         EngineKind => "EngineKind",
         EngineCandidate => "EngineCandidate",
         NetworkPolicy => "NetworkPolicy",
@@ -251,10 +147,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ChangeType => "ChangeType",
     );
 
+    // One barrel line per exported type, kept alphabetical so the generated
+    // file stays stable regardless of the declaration order above.
+    exported.sort_unstable();
     let mut barrel = String::from(
         "// Generated from crates/ledger-core. Do not edit by hand.\n// Run `npm run types:generate` to refresh.\n\n",
     );
-    for name in TYPES {
+    for name in exported {
         barrel.push_str(&format!("export type {{ {name} }} from \"./{name}\";\n"));
     }
     fs::write(types_dir.join("index.ts"), barrel)?;
