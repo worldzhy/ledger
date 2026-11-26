@@ -1,7 +1,5 @@
 //! Bridges the conversation's `container.run` tool to `ledger-engine`.
 
-use std::path::Path;
-
 use async_trait::async_trait;
 use ledger_core::{RunRecord, RunRequest, SelfCheckReport};
 use ledger_tools::error::ToolError;
@@ -18,19 +16,40 @@ pub struct EngineRunner {
 
 #[async_trait]
 impl CommandRunner for EngineRunner {
-    async fn execute(
-        &self,
-        _workspace: &Path,
-        request: RunRequest,
-    ) -> Result<RunRecord, ToolError> {
+    async fn execute(&self, request: RunRequest) -> Result<RunRecord, ToolError> {
         let service = {
             let state = self.app.state::<AppState>();
-            crate::commands::run_service(&self.app, &state, self.self_check.clone())
-                .map_err(|error| ToolError::Engine(error.message))?
+            crate::commands::run_service(&self.app, &state, self.self_check.clone()).map_err(
+                |error| ToolError::Coded {
+                    code: error.code,
+                    message: error.message,
+                },
+            )?
         };
-        service
-            .execute(request)
-            .await
-            .map_err(|error| ToolError::Engine(error.message().to_string()))
+        service.execute(request).await.map_err(map_service_error)
+    }
+}
+
+/// Forwards the service's code instead of collapsing every failure into the
+/// engine's internal code, so the model can tell a missing environment apart
+/// from a broken one.
+fn map_service_error(error: ledger_app::Error) -> ToolError {
+    ToolError::Coded {
+        code: error.code(),
+        message: error.message().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ledger_codes::ErrorCode;
+
+    #[test]
+    fn service_error_keeps_its_code() {
+        let mapped = map_service_error(ledger_app::Error::invalid_request(
+            "prepare the environment first",
+        ));
+        assert_eq!(mapped.error_code(), ErrorCode::InvalidRequest);
     }
 }

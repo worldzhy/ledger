@@ -71,7 +71,7 @@ fn table_preview(
         display,
         max_rows,
     };
-    query_worker::preview(&request).map_err(|error| ToolError::Data {
+    query_worker::preview(&request).map_err(|error| ToolError::Coded {
         code: error.code,
         message: error.message,
     })

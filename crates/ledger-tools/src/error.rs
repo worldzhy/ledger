@@ -5,7 +5,7 @@ pub use ledger_codes::ErrorCode;
 /// Builds a structured dataset failure; ingestion code never passes bare
 /// strings around.
 pub fn data_error(code: ErrorCode, message: impl Into<String>) -> ToolError {
-    ToolError::Data {
+    ToolError::Coded {
         code,
         message: message.into(),
     }
@@ -39,10 +39,11 @@ pub enum ToolError {
     Engine(String),
     #[error("credential error: {0}")]
     Credential(String),
-    /// Structured dataset failure; `code` is a data error code from the
-    /// ingestion contract, e.g. `DUPLICATE_KEY`.
+    /// Failure that already speaks the shared vocabulary; any layer that gets
+    /// a structured code from below forwards it here instead of inventing a
+    /// variant.
     #[error("{message}")]
-    Data { code: ErrorCode, message: String },
+    Coded { code: ErrorCode, message: String },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]
@@ -67,7 +68,7 @@ impl ToolError {
             ToolError::Protocol(_) => ErrorCode::Internal,
             ToolError::Engine(_) => ErrorCode::Internal,
             ToolError::Credential(_) => ErrorCode::Unauthorized,
-            ToolError::Data { code, .. } => *code,
+            ToolError::Coded { code, .. } => *code,
             ToolError::Io(_) => ErrorCode::Internal,
             ToolError::Json(_) => ErrorCode::Internal,
         }
@@ -83,7 +84,7 @@ impl Serialize for ToolError {
 impl From<ledger_batch::BatchError> for ToolError {
     fn from(error: ledger_batch::BatchError) -> Self {
         match error {
-            ledger_batch::BatchError::Data { code, message } => ToolError::Data { code, message },
+            ledger_batch::BatchError::Data { code, message } => ToolError::Coded { code, message },
             ledger_batch::BatchError::Io(error) => ToolError::Io(error),
         }
     }

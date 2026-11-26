@@ -2,7 +2,6 @@
 //! backed by `ledger-engine`; the tool itself only shapes approval and results.
 
 use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -19,9 +18,12 @@ use crate::error::ToolError;
 const TAIL_CHARS: usize = 4000;
 
 /// Host-side bridge to the container engine.
+///
+/// The request carries the workspace it targets; the runner must not infer a
+/// different one from ambient state.
 #[async_trait]
 pub trait CommandRunner: Send + Sync {
-    async fn execute(&self, workspace: &Path, request: RunRequest) -> Result<RunRecord, ToolError>;
+    async fn execute(&self, request: RunRequest) -> Result<RunRecord, ToolError>;
 }
 
 pub struct RunCommandTool {
@@ -140,7 +142,7 @@ impl Tool for RunCommandTool {
             limits: self.limits,
             task_id: None,
         };
-        let record = self.runner.execute(&ctx.workspace, request).await?;
+        let record = self.runner.execute(request).await?;
         let stdout_tail = tail(&record.stdout);
         let stderr_tail = tail(&record.stderr);
         let truncated = record.stdout.inline.is_none() || record.stderr.inline.is_none();
