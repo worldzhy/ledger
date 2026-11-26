@@ -72,16 +72,12 @@ pub fn image_digest(engine: EngineKind) -> Result<String, EngineError> {
 /// execution stage does not.
 pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, EngineError> {
     let revision = source_revision();
-    if image_exists(engine) {
-        if image_revision(engine).as_deref() == Some(revision.as_str()) {
-            return Ok(ImageOutcome {
-                built: false,
-                digest: image_digest(engine)?,
-                log_tail: String::new(),
-            });
-        }
-        // The embedded Dockerfile changed; rebuild so its packages and fonts
-        // replace whatever the local tag was built from.
+    if image_exists(engine) && image_revision(engine).as_deref() == Some(revision.as_str()) {
+        return Ok(ImageOutcome {
+            built: false,
+            digest: image_digest(engine)?,
+            log_tail: String::new(),
+        });
     }
 
     let context = std::env::temp_dir().join(format!("ledger-image-{}", Uuid::new_v4()));

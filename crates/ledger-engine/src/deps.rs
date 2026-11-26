@@ -513,7 +513,7 @@ fn prune_cache(deps_root: &Path, limit: u64, keep: &str) {
         return;
     }
 
-    entries.sort_by(|left, right| left.used.cmp(&right.used));
+    entries.sort_by_key(|left| left.used);
     for entry in entries {
         if total <= limit {
             break;
