@@ -12,4 +12,16 @@ layers: string, files: number, bytes: number, hash: string, rulesVersion: string
 /**
  * Per-file composition; empty when the caller only logs totals.
  */
-details: Array<ContextFileDetail>, };
+details: Array<ContextFileDetail>, 
+/**
+ * Estimated tokens of the context that was actually sent.
+ */
+estimatedTokens: number, 
+/**
+ * Budget applied to this call; absent when it was unlimited.
+ */
+tokenBudget?: number | null, 
+/**
+ * Files discovered but not listed because the budget ran out.
+ */
+trimmedFiles: number, };

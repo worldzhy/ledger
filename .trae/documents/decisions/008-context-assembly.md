@@ -97,3 +97,10 @@
 - `.jsonl`/`.ndjson` 逐行解析，不整文件读入；空行忽略。JSON 整文件解析上限 16 MiB，超过则只登记大小并注明“未解析结构”。
 - JSON 的 L3 与 CSV/Excel 共用同一套白名单与敏感列名规则，键名匹配同样忽略大小写与分隔符。
 - XLSX 的 schema 与样本在 M4 之前已就绪，此处不再重复。
+
+## M4.3 实现说明（2026-11-26）
+
+- 项目策略新增 `context.tokenBudget`（默认 12000，`0` 表示不限制），限制整个工作区上下文的估算 token。
+- 估算与模型无关：非 ASCII 字符按 1 token、ASCII 按 4 字符 1 token 计；`context.jsonl` 每条记录 `estimatedTokens`、`tokenBudget`、`trimmedFiles`，每文件 `estimatedTokens`。
+- 超出预算时按 L0 → L1/L2 → L3 的顺序裁剪：先保证系统提示与文件计数；文件逐个检查，整行放不下时降级为 L1 单行，仍放不下则不再列出；样本在元数据之后分配剩余预算，放不下的样本丢弃并在 `sampleNote` 说明。
+- 设置页“上下文与样本”卡可编辑预算；发送清单展示估算 token、预算与未列出文件数。

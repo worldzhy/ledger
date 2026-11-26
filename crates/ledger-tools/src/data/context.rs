@@ -63,17 +63,38 @@ const SENSITIVE_MARKERS: &[&str] = &[
 ];
 
 /// L0 + L1 + L2 context, plus L3 samples only when the project policy allows
-/// them (ADR-008).
+/// them (ADR-008). The assembled text is capped by `token_budget`.
 pub struct ContextBundle {
     pub text: String,
     pub file_count: usize,
     pub bytes: u64,
     pub hash: String,
     pub layers: String,
-    /// Why enabled samples were withheld, if they were.
+    /// Why enabled samples were withheld or trimmed, if they were.
     pub sample_note: Option<String>,
     pub sampled_rows: u64,
     pub details: Vec<ContextFileDetail>,
+    /// Estimated tokens of `text`.
+    pub estimated_tokens: u64,
+    /// Budget applied to this bundle; `None` when unlimited.
+    pub token_budget: Option<u64>,
+    /// Files discovered but not listed because the budget ran out.
+    pub trimmed_files: u64,
+}
+
+/// One file's candidate metadata line and optional sample block, decided
+/// before the budget is applied.
+struct PreparedFile {
+    line: String,
+    compact: String,
+    detail: ContextFileDetail,
+    sample: Option<SampleBlock>,
+}
+
+struct SampleBlock {
+    text: String,
+    rows: u64,
+    columns: Vec<String>,
 }
 
 struct FileInfo {
@@ -100,6 +121,7 @@ pub fn build(
     workspace: &Path,
     samples: &SamplePolicy,
     private_endpoint: bool,
+    token_budget: u32,
 ) -> Result<ContextBundle, ToolError> {
     let instructions = "\
 你是 ledger 的本机数据助手。规则：
@@ -134,7 +156,7 @@ pub fn build(
 
     files.sort_by(|left, right| left.relative.cmp(&right.relative));
 
-    let (send_samples, sample_note) = sample_decision(samples, private_endpoint);
+    let (send_samples, mut sample_note) = sample_decision(samples, private_endpoint);
     let limit = samples.rows.clamp(1, MAX_SAMPLE_ROWS) as usize;
     let allowed_names: HashSet<String> = samples
         .columns
@@ -143,22 +165,7 @@ pub fn build(
         .filter(|name| !name.is_empty())
         .collect();
 
-    let mut text = String::from(instructions);
-    text.push_str("\n\n## 工作区元数据\n");
-    text.push_str(&format!(
-        "文件总数：{file_count}（以下仅列出前 {} 个）\n",
-        files.len()
-    ));
-    for file in &files {
-        text.push_str("- ");
-        text.push_str(&render_file(file));
-        text.push('\n');
-    }
-
-    let mut details = Vec::with_capacity(files.len());
-    let mut blocks = Vec::new();
-    let mut sampled_rows = 0u64;
-
+    let mut prepared = Vec::with_capacity(files.len());
     for file in &files {
         let mut detail = ContextFileDetail {
             path: file.relative.clone(),
@@ -167,7 +174,9 @@ pub fn build(
             rows: 0,
             sampled_rows: 0,
             sampled_columns: Vec::new(),
+            estimated_tokens: 0,
         };
+        let mut sample = None;
         if let Some(profile) = &file.profile {
             detail.layers = String::from("L1+L2");
             detail.columns = profile.headers.len() as u64;
@@ -176,27 +185,105 @@ pub fn build(
                 let selected = selected_columns(profile, &allowed_names);
                 let rows = limit.min(profile.row_samples.len());
                 if !selected.is_empty() && rows > 0 {
-                    if let Some(block) = render_sample(&file.relative, profile, &selected, rows) {
-                        detail.layers = String::from("L1+L2+L3");
-                        detail.sampled_rows = rows as u64;
-                        detail.sampled_columns = selected
-                            .iter()
-                            .map(|index| profile.headers[*index].clone())
-                            .collect();
-                        sampled_rows += rows as u64;
-                        blocks.push(block);
+                    if let Some(text) = render_sample(&file.relative, profile, &selected, rows) {
+                        sample = Some(SampleBlock {
+                            text,
+                            rows: rows as u64,
+                            columns: selected
+                                .iter()
+                                .map(|index| profile.headers[*index].clone())
+                                .collect(),
+                        });
                     }
                 }
             }
         }
-        details.push(detail);
+        prepared.push(PreparedFile {
+            line: format!("- {}\n", render_file(file)),
+            compact: format!("- {}\n", render_compact(file)),
+            detail,
+            sample,
+        });
     }
 
-    if !blocks.is_empty() {
-        text.push_str("\n## 样本（L3）\n");
-        text.push_str("只包含项目策略显式允许的列；命中敏感列名的列已剔除。\n\n");
-        for block in blocks {
-            text.push_str(&block);
+    let budget = (token_budget > 0).then_some(token_budget as u64);
+    let budget_text = match budget {
+        Some(cap) => format!("预算约 {cap} tokens"),
+        None => String::from("预算不限"),
+    };
+    let mut text = String::from(instructions);
+    text.push_str("\n\n## 工作区元数据\n");
+    text.push_str(&format!(
+        "文件总数：{file_count}，已列出 __LISTED__ 个（{budget_text}）\n"
+    ));
+    let mut used = estimate_tokens(&text);
+    let mut listed = 0usize;
+    let mut details = Vec::with_capacity(prepared.len());
+    let mut samples_ready = Vec::new();
+
+    for prepared in prepared {
+        let line_cost = estimate_tokens(&prepared.line);
+        if budget.map_or(true, |cap| used + line_cost <= cap) {
+            used += line_cost;
+            text.push_str(&prepared.line);
+            let mut detail = prepared.detail;
+            detail.estimated_tokens = line_cost;
+            if let Some(sample) = prepared.sample {
+                samples_ready.push((details.len(), sample));
+            }
+            details.push(detail);
+            listed += 1;
+            continue;
+        }
+
+        // Degrade one file to its L1 line before dropping it entirely.
+        let compact_cost = estimate_tokens(&prepared.compact);
+        if budget.map_or(true, |cap| used + compact_cost <= cap) {
+            used += compact_cost;
+            text.push_str(&prepared.compact);
+            let mut detail = prepared.detail;
+            detail.layers = String::from("L1");
+            detail.columns = 0;
+            detail.rows = 0;
+            detail.estimated_tokens = compact_cost;
+            details.push(detail);
+            listed += 1;
+        }
+    }
+
+    let trimmed_files = file_count.saturating_sub(listed) as u64;
+    if trimmed_files > 0 {
+        text.push_str(&format!("\n（其余 {trimmed_files} 个文件未列出）\n"));
+    }
+    text = text.replace("__LISTED__", &listed.to_string());
+
+    let sample_header = "\n## 样本（L3）\n只包含项目策略显式允许的列；命中敏感列名的列已剔除。\n\n";
+    let mut sampled_rows = 0u64;
+    if !samples_ready.is_empty() {
+        let header_cost = estimate_tokens(sample_header);
+        let mut body = String::new();
+        let mut skipped = 0usize;
+        for (index, sample) in samples_ready {
+            let cost = estimate_tokens(&sample.text);
+            if budget.map_or(true, |cap| used + header_cost + cost <= cap) {
+                used += cost;
+                body.push_str(&sample.text);
+                let detail = &mut details[index];
+                detail.layers = String::from("L1+L2+L3");
+                detail.sampled_rows = sample.rows;
+                detail.sampled_columns = sample.columns;
+                detail.estimated_tokens += cost;
+                sampled_rows += sample.rows;
+            } else {
+                skipped += 1;
+            }
+        }
+        if !body.is_empty() {
+            text.push_str(sample_header);
+            text.push_str(&body);
+        }
+        if skipped > 0 {
+            sample_note = Some(format!("上下文预算不足，{skipped} 个文件的样本未发送"));
         }
     }
 
@@ -207,6 +294,7 @@ pub fn build(
     };
     let bytes = text.len() as u64;
     let hash = store::sha256_hex(text.as_bytes());
+    let estimated_tokens = estimate_tokens(&text);
     Ok(ContextBundle {
         text,
         file_count,
@@ -216,7 +304,27 @@ pub fn build(
         sample_note,
         sampled_rows,
         details,
+        estimated_tokens,
+        token_budget: budget,
+        trimmed_files,
     })
+}
+
+/// Conservative, tokenizer-independent estimate: one token per non-ASCII
+/// character (CJK and other scripts) and one per four ASCII characters.
+pub fn estimate_tokens(text: &str) -> u64 {
+    let mut tokens = 0u64;
+    let mut ascii = 0u64;
+    for character in text.chars() {
+        if character.is_ascii() {
+            ascii += 1;
+        } else {
+            tokens += (ascii + 3) / 4;
+            ascii = 0;
+            tokens += 1;
+        }
+    }
+    tokens + (ascii + 3) / 4
 }
 
 fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
@@ -268,7 +376,7 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
 }
 
 fn render_file(file: &FileInfo) -> String {
-    let mut line = format!("{} | {} | {} B", file.relative, file.kind, file.size);
+    let mut line = render_compact(file);
     if let Some(profile) = &file.profile {
         let row_text = if profile.capped {
             format!("≥{MAX_PROFILE_ROWS}")
@@ -301,6 +409,11 @@ fn render_file(file: &FileInfo) -> String {
         line.push_str(note);
     }
     line
+}
+
+/// One-line fallback used when a profiled line no longer fits the budget.
+fn render_compact(file: &FileInfo) -> String {
+    format!("{} | {} | {} B", file.relative, file.kind, file.size)
 }
 
 /// Profiles a CSV or Excel worksheet through the shared table reader.
@@ -404,7 +517,10 @@ fn profile_values(values: Vec<serde_json::Value>, capped: bool) -> TableProfile 
             (0..width)
                 .map(|index| {
                     if records {
-                        value.get(&headers[index]).map(json_cell).unwrap_or_default()
+                        value
+                            .get(&headers[index])
+                            .map(json_cell)
+                            .unwrap_or_default()
                     } else {
                         json_cell(&value)
                     }
@@ -625,7 +741,7 @@ mod tests {
         fs::create_dir_all(workspace.join(".ledger")).expect("ledger dir");
         fs::write(workspace.join(".ledger").join("secret.txt"), "hidden").expect("write");
 
-        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
         assert!(bundle.text.contains("sales.csv"));
         assert!(bundle.text.contains("行数 3"));
         assert!(bundle.text.contains("amount"));
@@ -656,7 +772,7 @@ mod tests {
         sheet.write_string(2, 0, "2").expect("cell");
         book.save(workspace.join("sales.xlsx")).expect("xlsx");
 
-        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
         assert!(bundle.text.contains("sales.xlsx"));
         assert!(bundle.text.contains("行数 2"));
         assert!(bundle.text.contains("amount"));
@@ -677,7 +793,7 @@ mod tests {
         let workspace = directory.path();
         write_records_json(workspace);
 
-        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
         assert!(bundle.text.contains("records.json"));
         assert!(bundle.text.contains("行数 2"));
         assert!(bundle.text.contains("id (number"));
@@ -704,7 +820,7 @@ mod tests {
             allow_public_endpoint: false,
         };
 
-        let bundle = build(workspace, &policy, true).expect("context");
+        let bundle = build(workspace, &policy, true, 0).expect("context");
         assert_eq!(bundle.layers, "L0+L1+L2+L3");
         assert!(bundle.text.contains("列：id，meta"));
         assert!(!bundle.text.contains("13800000000"));
@@ -726,7 +842,7 @@ mod tests {
         )
         .expect("write json");
 
-        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
         assert!(bundle.text.contains("events.jsonl"));
         assert!(bundle.text.contains("行数 2"));
         assert!(bundle.text.contains("extra (bool"));
@@ -743,7 +859,7 @@ mod tests {
         let file = fs::File::create(workspace.join("big.json")).expect("create");
         file.set_len(MAX_JSON_PROFILE_BYTES + 1).expect("size");
 
-        let bundle = build(workspace, &SamplePolicy::default(), true).expect("context");
+        let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
         assert!(bundle.text.contains("JSON 无法读取"));
         assert!(bundle.text.contains("JSON 文件较大"));
         assert_eq!(bundle.details.len(), 2);
@@ -767,7 +883,7 @@ mod tests {
             allow_public_endpoint: false,
         };
 
-        let bundle = build(workspace, &policy, true).expect("context");
+        let bundle = build(workspace, &policy, true, 0).expect("context");
         assert_eq!(bundle.layers, "L0+L1+L2+L3");
         assert_eq!(bundle.sampled_rows, 2);
         assert!(bundle.text.contains("id,amount,note"));
@@ -791,7 +907,7 @@ mod tests {
             allow_public_endpoint: false,
         };
 
-        let bundle = build(workspace, &policy, false).expect("context");
+        let bundle = build(workspace, &policy, false, 0).expect("context");
         assert_eq!(bundle.layers, "L0+L1+L2");
         assert_eq!(bundle.sampled_rows, 0);
         assert!(bundle
@@ -802,7 +918,7 @@ mod tests {
 
         let mut allowed = policy;
         allowed.allow_public_endpoint = true;
-        let bundle = build(workspace, &allowed, false).expect("context");
+        let bundle = build(workspace, &allowed, false, 0).expect("context");
         assert_eq!(bundle.layers, "L0+L1+L2+L3");
     }
 
@@ -816,7 +932,7 @@ mod tests {
             ..SamplePolicy::default()
         };
 
-        let bundle = build(workspace, &policy, true).expect("context");
+        let bundle = build(workspace, &policy, true, 0).expect("context");
         assert_eq!(bundle.layers, "L0+L1+L2");
         assert!(bundle
             .sample_note
@@ -841,7 +957,7 @@ mod tests {
             allow_public_endpoint: false,
         };
 
-        let bundle = build(workspace, &policy, true).expect("context");
+        let bundle = build(workspace, &policy, true, 0).expect("context");
         assert_eq!(bundle.sampled_rows, 5);
         assert_eq!(bundle.details[0].sampled_rows, 5);
     }
@@ -850,5 +966,71 @@ mod tests {
     fn explicit_file_reads_reject_traversal() {
         let directory = tempfile::tempdir().expect("temp dir");
         assert!(read_explicit_file(directory.path(), "../escape", 1024).is_err());
+    }
+
+    #[test]
+    fn token_estimate_counts_cjk_per_character_and_ascii_per_four() {
+        assert_eq!(estimate_tokens(""), 0);
+        assert_eq!(estimate_tokens("abcd"), 1);
+        assert_eq!(estimate_tokens("abcde"), 2);
+        assert_eq!(estimate_tokens("中文"), 2);
+        assert_eq!(estimate_tokens("ab中文"), 3);
+    }
+
+    #[test]
+    fn token_budget_trims_files_and_reports_the_remainder() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        for index in 0..6 {
+            fs::write(
+                workspace.join(format!("data{index}.csv")),
+                "id,amount,region\n1,10,east\n2,20,west\n",
+            )
+            .expect("write csv");
+        }
+
+        let unlimited = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+        assert_eq!(unlimited.trimmed_files, 0);
+        assert_eq!(unlimited.details.len(), 6);
+
+        let budget = (unlimited.estimated_tokens / 2).max(1) as u32;
+        let trimmed = build(workspace, &SamplePolicy::default(), true, budget).expect("context");
+        assert_eq!(trimmed.token_budget, Some(budget as u64));
+        assert!(trimmed.details.len() < trimmed.file_count);
+        assert!(trimmed.trimmed_files > 0);
+        assert!(trimmed.text.contains("其余"));
+    }
+
+    #[test]
+    fn token_budget_drops_samples_before_metadata() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let workspace = directory.path();
+        write_sales(workspace);
+        let policy = SamplePolicy {
+            enabled: true,
+            rows: 3,
+            columns: vec![
+                String::from("id"),
+                String::from("amount"),
+                String::from("note"),
+            ],
+            allow_public_endpoint: false,
+        };
+
+        let unlimited = build(workspace, &policy, true, 0).expect("context");
+        assert_eq!(unlimited.sampled_rows, 3);
+
+        let budget = (unlimited.estimated_tokens - 20).max(1) as u32;
+        let trimmed = build(workspace, &policy, true, budget).expect("context");
+        assert_eq!(trimmed.sampled_rows, 0);
+        assert!(trimmed
+            .sample_note
+            .as_deref()
+            .unwrap_or_default()
+            .contains("预算"));
+        assert!(trimmed
+            .details
+            .iter()
+            .all(|detail| !detail.layers.contains("L3")));
     }
 }

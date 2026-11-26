@@ -28,7 +28,9 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
             <span className="text-muted-foreground">{formatTime(record.recordedAt)}</span>
           </div>
           <div className="text-muted-foreground">
-            {record.files} 个文件 · {formatBytes(record.bytes)} · 规则 {record.rulesVersion} · 哈希{" "}
+            {record.files} 个文件 · {formatBytes(record.bytes)} · ≈{record.estimatedTokens} tokens
+            {record.tokenBudget != null && ` / 预算 ${record.tokenBudget}`}
+            {record.trimmedFiles > 0 && ` · 未列出 ${record.trimmedFiles} 个`} · 规则 {record.rulesVersion} · 哈希{" "}
             <span className="font-mono">{record.hash.slice(0, 12)}</span>
           </div>
           {record.details.length > 0 && (
@@ -38,6 +40,7 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
                   {detail.path} · {detail.layers}
                   {detail.columns > 0 && ` · ${detail.columns} 列 · ${detail.rows} 行`}
                   {detail.sampledRows > 0 && ` · 样本 ${detail.sampledRows} 行（${detail.sampledColumns.join("，")}）`}
+                  {detail.estimatedTokens > 0 && ` · ≈${detail.estimatedTokens} tokens`}
                 </li>
               ))}
             </ul>

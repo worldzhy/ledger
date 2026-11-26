@@ -12,6 +12,13 @@
         "enabled": false,
         "rows": 3
       }
+    },
+    "tokenBudget": {
+      "description": "Approximate cap on the assembled workspace context, in tokens.\n`0` disables the cap; the default protects against unbounded growth.",
+      "type": "integer",
+      "format": "uint32",
+      "default": 12000,
+      "minimum": 0
     }
   },
   "$defs": {

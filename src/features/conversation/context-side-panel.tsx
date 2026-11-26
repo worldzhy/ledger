@@ -775,6 +775,7 @@ function Rules({ policy }: { policy: ProjectPolicy | null }) {
     ["工具授权", `${policy.grants.length} 条`],
     ["连接授权", `${policy.connectionGrants.length} 条`],
     ["公网样本", samples.allowPublicEndpoint ? "允许" : "禁止"],
+    ["token 预算", policy.context.tokenBudget > 0 ? `${policy.context.tokenBudget}` : "不限"],
   ];
   return (
     <div className="space-y-3">

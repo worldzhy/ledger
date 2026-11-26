@@ -139,10 +139,22 @@ impl Default for SamplePolicy {
 }
 
 /// Which layers may leave the device (ADR-008 decision two).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ContextPolicy {
     pub samples: SamplePolicy,
+    /// Approximate cap on the assembled workspace context, in tokens.
+    /// `0` disables the cap; the default protects against unbounded growth.
+    pub token_budget: u32,
+}
+
+impl Default for ContextPolicy {
+    fn default() -> Self {
+        Self {
+            samples: SamplePolicy::default(),
+            token_budget: 12_000,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
@@ -259,5 +271,6 @@ mod tests {
         assert!(policy.context.samples.columns.is_empty());
         assert!(!policy.context.samples.allow_public_endpoint);
         assert_eq!(policy.context.samples.rows, 3);
+        assert_eq!(policy.context.token_budget, 12_000);
     }
 }

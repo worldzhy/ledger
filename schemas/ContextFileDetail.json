@@ -9,6 +9,13 @@
       "format": "uint64",
       "minimum": 0
     },
+    "estimatedTokens": {
+      "description": "Estimated tokens this file's entry and sample contributed.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
     "layers": {
       "description": "Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.",
       "type": "string"

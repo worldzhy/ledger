@@ -171,6 +171,7 @@ impl AgentRuntime {
             workspace,
             &chat_policy.context.samples,
             ledger_core::is_private_endpoint(&endpoint.base_url),
+            chat_policy.context.token_budget,
         )?;
         let tool_context = ToolContext::load(
             workspace,
@@ -188,9 +189,17 @@ impl AgentRuntime {
             String::new()
         };
         let mut impact = format!(
-            "本次发送 {} 个文件的元数据{sample_text}，共 {} 字节；不包含完整文件内容，系统提示与历史消息另计",
-            bundle.file_count, bundle.bytes
+            "本次发送 {} 个文件的元数据{sample_text}，共 {} 字节（约 {} tokens）；不包含完整文件内容，系统提示与历史消息另计",
+            bundle.details.len(),
+            bundle.bytes,
+            bundle.estimated_tokens
         );
+        if bundle.trimmed_files > 0 {
+            impact.push_str(&format!(
+                "；另有 {} 个文件因上下文预算未列出",
+                bundle.trimmed_files
+            ));
+        }
         if let Some(note) = &bundle.sample_note {
             impact.push('；');
             impact.push_str(note);
@@ -207,8 +216,9 @@ impl AgentRuntime {
                 format!("传输：{}", tools::transport_label(&endpoint.base_url)),
                 format!("模型：{}", endpoint.model),
                 format!("上下文：{}", bundle.layers),
-                format!("文件数：{}", bundle.file_count),
+                format!("文件数：{}", bundle.details.len()),
                 format!("样本行数：{}", bundle.sampled_rows),
+                format!("估算 token：{}", bundle.estimated_tokens),
                 format!("上下文哈希：{}", &bundle.hash[..12.min(bundle.hash.len())]),
             ],
             permanent_allowed: true,
@@ -276,6 +286,9 @@ impl AgentRuntime {
                     session_id: session_id.to_string(),
                     run_id: None,
                     details: bundle.details.clone(),
+                    estimated_tokens: bundle.estimated_tokens,
+                    token_budget: bundle.token_budget,
+                    trimmed_files: bundle.trimmed_files,
                 },
             )?;
 

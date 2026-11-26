@@ -93,6 +93,9 @@ pub struct ContextFileDetail {
     pub rows: u64,
     pub sampled_rows: u64,
     pub sampled_columns: Vec<String>,
+    /// Estimated tokens this file's entry and sample contributed.
+    #[serde(default)]
+    pub estimated_tokens: u64,
 }
 
 /// One line of `context.jsonl`: what was actually sent to a model (ADR-008).
@@ -113,6 +116,15 @@ pub struct ContextRecord {
     /// Per-file composition; empty when the caller only logs totals.
     #[serde(default)]
     pub details: Vec<ContextFileDetail>,
+    /// Estimated tokens of the context that was actually sent.
+    #[serde(default)]
+    pub estimated_tokens: u64,
+    /// Budget applied to this call; absent when it was unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_budget: Option<u64>,
+    /// Files discovered but not listed because the budget ran out.
+    #[serde(default)]
+    pub trimmed_files: u64,
 }
 
 /// Event kind pushed to the interface while a turn runs.

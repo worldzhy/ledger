@@ -20,6 +20,13 @@
     "endpoint": {
       "type": "string"
     },
+    "estimatedTokens": {
+      "description": "Estimated tokens of the context that was actually sent.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
     "files": {
       "type": "integer",
       "format": "uint64",
@@ -49,6 +56,22 @@
     },
     "sessionId": {
       "type": "string"
+    },
+    "tokenBudget": {
+      "description": "Budget applied to this call; absent when it was unlimited.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "trimmedFiles": {
+      "description": "Files discovered but not listed because the budget ran out.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
     }
   },
   "required": [
@@ -70,6 +93,13 @@
         "columns": {
           "type": "integer",
           "format": "uint64",
+          "minimum": 0
+        },
+        "estimatedTokens": {
+          "description": "Estimated tokens this file's entry and sample contributed.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
           "minimum": 0
         },
         "layers": {

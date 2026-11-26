@@ -4,4 +4,9 @@ import type { SamplePolicy } from "./SamplePolicy";
 /**
  * Which layers may leave the device (ADR-008 decision two).
  */
-export type ContextPolicy = { samples: SamplePolicy, };
+export type ContextPolicy = { samples: SamplePolicy, 
+/**
+ * Approximate cap on the assembled workspace context, in tokens.
+ * `0` disables the cap; the default protects against unbounded growth.
+ */
+tokenBudget: number, };

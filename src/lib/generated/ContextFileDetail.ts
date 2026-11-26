@@ -9,4 +9,8 @@ export type ContextFileDetail = { path: string,
 /**
  * Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.
  */
-layers: string, columns: number, rows: number, sampledRows: number, sampledColumns: Array<string>, };
+layers: string, columns: number, rows: number, sampledRows: number, sampledColumns: Array<string>, 
+/**
+ * Estimated tokens this file's entry and sample contributed.
+ */
+estimatedTokens: number, };

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
-import type { ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
+import type { ContextPolicy, ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
 
@@ -27,6 +27,16 @@ export function ContextPolicyCard({
       setSampleColumns(policy.context.samples.columns.join(", "));
     }
   }, [policy]);
+
+  const updateContext = useCallback(
+    (patch: Partial<ContextPolicy>) => {
+      if (!policy) {
+        return;
+      }
+      onChange({ ...policy, context: { ...policy.context, ...patch } });
+    },
+    [onChange, policy],
+  );
 
   const updateSamples = useCallback(
     (patch: Partial<SamplePolicy>) => {
@@ -122,6 +132,18 @@ export function ContextPolicyCard({
             />
             允许把样本发到公网端点（原始数据仍不允许）
           </label>
+          <div className="grid gap-2 md:grid-cols-[8rem_1fr]">
+            <Input
+              type="number"
+              min={0}
+              value={policy?.context.tokenBudget ?? 12000}
+              disabled={locked || !policy}
+              onChange={(event) => updateContext({ tokenBudget: Math.max(0, Number(event.target.value) || 0) })}
+            />
+            <p className="self-center text-xs text-muted-foreground">
+              上下文 token 预算（0 表示不限制）。超出时先裁剪样本，再把文件元数据降级为一行。
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
               保存上下文策略

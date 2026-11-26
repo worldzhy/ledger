@@ -288,7 +288,9 @@ pub async fn execute_infer(
         .clamp(1024, 8 * INFER_MAX_BYTES);
     let (content, bytes_in) =
         context::read_explicit_file(&ctx.workspace, &input.input_path, max_bytes)?;
-    let context_hash = store::sha256_hex(format!("{}\n{content}", input.instruction).as_bytes());
+    let sent = format!("{}\n{content}", input.instruction);
+    let context_hash = store::sha256_hex(sent.as_bytes());
+    let estimated_tokens = context::estimate_tokens(&sent);
     audit::append_context(
         &session::dir(&ctx.workspace, &ctx.session_id)?,
         &ContextManifest {
@@ -309,7 +311,11 @@ pub async fn execute_infer(
                 rows: 0,
                 sampled_rows: 0,
                 sampled_columns: Vec::new(),
+                estimated_tokens,
             }],
+            estimated_tokens,
+            token_budget: None,
+            trimmed_files: 0,
         },
     )?;
 
