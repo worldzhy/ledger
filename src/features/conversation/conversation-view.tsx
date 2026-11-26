@@ -11,6 +11,7 @@ import {
   User,
 } from "lucide-react";
 
+import { BrandLogo } from "@/components/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -169,6 +170,9 @@ export function ConversationView({
     <ViewShell
       side={
         <div className="flex h-full min-h-0 flex-col">
+          <div className="flex h-10 shrink-0 items-center border-b px-3">
+            <BrandLogo />
+          </div>
           {/* Left header: project selector + settings button */}
           <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
             <div className="min-w-0 flex-1">

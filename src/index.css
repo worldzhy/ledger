@@ -2,8 +2,17 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/fraunces-latin-600.woff2") format("woff2");
+}
+
 :root {
   --radius: 0.625rem;
+  --brand: #134e2e;
   --background: oklch(0.995 0 0);
   --foreground: oklch(0.16 0 0);
   --card: oklch(1 0 0);
@@ -78,10 +87,12 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-brand: var(--brand);
 
   --font-sans:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: "Fraunces", "Songti SC", "STSong", "Noto Serif SC", serif;
 }
 
 @layer utilities {
