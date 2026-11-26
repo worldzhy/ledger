@@ -81,16 +81,6 @@ export function commandError(caught: unknown): CommandError {
   return { code: "command_failed", message: errorMessage(caught), retryable: false };
 }
 
-/** Whether repeating the failed command may succeed. */
-export function isRetryable(caught: unknown): boolean {
-  return (
-    !!caught &&
-    typeof caught === "object" &&
-    "retryable" in caught &&
-    (caught as { retryable?: unknown }).retryable === true
-  );
-}
-
 export const api = {
   snapshot: () => invoke<AppSnapshot>("app_snapshot"),
   selectEngine: (kind: EngineKind) => invoke<AppSnapshot>("select_engine", { kind }),
