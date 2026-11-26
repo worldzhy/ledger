@@ -27,8 +27,6 @@ pub(crate) fn project(state: &AppState) -> Result<PathBuf, String> {
 /// All sessions live inside the active project workspace, so this currently
 /// delegates directly to [`project`]. Kept as the entry point so the caller
 /// signatures (scope + session_id) remain stable.
-pub(crate) fn resolve(
-    state: &AppState,
-) -> Result<PathBuf, String> {
+pub(crate) fn resolve(state: &AppState) -> Result<PathBuf, String> {
     project(state)
 }

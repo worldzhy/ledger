@@ -22,13 +22,15 @@ use ledger_batch::{read_table, record_batch, BatchError, BatchSink, Row};
 use ledger_codes::ErrorCode;
 use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
 
-use crate::protocol::{DiffError, QueryInput, QueryRequest, QueryResponse};
+use ledger_query_protocol::{
+    WorkerError, WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse,
+};
 
 const HARD_MAX_ROWS: u64 = 50_000;
 static STAGING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Executes one read-only local query and writes a canonical Parquet result.
-pub fn run(request: QueryRequest) -> Result<QueryResponse, DiffError> {
+pub fn run(request: WorkerQueryRequest) -> Result<WorkerQueryResponse, WorkerError> {
     if request.sql.trim().is_empty() {
         return Err(failure(ErrorCode::InvalidRequest, "SQL must not be empty"));
     }
@@ -67,9 +69,9 @@ struct PreparedInput {
 }
 
 fn normalize_inputs(
-    inputs: &[QueryInput],
+    inputs: &[WorkerQueryInput],
     staging: &Path,
-) -> Result<Vec<PreparedInput>, DiffError> {
+) -> Result<Vec<PreparedInput>, WorkerError> {
     let mut aliases = HashSet::new();
     inputs
         .iter()
@@ -120,7 +122,7 @@ fn normalize_inputs(
         .collect()
 }
 
-fn validate_alias(alias: &str) -> Result<(), DiffError> {
+fn validate_alias(alias: &str) -> Result<(), WorkerError> {
     let mut characters = alias.chars();
     let valid_first = characters
         .next()
@@ -136,7 +138,7 @@ fn validate_alias(alias: &str) -> Result<(), DiffError> {
     Ok(())
 }
 
-fn normalize_table(source: &Path, destination: &Path) -> Result<(), DiffError> {
+fn normalize_table(source: &Path, destination: &Path) -> Result<(), WorkerError> {
     let (columns, rows) = read_table(source).map_err(batch_failure)?;
     let batch = record_batch(&columns, &rows).map_err(batch_failure)?;
     let mut sink = BatchSink::create(destination, &columns).map_err(batch_failure)?;
@@ -193,7 +195,7 @@ fn leading_keyword_is(sql: &str, expected: &str) -> bool {
         .is_some_and(|keyword| keyword.eq_ignore_ascii_case(expected))
 }
 
-fn prepare_result_path(path: &Path) -> Result<PathBuf, DiffError> {
+fn prepare_result_path(path: &Path) -> Result<PathBuf, WorkerError> {
     if !path.is_absolute() || path.file_name().is_none() {
         return Err(failure(
             ErrorCode::InvalidRequest,
@@ -225,7 +227,7 @@ struct StagingDir {
 }
 
 impl StagingDir {
-    fn create(parent: &Path) -> Result<Self, DiffError> {
+    fn create(parent: &Path) -> Result<Self, WorkerError> {
         for _ in 0..100 {
             let sequence = STAGING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = parent.join(format!(
@@ -290,7 +292,7 @@ struct RawDatabase {
 }
 
 impl RawDatabase {
-    fn open() -> Result<Self, DiffError> {
+    fn open() -> Result<Self, WorkerError> {
         let mut database = ptr::null_mut();
         // SAFETY: a null path requests an in-memory database and `database` is a
         // valid output pointer. Failure is checked before the handle is used.
@@ -308,7 +310,7 @@ impl RawDatabase {
         Ok(raw)
     }
 
-    fn configure(&self, inputs: &[PreparedInput]) -> Result<(), DiffError> {
+    fn configure(&self, inputs: &[PreparedInput]) -> Result<(), WorkerError> {
         self.execute_control("SET GLOBAL autoinstall_known_extensions = false")?;
         self.execute_control("SET GLOBAL autoload_known_extensions = false")?;
         let allowed = inputs
@@ -328,7 +330,7 @@ impl RawDatabase {
         self.execute_control("SET GLOBAL lock_configuration = true")
     }
 
-    fn execute_control(&self, sql: &str) -> Result<(), DiffError> {
+    fn execute_control(&self, sql: &str) -> Result<(), WorkerError> {
         let sql = CString::new(sql)
             .map_err(|_| failure(ErrorCode::Internal, "controlled SQL contains a null byte"))?;
         // SAFETY: the connection and SQL string are live; the result is always
@@ -349,7 +351,7 @@ impl RawDatabase {
         }
     }
 
-    fn validate(&self, sql: &str) -> Result<Vec<LogicalType>, DiffError> {
+    fn validate(&self, sql: &str) -> Result<Vec<LogicalType>, WorkerError> {
         // DuckDB reports PRAGMA as SELECT through the C metadata API. Reject its
         // leading token as a supplement to, never a replacement for, parsing.
         if leading_keyword_is(sql, "PRAGMA") {
@@ -421,7 +423,7 @@ impl Drop for RawDatabase {
 
 unsafe fn validate_prepared(
     prepared: ffi::duckdb_prepared_statement,
-) -> Result<Vec<LogicalType>, DiffError> {
+) -> Result<Vec<LogicalType>, WorkerError> {
     // SAFETY: the caller owns a successfully prepared statement until this
     // function returns; all logical type handles are destroyed locally.
     unsafe {
@@ -455,7 +457,7 @@ unsafe fn validate_prepared(
 fn canonical_type(
     logical: ffi::duckdb_logical_type,
     index: ffi::idx_t,
-) -> Result<LogicalType, DiffError> {
+) -> Result<LogicalType, WorkerError> {
     // SAFETY: `logical` is a live handle returned by DuckDB and is destroyed by
     // the caller after this read-only inspection.
     let id = unsafe { ffi::duckdb_get_type_id(logical) };
@@ -510,7 +512,7 @@ fn execute(
     result_types: &[LogicalType],
     max_rows: u64,
     output: &mut OutputGuard,
-) -> Result<QueryResponse, DiffError> {
+) -> Result<WorkerQueryResponse, WorkerError> {
     let mut statement = connection
         .prepare(sql)
         .map_err(|error| query_failure("failed to prepare validated SQL", error))?;
@@ -558,7 +560,7 @@ fn execute(
     }
     let summary = sink.finish().map_err(batch_failure)?;
     output.disarm();
-    Ok(QueryResponse {
+    Ok(WorkerQueryResponse {
         schema: columns,
         row_count: summary.row_count,
         bytes: summary.bytes,
@@ -566,7 +568,7 @@ fn execute(
     })
 }
 
-fn convert_batch(batch: &RecordBatch, columns: &[ColumnSchema]) -> Result<Vec<Row>, DiffError> {
+fn convert_batch(batch: &RecordBatch, columns: &[ColumnSchema]) -> Result<Vec<Row>, WorkerError> {
     if batch.num_columns() != columns.len() {
         return Err(failure(
             ErrorCode::SchemaMismatch,
@@ -594,7 +596,7 @@ fn convert_column(
     array: &ArrayRef,
     column: &ColumnSchema,
     rows: usize,
-) -> Result<Vec<Option<ScalarValue>>, DiffError> {
+) -> Result<Vec<Option<ScalarValue>>, WorkerError> {
     macro_rules! values {
         ($array_type:ty, $convert:expr) => {{
             let typed = array
@@ -614,7 +616,7 @@ fn convert_column(
                         Ok(Some($convert(typed.value(row))))
                     }
                 })
-                .collect::<Result<Vec<_>, DiffError>>()
+                .collect::<Result<Vec<_>, WorkerError>>()
         }};
     }
 
@@ -693,14 +695,14 @@ fn convert_column(
     }
 }
 
-fn unexpected_array(column: &ColumnSchema) -> DiffError {
+fn unexpected_array(column: &ColumnSchema) -> WorkerError {
     failure(
         ErrorCode::UnsupportedType,
         format!("unexpected Arrow representation for `{}`", column.name),
     )
 }
 
-fn sql_string(path: &Path) -> Result<String, DiffError> {
+fn sql_string(path: &Path) -> Result<String, WorkerError> {
     path.to_str()
         .map(|path| path.replace('\'', "''"))
         .ok_or_else(|| failure(ErrorCode::InvalidRequest, "input path is not valid UTF-8"))
@@ -717,20 +719,20 @@ unsafe fn c_string(pointer: *const std::os::raw::c_char) -> String {
         .into_owned()
 }
 
-fn batch_failure(error: BatchError) -> DiffError {
+fn batch_failure(error: BatchError) -> WorkerError {
     failure(error.code(), error.message())
 }
 
-fn query_failure(context: &str, error: duckdb::Error) -> DiffError {
+fn query_failure(context: &str, error: duckdb::Error) -> WorkerError {
     failure(ErrorCode::InvalidRequest, format!("{context}: {error}"))
 }
 
-fn io_failure(context: &str, error: std::io::Error) -> DiffError {
+fn io_failure(context: &str, error: std::io::Error) -> WorkerError {
     failure(ErrorCode::Internal, format!("{context}: {error}"))
 }
 
-fn failure(code: ErrorCode, message: impl Into<String>) -> DiffError {
-    DiffError {
+fn failure(code: ErrorCode, message: impl Into<String>) -> WorkerError {
+    WorkerError {
         code: code.to_string(),
         message: message.into(),
     }
@@ -757,8 +759,8 @@ mod tests {
         sink.finish().expect("finish");
     }
 
-    fn input(alias: &str, path: &Path) -> QueryInput {
-        QueryInput {
+    fn input(alias: &str, path: &Path) -> WorkerQueryInput {
+        WorkerQueryInput {
             alias: alias.to_string(),
             path: path.display().to_string(),
         }
@@ -767,10 +769,10 @@ mod tests {
     fn request(
         directory: &Path,
         sql: &str,
-        inputs: Vec<QueryInput>,
+        inputs: Vec<WorkerQueryInput>,
         max_rows: u64,
-    ) -> QueryRequest {
-        QueryRequest {
+    ) -> WorkerQueryRequest {
+        WorkerQueryRequest {
             sql: sql.to_string(),
             inputs,
             result_path: directory.join("result.parquet").display().to_string(),
@@ -1009,9 +1011,9 @@ mod tests {
     #[test]
     fn relative_paths_and_existing_results_are_rejected_without_overwrites() {
         let directory = TempDir::new().expect("temp");
-        let error = run(QueryRequest {
+        let error = run(WorkerQueryRequest {
             sql: "SELECT 1".into(),
-            inputs: vec![QueryInput {
+            inputs: vec![WorkerQueryInput {
                 alias: "input".into(),
                 path: "input.csv".into(),
             }],

@@ -13,7 +13,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use ledger_batch::{read_schema, BatchSink};
-use ledger_connector::{
+use ledger_connector_protocol::{
     CancelResponse, ConnectorError, ErrorCode, ExtractRequest, ExtractResponse, HealthResponse,
     QueryMode, QueryRequest, QueryResponse, Request, RequestEnvelope, Response, ResponseEnvelope,
     PROTOCOL_VERSION,

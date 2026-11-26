@@ -1,10 +1,15 @@
 [package]
-name = "ledger-query"
+name = "ledger-query-worker"
 version = "0.1.0"
 edition = "2021"
 
+[[bin]]
+name = "ledger-query-worker"
+path = "src/main.rs"
+
 [dependencies]
 ledger-core = { path = "../ledger-core" }
+ledger-query-protocol = { path = "../ledger-query-protocol" }
 ledger-batch = { path = "../ledger-batch" }
 ledger-codes = { path = "../ledger-codes" }
 chrono = "0.4"

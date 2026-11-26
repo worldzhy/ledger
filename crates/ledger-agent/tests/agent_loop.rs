@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
-use ledger_connector::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
+use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
     AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, Catalog,
     ChatRole, ColumnSchema, Connection, ConnectionKind, ConnectionProfile, DbDriver, LogicalType,

@@ -3,7 +3,7 @@ use crate::connector_client::{ConnectorClient, HostHealth};
 use crate::credentials::MemoryStore;
 use async_trait::async_trait;
 use ledger_batch::{record_batch, BatchSink, Row};
-use ledger_connector::{ExtractRequest, ExtractResponse};
+use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{Catalog, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode};
 use std::sync::Mutex;
 

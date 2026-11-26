@@ -7,13 +7,13 @@ use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, SecondsFormat, Utc
 use ledger_batch::{read_table_preview, BatchError};
 use ledger_core::{ArtifactPreview, PreviewKind, ScalarValue};
 
-use crate::protocol::{DiffError, PreviewRequest};
+use ledger_query_protocol::{WorkerError, WorkerPreviewRequest};
 
 const MAX_COLUMNS: usize = 64;
 const MAX_CELL_CHARS: usize = 200;
 
 /// Reads at most the requested rows and formats a bounded table response.
-pub fn run(request: PreviewRequest) -> Result<ArtifactPreview, DiffError> {
+pub fn run(request: WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError> {
     let path = Path::new(&request.path);
     let size = fs::metadata(path)
         .map_err(BatchError::Io)
@@ -41,8 +41,8 @@ pub fn run(request: PreviewRequest) -> Result<ArtifactPreview, DiffError> {
     })
 }
 
-fn failure(error: BatchError) -> DiffError {
-    DiffError {
+fn failure(error: BatchError) -> WorkerError {
+    WorkerError {
         code: error.code().to_string(),
         message: error.message(),
     }
@@ -130,7 +130,7 @@ mod tests {
             .join(",");
         fs::write(&path, format!("{headers}\n{first}\n{first}\n")).expect("csv");
 
-        let preview = run(PreviewRequest {
+        let preview = run(WorkerPreviewRequest {
             path: path.display().to_string(),
             display: String::from("wide.csv"),
             max_rows: 1,

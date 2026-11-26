@@ -53,10 +53,11 @@ extractions and query results.
 crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporter
 crates/ledger-codes/         Shared tool error codes
 crates/ledger-batch/         Parquet batch writer and reader
-crates/ledger-connector/     Connector wire protocol shared by both planes
+crates/ledger-connector-protocol/ Wire protocol shared by the control plane and the connector host
 crates/ledger-connector-host/ Companion process hosting the PostgreSQL, SQLite, S3, HTTP and Snowflake connectors
 crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
-crates/ledger-query/         Query engine sidecar
+crates/ledger-query-protocol/ Wire protocol shared by the control plane and the query worker
+crates/ledger-query-worker/  Query worker built on DuckDB
 crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews
 crates/ledger-agent/         Conversation loop, tool orchestration, turn locks
 src/                         React workbench

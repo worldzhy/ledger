@@ -3,11 +3,11 @@
 //! Runs offline against a temporary database; no external service is needed.
 
 use ledger_batch::{read_table, BatchSink};
-use ledger_connector::QueryMode;
 use ledger_connector_host::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
 use ledger_connector_host::connectors::sqlite::Sqlite;
+use ledger_connector_protocol::QueryMode;
 use ledger_core::{Connection, ConnectionKind, LogicalType, ScalarValue};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;

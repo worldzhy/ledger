@@ -1,7 +1,9 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use ledger_core::{WorkerEnvelope, WorkerQueryRequest, WorkerQueryResponse, WorkerRequest};
+use ledger_query_protocol::{
+    WorkerEnvelope, WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
+};
 
 #[test]
 fn query_command_runs_through_the_real_worker() {
@@ -13,7 +15,7 @@ fn query_command_runs_through_the_real_worker() {
         result_path: result.display().to_string(),
         max_rows: 10,
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ledger-query"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ledger-query-worker"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

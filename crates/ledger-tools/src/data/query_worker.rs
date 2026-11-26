@@ -7,9 +7,10 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ledger_core::{
-    ArtifactPreview, WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError,
-    WorkerPreviewRequest, WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
+use ledger_core::ArtifactPreview;
+use ledger_query_protocol::{
+    WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerPreviewRequest,
+    WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
 };
 use serde::de::DeserializeOwned;
 
@@ -171,7 +172,7 @@ fn worker_binary() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("LEDGER_QUERY_BIN") {
         return Some(PathBuf::from(path));
     }
-    let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
     let current = std::env::current_exe().ok()?;
     let directory = current.parent()?;
     [directory.join(&name), directory.parent()?.join(&name)]
@@ -290,7 +291,7 @@ mod tests {
 
     #[test]
     fn a_missing_binary_returns_an_error() {
-        let mut command = Command::new("/path/that/does/not/exist/ledger-query");
+        let mut command = Command::new("/path/that/does/not/exist/ledger-query-worker");
         command.arg("--version");
         let error = execute::<WorkerDiffResponse>(command, &request(), Duration::from_secs(1))
             .expect_err("missing binary");

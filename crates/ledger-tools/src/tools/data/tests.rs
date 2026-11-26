@@ -13,7 +13,7 @@ use crate::batch::{record_batch, BatchSink};
 use crate::connector_client::HostHealth;
 use crate::credentials::{CredentialStore, MemoryStore};
 use crate::tools::Registry;
-use ledger_connector::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
+use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 
 /// Locks are global per (connection, resource); keep this id distinct from
 /// the extraction tests so parallel runs cannot collide.
@@ -51,7 +51,7 @@ struct FakeConnector {
 impl ConnectorClient for FakeConnector {
     fn health(&self) -> HostHealth {
         HostHealth {
-            protocol_version: ledger_connector::PROTOCOL_VERSION,
+            protocol_version: ledger_connector_protocol::PROTOCOL_VERSION,
             connection_kinds: vec![ConnectionKind::Sqlite],
         }
     }
@@ -201,7 +201,7 @@ fn prepare_worker() -> bool {
     if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
         return true;
     }
-    let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
     let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
         .join(name);
@@ -341,7 +341,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     );
 
     if !prepare_worker() {
-        eprintln!("skipping worker diff: build ledger-query or set LEDGER_QUERY_BIN");
+        eprintln!("skipping worker diff: build ledger-query-worker or set LEDGER_QUERY_BIN");
         return;
     }
 

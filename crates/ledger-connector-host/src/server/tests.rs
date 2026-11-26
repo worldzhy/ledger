@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use ledger_batch::record_batch;
-use ledger_connector::QueryOutput;
+use ledger_connector_protocol::QueryOutput;
 use ledger_core::{
     Catalog, ColumnSchema, Connection, LogicalType, Resource, ResourceKind, ScalarValue, WriteMode,
 };
@@ -14,7 +14,7 @@ use super::*;
 use crate::connector::{Connector, ExtractionRequest, QuerySink, ResolvedAuth};
 use crate::registry::Registry;
 use ledger_batch::BatchSink;
-use ledger_connector::{
+use ledger_connector_protocol::{
     ErrorCode, ExtractRequest, ExtractResponse, QueryRequest, QueryResponse, Request, Response,
 };
 use ledger_core::ConnectionKind;
@@ -407,7 +407,7 @@ async fn malformed_lines_and_unknown_commands_report_invalid_request() {
 
 #[tokio::test]
 async fn discover_without_a_registered_connector_reports_unavailable() {
-    let request = Request::Discover(ledger_connector::DiscoverRequest {
+    let request = Request::Discover(ledger_connector_protocol::DiscoverRequest {
         connection: Connection {
             kind: ConnectionKind::Postgres,
             ..connection()
@@ -590,7 +590,7 @@ async fn a_panicking_connector_answers_internal_and_keeps_the_host_alive() {
     let response = handle(&named_line("req-health", Request::Health), &registry).await;
     assert!(response.body().is_some());
 
-    let request = Request::Discover(ledger_connector::DiscoverRequest {
+    let request = Request::Discover(ledger_connector_protocol::DiscoverRequest {
         connection: connection(),
         auth: Value::Null,
     });
@@ -643,7 +643,7 @@ async fn cancel_stops_an_in_flight_extraction_and_removes_its_partial_file() {
     harness
         .send(&named_line(
             "req-cancel",
-            Request::Cancel(ledger_connector::CancelRequest {
+            Request::Cancel(ledger_connector_protocol::CancelRequest {
                 request_id: String::from("req-extract"),
             }),
         ))
@@ -754,10 +754,12 @@ async fn serve_answers_one_line_per_request() {
     let input = format!(
         "{}\n{}\n",
         line(Request::Health),
-        line(Request::Discover(ledger_connector::DiscoverRequest {
-            connection: connection(),
-            auth: Value::Null,
-        }))
+        line(Request::Discover(
+            ledger_connector_protocol::DiscoverRequest {
+                connection: connection(),
+                auth: Value::Null,
+            }
+        ))
     );
     let (mut client, server) = tokio::io::duplex(64 * 1024);
     let mut output = Vec::new();

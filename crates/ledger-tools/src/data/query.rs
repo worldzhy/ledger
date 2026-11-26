@@ -8,10 +8,8 @@ use std::fs;
 use std::path::Path;
 
 use ledger_batch::read_table;
-use ledger_core::{
-    schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus, WorkerQueryInput,
-    WorkerQueryRequest, WorkerQueryResponse,
-};
+use ledger_core::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
+use ledger_query_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse};
 
 use super::query_worker;
 use crate::dataset;
@@ -48,7 +46,7 @@ impl AttemptError {
         }
     }
 
-    fn from_worker(error: ledger_core::WorkerError) -> Self {
+    fn from_worker(error: ledger_query_protocol::WorkerError) -> Self {
         Self {
             code: error.code,
             message: error.message,

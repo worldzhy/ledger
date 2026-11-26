@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use ledger_connector::{
+use ledger_connector_protocol::{
     ConnectorError, DiscoverRequest, ExtractRequest, ExtractResponse, QueryRequest, QueryResponse,
     Request, RequestEnvelope, Response, ResponseEnvelope, PROTOCOL_VERSION,
 };
@@ -247,7 +247,7 @@ impl StdioConnectorClient {
     async fn send_cancel(&self, target: &str) {
         let mut envelope = RequestEnvelope::new(
             uuid::Uuid::new_v4().to_string(),
-            Request::Cancel(ledger_connector::CancelRequest {
+            Request::Cancel(ledger_connector_protocol::CancelRequest {
                 request_id: target.to_string(),
             }),
         );

@@ -5,7 +5,8 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use ledger_core::{ArtifactPreview, PreviewKind, WorkerPreviewRequest};
+use ledger_core::{ArtifactPreview, PreviewKind};
+use ledger_query_protocol::WorkerPreviewRequest;
 use serde_json::Value;
 
 use crate::data::query_worker;
@@ -226,13 +227,13 @@ mod tests {
         if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
             return;
         }
-        let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+        let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
         let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/debug")
             .join(name);
         assert!(
             candidate.is_file(),
-            "build ledger-query or set LEDGER_QUERY_BIN before running preview tests"
+            "build ledger-query-worker or set LEDGER_QUERY_BIN before running preview tests"
         );
         std::env::set_var("LEDGER_QUERY_BIN", candidate);
     }

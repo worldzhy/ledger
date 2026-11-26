@@ -7,9 +7,10 @@ members = [
     "crates/ledger-engine",
     "crates/ledger-tools",
     "crates/ledger-batch",
-    "crates/ledger-query",
+    "crates/ledger-query-protocol",
+    "crates/ledger-query-worker",
     "crates/ledger-codes",
-    "crates/ledger-connector",
+    "crates/ledger-connector-protocol",
     "crates/ledger-connector-host",
 ]
 

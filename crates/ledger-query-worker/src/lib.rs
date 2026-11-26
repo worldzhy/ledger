@@ -6,11 +6,6 @@
 
 pub mod diff;
 pub mod preview;
-pub mod protocol;
 pub mod sql;
 
 pub use diff::{run, DiffFailure};
-pub use protocol::{
-    DiffError, DiffRequest, DiffResponse, Envelope, PreviewRequest, QueryInput, QueryRequest,
-    QueryResponse, Request,
-};

@@ -11,7 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use ledger_batch::{record_batch, BatchSink, Row};
-use ledger_connector::{ConnectorError, ErrorCode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
     ResourceKind, ScalarValue, WriteMode,

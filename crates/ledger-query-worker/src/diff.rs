@@ -11,7 +11,7 @@ use ledger_core::{
     CHANGE_TYPE_COLUMN,
 };
 
-use crate::protocol::{DiffRequest, DiffResponse};
+use ledger_query_protocol::{WorkerDiffRequest, WorkerDiffResponse};
 
 #[derive(Debug, Clone)]
 pub struct DiffFailure {
@@ -60,7 +60,7 @@ struct SharedColumn {
 }
 
 /// Executes one diff and writes the result Parquet file.
-pub fn run(request: DiffRequest) -> Result<DiffResponse, DiffFailure> {
+pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure> {
     let left_path = Path::new(&request.left_path);
     let right_path = Path::new(&request.right_path);
 
@@ -248,7 +248,7 @@ pub fn run(request: DiffRequest) -> Result<DiffResponse, DiffFailure> {
             .map_err(encoding_failure)?;
     }
 
-    Ok(DiffResponse {
+    Ok(WorkerDiffResponse {
         key_columns: keys,
         schema_delta: delta,
         counts,
@@ -448,8 +448,8 @@ mod tests {
         sink.finish().expect("finish");
     }
 
-    fn request(directory: &TempDir, keys: &[&str]) -> DiffRequest {
-        DiffRequest {
+    fn request(directory: &TempDir, keys: &[&str]) -> WorkerDiffRequest {
+        WorkerDiffRequest {
             left_path: directory.path().join("left.parquet").display().to_string(),
             right_path: directory.path().join("right.parquet").display().to_string(),
             key_columns: keys.iter().map(|key| key.to_string()).collect(),
@@ -469,7 +469,7 @@ mod tests {
         std::fs::write(&left, "region,total\nEast,1650\nNorth,1200\n").expect("left");
         std::fs::write(&right, "region,total\nEast,1700\nWest,900\n").expect("right");
 
-        let response = run(DiffRequest {
+        let response = run(WorkerDiffRequest {
             left_path: left.display().to_string(),
             right_path: right.display().to_string(),
             key_columns: vec![String::from("region")],

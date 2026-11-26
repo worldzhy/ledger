@@ -7,7 +7,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use ledger_connector::{ConnectorError, ErrorCode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode};
 
 /// Absolute staging directory a request allows the host to write into.
 pub fn staging_dir(value: &str) -> Result<PathBuf, ConnectorError> {

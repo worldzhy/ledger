@@ -21,7 +21,7 @@ function tool(name) {
 const cargo = tool("cargo");
 const rustc = tool("rustc");
 
-const args = ["build", "-p", "ledger-query", "-p", "ledger-connector-host"];
+const args = ["build", "-p", "ledger-query-worker", "-p", "ledger-connector-host"];
 if (release) args.push("--release");
 execFileSync(cargo, args, { stdio: "inherit" });
 
@@ -37,7 +37,7 @@ if (!hostTriple) {
 const suffix = process.platform === "win32" ? ".exe" : "";
 const destinationRoot = join("src-tauri", "binaries");
 mkdirSync(destinationRoot, { recursive: true });
-for (const name of ["ledger-query", "ledger-connector-host"]) {
+for (const name of ["ledger-query-worker", "ledger-connector-host"]) {
   const source = join("target", profile, `${name}${suffix}`);
   const destination = join(destinationRoot, `${name}-${hostTriple}${suffix}`);
   // Replace through a rename: overwriting an executable in place leaves macOS

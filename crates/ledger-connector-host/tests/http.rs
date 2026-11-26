@@ -4,9 +4,9 @@
 //! authentication and the error mapping, without needing a real API.
 
 use ledger_batch::{read_table, BatchSink};
-use ledger_connector::ErrorCode;
 use ledger_connector_host::connector::{Connector, ExtractionRequest, ResolvedAuth};
 use ledger_connector_host::connectors::http::Http;
+use ledger_connector_protocol::ErrorCode;
 use ledger_core::{
     ColumnSchema, Connection, ConnectionKind, LogicalType, ResourceKind, ScalarValue, WriteMode,
 };
@@ -46,7 +46,8 @@ async fn run_extraction(
     resource: &str,
     schema: &[ColumnSchema],
     cursor: Option<Value>,
-) -> Result<(Option<Value>, Vec<Vec<Option<ScalarValue>>>), ledger_connector::ConnectorError> {
+) -> Result<(Option<Value>, Vec<Vec<Option<ScalarValue>>>), ledger_connector_protocol::ConnectorError>
+{
     let directory = tempfile::tempdir().expect("temp");
     let file = directory.path().join("part-0001.parquet");
     let mut sink = BatchSink::create(&file, schema).expect("sink");
@@ -333,7 +334,7 @@ async fn statuses_map_to_shared_codes_without_echoing_credentials() {
         status: u16,
         body: &str,
         material: &str,
-    ) -> ledger_connector::ConnectorError {
+    ) -> ledger_connector_protocol::ConnectorError {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/orders"))

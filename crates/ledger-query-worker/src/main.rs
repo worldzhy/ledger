@@ -1,53 +1,54 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use ledger_query::{run, DiffError, DiffResponse, Envelope, Request};
+use ledger_query_protocol::{WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerRequest};
+use ledger_query_worker::run;
 use serde::Serialize;
 
 fn main() -> ExitCode {
     let mut input = String::new();
     if let Err(error) = std::io::stdin().read_to_string(&mut input) {
-        return respond(Err::<DiffResponse, _>(failure(
+        return respond(Err::<WorkerDiffResponse, _>(failure(
             "INTERNAL",
             error.to_string(),
         )));
     }
-    let request: Request = match serde_json::from_str(&input) {
+    let request: WorkerRequest = match serde_json::from_str(&input) {
         Ok(request) => request,
         Err(error) => {
-            return respond(Err::<DiffResponse, _>(failure(
+            return respond(Err::<WorkerDiffResponse, _>(failure(
                 "INVALID_REQUEST",
                 error.to_string(),
             )));
         }
     };
     match request {
-        Request::Diff(request) => respond(run(request).map_err(|error| DiffError {
+        WorkerRequest::Diff(request) => respond(run(request).map_err(|error| WorkerError {
             code: error.code,
             message: error.message,
         })),
-        Request::Preview(request) => respond(ledger_query::preview::run(request)),
-        Request::Query(request) => respond(ledger_query::sql::run(request)),
+        WorkerRequest::Preview(request) => respond(ledger_query_worker::preview::run(request)),
+        WorkerRequest::Query(request) => respond(ledger_query_worker::sql::run(request)),
     }
 }
 
-fn failure(code: &str, message: impl Into<String>) -> DiffError {
-    DiffError {
+fn failure(code: &str, message: impl Into<String>) -> WorkerError {
+    WorkerError {
         code: code.to_string(),
         message: message.into(),
     }
 }
 
-fn respond<T: Serialize>(result: Result<T, DiffError>) -> ExitCode {
+fn respond<T: Serialize>(result: Result<T, WorkerError>) -> ExitCode {
     let succeeded = result.is_ok();
     let envelope = match result {
-        Ok(response) => Envelope::Succeeded(response),
-        Err(error) => Envelope::Failed(error),
+        Ok(response) => WorkerEnvelope::Succeeded(response),
+        Err(error) => WorkerEnvelope::Failed(error),
     };
     emit(envelope, succeeded)
 }
 
-fn emit<T: Serialize>(envelope: Envelope<T>, succeeded: bool) -> ExitCode {
+fn emit<T: Serialize>(envelope: WorkerEnvelope<T>, succeeded: bool) -> ExitCode {
     match serde_json::to_string(&envelope) {
         Ok(body) => {
             let mut stdout = std::io::stdout();

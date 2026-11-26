@@ -171,10 +171,10 @@ async fn the_workbench_previews_real_extracted_batches() {
         }
     };
     std::env::set_var("LEDGER_CONNECTOR_HOST_BIN", &host);
-    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query") {
+    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query-worker") {
         Some(path) => path,
         None => {
-            eprintln!("skipping end-to-end run: build ledger-query first");
+            eprintln!("skipping end-to-end run: build ledger-query-worker first");
             return;
         }
     };
@@ -274,10 +274,10 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     );
     assert!(dataset::cleanup_stale_staging(workspace).is_ok());
 
-    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query") {
+    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query-worker") {
         Some(path) => path,
         None => {
-            eprintln!("skipping diff: build ledger-query first");
+            eprintln!("skipping diff: build ledger-query-worker first");
             return;
         }
     };

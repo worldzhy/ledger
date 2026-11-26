@@ -1018,13 +1018,13 @@ mod tests {
         if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
             return;
         }
-        let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+        let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
         let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/debug")
             .join(name);
         assert!(
             candidate.is_file(),
-            "build ledger-query or set LEDGER_QUERY_BIN before running analysis preview tests"
+            "build ledger-query-worker or set LEDGER_QUERY_BIN before running analysis preview tests"
         );
         std::env::set_var("LEDGER_QUERY_BIN", candidate);
     }

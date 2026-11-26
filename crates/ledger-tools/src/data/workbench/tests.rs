@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use ledger_connector::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
+use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
     Catalog, ColumnSchema, ConnectionProfile, DbDriver, DiffStatus, ExtractionStatus, LogicalType,
     PreviewKind, QueryStatus, Resource, ResourceKind, ScalarValue, WriteMode,
@@ -60,7 +60,7 @@ impl FakeConnector {
 impl ConnectorClient for FakeConnector {
     fn health(&self) -> HostHealth {
         HostHealth {
-            protocol_version: ledger_connector::PROTOCOL_VERSION,
+            protocol_version: ledger_connector_protocol::PROTOCOL_VERSION,
             connection_kinds: vec![ledger_core::ConnectionKind::Sqlite],
         }
     }
@@ -141,7 +141,7 @@ fn prepare_worker() -> bool {
     if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
         return true;
     }
-    let name = format!("ledger-query{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
     let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
         .join(name);
@@ -215,7 +215,7 @@ async fn extract_returns_a_summary_and_advances_the_cursor() {
 
     assert!(
         prepare_worker(),
-        "build ledger-query or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-query-worker or set LEDGER_QUERY_BIN before running workbench tests"
     );
     let preview = preview_table(workspace, &first.table).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
@@ -262,7 +262,7 @@ async fn two_batches_diff_with_the_expected_counts() {
 
     assert!(
         prepare_worker(),
-        "build ledger-query or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-query-worker or set LEDGER_QUERY_BIN before running workbench tests"
     );
 
     let outcome = diff(
@@ -317,7 +317,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
 
     assert!(
         prepare_worker(),
-        "build ledger-query or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-query-worker or set LEDGER_QUERY_BIN before running workbench tests"
     );
     let outcome = query(
         workspace,

@@ -15,7 +15,7 @@ chrono = "0.4"
 futures-util = "0.3"
 ledger-core = { path = "../ledger-core" }
 ledger-batch = { path = "../ledger-batch" }
-ledger-connector = { path = "../ledger-connector" }
+ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 parquet = { version = "55", features = ["arrow"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json"] }
 serde = { version = "1", features = ["derive"] }

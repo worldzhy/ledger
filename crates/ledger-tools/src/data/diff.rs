@@ -6,9 +6,9 @@
 use std::path::Path;
 
 use ledger_core::{
-    normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef,
-    TableRef, WorkerDiffRequest,
+    normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef, TableRef,
 };
+use ledger_query_protocol::WorkerDiffRequest;
 
 use super::query_worker;
 use crate::dataset;

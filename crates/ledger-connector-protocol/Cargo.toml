@@ -1,5 +1,5 @@
 [package]
-name = "ledger-connector"
+name = "ledger-connector-protocol"
 version.workspace = true
 edition.workspace = true
 

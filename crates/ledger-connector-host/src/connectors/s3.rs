@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{SecondsFormat, Utc};
 use ledger_batch::{columns_from_arrow, BatchSink};
-use ledger_connector::{ConnectorError, ErrorCode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, Resource, ResourceKind,
     WriteMode,

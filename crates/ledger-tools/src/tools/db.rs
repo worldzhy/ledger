@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::data::scalar::cell;
 use async_trait::async_trait;
-use ledger_connector::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
+use ledger_connector_protocol::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
 use ledger_core::{
     ColumnInfo, ColumnSchema, ConnectionProfile, DbDriver, LogicalType, ScalarValue, TestOutcome,
     ToolCategory, ToolResult, ToolStatus,

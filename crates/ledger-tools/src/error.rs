@@ -1,6 +1,6 @@
 use serde::{Serialize, Serializer};
 
-pub use ledger_connector::ErrorCode;
+pub use ledger_connector_protocol::ErrorCode;
 
 /// Builds a structured dataset failure; ingestion code never passes bare
 /// strings around.

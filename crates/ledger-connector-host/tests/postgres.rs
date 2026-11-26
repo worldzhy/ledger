@@ -10,11 +10,11 @@ use std::process::Command;
 use std::time::Duration;
 
 use ledger_batch::{read_table, BatchSink};
-use ledger_connector::{ErrorCode, QueryMode};
 use ledger_connector_host::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
 use ledger_connector_host::connectors::postgres::Postgres;
+use ledger_connector_protocol::{ErrorCode, QueryMode};
 use ledger_core::{Connection, ConnectionKind, LogicalType, ScalarValue};
 use sqlx::Connection as SqlConnection;
 

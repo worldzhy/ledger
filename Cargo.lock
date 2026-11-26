@@ -3568,7 +3568,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ledger-batch",
- "ledger-connector",
+ "ledger-connector-protocol",
  "ledger-core",
  "ledger-tools",
  "reqwest 0.12.28",
@@ -3603,16 +3603,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ledger-connector"
-version = "0.1.0"
-dependencies = [
- "ledger-codes",
- "ledger-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "ledger-connector-host"
 version = "0.1.0"
 dependencies = [
@@ -3622,7 +3612,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "ledger-batch",
- "ledger-connector",
+ "ledger-connector-protocol",
  "ledger-core",
  "parquet",
  "reqwest 0.12.28",
@@ -3632,6 +3622,16 @@ dependencies = [
  "tempfile",
  "tokio",
  "wiremock",
+]
+
+[[package]]
+name = "ledger-connector-protocol"
+version = "0.1.0"
+dependencies = [
+ "ledger-codes",
+ "ledger-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3666,7 +3666,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "ledger-query"
+name = "ledger-query-protocol"
+version = "0.1.0"
+dependencies = [
+ "ledger-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ledger-query-worker"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -3674,6 +3683,7 @@ dependencies = [
  "ledger-batch",
  "ledger-codes",
  "ledger-core",
+ "ledger-query-protocol",
  "serde",
  "serde_json",
  "tempfile",
@@ -3690,8 +3700,9 @@ dependencies = [
  "futures-util",
  "keyring",
  "ledger-batch",
- "ledger-connector",
+ "ledger-connector-protocol",
  "ledger-core",
+ "ledger-query-protocol",
  "lopdf",
  "quick-xml",
  "reqwest 0.12.28",

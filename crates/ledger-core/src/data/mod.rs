@@ -4,9 +4,7 @@
 pub mod codec;
 pub mod hash;
 pub mod types;
-pub mod worker;
 
 pub use codec::*;
 pub use hash::*;
 pub use types::*;
-pub use worker::*;

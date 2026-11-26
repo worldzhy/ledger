@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use ledger_batch::{record_batch, BatchError, BatchSink, BatchSummary, Row};
-use ledger_connector::{ConnectorError, ErrorCode, QueryMode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, QueryMode};
 use ledger_core::{Catalog, ColumnSchema, Connection, ConnectionKind};
 use serde_json::Value;
 

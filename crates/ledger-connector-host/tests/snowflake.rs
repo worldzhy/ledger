@@ -7,11 +7,11 @@
 use std::path::Path;
 
 use ledger_batch::{read_table, BatchSink};
-use ledger_connector::{ErrorCode, QueryMode};
 use ledger_connector_host::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
 use ledger_connector_host::connectors::snowflake::Snowflake;
+use ledger_connector_protocol::{ErrorCode, QueryMode};
 use ledger_core::{
     ColumnSchema, Connection, ConnectionKind, LogicalType, ResourceKind, ScalarValue, WriteMode,
 };
@@ -62,7 +62,7 @@ async fn read_rows(
     server: &MockServer,
     resource: &str,
     schema: &[ColumnSchema],
-) -> Result<Vec<Vec<Option<ScalarValue>>>, ledger_connector::ConnectorError> {
+) -> Result<Vec<Vec<Option<ScalarValue>>>, ledger_connector_protocol::ConnectorError> {
     let directory = tempfile::tempdir().expect("temp");
     let file = directory.path().join("part-0001.parquet");
     let mut sink = BatchSink::create(&file, schema).expect("sink");

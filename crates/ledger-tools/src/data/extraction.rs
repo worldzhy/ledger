@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 use ledger_batch::{logical_hash_rows, read_table};
-use ledger_connector::{ExtractRequest, ExtractResponse};
+use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
     normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionCursor,
     ExtractionRecord, ExtractionStatus, Initiator, RecordRef, Resource,
@@ -451,7 +451,7 @@ mod tests {
     impl ConnectorClient for FakeClient {
         fn health(&self) -> HostHealth {
             HostHealth {
-                protocol_version: ledger_connector::PROTOCOL_VERSION,
+                protocol_version: ledger_connector_protocol::PROTOCOL_VERSION,
                 connection_kinds: vec![ConnectionKind::Sqlite],
             }
         }
@@ -507,8 +507,8 @@ mod tests {
 
         async fn query(
             &self,
-            _request: &ledger_connector::QueryRequest,
-        ) -> Result<ledger_connector::QueryResponse, ToolError> {
+            _request: &ledger_connector_protocol::QueryRequest,
+        ) -> Result<ledger_connector_protocol::QueryResponse, ToolError> {
             Err(data_error(
                 ErrorCode::Internal,
                 "fake client does not query",
