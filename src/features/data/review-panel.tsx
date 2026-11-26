@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,15 @@ function countsLabel(record: AnalysisRecord): string {
  * Review view: a status-filtered view over one analysis result plus row-level
  * write-back (ADR-016 decision four). It is not a queue or a task system.
  */
-export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpenRun: (runId: string) => void }) {
+export function ReviewPanel({
+  disabled,
+  onOpenRun,
+  onRetryAnalysis,
+}: {
+  disabled: boolean;
+  onOpenRun: (runId: string) => void;
+  onRetryAnalysis: (analysisId: string) => Promise<void>;
+}) {
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");
@@ -36,8 +45,10 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const reviewable = useMemo(() => records.filter((record) => record.reviewCounts), [records]);
-  const active = reviewable.find((record) => record.analysisId === selectedId) ?? null;
+  // The list tracks runs of reviewable flows, including failed attempts, so a
+  // failure can be retried; only succeeded results carry reviewable rows.
+  const tracked = useMemo(() => records.filter((record) => record.flow.requiresReview), [records]);
+  const active = tracked.find((record) => record.analysisId === selectedId) ?? null;
 
   const rowIdIndex = preview ? preview.headers.indexOf(ROW_ID_COLUMN) : -1;
   const rowIds = useMemo(() => {
@@ -61,14 +72,17 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
 
   useEffect(() => {
     setSelectedId((current) =>
-      current && reviewable.some((record) => record.analysisId === current)
-        ? current
-        : (reviewable[0]?.analysisId ?? null),
+      current && tracked.some((record) => record.analysisId === current) ? current : (tracked[0]?.analysisId ?? null),
     );
-  }, [reviewable]);
+  }, [tracked]);
 
   useEffect(() => {
     if (!selectedId) {
+      setPreview(null);
+      return;
+    }
+    const selected = records.find((record) => record.analysisId === selectedId);
+    if (!selected || selected.status !== "succeeded") {
       setPreview(null);
       return;
     }
@@ -89,16 +103,7 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
     return () => {
       cancelled = true;
     };
-  }, [selectedId, filter]);
-
-  async function reloadPreview() {
-    if (!selectedId) {
-      return;
-    }
-    const next = await api.previewAnalysis(selectedId, filter, 100);
-    setPreview(next);
-    setSelectedRows(new Set());
-  }
+  }, [selectedId, filter, records]);
 
   async function apply(action: ReviewStatus) {
     if (!selectedId || selectedRows.size === 0) {
@@ -110,7 +115,23 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
       const updated = await api.reviewAnalysisRows(selectedId, [...selectedRows], action, note.trim() || undefined);
       setRecords((current) => current.map((record) => (record.analysisId === updated.analysisId ? updated : record)));
       setNote("");
-      await reloadPreview();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retry() {
+    if (!active) {
+      return;
+    }
+    const analysisId = active.analysisId;
+    setBusy(true);
+    setError(null);
+    try {
+      await onRetryAnalysis(analysisId);
+      await refresh();
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -132,10 +153,10 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
 
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedRows.has(id));
 
-  if (reviewable.length === 0) {
+  if (tracked.length === 0) {
     return (
       <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-        还没有需要复核的分析结果。项目定义的流程声明需要复核时，结果会出现在这里。
+        还没有声明需要复核的分析流程。任务声明“结果需要人工复核”后，运行结果会出现在这里，失败时也可以重试。
       </p>
     );
   }
@@ -146,7 +167,7 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
 
       <section className="space-y-1">
         <p className="text-[10px] text-muted-foreground">分析结果</p>
-        {reviewable.map((record) => (
+        {tracked.map((record) => (
           <button
             key={record.analysisId}
             type="button"
@@ -186,107 +207,125 @@ export function ReviewPanel({ disabled, onOpenRun }: { disabled: boolean; onOpen
                 查看产生它的运行记录
               </Button>
             ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-xs"
+              disabled={disabled || busy}
+              onClick={() => void retry()}
+            >
+              <RotateCcw className="h-3 w-3" />
+              重试
+            </Button>
           </div>
 
-          <div className="flex flex-wrap gap-1">
-            {FILTERS.map((status) => (
-              <Button
-                key={status}
-                size="sm"
-                variant={filter === status ? "secondary" : "ghost"}
-                className="h-6 text-xs"
-                disabled={disabled || busy}
-                onClick={() => setFilter(status)}
-              >
-                {reviewStatusLabel(status)}
-              </Button>
-            ))}
-          </div>
-
-          {!preview || rowIds.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-muted-foreground">
-              {preview ? `没有${reviewStatusLabel(filter)}的行。` : "正在读取结果…"}
-            </p>
-          ) : (
+          {active.status === "succeeded" ? (
             <>
-              <div className="max-h-80 overflow-auto rounded-md border">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-muted text-muted-foreground">
-                    <tr>
-                      <th className="w-8 px-2 py-1.5">
-                        <input
-                          type="checkbox"
-                          aria-label="全选"
-                          checked={allSelected}
-                          disabled={disabled || busy}
-                          onChange={() => setSelectedRows(allSelected ? new Set() : new Set(rowIds))}
-                        />
-                      </th>
-                      {preview.headers.map((header) => (
-                        <th key={header} className="whitespace-nowrap px-2 py-1.5 font-medium">
-                          {header}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.rows.map((row, index) => {
-                      const rowId = rowIdIndex >= 0 ? row[rowIdIndex] : String(index);
-                      const status = row[preview.headers.indexOf(STATUS_COLUMN)] as ReviewStatus;
-                      return (
-                        <tr key={rowId} className="border-t">
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="checkbox"
-                              aria-label={`选择行 ${rowId}`}
-                              checked={selectedRows.has(rowId)}
-                              disabled={disabled || busy}
-                              onChange={() => toggleRow(rowId)}
-                            />
-                          </td>
-                          {row.map((cell, cellIndex) => (
-                            <td key={cellIndex} className="whitespace-nowrap px-2 py-1.5">
-                              {preview.headers[cellIndex] === STATUS_COLUMN ? (
-                                <Badge variant={status === "accepted" ? "success" : "outline"}>
-                                  {reviewStatusLabel(status)}
-                                </Badge>
-                              ) : (
-                                <span className="font-mono">{cell}</span>
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {preview.truncated && (
-                <p className="text-[10px] text-muted-foreground">只显示前 {preview.rows.length} 行。</p>
-              )}
-
-              <Input
-                value={note}
-                placeholder="复核备注（可选）"
-                disabled={disabled || busy}
-                onChange={(event) => setNote(event.target.value)}
-              />
-              <div className="flex items-center gap-1">
-                {ACTIONS.map((action) => (
+              <div className="flex flex-wrap gap-1">
+                {FILTERS.map((status) => (
                   <Button
-                    key={action}
+                    key={status}
                     size="sm"
-                    variant="outline"
+                    variant={filter === status ? "secondary" : "ghost"}
                     className="h-6 text-xs"
-                    disabled={disabled || busy || selectedRows.size === 0}
-                    onClick={() => void apply(action)}
+                    disabled={disabled || busy}
+                    onClick={() => setFilter(status)}
                   >
-                    {reviewStatusLabel(action)}
-                    {selectedRows.size > 0 ? ` ${selectedRows.size} 行` : ""}
+                    {reviewStatusLabel(status)}
                   </Button>
                 ))}
               </div>
+
+              {!preview || rowIds.length === 0 ? (
+                <p className="rounded-md border border-dashed p-3 text-muted-foreground">
+                  {preview ? `没有${reviewStatusLabel(filter)}的行。` : "正在读取结果…"}
+                </p>
+              ) : (
+                <>
+                  <div className="max-h-80 overflow-auto rounded-md border">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-muted text-muted-foreground">
+                        <tr>
+                          <th className="w-8 px-2 py-1.5">
+                            <input
+                              type="checkbox"
+                              aria-label="全选"
+                              checked={allSelected}
+                              disabled={disabled || busy}
+                              onChange={() => setSelectedRows(allSelected ? new Set() : new Set(rowIds))}
+                            />
+                          </th>
+                          {preview.headers.map((header) => (
+                            <th key={header} className="whitespace-nowrap px-2 py-1.5 font-medium">
+                              {header}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {preview.rows.map((row, index) => {
+                          const rowId = rowIdIndex >= 0 ? row[rowIdIndex] : String(index);
+                          const status = row[preview.headers.indexOf(STATUS_COLUMN)] as ReviewStatus;
+                          return (
+                            <tr key={rowId} className="border-t">
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`选择行 ${rowId}`}
+                                  checked={selectedRows.has(rowId)}
+                                  disabled={disabled || busy}
+                                  onChange={() => toggleRow(rowId)}
+                                />
+                              </td>
+                              {row.map((cell, cellIndex) => (
+                                <td key={cellIndex} className="whitespace-nowrap px-2 py-1.5">
+                                  {preview.headers[cellIndex] === STATUS_COLUMN ? (
+                                    <Badge variant={status === "accepted" ? "success" : "outline"}>
+                                      {reviewStatusLabel(status)}
+                                    </Badge>
+                                  ) : (
+                                    <span className="font-mono">{cell}</span>
+                                  )}
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {preview.truncated && (
+                    <p className="text-[10px] text-muted-foreground">只显示前 {preview.rows.length} 行。</p>
+                  )}
+
+                  <Input
+                    value={note}
+                    placeholder="复核备注（可选）"
+                    disabled={disabled || busy}
+                    onChange={(event) => setNote(event.target.value)}
+                  />
+                  <div className="flex items-center gap-1">
+                    {ACTIONS.map((action) => (
+                      <Button
+                        key={action}
+                        size="sm"
+                        variant="outline"
+                        className="h-6 text-xs"
+                        disabled={disabled || busy || selectedRows.size === 0}
+                        onClick={() => void apply(action)}
+                      >
+                        {reviewStatusLabel(action)}
+                        {selectedRows.size > 0 ? ` ${selectedRows.size} 行` : ""}
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
+          ) : (
+            <p className="rounded-md border border-dashed p-3 text-muted-foreground">
+              本次运行失败{active.errorCode ? `（${active.errorCode}）` : ""}，没有可复核的结果。修复后可以重试。
+            </p>
           )}
         </section>
       )}

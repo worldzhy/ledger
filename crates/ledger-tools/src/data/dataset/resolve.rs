@@ -155,12 +155,18 @@ pub fn referenced_by_query(workspace: &Path, target: &TableRef) -> Result<bool, 
     Ok(false)
 }
 
-/// Refuses to clean an input that a diff record still references.
+/// Refuses to clean an input that a diff, query or analysis still references.
 pub fn ensure_not_referenced(workspace: &Path, target: &TableRef) -> Result<(), ToolError> {
     if referenced_by_diff(workspace, target)? {
         return Err(data_error(
             ErrorCode::ReadBusy,
             "input is referenced by a diff record and cannot be cleaned",
+        ));
+    }
+    if crate::data::analysis::referenced_by_analysis(workspace, target)? {
+        return Err(data_error(
+            ErrorCode::ReadBusy,
+            "input is referenced by an analysis result and cannot be cleaned",
         ));
     }
     Ok(())

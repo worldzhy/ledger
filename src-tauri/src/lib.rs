@@ -116,6 +116,7 @@ pub fn run() {
             commands::workspace_data_files,
             commands::run_command,
             commands::run_task,
+            commands::retry_analysis,
             commands::read_artifact,
             commands::trace_graph,
             commands::list_tasks,

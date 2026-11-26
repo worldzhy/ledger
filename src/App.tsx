@@ -128,6 +128,19 @@ export default function App() {
                 return outcome.run;
               });
             }}
+            onRetryAnalysis={async (analysisId) => {
+              await perform("正在重试分析流程", async () => {
+                const outcome = await api.retryAnalysis(analysisId);
+                if (outcome.analysis?.message) {
+                  setError({
+                    code: outcome.analysis.record.errorCode ?? "analysis_failed",
+                    message: outcome.analysis.message,
+                    retryable: false,
+                  });
+                }
+                return outcome.run;
+              });
+            }}
           />
         )}
       </div>

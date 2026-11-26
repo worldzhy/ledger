@@ -99,6 +99,7 @@ export const api = {
   workspaceDataFiles: (ref?: SessionRef) => invoke<WorkspaceDataFile[]>("workspace_data_files", refArgs(ref)),
   run: (request: RunRequest) => invoke<RunRecord>("run_command", { request }),
   runTask: (id: string) => invoke<TaskRunOutcome>("run_task", { id }),
+  retryAnalysis: (analysisId: string) => invoke<TaskRunOutcome>("retry_analysis", { analysisId }),
   readArtifact: (path: string, ref?: SessionRef) => invoke<ArtifactPreview>("read_artifact", { path, ...refArgs(ref) }),
   traceGraph: () => invoke<TraceGraph>("trace_graph"),
   listTasks: (ref?: SessionRef) => invoke<RepeatableTask[]>("list_tasks", refArgs(ref)),

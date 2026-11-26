@@ -2,9 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ledger_core::{
-    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ResourceLimits,
-    ReviewEntry, ReviewStatus, RunRecord, RunRequest, SelfCheckReport, SnapshotUsage,
-    TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
+    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RecordKind, RecordRef,
+    RepeatableTask, ResourceLimits, ReviewEntry, ReviewStatus, RunRecord, RunRequest,
+    SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
 };
 use ledger_engine::{
     detect, execute as execution, image, selfcheck, snapshot, workspace, EngineError,
@@ -225,13 +225,18 @@ pub async fn run_task(
     if task.analysis.is_some() {
         let workspace_lock = state.workspace_lock.clone();
         let _workspace = workspace_lock.lock().await;
-        let params: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        let params = task
+            .analysis
+            .as_ref()
+            .map(ledger_tools::analysis::params_from_spec)
+            .unwrap_or_default();
         let context = ledger_tools::analysis::RunContext {
             id: &record.id,
             started_at: &record.started_at,
             finished_at: &record.finished_at,
             exit_code: record.exit_code,
             timed_out: record.timed_out,
+            retry_of: None,
         };
         match ledger_tools::analysis::register_from_run(
             Path::new(&workspace),
@@ -246,6 +251,89 @@ pub async fn run_task(
             ),
         }
     }
+
+    Ok(TaskRunOutcome {
+        run: record,
+        analysis,
+    })
+}
+
+/// Re-runs the task that produced an analysis, linking the new record to it
+/// through `retryOf` (ADR-016 decision two).
+#[tauri::command]
+pub async fn retry_analysis(
+    analysis_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<TaskRunOutcome> {
+    let config = read_config(&state)?;
+    let self_check = read_self_check(&state)?;
+    let workspace = config
+        .workspace
+        .clone()
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
+    let root = Path::new(&workspace);
+
+    let analysis = ledger_tools::analysis::load(root, &analysis_id)
+        .map_err(|error| AppError::not_found(error.to_string()))?;
+    let run_id = analysis
+        .run_id
+        .clone()
+        .ok_or_else(|| AppError::invalid_input("this analysis is not linked to a run"))?;
+    let run = execution::find_run(root, &run_id).map_err(|error| error.to_string())?;
+    let task_id = run
+        .task_id
+        .clone()
+        .ok_or_else(|| AppError::invalid_input("this analysis was not produced by a saved task"))?;
+    let task = ledger_tools::tasks::load(root)
+        .map_err(|error| error.to_string())?
+        .tasks
+        .into_iter()
+        .find(|task| task.id == task_id)
+        .ok_or_else(|| AppError::not_found("the task that produced this analysis is gone"))?;
+    if task.analysis.is_none() {
+        return Err(AppError::invalid_input(
+            "the task no longer declares an analysis flow",
+        ));
+    }
+
+    let request = RunRequest {
+        workspace: workspace.clone(),
+        command: task.command.clone(),
+        network: task.network,
+        limits: ResourceLimits::default(),
+        task_id: Some(task_id),
+    };
+    let record = execute_in_workspace(&app, &config, self_check.as_ref(), request).await?;
+
+    let workspace_lock = state.workspace_lock.clone();
+    let _workspace = workspace_lock.lock().await;
+    let params = task
+        .analysis
+        .as_ref()
+        .map(ledger_tools::analysis::params_from_spec)
+        .unwrap_or_default();
+    let context = ledger_tools::analysis::RunContext {
+        id: &record.id,
+        started_at: &record.started_at,
+        finished_at: &record.finished_at,
+        exit_code: record.exit_code,
+        timed_out: record.timed_out,
+        retry_of: Some(RecordRef {
+            kind: RecordKind::Analysis,
+            id: analysis_id,
+        }),
+    };
+    let analysis = match ledger_tools::analysis::register_from_run(root, &task, context, &params) {
+        Ok(attempt) => Some(attempt),
+        Err(error) => {
+            eprintln!(
+                "analysis retry registration failed for run {}: {error}",
+                record.id
+            );
+            None
+        }
+    };
 
     Ok(TaskRunOutcome {
         run: record,
@@ -448,6 +536,10 @@ pub async fn save_task(
         .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     let workspace_lock = state.workspace_lock.clone();
     let _workspace = workspace_lock.lock().await;
+    if let Some(spec) = &analysis {
+        ledger_tools::analysis::validate_spec(Path::new(&workspace), spec)
+            .map_err(AppError::invalid_input)?;
+    }
     blocking(move || {
         let root = Path::new(&workspace);
         let record = execution::find_run(root, &run_id)

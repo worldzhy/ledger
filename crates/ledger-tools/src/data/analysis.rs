@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 use ledger_core::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus,
-    ArtifactPreview, ColumnSchema, Initiator, LogicalType, RepeatableTask, ReviewCounts,
-    ReviewEntry, ReviewStatus, ScalarValue, TableRef, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    ArtifactPreview, ColumnSchema, Initiator, LogicalType, RecordRef, RepeatableTask, ReviewCounts,
+    ReviewEntry, ReviewStatus, ScalarValue, TableRef, TaskAnalysisSpec, REVIEW_ROW_ID_COLUMN,
+    REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
@@ -47,6 +48,8 @@ pub const REVIEW_ACTOR: &str = "local";
 pub const PREVIEW_ROWS: usize = 200;
 /// Rows scanned when filtering a preview by review status.
 const PREVIEW_SCAN_ROWS: usize = 2_000;
+/// Analysis records kept per project before older ones are pruned.
+pub const RETAINED_ANALYSES_PER_PROJECT: usize = 50;
 
 fn analyses_root(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join(ANALYSES_DIR)
@@ -259,6 +262,50 @@ pub struct RunContext<'a> {
     pub finished_at: &'a str,
     pub exit_code: Option<i32>,
     pub timed_out: bool,
+    /// Previous analysis this run retries, when the caller asked for a retry.
+    pub retry_of: Option<RecordRef>,
+}
+
+/// Parameter values a run uses: each declared parameter's default.
+pub fn params_from_spec(spec: &TaskAnalysisSpec) -> BTreeMap<String, String> {
+    spec.params
+        .iter()
+        .filter_map(|param| {
+            param
+                .default
+                .as_ref()
+                .map(|value| (param.name.clone(), value.clone()))
+        })
+        .collect()
+}
+
+/// Validates a task-declared analysis flow before it is saved: every path must
+/// stay inside the workspace, and a flow must name a result file.
+pub fn validate_spec(workspace: &Path, spec: &TaskAnalysisSpec) -> Result<(), String> {
+    if spec.name.trim().is_empty() {
+        return Err(String::from("analysis flow name must not be empty"));
+    }
+    if spec.result_path.trim().is_empty() {
+        return Err(String::from("analysis result path must not be empty"));
+    }
+    for path in std::iter::once(&spec.result_path)
+        .chain(spec.evidence_path.iter())
+        .chain(spec.inputs_path.iter())
+        .chain(spec.implementation_paths.iter())
+    {
+        store::resolve_within(workspace, path).map_err(|error| error.to_string())?;
+    }
+    let mut names = HashSet::new();
+    for param in &spec.params {
+        let name = param.name.trim();
+        if name.is_empty() {
+            return Err(String::from("parameter names must not be empty"));
+        }
+        if !names.insert(name) {
+            return Err(format!("duplicate parameter `{name}`"));
+        }
+    }
+    Ok(())
 }
 
 /// Builds and persists an analysis attempt from a task-declared flow and a
@@ -353,7 +400,7 @@ pub fn register_from_run(
             .as_ref()
             .map(|failure| failure.code.as_str().to_string()),
         initiated_by: Initiator::Manual,
-        retry_of: None,
+        retry_of: run.retry_of.clone(),
         run_id: Some(run.id.to_string()),
         started_at: run.started_at.to_string(),
         finished_at: run.finished_at.to_string(),
@@ -376,12 +423,55 @@ pub fn register_from_run(
         result_source.as_deref(),
         evidence_source.as_deref(),
     )?;
+    // Retention must never fail the run that just registered (ADR-016).
+    let _ = prune_analyses(workspace);
     Ok(AnalysisAttempt {
         message: attempt
             .message
             .or_else(|| failure.map(|failure| failure.message)),
         record: attempt.record,
     })
+}
+
+/// Removes analysis records beyond the retention bound.
+///
+/// A record still referenced as an input by another analysis is kept so
+/// provenance never dangles. Failures are ignored: retention must not fail a
+/// completed run.
+pub fn prune_analyses(workspace: &Path) -> Result<(), ToolError> {
+    let records = list(workspace)?;
+    if records.len() <= RETAINED_ANALYSES_PER_PROJECT {
+        return Ok(());
+    }
+    let referenced: HashSet<&str> = records
+        .iter()
+        .flat_map(|record| record.inputs.iter())
+        .filter_map(|input| match input {
+            AnalysisInput::AnalysisResult { analysis_id, .. } => Some(analysis_id.as_str()),
+            AnalysisInput::Table { .. } => None,
+        })
+        .collect();
+    for record in records.iter().skip(RETAINED_ANALYSES_PER_PROJECT) {
+        if referenced.contains(record.analysis_id.as_str()) {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(dir(workspace, &record.analysis_id));
+    }
+    Ok(())
+}
+
+/// Whether any analysis record declares this table as an input. Retention and
+/// deletion use it so a batch or query an analysis consumed is never removed
+/// underneath its record (ADR-016 decision six).
+pub fn referenced_by_analysis(workspace: &Path, table: &TableRef) -> Result<bool, ToolError> {
+    for record in list(workspace)? {
+        if record.inputs.iter().any(|input| {
+            matches!(input, AnalysisInput::Table { table: referenced } if referenced == table)
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Classifies an unclean run; a clean run yields no failure.
@@ -407,7 +497,7 @@ fn run_failure(run: &RunContext<'_>) -> Option<AnalysisFailure> {
 fn script_hash(
     workspace: &Path,
     task: &RepeatableTask,
-    spec: &ledger_core::TaskAnalysisSpec,
+    spec: &TaskAnalysisSpec,
 ) -> Result<String, AnalysisFailure> {
     let mut hasher = Sha256::new();
     hasher.update(task.command.as_bytes());
@@ -843,7 +933,9 @@ fn logical_hash(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{ColumnSchema, LogicalType, ScalarValue, TaskAnalysisSpec};
+    use ledger_core::{
+        ColumnSchema, LogicalType, RecordKind, ScalarValue, TaskAnalysisSpec, TaskParameter,
+    };
     use std::fs;
 
     fn task_with_analysis(requires_review: bool) -> RepeatableTask {
@@ -957,6 +1049,7 @@ mod tests {
             finished_at: "2026-01-01T00:00:01Z",
             exit_code,
             timed_out: false,
+            retry_of: None,
         }
     }
 
@@ -1556,5 +1649,160 @@ mod tests {
             .record;
         assert_eq!(missing.status, AnalysisStatus::Failed);
         assert_eq!(missing.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+    }
+
+    #[test]
+    fn retry_records_point_at_the_previous_analysis() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        write_parquet(&workspace.join("outputs/result.parquet"));
+
+        let first = register_from_run(
+            workspace,
+            &task_with_analysis(false),
+            run_context(Some(0)),
+            &BTreeMap::new(),
+        )
+        .expect("first")
+        .record;
+
+        let expected = RecordRef {
+            kind: RecordKind::Analysis,
+            id: first.analysis_id.clone(),
+        };
+        let mut retry_run = run_context(Some(0));
+        retry_run.id = "run-2";
+        retry_run.retry_of = Some(expected.clone());
+        let retry = register_from_run(
+            workspace,
+            &task_with_analysis(false),
+            retry_run,
+            &BTreeMap::new(),
+        )
+        .expect("retry")
+        .record;
+
+        assert_eq!(retry.retry_of, Some(expected));
+        assert_eq!(retry.inputs, Vec::new());
+    }
+
+    #[test]
+    fn declared_parameter_defaults_become_run_params() {
+        let spec = TaskAnalysisSpec {
+            name: String::from("flow"),
+            requires_review: false,
+            result_path: String::from("outputs/result.parquet"),
+            evidence_path: None,
+            inputs_path: None,
+            implementation_paths: Vec::new(),
+            params: vec![
+                TaskParameter {
+                    name: String::from("threshold"),
+                    description: None,
+                    default: Some(String::from("0.8")),
+                },
+                TaskParameter {
+                    name: String::from("label"),
+                    description: None,
+                    default: None,
+                },
+            ],
+        };
+
+        let params = params_from_spec(&spec);
+        assert_eq!(params.get("threshold").map(String::as_str), Some("0.8"));
+        assert!(!params.contains_key("label"));
+    }
+
+    #[test]
+    fn validate_spec_rejects_escaping_paths_and_duplicate_params() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        let valid = task_with_analysis(false).analysis.expect("analysis");
+        assert!(validate_spec(workspace, &valid).is_ok());
+
+        let mut absolute = valid.clone();
+        absolute.result_path = String::from("/tmp/result.parquet");
+        assert!(validate_spec(workspace, &absolute).is_err());
+
+        let mut duplicate = valid.clone();
+        duplicate.params = vec![
+            TaskParameter {
+                name: String::from("x"),
+                description: None,
+                default: None,
+            },
+            TaskParameter {
+                name: String::from("x"),
+                description: None,
+                default: None,
+            },
+        ];
+        assert!(validate_spec(workspace, &duplicate).is_err());
+    }
+
+    fn stored_record(id: &str, started_at: &str, inputs: Vec<AnalysisInput>) -> AnalysisRecord {
+        AnalysisRecord {
+            analysis_id: id.to_string(),
+            flow: AnalysisFlowRef {
+                name: String::from("flow"),
+                script_hash: String::from("s"),
+                param_hash: String::from("p"),
+                requires_review: false,
+            },
+            inputs,
+            schema: None,
+            row_count: None,
+            result_ref: None,
+            result_hash: None,
+            logical_hash: None,
+            evidence_ref: None,
+            review_counts: None,
+            status: AnalysisStatus::Failed,
+            error_code: Some(String::from("INTERNAL")),
+            initiated_by: Initiator::Manual,
+            retry_of: None,
+            run_id: None,
+            started_at: started_at.to_string(),
+            finished_at: started_at.to_string(),
+        }
+    }
+
+    #[test]
+    fn retention_keeps_analyses_still_referenced_as_inputs() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let workspace = root.path();
+        for index in 0..(RETAINED_ANALYSES_PER_PROJECT + 2) {
+            let id = format!("a{index:02}");
+            let target = dir(workspace, &id);
+            fs::create_dir_all(&target).expect("dir");
+            store::write_json(
+                &target.join(MANIFEST_FILE),
+                &stored_record(&id, &format!("2026-01-01T00:{index:02}:00Z"), Vec::new()),
+            )
+            .expect("write");
+        }
+
+        // The oldest record is an input of the newest one and must survive.
+        let oldest = String::from("a00");
+        let newest = format!("a{:02}", RETAINED_ANALYSES_PER_PROJECT + 1);
+        let target = dir(workspace, &newest);
+        store::write_json(
+            &target.join(MANIFEST_FILE),
+            &stored_record(
+                &newest,
+                "2026-01-02T00:00:00Z",
+                vec![AnalysisInput::AnalysisResult {
+                    analysis_id: oldest.clone(),
+                    logical_hash: String::from("h"),
+                }],
+            ),
+        )
+        .expect("write");
+
+        prune_analyses(workspace).expect("prune");
+
+        assert!(dir(workspace, &oldest).join(MANIFEST_FILE).is_file());
+        assert!(!dir(workspace, "a01").join(MANIFEST_FILE).is_file());
     }
 }

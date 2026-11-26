@@ -58,6 +58,7 @@ export function ConversationView({
   onSelectEngine,
   onPrepareEnvironment,
   onRunTask,
+  onRetryAnalysis,
 }: {
   snapshot: AppSnapshot | null;
   workspace: string | null;
@@ -74,6 +75,7 @@ export function ConversationView({
   onSelectEngine: (kind: EngineKind) => void;
   onPrepareEnvironment: () => Promise<string | null>;
   onRunTask: (task: RepeatableTask) => void;
+  onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
   const {
     sessions,
@@ -353,6 +355,7 @@ export function ConversationView({
             }}
             onCloseRun={() => setActiveRunId(null)}
             onDecide={decide}
+            onRetryAnalysis={onRetryAnalysis}
             runActionsDisabled={locked || workbench.busy !== null}
             onRestore={restoreSnapshot}
             workspace={workspace}
@@ -446,6 +449,7 @@ function InspectorPanel({
   onOpenRun,
   onCloseRun,
   onDecide,
+  onRetryAnalysis,
   runActionsDisabled,
   onRestore,
   workspace,
@@ -473,6 +477,7 @@ function InspectorPanel({
   onOpenRun: (runId: string) => void;
   onCloseRun: () => void;
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
+  onRetryAnalysis: (analysisId: string) => Promise<void>;
   runActionsDisabled: boolean;
   onRestore: (runId: string) => Promise<void>;
   workspace: string | null;
@@ -629,7 +634,7 @@ function InspectorPanel({
         ) : tab === "lineage" ? (
           <TraceCard workspace={workspace} refreshKey={traceRefreshKey} />
         ) : tab === "review" ? (
-          <ReviewPanel disabled={runActionsDisabled} onOpenRun={onOpenRun} />
+          <ReviewPanel disabled={runActionsDisabled} onOpenRun={onOpenRun} onRetryAnalysis={onRetryAnalysis} />
         ) : tab === "runs" ? (
           activeRun ? (
             <RunDetail

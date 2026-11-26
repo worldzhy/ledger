@@ -156,7 +156,10 @@ fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), ToolError
             resource: record.resource,
             extraction_id: record.extraction_id,
         };
-        if referenced_by_diff(workspace, &target)? || referenced_by_query(workspace, &target)? {
+        if referenced_by_diff(workspace, &target)?
+            || referenced_by_query(workspace, &target)?
+            || crate::data::analysis::referenced_by_analysis(workspace, &target)?
+        {
             continue;
         }
         let _ = fs::remove_dir_all(directory);
@@ -183,7 +186,10 @@ pub fn prune_queries(workspace: &Path) -> Result<(), ToolError> {
                 query_id: record.query_id,
                 sha256: hash,
             };
-            if referenced_by_diff(workspace, &target)? || referenced_by_query(workspace, &target)? {
+            if referenced_by_diff(workspace, &target)?
+                || referenced_by_query(workspace, &target)?
+                || crate::data::analysis::referenced_by_analysis(workspace, &target)?
+            {
                 continue;
             }
         }
