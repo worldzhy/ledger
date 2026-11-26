@@ -11,6 +11,7 @@ use ledger_batch::read_table;
 use ledger_core::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
 use ledger_query_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse};
 
+use super::failure::AttemptFailure as AttemptError;
 use super::query_worker;
 use crate::dataset;
 use crate::error::{data_error, ErrorCode, ToolError};
@@ -24,34 +25,6 @@ pub struct QueryParams {
     pub inputs: Vec<QueryInput>,
     pub max_rows: u64,
     pub initiator: Initiator,
-}
-
-struct AttemptError {
-    code: String,
-    message: String,
-}
-
-impl AttemptError {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self {
-            code: code.to_string(),
-            message: message.into(),
-        }
-    }
-
-    fn from_tool(error: ToolError) -> Self {
-        Self {
-            code: error.error_code().to_string(),
-            message: error.to_string(),
-        }
-    }
-
-    fn from_worker(error: ledger_query_protocol::WorkerError) -> Self {
-        Self {
-            code: error.code.to_string(),
-            message: error.message,
-        }
-    }
 }
 
 /// One query attempt: the record is authoritative, the message is for the
@@ -285,10 +258,7 @@ mod tests {
 
         assert_eq!(outcome.record.status, QueryStatus::Failed);
         assert_eq!(outcome.record.max_rows, 1);
-        assert_eq!(
-            outcome.record.error_code.as_deref(),
-            Some(ErrorCode::InvalidRequest.as_str())
-        );
+        assert_eq!(outcome.record.error_code, Some(ErrorCode::InvalidRequest));
         assert!(outcome.message.is_some());
         assert!(outcome.record.result_hash.is_none());
         let target = dataset::query_dir(directory.path(), &outcome.record.query_id).expect("dir");

@@ -335,10 +335,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         dataset::read_diff_manifest(&dataset::diff_dir(workspace, &diff_id).expect("diff dir"))
             .expect("manifest");
     assert_eq!(record.status, DiffStatus::Failed);
-    assert_eq!(
-        record.error_code.as_deref(),
-        Some(ErrorCode::KeyMismatch.as_str())
-    );
+    assert_eq!(record.error_code, Some(ErrorCode::KeyMismatch));
 
     if !prepare_worker() {
         eprintln!("skipping worker diff: build ledger-query-worker or set LEDGER_QUERY_BIN");

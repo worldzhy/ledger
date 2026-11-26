@@ -197,7 +197,7 @@ fn diff_records_block_cleanup_of_their_inputs() {
         result_hash: None,
         logical_hash: None,
         status: DiffStatus::Failed,
-        error_code: Some(ErrorCode::InputChanged.to_string()),
+        error_code: Some(ErrorCode::InputChanged),
         initiated_by: Initiator::Manual,
         retry_of: None,
         started_at: String::from("2026-01-01T00:00:00Z"),

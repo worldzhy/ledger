@@ -10,6 +10,7 @@ use ledger_core::{
 };
 use ledger_query_protocol::WorkerDiffRequest;
 
+use super::failure::AttemptFailure;
 use super::query_worker;
 use crate::dataset;
 use crate::error::{ErrorCode, ToolError};
@@ -23,27 +24,38 @@ pub struct DiffParams {
     pub retry_of: Option<RecordRef>,
 }
 
-struct AttemptError {
-    code: String,
-    message: String,
+/// Diff needs to keep the key columns it resolved even when the attempt fails;
+/// everything else is the shared attempt failure.
+struct DiffAttemptError {
+    failure: AttemptFailure,
     key_columns: Option<Vec<String>>,
 }
 
-impl AttemptError {
+impl DiffAttemptError {
     fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
-            code: code.to_string(),
-            message: message.into(),
+            failure: AttemptFailure::new(code, message),
             key_columns: None,
         }
     }
 
     fn from_tool(error: ToolError) -> Self {
         Self {
-            code: error.error_code().to_string(),
-            message: error.to_string(),
+            failure: AttemptFailure::from_tool(error),
             key_columns: None,
         }
+    }
+
+    fn from_worker(error: ledger_query_protocol::WorkerError, key_columns: Vec<String>) -> Self {
+        Self {
+            failure: AttemptFailure::from_worker(error),
+            key_columns: Some(key_columns),
+        }
+    }
+
+    fn with_keys(mut self, key_columns: Vec<String>) -> Self {
+        self.key_columns = Some(key_columns);
+        self
     }
 }
 
@@ -67,11 +79,11 @@ pub fn diff(workspace: &Path, params: DiffParams) -> Result<DiffOutcome, ToolErr
             message: None,
         }),
         Err(error) => {
-            let AttemptError {
-                code,
-                message,
+            let DiffAttemptError {
+                failure,
                 key_columns,
             } = error;
+            let AttemptFailure { code, message } = failure;
             let _ = std::fs::remove_file(staging.join(dataset::RESULT_FILE));
             let record = DiffRecord {
                 diff_id: diff_id.clone(),
@@ -107,27 +119,28 @@ fn attempt(
     diff_id: &str,
     staging: &Path,
     started_at: &str,
-) -> Result<DiffRecord, AttemptError> {
-    let left_manifest = batch_manifest(workspace, &params.left).map_err(AttemptError::from_tool)?;
+) -> Result<DiffRecord, DiffAttemptError> {
+    let left_manifest =
+        batch_manifest(workspace, &params.left).map_err(DiffAttemptError::from_tool)?;
     let right_manifest =
-        batch_manifest(workspace, &params.right).map_err(AttemptError::from_tool)?;
+        batch_manifest(workspace, &params.right).map_err(DiffAttemptError::from_tool)?;
 
     let keys = resolve_keys(params, left_manifest.as_ref(), right_manifest.as_ref())?;
 
     if let (Some(left), Some(right)) = (&left_manifest, &right_manifest) {
         if left.write_mode != right.write_mode {
-            return Err(AttemptError {
-                code: ErrorCode::WriteModeMismatch.to_string(),
-                message: String::from("both batches must use the same write mode"),
-                key_columns: Some(keys),
-            });
+            return Err(DiffAttemptError::new(
+                ErrorCode::WriteModeMismatch,
+                "both batches must use the same write mode",
+            )
+            .with_keys(keys));
         }
     }
 
     let left_path =
-        dataset::resolve_table_ref(workspace, &params.left).map_err(AttemptError::from_tool)?;
-    let right_path =
-        dataset::resolve_table_ref(workspace, &params.right).map_err(AttemptError::from_tool)?;
+        dataset::resolve_table_ref(workspace, &params.left).map_err(DiffAttemptError::from_tool)?;
+    let right_path = dataset::resolve_table_ref(workspace, &params.right)
+        .map_err(DiffAttemptError::from_tool)?;
     let result_path = staging.join(dataset::RESULT_FILE);
 
     let request = WorkerDiffRequest {
@@ -136,11 +149,8 @@ fn attempt(
         key_columns: keys.clone(),
         result_path: result_path.display().to_string(),
     };
-    let response = query_worker::diff(&request).map_err(|error| AttemptError {
-        code: error.code.to_string(),
-        message: error.message,
-        key_columns: Some(keys.clone()),
-    })?;
+    let response = query_worker::diff(&request)
+        .map_err(|error| DiffAttemptError::from_worker(error, keys.clone()))?;
 
     let record = DiffRecord {
         diff_id: diff_id.to_string(),
@@ -159,9 +169,9 @@ fn attempt(
         started_at: started_at.to_string(),
         finished_at: store::now(),
     };
-    dataset::write_diff_manifest(staging, &record).map_err(AttemptError::from_tool)?;
-    let target = dataset::diff_dir(workspace, diff_id).map_err(AttemptError::from_tool)?;
-    dataset::commit_staging(staging, &target).map_err(AttemptError::from_tool)?;
+    dataset::write_diff_manifest(staging, &record).map_err(DiffAttemptError::from_tool)?;
+    let target = dataset::diff_dir(workspace, diff_id).map_err(DiffAttemptError::from_tool)?;
+    dataset::commit_staging(staging, &target).map_err(DiffAttemptError::from_tool)?;
     Ok(record)
 }
 
@@ -187,71 +197,72 @@ fn resolve_keys(
     params: &DiffParams,
     left: Option<&ExtractionRecord>,
     right: Option<&ExtractionRecord>,
-) -> Result<Vec<String>, AttemptError> {
+) -> Result<Vec<String>, DiffAttemptError> {
     let explicit = params
         .key_columns
         .clone()
         .map(|columns| {
             normalize_key_columns(&columns)
-                .map_err(|_| AttemptError::new(ErrorCode::DuplicateKey, "duplicate key column"))
+                .map_err(|_| DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column"))
         })
         .transpose()?;
 
-    let declared = match (left, right) {
-        (Some(left), Some(right)) => {
-            let left_keys = normalize_key_columns(&left.primary_key)
-                .map_err(|_| AttemptError::new(ErrorCode::DuplicateKey, "duplicate key column"))?;
-            let right_keys = normalize_key_columns(&right.primary_key)
-                .map_err(|_| AttemptError::new(ErrorCode::DuplicateKey, "duplicate key column"))?;
-            if left_keys != right_keys {
-                return Err(AttemptError {
-                    code: ErrorCode::KeyMismatch.to_string(),
-                    message: String::from("the two batches declare different primary keys"),
-                    key_columns: None,
-                });
-            }
-            if let Some(explicit) = &explicit {
-                if explicit != &left_keys {
-                    return Err(AttemptError {
-                        code: ErrorCode::KeyMismatch.to_string(),
-                        message: String::from("keyColumns must equal the declared primary key"),
-                        key_columns: Some(left_keys),
-                    });
+    let declared =
+        match (left, right) {
+            (Some(left), Some(right)) => {
+                let left_keys = normalize_key_columns(&left.primary_key).map_err(|_| {
+                    DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
+                })?;
+                let right_keys = normalize_key_columns(&right.primary_key).map_err(|_| {
+                    DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
+                })?;
+                if left_keys != right_keys {
+                    return Err(DiffAttemptError::new(
+                        ErrorCode::KeyMismatch,
+                        "the two batches declare different primary keys",
+                    ));
                 }
-            }
-            Some(left_keys)
-        }
-        (Some(batch), None) | (None, Some(batch)) => {
-            let batch_keys = normalize_key_columns(&batch.primary_key)
-                .map_err(|_| AttemptError::new(ErrorCode::DuplicateKey, "duplicate key column"))?;
-            match &explicit {
-                Some(explicit) if explicit == &batch_keys => Some(batch_keys),
-                Some(_) => {
-                    return Err(AttemptError {
-                        code: ErrorCode::KeyMismatch.to_string(),
-                        message: String::from("keyColumns must equal the declared primary key"),
-                        key_columns: Some(batch_keys),
-                    })
+                if let Some(explicit) = &explicit {
+                    if explicit != &left_keys {
+                        return Err(DiffAttemptError::new(
+                            ErrorCode::KeyMismatch,
+                            "keyColumns must equal the declared primary key",
+                        )
+                        .with_keys(left_keys));
+                    }
                 }
-                None => return Err(AttemptError {
-                    code: ErrorCode::InvalidRequest.to_string(),
-                    message: String::from(
+                Some(left_keys)
+            }
+            (Some(batch), None) | (None, Some(batch)) => {
+                let batch_keys = normalize_key_columns(&batch.primary_key).map_err(|_| {
+                    DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
+                })?;
+                match &explicit {
+                    Some(explicit) if explicit == &batch_keys => Some(batch_keys),
+                    Some(_) => {
+                        return Err(DiffAttemptError::new(
+                            ErrorCode::KeyMismatch,
+                            "keyColumns must equal the declared primary key",
+                        )
+                        .with_keys(batch_keys))
+                    }
+                    None => return Err(DiffAttemptError::new(
+                        ErrorCode::InvalidRequest,
                         "keyColumns is required when a workspace file or query result is compared",
-                    ),
-                    key_columns: None,
-                }),
+                    )),
+                }
             }
-        }
-        (None, None) => match explicit {
-            Some(explicit) => Some(explicit),
-            None => {
-                return Err(AttemptError::new(
-                    ErrorCode::InvalidRequest,
-                    "keyColumns is required for workspace files and query results",
-                ))
-            }
-        },
-    };
+            (None, None) => match explicit {
+                Some(explicit) => Some(explicit),
+                None => {
+                    return Err(DiffAttemptError::new(
+                        ErrorCode::InvalidRequest,
+                        "keyColumns is required for workspace files and query results",
+                    ))
+                }
+            },
+        };
 
-    declared.ok_or_else(|| AttemptError::new(ErrorCode::KeyMismatch, "key columns are unresolved"))
+    declared
+        .ok_or_else(|| DiffAttemptError::new(ErrorCode::KeyMismatch, "key columns are unresolved"))
 }

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::error::ErrorCode;
 use crate::store;
 
 fn task_with_analysis(requires_review: bool) -> RepeatableTask {
@@ -202,7 +203,7 @@ fn reviewable_result_requires_row_ids() {
     .record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("INVALID_REQUEST"));
+    assert_eq!(record.error_code, Some(ErrorCode::InvalidRequest));
     assert!(record.result_ref.is_none());
     assert!(record.review_counts.is_none());
 }
@@ -223,7 +224,7 @@ fn reviewable_result_requires_evidence_file() {
     .record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+    assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
     assert!(record.result_ref.is_none());
 }
 
@@ -244,7 +245,7 @@ fn reviewable_result_requires_evidence_for_every_row() {
     .record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+    assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
 }
 
 #[test]
@@ -405,7 +406,7 @@ fn failed_run_records_without_result() {
 
     let record = attempt.record;
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("INTERNAL"));
+    assert_eq!(record.error_code, Some(ErrorCode::Internal));
     assert!(record.result_ref.is_none());
     assert!(record.logical_hash.is_none());
     assert!(record.review_counts.is_none());
@@ -566,7 +567,7 @@ fn tampered_input_hash_marks_record_failed() {
     .record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("INPUT_CHANGED"));
+    assert_eq!(record.error_code, Some(ErrorCode::InputChanged));
     assert!(record.inputs.is_empty());
     assert!(record.logical_hash.is_none());
     assert!(record.review_counts.is_none());
@@ -588,7 +589,7 @@ fn missing_input_manifest_marks_record_failed() {
     .record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("INTERNAL"));
+    assert_eq!(record.error_code, Some(ErrorCode::Internal));
     assert!(record.inputs.is_empty());
 }
 
@@ -615,7 +616,7 @@ fn missing_referenced_workspace_file_marks_failed() {
     .record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+    assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
 }
 
 #[test]
@@ -667,7 +668,7 @@ fn validates_analysis_result_input() {
     .expect("third")
     .record;
     assert_eq!(third.status, AnalysisStatus::Failed);
-    assert_eq!(third.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+    assert_eq!(third.error_code, Some(ErrorCode::ResourceNotFound));
 
     // A prior result whose semantic hash no longer matches is a changed input.
     let stale = AnalysisInput::AnalysisResult {
@@ -684,7 +685,7 @@ fn validates_analysis_result_input() {
     .expect("fourth")
     .record;
     assert_eq!(fourth.status, AnalysisStatus::Failed);
-    assert_eq!(fourth.error_code.as_deref(), Some("INPUT_CHANGED"));
+    assert_eq!(fourth.error_code, Some(ErrorCode::InputChanged));
 }
 
 #[test]
@@ -722,7 +723,7 @@ fn implementation_files_participate_in_the_script_hash() {
         .expect("missing")
         .record;
     assert_eq!(missing.status, AnalysisStatus::Failed);
-    assert_eq!(missing.error_code.as_deref(), Some("RESOURCE_NOT_FOUND"));
+    assert_eq!(missing.error_code, Some(ErrorCode::ResourceNotFound));
 }
 
 #[test]
@@ -833,7 +834,7 @@ fn stored_record(id: &str, started_at: &str, inputs: Vec<AnalysisInput>) -> Anal
         evidence_ref: None,
         review_counts: None,
         status: AnalysisStatus::Failed,
-        error_code: Some(String::from("INTERNAL")),
+        error_code: Some(ErrorCode::Internal),
         initiated_by: Initiator::Manual,
         retry_of: None,
         run_id: None,

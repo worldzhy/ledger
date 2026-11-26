@@ -177,9 +177,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
             }
         }
         DiffStatus::Failed => {
-            let code = record
-                .error_code
-                .unwrap_or_else(|| ErrorCode::Internal.to_string());
+            let code = record.error_code.unwrap_or(ErrorCode::Internal);
             let (text, truncated) = bounded_text(&json!({
                 "diffId": record.diff_id,
                 "status": "failed",
@@ -187,7 +185,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 "keyColumns": record.key_columns,
             }));
             let mut result = ToolResult::failed(
-                &code,
+                code.as_str(),
                 message.unwrap_or_else(|| String::from("diff failed")),
                 0,
             );

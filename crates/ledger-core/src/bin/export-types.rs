@@ -41,6 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &config,
         &schema_dir,
         exported,
+        ErrorCode => "ErrorCode",
         EngineKind => "EngineKind",
         EngineCandidate => "EngineCandidate",
         NetworkPolicy => "NetworkPolicy",

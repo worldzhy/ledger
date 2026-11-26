@@ -15,8 +15,6 @@ mod validate;
 #[cfg(test)]
 mod tests;
 
-use crate::error::ErrorCode;
-
 pub use preview::{preview, PREVIEW_ROWS};
 pub use register::register_from_run;
 pub use review::{review_entries, set_review_status, REVIEWS_FILE, REVIEW_ACTOR};
@@ -28,16 +26,4 @@ pub use validate::{params_from_spec, validate_spec, RunContext};
 
 /// Failure detail of one analysis attempt. The stable code is persisted in the
 /// manifest; the message stays in memory for the workbench (ADR-016).
-struct AnalysisFailure {
-    code: ErrorCode,
-    message: String,
-}
-
-impl AnalysisFailure {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-}
+pub(crate) use super::failure::AttemptFailure as AnalysisFailure;

@@ -42,6 +42,7 @@ export type { DiffStatus } from "./DiffStatus";
 export type { DocumentSummary } from "./DocumentSummary";
 export type { EngineCandidate } from "./EngineCandidate";
 export type { EngineKind } from "./EngineKind";
+export type { ErrorCode } from "./ErrorCode";
 export type { ExtractionBatchSummary } from "./ExtractionBatchSummary";
 export type { ExtractionStatus } from "./ExtractionStatus";
 export type { Initiator } from "./Initiator";

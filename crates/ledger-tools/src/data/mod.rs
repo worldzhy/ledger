@@ -6,6 +6,7 @@ pub mod context;
 pub mod dataset;
 pub mod diff;
 pub mod extraction;
+pub(crate) mod failure;
 pub mod graph;
 pub mod preview;
 pub mod query;

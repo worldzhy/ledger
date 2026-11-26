@@ -3,6 +3,7 @@ import type { AnalysisFlowRef } from "./AnalysisFlowRef";
 import type { AnalysisInput } from "./AnalysisInput";
 import type { AnalysisStatus } from "./AnalysisStatus";
 import type { ColumnSchema } from "./ColumnSchema";
+import type { ErrorCode } from "./ErrorCode";
 import type { Initiator } from "./Initiator";
 import type { RecordRef } from "./RecordRef";
 import type { ReviewCounts } from "./ReviewCounts";
@@ -32,4 +33,4 @@ evidenceRef?: string | null,
 /**
  * Present only when `flow.requires_review` is true.
  */
-reviewCounts?: ReviewCounts | null, status: AnalysisStatus, errorCode?: string | null, initiatedBy: Initiator, retryOf?: RecordRef | null, runId?: string | null, startedAt: string, finishedAt: string, };
+reviewCounts?: ReviewCounts | null, status: AnalysisStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, runId?: string | null, startedAt: string, finishedAt: string, };

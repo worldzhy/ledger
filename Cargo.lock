@@ -3608,9 +3608,11 @@ dependencies = [
 name = "ledger-codes"
 version = "0.1.0"
 dependencies = [
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "ts-rs",
 ]
 
 [[package]]
@@ -3649,6 +3651,7 @@ dependencies = [
 name = "ledger-core"
 version = "0.1.0"
 dependencies = [
+ "ledger-codes",
  "schemars 1.2.3",
  "serde",
  "serde_json",

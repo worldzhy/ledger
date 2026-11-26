@@ -7,6 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use ledger_codes::ErrorCode;
+
 /// Result column added by a record-level diff (ADR-013 decision five).
 pub const CHANGE_TYPE_COLUMN: &str = "_change_type";
 
@@ -473,7 +475,7 @@ pub struct QueryRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
+    pub error_code: Option<ErrorCode>,
     pub initiated_by: Initiator,
     pub started_at: String,
     pub finished_at: String,
@@ -554,7 +556,7 @@ pub struct DiffRecord {
     pub logical_hash: Option<String>,
     pub status: DiffStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
+    pub error_code: Option<ErrorCode>,
     pub initiated_by: Initiator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<RecordRef>,
@@ -732,7 +734,7 @@ pub struct AnalysisRecord {
     pub review_counts: Option<ReviewCounts>,
     pub status: AnalysisStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
+    pub error_code: Option<ErrorCode>,
     pub initiated_by: Initiator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<RecordRef>,

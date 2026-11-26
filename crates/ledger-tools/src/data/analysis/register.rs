@@ -52,7 +52,7 @@ fn register(
             Ok(counts) => record.review_counts = Some(counts),
             Err(failure) => {
                 record.status = AnalysisStatus::Failed;
-                record.error_code = Some(failure.code.as_str().to_string());
+                record.error_code = Some(failure.code);
                 record.result_ref = None;
                 record.evidence_ref = None;
                 record.review_counts = None;
@@ -274,9 +274,7 @@ pub fn register_from_run(
         evidence_ref: None,
         review_counts: None,
         status,
-        error_code: failure
-            .as_ref()
-            .map(|failure| failure.code.as_str().to_string()),
+        error_code: failure.as_ref().map(|failure| failure.code),
         initiated_by: Initiator::Manual,
         retry_of: run.retry_of.clone(),
         run_id: Some(run.id.to_string()),
@@ -289,7 +287,7 @@ pub fn register_from_run(
             Ok(hash) => record.logical_hash = Some(hash),
             Err(error) => {
                 record.status = AnalysisStatus::Failed;
-                record.error_code = Some(error.code.as_str().to_string());
+                record.error_code = Some(error.code);
                 failure = Some(error);
             }
         }
