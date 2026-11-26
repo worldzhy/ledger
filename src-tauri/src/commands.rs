@@ -5,6 +5,7 @@ use ledger_app::{
     build_snapshot, cleanup_stale_staging, RunEnvironment, RunService, RunTrigger, SnapshotRequest,
     WorkspaceService,
 };
+use ledger_codes::ErrorCode;
 use ledger_core::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ReviewEntry,
     ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
@@ -95,6 +96,7 @@ pub async fn set_workspace(
             "workspace `{workspace}` is not a directory"
         )));
     }
+    ensure_no_active_turn(&state)?;
     let cleanup_root = root.to_path_buf();
 
     let config = update_config(&state, |config| {
@@ -123,6 +125,7 @@ pub async fn create_project(
         )));
     }
     let workspace = root.to_string_lossy().into_owned();
+    ensure_no_active_turn(&state)?;
 
     let config = update_config(&state, |config| {
         config.projects.retain(|path| path != &workspace);
@@ -132,6 +135,18 @@ pub async fn create_project(
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
+}
+
+/// A turn reads and writes the active workspace; switching projects under it
+/// would leave the transcript pointing at files the turn is still using.
+fn ensure_no_active_turn(state: &State<'_, AppState>) -> CommandResult<()> {
+    if state.turn_locks.any_active() {
+        return Err(AppError::new(
+            ErrorCode::ReadBusy,
+            "a conversation turn is still running; wait for it to finish before switching projects",
+        ));
+    }
+    Ok(())
 }
 
 /// Resolves a leading `~` against the current user's home directory.

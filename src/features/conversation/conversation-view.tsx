@@ -163,7 +163,7 @@ export function ConversationView({
               <ProjectSelector
                 projects={projects}
                 value={workspace}
-                disabled={disabled}
+                disabled={disabled || locked}
                 onCreate={async (path) => {
                   await onCreateProject(path);
                 }}

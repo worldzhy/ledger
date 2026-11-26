@@ -75,6 +75,15 @@ impl TurnLocks {
         };
         lock.lock_owned().await
     }
+
+    /// Whether any session is currently running a turn.
+    pub fn any_active(&self) -> bool {
+        let guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.values().any(|lock| lock.try_lock().is_err())
+    }
 }
 
 struct Authorized {
