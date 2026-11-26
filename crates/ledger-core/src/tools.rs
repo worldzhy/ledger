@@ -222,3 +222,89 @@ pub struct ToolCallRecord {
     /// Set when the call is triggered by a run instead of a conversation.
     pub run_id: Option<String>,
 }
+
+impl ToolCallRecord {
+    /// Starts an audit line for a call whose request and outcome are not known
+    /// yet. `request`, `authorized` and one of `settle` / `closed` finish it.
+    pub fn start(
+        id: &str,
+        tool: &str,
+        target: &str,
+        category: ToolCategory,
+        session_id: &str,
+        started_at: &str,
+    ) -> Self {
+        Self {
+            id: id.to_string(),
+            tool: tool.to_string(),
+            target: target.to_string(),
+            category,
+            request_summary: String::new(),
+            request_hash: String::new(),
+            approval: None,
+            authorization: None,
+            status: ToolStatus::PendingApproval,
+            bytes_in: 0,
+            bytes_out: 0,
+            artifact_path: None,
+            artifact_hash: None,
+            row_count: None,
+            error_code: None,
+            error_message: None,
+            started_at: started_at.to_string(),
+            finished_at: String::new(),
+            duration_ms: 0,
+            session_id: session_id.to_string(),
+            run_id: None,
+        }
+    }
+
+    /// Records the redacted request summary and its secret-free hash.
+    pub fn request(mut self, summary: impl AsRef<str>, hash: impl AsRef<str>) -> Self {
+        self.request_summary = summary.as_ref().to_string();
+        self.request_hash = hash.as_ref().to_string();
+        self
+    }
+
+    /// Records the approval decision, if any, and where authorization came from.
+    pub fn authorized(
+        mut self,
+        approval: Option<ApprovalDecision>,
+        source: Option<AuthorizationSource>,
+    ) -> Self {
+        self.approval = approval;
+        self.authorization = source;
+        self
+    }
+
+    /// Copies the outcome of a tool result and closes the line.
+    pub fn settle(mut self, result: &ToolResult, finished_at: impl Into<String>) -> Self {
+        self.status = result.status;
+        self.bytes_in = result.bytes_in;
+        self.bytes_out = result.bytes_out;
+        self.artifact_path = result.artifact_path.clone();
+        self.artifact_hash = result.content_hash.clone();
+        self.row_count = result.row_count;
+        self.error_code = result.error_code.clone();
+        self.error_message = result.error_message.clone();
+        self.duration_ms = result.duration_ms;
+        self.run_id = result.run.as_ref().map(|run| run.run_id.clone());
+        self.finished_at = finished_at.into();
+        self
+    }
+
+    /// Closes a line that records an outcome without a tool result.
+    pub fn closed(
+        mut self,
+        status: ToolStatus,
+        bytes_out: u64,
+        duration_ms: u64,
+        finished_at: impl Into<String>,
+    ) -> Self {
+        self.status = status;
+        self.bytes_out = bytes_out;
+        self.duration_ms = duration_ms;
+        self.finished_at = finished_at.into();
+        self
+    }
+}

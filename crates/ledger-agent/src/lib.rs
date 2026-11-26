@@ -481,29 +481,18 @@ impl AgentRuntime {
         let decision = self.approval.decide(session_id, &request).await?;
 
         if !decision.is_allowed() {
-            let record = ToolCallRecord {
-                id: call_id.clone(),
-                tool: prepared.tool.clone(),
-                target: prepared.target.clone(),
-                category: prepared.category,
-                request_summary: prepared.summary.clone(),
-                request_hash: prepared.request_hash.clone(),
-                approval: Some(decision.clone()),
-                authorization: Some(AuthorizationSource::Denied),
-                status: ToolStatus::Denied,
-                bytes_in: 0,
-                bytes_out: 0,
-                artifact_path: None,
-                artifact_hash: None,
-                row_count: None,
-                error_code: Some(String::from("DENIED")),
-                error_message: Some(String::from("用户拒绝了本次工具调用")),
-                started_at: started_at.clone(),
-                finished_at: store::now(),
-                duration_ms: 0,
-                session_id: session_id.to_string(),
-                run_id: None,
-            };
+            let rejected = ToolResult::denied("用户拒绝了本次工具调用", 0);
+            let record = ToolCallRecord::start(
+                &call_id,
+                &prepared.tool,
+                &prepared.target,
+                prepared.category,
+                session_id,
+                &started_at,
+            )
+            .request(&prepared.summary, &prepared.request_hash)
+            .authorized(Some(decision.clone()), Some(AuthorizationSource::Denied))
+            .settle(&rejected, store::now());
             audit::append_tool_call(&session_dir, &record)?;
             let notice = session::new_message(
                 ChatRole::System,
@@ -518,29 +507,17 @@ impl AgentRuntime {
         }
 
         let result = plan.execute(&tool_context, &call_id).await;
-        let record = ToolCallRecord {
-            id: call_id.clone(),
-            tool: prepared.tool.clone(),
-            target: prepared.target.clone(),
-            category: prepared.category,
-            request_summary: prepared.summary.clone(),
-            request_hash: prepared.request_hash.clone(),
-            approval: Some(decision.clone()),
-            authorization: Some(decision.source()),
-            status: result.status,
-            bytes_in: result.bytes_in,
-            bytes_out: result.bytes_out,
-            artifact_path: result.artifact_path.clone(),
-            artifact_hash: result.content_hash.clone(),
-            row_count: result.row_count,
-            error_code: result.error_code.clone(),
-            error_message: result.error_message.clone(),
-            started_at: started_at.clone(),
-            finished_at: store::now(),
-            duration_ms: result.duration_ms,
-            session_id: session_id.to_string(),
-            run_id: result.run.as_ref().map(|run| run.run_id.clone()),
-        };
+        let record = ToolCallRecord::start(
+            &call_id,
+            &prepared.tool,
+            &prepared.target,
+            prepared.category,
+            session_id,
+            &started_at,
+        )
+        .request(&prepared.summary, &prepared.request_hash)
+        .authorized(Some(decision.clone()), Some(decision.source()))
+        .settle(&result, store::now());
         audit::append_tool_call(&session_dir, &record)?;
 
         let content = match result.status {
@@ -583,34 +560,27 @@ impl AgentRuntime {
             .get(&call.tool)
             .is_some_and(|tool| !tool.chat_exposed())
         {
-            let result = ToolResult::failed(
-                "DENIED",
+            let started_at = store::now();
+            let result = ToolResult::denied(
                 format!("{} 不在会话循环内可用；请让用户通过显式入口发起", call.tool),
                 0,
             );
-            let record = ToolCallRecord {
-                id: call.id.clone(),
-                tool: call.tool.clone(),
-                target: String::new(),
-                category: ToolCategory::OutboundWrite,
-                request_summary: format!("模型请求在会话内调用 {}", call.tool),
-                request_hash: store::sha256_hex(call.arguments.as_bytes()),
-                approval: None,
-                authorization: Some(AuthorizationSource::Denied),
-                status: ToolStatus::Denied,
-                bytes_in: 0,
-                bytes_out: 0,
-                artifact_path: None,
-                artifact_hash: None,
-                row_count: None,
-                error_code: Some(String::from("DENIED")),
-                error_message: result.error_message.clone(),
-                started_at: store::now(),
-                finished_at: store::now(),
-                duration_ms: 0,
-                session_id: session_id.to_string(),
-                run_id: None,
-            };
+            // `model.infer` is the only chat-hidden tool and it plans as an
+            // outbound write, so no plan exists to read the category from.
+            let record = ToolCallRecord::start(
+                &call.id,
+                &call.tool,
+                "",
+                ToolCategory::OutboundWrite,
+                session_id,
+                &started_at,
+            )
+            .request(
+                format!("模型请求在会话内调用 {}", call.tool),
+                store::sha256_hex(call.arguments.as_bytes()),
+            )
+            .authorized(None, Some(AuthorizationSource::Denied))
+            .settle(&result, store::now());
             audit::append_tool_call(session_dir, &record)?;
             return Ok((result, Some(record)));
         }
@@ -623,30 +593,24 @@ impl AgentRuntime {
         {
             Ok(plan) => plan,
             Err(error) => {
-                let result = ToolResult::failed(error.error_code().as_str(), error.to_string(), 0);
-                let record = ToolCallRecord {
-                    id: call.id.clone(),
-                    tool: call.tool.clone(),
-                    target: String::new(),
-                    category: ToolCategory::InboundRead,
-                    request_summary: format!("无法解析 {} 的参数", call.tool),
-                    request_hash: store::sha256_hex(call.arguments.as_bytes()),
-                    approval: None,
-                    authorization: None,
-                    status: ToolStatus::Failed,
-                    bytes_in: 0,
-                    bytes_out: 0,
-                    artifact_path: None,
-                    artifact_hash: None,
-                    row_count: None,
-                    error_code: result.error_code.clone(),
-                    error_message: result.error_message.clone(),
-                    started_at: started_at.clone(),
-                    finished_at: store::now(),
-                    duration_ms: started.elapsed().as_millis() as u64,
-                    session_id: session_id.to_string(),
-                    run_id: None,
-                };
+                let result = ToolResult::failed(
+                    error.error_code().as_str(),
+                    error.to_string(),
+                    started.elapsed().as_millis() as u64,
+                );
+                let record = ToolCallRecord::start(
+                    &call.id,
+                    &call.tool,
+                    "",
+                    ToolCategory::InboundRead,
+                    session_id,
+                    &started_at,
+                )
+                .request(
+                    format!("无法解析 {} 的参数", call.tool),
+                    store::sha256_hex(call.arguments.as_bytes()),
+                )
+                .settle(&result, store::now());
                 audit::append_tool_call(session_dir, &record)?;
                 return Ok((result, Some(record)));
             }
@@ -660,57 +624,36 @@ impl AgentRuntime {
         if authorized.source == AuthorizationSource::Denied {
             let duration_ms = started.elapsed().as_millis() as u64;
             let result = ToolResult::denied("用户拒绝了本次工具调用", duration_ms);
-            let record = ToolCallRecord {
-                id: call.id.clone(),
-                tool: prepared.tool.clone(),
-                target: prepared.target.clone(),
-                category: prepared.category,
-                request_summary: prepared.summary.clone(),
-                request_hash: prepared.request_hash.clone(),
-                approval: authorized.decision.clone(),
-                authorization: Some(AuthorizationSource::Denied),
-                status: ToolStatus::Denied,
-                bytes_in: 0,
-                bytes_out: 0,
-                artifact_path: None,
-                artifact_hash: None,
-                row_count: None,
-                error_code: result.error_code.clone(),
-                error_message: result.error_message.clone(),
-                started_at,
-                finished_at: store::now(),
-                duration_ms,
-                session_id: session_id.to_string(),
-                run_id: None,
-            };
+            let record = ToolCallRecord::start(
+                &call.id,
+                &prepared.tool,
+                &prepared.target,
+                prepared.category,
+                session_id,
+                &started_at,
+            )
+            .request(&prepared.summary, &prepared.request_hash)
+            .authorized(
+                authorized.decision.clone(),
+                Some(AuthorizationSource::Denied),
+            )
+            .settle(&result, store::now());
             audit::append_tool_call(session_dir, &record)?;
             return Ok((result, Some(record)));
         }
 
         let result = plan.execute(tool_context, &call.id).await;
-        let record = ToolCallRecord {
-            id: call.id.clone(),
-            tool: prepared.tool.clone(),
-            target: prepared.target.clone(),
-            category: prepared.category,
-            request_summary: prepared.summary.clone(),
-            request_hash: prepared.request_hash.clone(),
-            approval: authorized.decision.clone(),
-            authorization: Some(authorized.source),
-            status: result.status,
-            bytes_in: result.bytes_in,
-            bytes_out: result.bytes_out,
-            artifact_path: result.artifact_path.clone(),
-            artifact_hash: result.content_hash.clone(),
-            row_count: result.row_count,
-            error_code: result.error_code.clone(),
-            error_message: result.error_message.clone(),
-            started_at,
-            finished_at: store::now(),
-            duration_ms: result.duration_ms,
-            session_id: session_id.to_string(),
-            run_id: result.run.as_ref().map(|run| run.run_id.clone()),
-        };
+        let record = ToolCallRecord::start(
+            &call.id,
+            &prepared.tool,
+            &prepared.target,
+            prepared.category,
+            session_id,
+            &started_at,
+        )
+        .request(&prepared.summary, &prepared.request_hash)
+        .authorized(authorized.decision.clone(), Some(authorized.source))
+        .settle(&result, store::now());
         audit::append_tool_call(session_dir, &record)?;
         Ok((result, Some(record)))
     }
@@ -785,29 +728,17 @@ impl AgentRuntime {
         duration_ms: u64,
         started_at: &str,
     ) -> Result<(), ToolError> {
-        let record = ToolCallRecord {
-            id: call_id.to_string(),
-            tool: prepared.tool.clone(),
-            target: prepared.target.clone(),
-            category: prepared.category,
-            request_summary: prepared.summary.clone(),
-            request_hash: prepared.request_hash.clone(),
-            approval: authorized.decision.clone(),
-            authorization: Some(authorized.source),
-            status,
-            bytes_in: 0,
-            bytes_out,
-            artifact_path: None,
-            artifact_hash: None,
-            row_count: None,
-            error_code: None,
-            error_message: None,
-            started_at: started_at.to_string(),
-            finished_at: store::now(),
-            duration_ms,
-            session_id: session_id.to_string(),
-            run_id: None,
-        };
+        let record = ToolCallRecord::start(
+            call_id,
+            &prepared.tool,
+            &prepared.target,
+            prepared.category,
+            session_id,
+            started_at,
+        )
+        .request(&prepared.summary, &prepared.request_hash)
+        .authorized(authorized.decision.clone(), Some(authorized.source))
+        .closed(status, bytes_out, duration_ms, store::now());
         audit::append_tool_call(session_dir, &record)
     }
 }
