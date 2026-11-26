@@ -50,6 +50,25 @@ export function ReviewPanel({
   const tracked = useMemo(() => records.filter((record) => record.flow.requiresReview), [records]);
   const active = tracked.find((record) => record.analysisId === selectedId) ?? null;
 
+  // Impact analysis (ADR-016): the flow's newest run fixes the current version.
+  // A record produced by an older script hash predates a rule change, so its
+  // review decisions may no longer hold. Nothing is recomputed here.
+  const currentVersions = useMemo(() => {
+    const latest = new Map<string, AnalysisRecord>();
+    for (const record of records) {
+      const seen = latest.get(record.flow.name);
+      if (!seen || record.startedAt > seen.startedAt) {
+        latest.set(record.flow.name, record);
+      }
+    }
+    return new Map([...latest].map(([name, record]) => [name, record.flow.scriptHash]));
+  }, [records]);
+
+  function isStale(record: AnalysisRecord): boolean {
+    const current = currentVersions.get(record.flow.name);
+    return current !== undefined && current !== record.flow.scriptHash;
+  }
+
   const rowIdIndex = preview ? preview.headers.indexOf(ROW_ID_COLUMN) : -1;
   const rowIds = useMemo(() => {
     if (!preview || rowIdIndex < 0) {
@@ -178,9 +197,12 @@ export function ReviewPanel({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-medium">{record.flow.name}</span>
-              <Badge variant={record.status === "succeeded" ? "success" : "destructive"}>
-                {record.status === "succeeded" ? "成功" : "失败"}
-              </Badge>
+              <div className="flex shrink-0 items-center gap-1">
+                {isStale(record) && <Badge variant="outline">旧版本</Badge>}
+                <Badge variant={record.status === "succeeded" ? "success" : "destructive"}>
+                  {record.status === "succeeded" ? "成功" : "失败"}
+                </Badge>
+              </div>
             </div>
             <p className="mt-1 text-[10px] text-muted-foreground">
               {formatTime(record.startedAt)} · {countsLabel(record)}
@@ -218,6 +240,13 @@ export function ReviewPanel({
               重试
             </Button>
           </div>
+
+          {isStale(active) && (
+            <p className="rounded-md border border-dashed bg-muted/40 p-2">
+              该结果来自流程旧版本（脚本 {active.flow.scriptHash.slice(0, 8)}），当前版本为{" "}
+              {currentVersions.get(active.flow.name)?.slice(0, 8)}；既有复核判定可能已失效，可重试生成新结果。
+            </p>
+          )}
 
           {active.status === "succeeded" ? (
             <>
