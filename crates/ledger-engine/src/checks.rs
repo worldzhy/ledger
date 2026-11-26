@@ -4,12 +4,11 @@
 //! cannot change the verdict. Rules only describe data relationships; they
 //! never execute arbitrary code.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
-use calamine::{open_workbook_auto, Data, Reader};
 use chrono::{SecondsFormat, Utc};
 use ledger_core::{CheckRuleResult, CheckStatus, VerificationResult};
 use serde::Deserialize;
@@ -441,19 +440,19 @@ struct Table {
 
 fn load_table(root: &Path, file: &str) -> Result<Table, RuleFailure> {
     let path = resolve(root, file)?;
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(|value| value.to_ascii_lowercase())
-        .unwrap_or_default();
-    match extension.as_str() {
-        "csv" => load_csv(&path),
-        "json" => load_json(&path),
-        "xlsx" => load_xlsx(&path),
-        _ => Err(RuleFailure::error(format!(
-            "{file}：不支持的表格格式 `{extension}`"
-        ))),
-    }
+    let table = ledger_table::read_strict(&path)
+        .map_err(|error| RuleFailure::error(format!("{file}：{}", error.message())))?;
+    let headers = table
+        .columns
+        .iter()
+        .map(|column| column.name.clone())
+        .collect::<Vec<_>>();
+    let rows = table
+        .rows
+        .iter()
+        .map(|row| row.iter().map(ledger_table::cell_text).collect())
+        .collect();
+    Ok(Table { headers, rows })
 }
 
 fn resolve(root: &Path, file: &str) -> Result<PathBuf, RuleFailure> {
@@ -488,127 +487,6 @@ fn resolve(root: &Path, file: &str) -> Result<PathBuf, RuleFailure> {
         return Err(RuleFailure::error(format!("{file}：文件不存在")));
     }
     Ok(full)
-}
-
-fn load_csv(path: &Path) -> Result<Table, RuleFailure> {
-    let mut reader = csv::ReaderBuilder::new()
-        .has_headers(true)
-        .from_path(path)
-        .map_err(|error| RuleFailure::error(format!("无法读取 CSV：{error}")))?;
-    let headers = reader
-        .headers()
-        .map_err(|error| RuleFailure::error(format!("无法读取表头：{error}")))?
-        .iter()
-        .map(|header| header.to_string())
-        .collect::<Vec<_>>();
-    let mut rows = Vec::new();
-    for record in reader.records() {
-        let record =
-            record.map_err(|error| RuleFailure::error(format!("无法读取 CSV 行：{error}")))?;
-        if record.len() != headers.len() {
-            return Err(RuleFailure::error(format!(
-                "CSV 行宽 {} 与表头 {} 不一致",
-                record.len(),
-                headers.len()
-            )));
-        }
-        rows.push(record.iter().map(|cell| cell.to_string()).collect());
-    }
-    Ok(Table { headers, rows })
-}
-
-fn load_xlsx(path: &Path) -> Result<Table, RuleFailure> {
-    let mut workbook = open_workbook_auto(path)
-        .map_err(|error| RuleFailure::error(format!("无法读取 XLSX：{error}")))?;
-    let range = workbook
-        .worksheet_range_at(0)
-        .ok_or_else(|| RuleFailure::error(String::from("XLSX 没有可读工作表")))?
-        .map_err(|error| RuleFailure::error(format!("无法读取 XLSX 工作表：{error}")))?;
-
-    let mut rows = range.rows();
-    let mut headers = match rows.next() {
-        Some(row) => row.iter().map(xlsx_cell).collect::<Vec<_>>(),
-        None => Vec::new(),
-    };
-    while headers
-        .last()
-        .is_some_and(|header| header.trim().is_empty())
-    {
-        headers.pop();
-    }
-    let width = headers.len();
-
-    let mut data = Vec::new();
-    for row in rows {
-        let mut cells = row.iter().map(xlsx_cell).collect::<Vec<_>>();
-        while cells.last().is_some_and(|cell| cell.trim().is_empty()) {
-            cells.pop();
-        }
-        if cells.is_empty() {
-            continue;
-        }
-        if cells.len() > width {
-            return Err(RuleFailure::error(format!(
-                "XLSX 行宽 {} 与表头 {} 不一致",
-                cells.len(),
-                width
-            )));
-        }
-        cells.resize(width, String::new());
-        data.push(cells);
-    }
-    Ok(Table {
-        headers,
-        rows: data,
-    })
-}
-
-fn xlsx_cell(value: &Data) -> String {
-    match value {
-        Data::Empty => String::new(),
-        Data::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn load_json(path: &Path) -> Result<Table, RuleFailure> {
-    let text = fs::read_to_string(path)
-        .map_err(|error| RuleFailure::error(format!("无法读取 JSON：{error}")))?;
-    let value: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|error| RuleFailure::error(format!("JSON 无法解析：{error}")))?;
-    let items = value
-        .as_array()
-        .ok_or_else(|| RuleFailure::error(String::from("JSON 顶层必须是对象数组")))?;
-
-    let mut header_set = BTreeSet::new();
-    for item in items {
-        let object = item
-            .as_object()
-            .ok_or_else(|| RuleFailure::error(String::from("JSON 数组元素必须是对象")))?;
-        for key in object.keys() {
-            header_set.insert(key.clone());
-        }
-    }
-    let headers = header_set.into_iter().collect::<Vec<_>>();
-    let mut rows = Vec::with_capacity(items.len());
-    for item in items {
-        let object = item.as_object().expect("checked above");
-        rows.push(
-            headers
-                .iter()
-                .map(|header| object.get(header).map(cell_text).unwrap_or_default())
-                .collect(),
-        );
-    }
-    Ok(Table { headers, rows })
-}
-
-fn cell_text(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::Null => String::new(),
-        serde_json::Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
 }
 
 fn relative(root: &Path, path: &Path) -> String {

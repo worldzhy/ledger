@@ -11,9 +11,9 @@ use ledger_core::{
 use serde_json::{json, Value};
 
 use super::*;
-use crate::batch::{record_batch, BatchSink};
 use crate::connector_client::HostHealth;
 use crate::credentials::MemoryStore;
+use ledger_batch::{record_batch, BatchSink};
 
 fn schema() -> Vec<ColumnSchema> {
     vec![

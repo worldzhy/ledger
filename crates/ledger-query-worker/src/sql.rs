@@ -18,7 +18,7 @@ use duckdb::arrow::array::{
 use duckdb::arrow::datatypes::DataType;
 use duckdb::arrow::record_batch::RecordBatch;
 use duckdb::{ffi, Connection};
-use ledger_batch::{read_table, record_batch, BatchError, BatchSink, Row};
+use ledger_batch::{record_batch, BatchError, BatchSink, Row};
 use ledger_codes::ErrorCode;
 use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
 
@@ -139,9 +139,9 @@ fn validate_alias(alias: &str) -> Result<(), WorkerError> {
 }
 
 fn normalize_table(source: &Path, destination: &Path) -> Result<(), WorkerError> {
-    let (columns, rows) = read_table(source).map_err(batch_failure)?;
-    let batch = record_batch(&columns, &rows).map_err(batch_failure)?;
-    let mut sink = BatchSink::create(destination, &columns).map_err(batch_failure)?;
+    let table = ledger_table::read_strict(source).map_err(batch_failure)?;
+    let batch = record_batch(&table.columns, &table.rows).map_err(batch_failure)?;
+    let mut sink = BatchSink::create(destination, &table.columns).map_err(batch_failure)?;
     sink.write(&batch).map_err(batch_failure)?;
     sink.finish().map_err(batch_failure)?;
     Ok(())
@@ -741,7 +741,7 @@ fn failure(code: ErrorCode, message: impl Into<String>) -> WorkerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_batch::read_schema;
+    use ledger_batch::{read_schema, read_table};
     use tempfile::TempDir;
 
     fn column(name: &str, logical_type: LogicalType) -> ColumnSchema {

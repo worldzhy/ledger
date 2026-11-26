@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ledger_batch::{read_table, record_batch, BatchError, BatchSink, Row};
+use ledger_batch::{record_batch, BatchError, BatchSink, Row};
 use ledger_codes::ErrorCode;
 use ledger_core::{
     encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeType,
@@ -64,8 +64,10 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
     let left_path = Path::new(&request.left_path);
     let right_path = Path::new(&request.right_path);
 
-    let (left_columns, left_rows) = read_table(left_path).map_err(failure)?;
-    let (right_columns, right_rows) = read_table(right_path).map_err(failure)?;
+    let left = ledger_table::read_strict(left_path).map_err(failure)?;
+    let right = ledger_table::read_strict(right_path).map_err(failure)?;
+    let (left_columns, left_rows) = (left.columns, left.rows);
+    let (right_columns, right_rows) = (right.columns, right.rows);
 
     for column in left_columns.iter().chain(right_columns.iter()) {
         if column.name == CHANGE_TYPE_COLUMN {
@@ -423,7 +425,7 @@ fn compare_rows(left: &Row, right: &Row, indices: &[usize]) -> std::cmp::Orderin
 mod tests {
     use super::*;
 
-    use ledger_batch::BatchSink;
+    use ledger_batch::{read_table, BatchSink};
     use tempfile::TempDir;
 
     fn columns() -> Vec<ColumnSchema> {

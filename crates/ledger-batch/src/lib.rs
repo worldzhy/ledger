@@ -17,7 +17,6 @@ use arrow::array::{
     TimestampMicrosecondBuilder,
 };
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
-use calamine::{open_workbook_auto, Data, Reader};
 use ledger_codes::ErrorCode;
 use ledger_core::{
     schema_hash, ColumnSchema, DatasetHasher, EncodingError, LogicalType, ScalarValue,
@@ -408,6 +407,7 @@ fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<Arra
     })
 }
 
+/// Reads every row of one canonical Parquet file.
 pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), BatchError> {
     let (columns, rows, _) = read_table_limit(path, usize::MAX)?;
     Ok((columns, rows))
@@ -415,56 +415,12 @@ pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), BatchErr
 
 /// Reads at most `max_rows` rows and reports whether the file held more.
 ///
-/// Previews use this so a large batch never materializes in memory.
+/// Parquet only: other local formats belong to `ledger-table`, which delegates
+/// this arm back here (ADR-018 decision four).
 pub fn read_table_limit(
     path: &Path,
     max_rows: usize,
 ) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
-    read_table_with(path, max_rows, BadRow::Fail)
-}
-
-/// Like [`read_table_limit`], but a malformed delimited record ends the read
-/// instead of failing it. Display and sampling paths use this so one bad row
-/// never hides the rest of a file.
-pub fn read_table_preview(
-    path: &Path,
-    max_rows: usize,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
-    read_table_with(path, max_rows, BadRow::Stop)
-}
-
-/// How a reader treats a malformed delimited record.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BadRow {
-    /// Fail the whole read: diff and extraction need every row.
-    Fail,
-    /// Stop at the first bad record and mark the table truncated.
-    Stop,
-}
-
-fn read_table_with(
-    path: &Path,
-    max_rows: usize,
-    bad_row: BadRow,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some(extension)
-            if extension.eq_ignore_ascii_case("csv") || extension.eq_ignore_ascii_case("tsv") =>
-        {
-            let delimiter = if extension.eq_ignore_ascii_case("tsv") {
-                b'\t'
-            } else {
-                b','
-            };
-            return read_csv_table(path, max_rows, delimiter, bad_row);
-        }
-        Some(extension)
-            if extension.eq_ignore_ascii_case("xlsx") || extension.eq_ignore_ascii_case("xls") =>
-        {
-            return read_excel_table(path, max_rows);
-        }
-        _ => {}
-    }
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)
         .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
@@ -490,157 +446,6 @@ fn read_table_with(
     let truncated = rows.len() > max_rows;
     rows.truncate(max_rows);
     Ok((columns, rows, truncated))
-}
-
-/// Reads a delimited text file as a table of text columns.
-///
-/// Diff compares workspace files before they ever enter the batch pipeline, so
-/// CSV/TSV inputs are read with text columns instead of being re-encoded.
-fn read_csv_table(
-    path: &Path,
-    max_rows: usize,
-    delimiter: u8,
-    bad_row: BadRow,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
-    let mut reader = csv::ReaderBuilder::new()
-        .delimiter(delimiter)
-        .flexible(true)
-        .from_path(path)
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
-    let headers = reader
-        .headers()
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?
-        .clone();
-    let columns = headers
-        .iter()
-        .enumerate()
-        .map(|(index, name)| ColumnSchema {
-            name: if index == 0 {
-                name.trim_start_matches('\u{feff}').to_string()
-            } else {
-                name.to_string()
-            },
-            logical_type: LogicalType::String,
-            nullable: true,
-        })
-        .collect::<Vec<_>>();
-
-    let mut rows = Vec::new();
-    let mut truncated = false;
-    for record in reader.records() {
-        if rows.len() > max_rows {
-            truncated = true;
-            break;
-        }
-        let record = match record {
-            Ok(record) => record,
-            Err(_) if bad_row == BadRow::Stop => {
-                truncated = true;
-                break;
-            }
-            Err(error) => return Err(data_error(ErrorCode::UnsupportedFormat, error.to_string())),
-        };
-        let mut row = Vec::with_capacity(columns.len());
-        for index in 0..columns.len() {
-            let value = record.get(index).unwrap_or_default();
-            row.push(if value.is_empty() {
-                None
-            } else {
-                Some(ScalarValue::String(value.to_string()))
-            });
-        }
-        rows.push(row);
-    }
-    if rows.len() > max_rows {
-        truncated = true;
-        rows.truncate(max_rows);
-    }
-    Ok((columns, rows, truncated))
-}
-
-/// Reads the first worksheet of an Excel workbook as a table of text columns.
-fn read_excel_table(
-    path: &Path,
-    max_rows: usize,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
-    let mut workbook = open_workbook_auto(path)
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
-    let range = workbook
-        .worksheet_range_at(0)
-        .ok_or_else(|| {
-            data_error(
-                ErrorCode::UnsupportedFormat,
-                String::from("Excel 没有可读工作表"),
-            )
-        })?
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
-
-    let mut sheet_rows = range.rows();
-    let mut headers = match sheet_rows.next() {
-        Some(row) => row.iter().map(excel_cell_text).collect::<Vec<_>>(),
-        None => Vec::new(),
-    };
-    while headers
-        .last()
-        .is_some_and(|header| header.trim().is_empty())
-    {
-        headers.pop();
-    }
-    if headers.is_empty() {
-        return Err(data_error(
-            ErrorCode::UnsupportedFormat,
-            String::from("Excel 第一张工作表没有表头"),
-        ));
-    }
-    let width = headers.len();
-    let columns = headers
-        .iter()
-        .map(|name| ColumnSchema {
-            name: name.clone(),
-            logical_type: LogicalType::String,
-            nullable: true,
-        })
-        .collect::<Vec<_>>();
-
-    let mut rows = Vec::new();
-    let mut truncated = false;
-    for row in sheet_rows {
-        if rows.len() > max_rows {
-            truncated = true;
-            break;
-        }
-        let mut cells = row.iter().map(excel_cell_text).collect::<Vec<_>>();
-        while cells.last().is_some_and(|cell| cell.trim().is_empty()) {
-            cells.pop();
-        }
-        cells.truncate(width);
-        cells.resize(width, String::new());
-        rows.push(
-            cells
-                .into_iter()
-                .map(|cell| {
-                    if cell.is_empty() {
-                        None
-                    } else {
-                        Some(ScalarValue::String(cell))
-                    }
-                })
-                .collect(),
-        );
-    }
-    if rows.len() > max_rows {
-        truncated = true;
-        rows.truncate(max_rows);
-    }
-    Ok((columns, rows, truncated))
-}
-
-fn excel_cell_text(value: &Data) -> String {
-    match value {
-        Data::Empty => String::new(),
-        Data::String(text) => text.clone(),
-        other => other.to_string(),
-    }
 }
 
 fn scalar_at(
@@ -924,28 +729,6 @@ mod tests {
         let (_, rows, truncated) = read_table_limit(&path, 10).expect("all");
         assert_eq!(rows.len(), 3);
         assert!(!truncated);
-    }
-
-    #[test]
-    fn reads_delimited_text_as_string_columns() {
-        let directory = tempfile::tempdir().expect("temp");
-        let path = directory.path().join("report.csv");
-        std::fs::write(&path, "region,total\nEast,1650\nNorth,\n").expect("csv");
-
-        let (columns, rows) = read_table(&path).expect("read");
-        assert_eq!(columns.len(), 2);
-        assert_eq!(columns[0].name, "region");
-        assert_eq!(columns[1].logical_type, LogicalType::String);
-        assert_eq!(rows.len(), 2);
-        assert!(matches!(
-            &rows[0][0],
-            Some(ScalarValue::String(value)) if value == "East"
-        ));
-        assert!(rows[1][1].is_none());
-
-        let (_, rows, truncated) = read_table_limit(&path, 1).expect("limit");
-        assert_eq!(rows.len(), 1);
-        assert!(truncated);
     }
 
     #[test]

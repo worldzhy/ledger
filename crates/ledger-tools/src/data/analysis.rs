@@ -136,8 +136,8 @@ fn register(
 
     if let Some(result_ref) = &record.result_ref {
         let path = target.join(result_ref);
-        record.schema = crate::batch::read_schema(&path).ok();
-        record.row_count = crate::batch::num_rows(&path).ok();
+        record.schema = ledger_batch::read_schema(&path).ok();
+        record.row_count = ledger_batch::num_rows(&path).ok();
         record.result_hash = Some(store::hash_file(&path)?);
     }
 
@@ -150,7 +150,7 @@ fn register(
 /// reserved status column initialized to `pending`.
 fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
     let result_path = target.join(RESULT_FILE);
-    let (columns, rows) = crate::batch::read_table(&result_path)
+    let (columns, rows) = ledger_batch::read_table(&result_path)
         .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
     let id_index = columns
         .iter()
@@ -186,7 +186,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
         ));
     }
     let (evidence_columns, evidence_rows) =
-        crate::batch::read_table(&evidence_path).map_err(|error| {
+        ledger_batch::read_table(&evidence_path).map_err(|error| {
             AnalysisFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
         })?;
     let evidence_index = evidence_columns
@@ -238,11 +238,11 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
 fn write_table(
     path: &Path,
     columns: &[ColumnSchema],
-    rows: &[crate::batch::Row],
+    rows: &[ledger_batch::Row],
 ) -> Result<(), String> {
-    let batch = crate::batch::record_batch(columns, rows).map_err(|error| error.to_string())?;
+    let batch = ledger_batch::record_batch(columns, rows).map_err(|error| error.to_string())?;
     let tmp = path.with_extension("parquet.tmp");
-    let mut sink = crate::batch::BatchSink::create(&tmp, columns).map_err(|e| e.to_string())?;
+    let mut sink = ledger_batch::BatchSink::create(&tmp, columns).map_err(|e| e.to_string())?;
     sink.write(&batch).map_err(|error| error.to_string())?;
     sink.finish().map_err(|error| error.to_string())?;
     std::fs::rename(&tmp, path).map_err(|error| error.to_string())
@@ -804,7 +804,7 @@ pub fn set_review_status(
         )));
     }
     let result_path = target.join(&result_ref);
-    let (columns, mut rows) = crate::batch::read_table(&result_path)?;
+    let (columns, mut rows) = ledger_batch::read_table(&result_path)?;
     let id_index = columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
@@ -830,7 +830,7 @@ pub fn set_review_status(
     }
 
     // Decision six: a row without locatable evidence never leaves `pending`.
-    let (evidence_columns, evidence_rows) = crate::batch::read_table(&target.join(&evidence_ref))?;
+    let (evidence_columns, evidence_rows) = ledger_batch::read_table(&target.join(&evidence_ref))?;
     let evidence_index = evidence_columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
@@ -884,7 +884,7 @@ pub fn review_entries(workspace: &Path, analysis_id: &str) -> Result<Vec<ReviewE
     store::read_jsonl(&dir(workspace, analysis_id).join(REVIEWS_FILE))
 }
 
-fn count_statuses(rows: &[crate::batch::Row], status_index: usize) -> ReviewCounts {
+fn count_statuses(rows: &[ledger_batch::Row], status_index: usize) -> ReviewCounts {
     let mut counts = ReviewCounts::default();
     for row in rows {
         match row.get(status_index).and_then(|cell| cell.as_ref()) {
@@ -969,8 +969,8 @@ mod tests {
             vec![Some(ScalarValue::String(String::from("a@x.com")))],
             vec![Some(ScalarValue::String(String::from("b@x.com")))],
         ];
-        let batch = crate::batch::record_batch(&columns, &rows).expect("batch");
-        let mut sink = crate::batch::BatchSink::create(path, &columns).expect("sink");
+        let batch = ledger_batch::record_batch(&columns, &rows).expect("batch");
+        let mut sink = ledger_batch::BatchSink::create(path, &columns).expect("sink");
         sink.write(&batch).expect("write");
         sink.finish().expect("finish");
     }
@@ -989,8 +989,8 @@ mod tests {
 
     fn write_table_file(path: &Path, columns: &[ColumnSchema], rows: &[Vec<Option<ScalarValue>>]) {
         fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
-        let batch = crate::batch::record_batch(columns, rows).expect("batch");
-        let mut sink = crate::batch::BatchSink::create(path, columns).expect("sink");
+        let batch = ledger_batch::record_batch(columns, rows).expect("batch");
+        let mut sink = ledger_batch::BatchSink::create(path, columns).expect("sink");
         sink.write(&batch).expect("write");
         sink.finish().expect("finish");
     }
@@ -1084,13 +1084,13 @@ mod tests {
 
         // The status column is appended and initialized to pending.
         let schema =
-            crate::batch::read_schema(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
+            ledger_batch::read_schema(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
                 .expect("schema");
         assert!(schema
             .iter()
             .any(|column| column.name == REVIEW_STATUS_COLUMN));
         let (_, rows) =
-            crate::batch::read_table(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
+            ledger_batch::read_table(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
                 .expect("rows");
         let status_index = schema
             .iter()

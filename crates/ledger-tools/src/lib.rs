@@ -6,8 +6,6 @@ pub mod error;
 pub mod tools;
 mod workspace;
 
-pub use ledger_batch as batch;
-
 // Public facade: existing consumers keep using `ledger_tools::<module>`, while
 // ownership and dependency direction are enforced inside the three layers.
 pub use workspace::{audit, capabilities, config, credentials, policy, session, store};

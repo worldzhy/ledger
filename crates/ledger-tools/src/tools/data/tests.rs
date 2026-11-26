@@ -9,10 +9,10 @@ use ledger_core::{
 };
 
 use super::*;
-use crate::batch::{record_batch, BatchSink};
 use crate::connector_client::HostHealth;
 use crate::credentials::{CredentialStore, MemoryStore};
 use crate::tools::Registry;
+use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 
 /// Locks are global per (connection, resource); keep this id distinct from

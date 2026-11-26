@@ -3596,8 +3596,6 @@ name = "ledger-batch"
 version = "0.1.0"
 dependencies = [
  "arrow 55.2.0",
- "calamine",
- "csv",
  "ledger-codes",
  "ledger-core",
  "parquet",
@@ -3667,6 +3665,7 @@ dependencies = [
  "chrono",
  "csv",
  "ledger-core",
+ "ledger-table",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
@@ -3698,7 +3697,23 @@ dependencies = [
  "ledger-codes",
  "ledger-core",
  "ledger-query-protocol",
+ "ledger-table",
  "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "ledger-table"
+version = "0.1.0"
+dependencies = [
+ "calamine",
+ "chrono",
+ "csv",
+ "ledger-batch",
+ "ledger-codes",
+ "ledger-core",
+ "rust_xlsxwriter",
  "serde_json",
  "tempfile",
 ]
@@ -3718,6 +3733,7 @@ dependencies = [
  "ledger-connector-protocol",
  "ledger-core",
  "ledger-query-protocol",
+ "ledger-table",
  "lopdf",
  "quick-xml",
  "reqwest 0.12.28",

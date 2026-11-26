@@ -52,7 +52,8 @@ extractions and query results.
 ```
 crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporter
 crates/ledger-codes/         Shared tool error codes
-crates/ledger-batch/         Parquet batch writer and reader
+crates/ledger-batch/         Parquet batch writer, reader and logical hash
+crates/ledger-table/         Local table reader (CSV/TSV/XLSX/XLS/JSON/JSONL/Parquet) and profiling
 crates/ledger-connector-protocol/ Wire protocol shared by the control plane and the connector host
 crates/ledger-connector-host/ Companion process hosting the PostgreSQL, SQLite, S3, HTTP and Snowflake connectors
 crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution

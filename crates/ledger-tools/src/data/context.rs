@@ -1,14 +1,14 @@
-use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashSet};
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
-use std::hash::{Hash, Hasher};
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 
 use ledger_core::{ContextFileDetail, DocumentSummary, SamplePolicy};
+use ledger_table::{
+    cell_text, is_cn_mobile, is_date, is_email, profile, ProfileOptions, TableProfile as TableStats,
+};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::data::scalar::cell as scalar_cell;
 use crate::error::ToolError;
 use crate::store;
 
@@ -23,8 +23,6 @@ const MAX_JSON_PROFILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_DOCUMENT_PROFILE_BYTES: u64 = 32 * 1024 * 1024;
 /// Guards DOCX parsing against a zip bomb hiding a huge document body.
 const MAX_DOCX_XML_BYTES: u64 = 64 * 1024 * 1024;
-/// Nested JSON values become one table cell; keep that cell small.
-const MAX_CELL_CHARS: usize = 200;
 /// ADR-008 caps L3 at five rows per file.
 const MAX_SAMPLE_ROWS: u32 = 5;
 /// Distinct values tracked per column for the L2 cardinality statistic.
@@ -507,7 +505,7 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
         if excel && size > MAX_EXCEL_PROFILE_BYTES {
             info.note = Some("Excel 文件较大，未解析列信息");
         } else {
-            match profile_table(path) {
+            match profile_file(path) {
                 Ok(profile) => info.profile = Some(profile),
                 Err(note) => info.note = Some(note),
             }
@@ -516,12 +514,7 @@ fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
         if extension == "json" && size > MAX_JSON_PROFILE_BYTES {
             info.note = Some("JSON 文件较大，未解析结构");
         } else {
-            let profile = if extension == "json" {
-                profile_json(path)
-            } else {
-                profile_json_lines(path)
-            };
-            match profile {
+            match profile_file(path) {
                 Ok(profile) => info.profile = Some(profile),
                 Err(note) => info.note = Some(note),
             }
@@ -900,191 +893,86 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-/// Profiles a CSV or Excel worksheet through the shared table reader.
+/// Profiles one table file through the shared reader.
 ///
-/// Only headers, a row count, per-column nulls and a few sample values are
-/// kept, so a large file never materializes in the context bundle.
-fn profile_table(path: &Path) -> Result<TableProfile, &'static str> {
-    let excel = path
+/// Only headers, statistics and a few sample values are kept, so a large file
+/// never materializes in the context bundle.
+fn profile_file(path: &Path) -> Result<TableProfile, &'static str> {
+    let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("xlsx") || extension.eq_ignore_ascii_case("xls")
-        });
-    let unreadable = if excel {
-        "Excel 无法读取"
-    } else {
-        "CSV 无法读取"
+        .map(|extension| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    let unreadable = match extension.as_str() {
+        "xlsx" | "xls" => "Excel 无法读取",
+        "json" | "jsonl" | "ndjson" => "JSON 无法读取",
+        _ => "CSV 无法读取",
     };
-    let (columns, rows, capped) =
-        ledger_batch::read_table_preview(path, cap_rows()).map_err(|_| unreadable)?;
-
-    let headers: Vec<String> = columns.into_iter().map(|column| column.name).collect();
-    let width = headers.len().min(MAX_COLUMNS);
-    let values = rows.iter().map(|row| {
-        (0..width)
-            .map(|index| {
-                row.get(index)
-                    .map(scalar_cell)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-    });
-    Ok(accumulate_rows(headers, values, excel, capped))
-}
-
-/// Profiles a JSON document. An array of records becomes a table; a single
-/// document or an array of scalars becomes a one-column view.
-fn profile_json(path: &Path) -> Result<TableProfile, &'static str> {
-    let bytes = fs::read(path).map_err(|_| "JSON 无法读取")?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "JSON 无法读取")?;
-    let capped = value
-        .as_array()
-        .is_some_and(|items| items.len() > cap_rows());
-    let values = match value {
-        serde_json::Value::Array(items) => items,
-        other => vec![other],
-    };
-    Ok(profile_values(values, capped))
-}
-
-/// Profiles one JSON document per line without loading the whole file.
-fn profile_json_lines(path: &Path) -> Result<TableProfile, &'static str> {
-    let file = fs::File::open(path).map_err(|_| "JSON 无法读取")?;
-    let cap = cap_rows();
-    let mut values = Vec::new();
-    let mut capped = false;
-    for line in BufReader::new(file).lines() {
-        let line = line.map_err(|_| "JSON 无法读取")?;
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if values.len() >= cap {
-            capped = true;
-            break;
-        }
-        values.push(serde_json::from_str::<serde_json::Value>(line).map_err(|_| "JSON 无法读取")?);
-    }
-    Ok(profile_values(values, capped))
+    let table = ledger_table::read(path, &ledger_table::ReadOptions::preview(cap_rows()))
+        .map_err(|_| unreadable)?;
+    let stats = profile(
+        &table.columns,
+        &table.rows,
+        ProfileOptions {
+            max_distinct: MAX_DISTINCT_TRACK,
+        },
+    );
+    Ok(assemble_profile(table, stats))
 }
 
 fn cap_rows() -> usize {
     usize::try_from(MAX_PROFILE_ROWS).unwrap_or(usize::MAX)
 }
 
-fn profile_values(values: Vec<serde_json::Value>, capped: bool) -> TableProfile {
-    let cap = cap_rows();
-    let records = values.iter().all(serde_json::Value::is_object);
-    let headers: Vec<String> = if records {
-        let mut keys: Vec<String> = Vec::new();
-        for value in values.iter().take(cap) {
-            if let Some(map) = value.as_object() {
-                for key in map.keys() {
-                    if !keys.iter().any(|existing| existing == key) {
-                        keys.push(key.clone());
-                    }
-                }
-            }
-        }
-        keys
-    } else {
-        vec![String::from("value")]
-    };
-    let width = headers.len().min(MAX_COLUMNS);
-    let rows: Vec<Vec<String>> = values
+/// Combines reader statistics with the samples used for hints and redaction.
+fn assemble_profile(table: ledger_table::TableData, stats: TableStats) -> TableProfile {
+    let headers: Vec<String> = table
+        .columns
         .into_iter()
-        .take(cap)
-        .map(|value| {
-            (0..width)
-                .map(|index| {
-                    if records {
-                        value
-                            .get(&headers[index])
-                            .map(json_cell)
-                            .unwrap_or_default()
-                    } else {
-                        json_cell(&value)
-                    }
-                })
-                .collect()
-        })
+        .map(|column| column.name)
         .collect();
-    accumulate_rows(headers, rows, false, capped)
-}
-
-/// Renders one JSON value as table text, keeping large nested values bounded.
-fn json_cell(value: &serde_json::Value) -> String {
-    let text = match value {
-        serde_json::Value::Null => String::new(),
-        serde_json::Value::Bool(flag) => flag.to_string(),
-        serde_json::Value::Number(number) => number.to_string(),
-        serde_json::Value::String(text) => text.clone(),
-        nested => serde_json::to_string(nested).unwrap_or_default(),
-    };
-    if text.chars().count() <= MAX_CELL_CHARS {
-        return text;
-    }
-    let mut short: String = text.chars().take(MAX_CELL_CHARS).collect();
-    short.push('…');
-    short
-}
-
-/// Counts rows, nulls, sample values and L2 statistics for any columnar source.
-fn accumulate_rows(
-    headers: Vec<String>,
-    rows: impl IntoIterator<Item = Vec<String>>,
-    skip_empty: bool,
-    capped: bool,
-) -> TableProfile {
     let width = headers.len().min(MAX_COLUMNS);
-    let mut total = 0u64;
-    let mut nulls = vec![0u64; width];
     let mut column_samples = vec![Vec::new(); width];
     let mut row_samples: Vec<Vec<String>> = Vec::new();
-    let mut distinct_sets: Vec<HashSet<u64>> = vec![HashSet::new(); width];
-    let mut distinct_capped = vec![false; width];
-    let mut email_hits = vec![0u64; width];
-    let mut phone_hits = vec![0u64; width];
-    let mut date_hits = vec![0u64; width];
 
-    for values in rows {
-        // Blank worksheet rows are formatting, not data.
-        if skip_empty && values.iter().all(|value| value.is_empty()) {
-            continue;
-        }
-        total += 1;
-        for (index, value) in values.iter().enumerate().take(width) {
-            if value.is_empty() {
-                nulls[index] += 1;
-                continue;
-            }
-            if column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
+    for row in &table.rows {
+        let values: Vec<String> = (0..width)
+            .map(|index| {
+                row.get(index)
+                    .map(cell_text)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string()
+            })
+            .collect();
+        for (index, value) in values.iter().enumerate() {
+            if !value.is_empty() && column_samples[index].len() < MAX_SAMPLE_ROWS as usize {
                 column_samples[index].push(value.clone());
-            }
-            if is_email(value) {
-                email_hits[index] += 1;
-            }
-            if is_cn_mobile(value) {
-                phone_hits[index] += 1;
-            }
-            if is_date(value) {
-                date_hits[index] += 1;
-            }
-            if distinct_sets[index].len() < MAX_DISTINCT_TRACK {
-                let mut hasher = DefaultHasher::new();
-                value.hash(&mut hasher);
-                distinct_sets[index].insert(hasher.finish());
-            } else {
-                distinct_capped[index] = true;
             }
         }
         if row_samples.len() < MAX_SAMPLE_ROWS as usize {
             row_samples.push(values);
         }
     }
+
+    let nulls: Vec<u64> = stats
+        .columns
+        .iter()
+        .take(width)
+        .map(|column| column.nulls)
+        .collect();
+    let distinct: Vec<u64> = stats
+        .columns
+        .iter()
+        .take(width)
+        .map(|column| column.distinct)
+        .collect();
+    let distinct_capped: Vec<bool> = stats
+        .columns
+        .iter()
+        .take(width)
+        .map(|column| column.distinct_capped)
+        .collect();
 
     let sensitive: Vec<bool> = column_samples
         .iter()
@@ -1097,23 +985,26 @@ fn accumulate_rows(
     let valid: Vec<u64> = hint
         .iter()
         .enumerate()
-        .map(|(index, hint)| match hint {
-            ColumnHint::Email => email_hits[index],
-            ColumnHint::Phone => phone_hits[index],
-            ColumnHint::Date => date_hits[index],
-            ColumnHint::Other => 0,
+        .map(|(index, hint)| {
+            let column = &stats.columns[index];
+            match hint {
+                ColumnHint::Email => column.email_hits,
+                ColumnHint::Phone => column.phone_hits,
+                ColumnHint::Date => column.date_hits,
+                ColumnHint::Other => 0,
+            }
         })
         .collect();
 
     TableProfile {
         headers,
-        rows: total,
-        capped,
+        rows: stats.rows,
+        capped: table.truncated,
         nulls,
         column_samples,
         row_samples,
         sensitive,
-        distinct: distinct_sets.iter().map(|set| set.len() as u64).collect(),
+        distinct,
         distinct_capped,
         hint,
         valid,
@@ -1268,28 +1159,6 @@ fn infer_hint(samples: &[String]) -> ColumnHint {
     ColumnHint::Other
 }
 
-fn is_email(value: &str) -> bool {
-    let value = value.trim();
-    if value.len() > 254 || value.chars().any(char::is_whitespace) {
-        return false;
-    }
-    match value.split_once('@') {
-        Some((local, domain)) => {
-            !local.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-        }
-        None => false,
-    }
-}
-
-fn is_cn_mobile(value: &str) -> bool {
-    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
-    let local = digits.strip_prefix("86").unwrap_or(&digits);
-    local.len() == 11 && local.starts_with('1') && matches!(local.as_bytes()[1], b'3'..=b'9')
-}
-
 fn is_id_card(value: &str) -> bool {
     let bytes = value.trim().as_bytes();
     bytes.len() == 18
@@ -1345,27 +1214,6 @@ fn is_secret(value: &str) -> bool {
         && value
             .chars()
             .any(|character| character.is_ascii_alphabetic())
-}
-
-fn is_date(value: &str) -> bool {
-    let value = value.trim();
-    let mut parts = value.split(['-', '/']);
-    let (Some(year), Some(month), Some(day), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    if year.len() != 4 || month.len() > 2 || day.len() > 2 {
-        return false;
-    }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        year.parse::<u32>(),
-        month.parse::<u32>(),
-        day.parse::<u32>(),
-    ) else {
-        return false;
-    };
-    (1900..=2100).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day)
 }
 
 fn is_excluded(entry: &DirEntry) -> bool {
