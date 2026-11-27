@@ -1,6 +1,7 @@
 pub mod capabilities;
 pub mod conversation;
 pub mod data;
+pub mod policy;
 pub mod settings;
 pub mod tools;
 pub mod trace;

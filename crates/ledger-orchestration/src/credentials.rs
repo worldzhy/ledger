@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use crate::error::DataError;
+use crate::store;
 
 /// Reads and writes secrets. The concrete store is the OS keychain; tests use
 /// the in-memory implementation.
@@ -94,6 +95,22 @@ impl CredentialStore for MemoryStore {
             .remove(reference);
         Ok(())
     }
+}
+
+/// Binds a permanent grant to the actual destination, so editing a profile's
+/// address, endpoint or credential invalidates existing approvals instead of
+/// inheriting them. SQL profiles keep their old fingerprint because their
+/// endpoint is empty and the DSN alone identifies the destination.
+///
+/// Lives alongside credentials because the input `material` is the credential
+/// material the fingerprint is derived from.
+pub fn destination_key(profile: &str, endpoint: &str, material: &str) -> String {
+    let hash = if endpoint.is_empty() {
+        store::sha256_hex(material.as_bytes())
+    } else {
+        store::sha256_hex(format!("{endpoint}\0{material}").as_bytes())
+    };
+    format!("{profile}#{}", &hash[..12])
 }
 
 #[cfg(test)]

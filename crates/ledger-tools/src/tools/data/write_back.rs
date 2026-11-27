@@ -67,7 +67,15 @@ impl WriteBackInput {
         // structured plan rides on ApprovalRequest; execute passes stay
         // plan-less because the frozen task snapshot is the source of truth.
         let write_back_plan = match self.mode {
-            WriteBackModeInput::DryRun => Some(build_plan(&ctx.workspace, self)?.0),
+            WriteBackModeInput::DryRun => Some(
+                crate::write_back::build_plan(
+                    &ctx.workspace,
+                    &self.source,
+                    &self.connection_id,
+                    &self.target_table,
+                )?
+                .0,
+            ),
             WriteBackModeInput::Execute => None,
         };
         Ok(PreparedCall {
@@ -113,101 +121,6 @@ impl WriteBackInput {
             write_back_plan,
         })
     }
-}
-
-/// Reads the declared schema of the processed batch that becomes the write
-/// source. Only extraction batches carry a known row schema today.
-fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSchema>, ToolError> {
-    match source {
-        TableRef::ExtractionBatch {
-            connection_id,
-            resource,
-            extraction_id,
-        } => {
-            let directory =
-                dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
-            if !directory.join(dataset::MANIFEST_FILE).is_file() {
-                return Err(data_error(
-                    ErrorCode::ResourceNotFound,
-                    format!("source batch `{extraction_id}` has no manifest; extract it first"),
-                ));
-            }
-            let record = dataset::read_extraction_manifest(&directory)?;
-            Ok(record.schema)
-        }
-        TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => Err(data_error(
-            ErrorCode::InvalidRequest,
-            "only an extraction batch can be the write-back source today",
-        )),
-    }
-}
-
-/// Resolves the target table's declared columns from the connection's
-/// catalog. The constrained edit dropdown is fed by exactly this list.
-fn target_schema(
-    workspace: &Path,
-    connection_id: &str,
-    target_table: &str,
-) -> Result<Vec<ColumnSchema>, ToolError> {
-    let resource = access::catalog_resource(workspace, connection_id, target_table)?;
-    resource.schema.ok_or_else(|| {
-        data_error(
-            ErrorCode::InvalidRequest,
-            format!("target table `{target_table}` declares no schema; discover it with its columns first"),
-        )
-    })
-}
-
-/// Builds the draft column map. Same-named columns on both sides are the
-/// natural correspondence; everything else is left for the user to correct
-/// in the approval card (ADR-019: the plan is a draft, not an auto-executed
-/// truth).
-fn draft_column_map(source: &[ColumnSchema], target: &[ColumnSchema]) -> Vec<WriteBackColumnMap> {
-    target
-        .iter()
-        .filter_map(|target_column| {
-            source
-                .iter()
-                .find(|source_column| source_column.name == target_column.name)
-                .map(|source_column| WriteBackColumnMap {
-                    source: source_column.name.clone(),
-                    target: target_column.name.clone(),
-                })
-        })
-        .collect()
-}
-
-/// Chooses the draft match keys. The target table's primary key is the
-/// natural join; without one the draft cannot know which row matches which,
-/// so it stays empty for the user to fill in the approval card.
-fn draft_match_keys(target: &ledger_core::Resource) -> Vec<String> {
-    target.primary_key.clone()
-}
-
-/// Builds the logical plan shared by both passes.
-fn build_plan(
-    workspace: &Path,
-    input: &WriteBackInput,
-) -> Result<(WriteBackPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), ToolError> {
-    let source = source_schema(workspace, &input.source)?;
-    let target_resource =
-        access::catalog_resource(workspace, &input.connection_id, &input.target_table)?;
-    let target = target_schema(workspace, &input.connection_id, &input.target_table)?;
-
-    // Default to UpdateListed (repair write-back) until the approval card
-    // lets the user pick from the full BatchStrategy enum.
-    let strategy = BatchStrategy::UpdateListed;
-    let column_map = draft_column_map(&source, &target);
-    let match_keys = draft_match_keys(&target_resource);
-
-    let plan = WriteBackPlan {
-        connection_id: input.connection_id.clone(),
-        target_table: input.target_table.clone(),
-        strategy,
-        match_keys,
-        column_map,
-    };
-    Ok((plan, source, target))
 }
 
 pub struct DataWriteBackTool {

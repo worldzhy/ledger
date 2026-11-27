@@ -267,6 +267,111 @@ pub fn delete_pending(workspace: &Path, extraction_id: &str) -> Result<(), DataE
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Draft plan derivation (ADR-023归位：从 ledger-tools 下沉)
+// ---------------------------------------------------------------------------
+//
+// These helpers turn a raw tool input (source batch, target connection,
+// target table) into an unverified draft `WriteBackPlan`. The plan is a
+// *draft* — the approval card edits match keys / column maps before any
+// dry-run (ADR-019: the plan is not auto-executed truth).
+
+use ledger_core::{BatchStrategy, ColumnSchema, TableRef, WriteBackColumnMap};
+
+/// Resolves the source batch's declared columns. Only an extraction batch
+/// can be a write-back source today.
+pub fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSchema>, DataError> {
+    match source {
+        TableRef::ExtractionBatch {
+            connection_id,
+            resource,
+            extraction_id,
+        } => {
+            let directory =
+                crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
+            if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
+                return Err(DataError::InvalidRequest(format!(
+                    "source batch `{extraction_id}` has no manifest; extract it first"
+                )));
+            }
+            let record = crate::dataset::read_extraction_manifest(&directory)?;
+            Ok(record.schema)
+        }
+        TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => Err(DataError::InvalidRequest(
+            "only an extraction batch can be the write-back source today".to_string(),
+        )),
+    }
+}
+
+/// Resolves the target table's declared columns from the connection's catalog.
+pub fn target_schema(
+    workspace: &Path,
+    connection_id: &str,
+    target_table: &str,
+) -> Result<Vec<ColumnSchema>, DataError> {
+    let resource = crate::access::catalog_resource(workspace, connection_id, target_table)?;
+    resource.schema.ok_or_else(|| {
+        DataError::InvalidRequest(format!(
+            "target table `{target_table}` declares no schema; discover it with its columns first"
+        ))
+    })
+}
+
+/// Builds the draft column map. Same-named columns on both sides are the
+/// natural correspondence; everything else is left for the user to correct
+/// in the approval card.
+pub fn draft_column_map(
+    source: &[ColumnSchema],
+    target: &[ColumnSchema],
+) -> Vec<WriteBackColumnMap> {
+    target
+        .iter()
+        .filter_map(|target_column| {
+            source
+                .iter()
+                .find(|source_column| source_column.name == target_column.name)
+                .map(|source_column| WriteBackColumnMap {
+                    source: source_column.name.clone(),
+                    target: target_column.name.clone(),
+                })
+        })
+        .collect()
+}
+
+/// Chooses the draft match keys. The target table's primary key is the
+/// natural join; without one the draft stays empty for the user to fill.
+pub fn draft_match_keys(target: &ledger_core::Resource) -> Vec<String> {
+    target.primary_key.clone()
+}
+
+/// Builds the draft logical plan shared by both passes.
+/// Returns `(plan, source_schema, target_schema)`.
+pub fn build_plan(
+    workspace: &Path,
+    source: &TableRef,
+    connection_id: &str,
+    target_table: &str,
+) -> Result<(WriteBackPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
+    let source = source_schema(workspace, source)?;
+    let target_resource = crate::access::catalog_resource(workspace, connection_id, target_table)?;
+    let target = target_schema(workspace, connection_id, target_table)?;
+
+    // Default to UpdateListed (repair write-back) until the approval card
+    // lets the user pick from the full BatchStrategy enum.
+    let strategy = BatchStrategy::UpdateListed;
+    let column_map = draft_column_map(&source, &target);
+    let match_keys = draft_match_keys(&target_resource);
+
+    let plan = WriteBackPlan {
+        connection_id: connection_id.to_string(),
+        target_table: target_table.to_string(),
+        strategy,
+        match_keys,
+        column_map,
+    };
+    Ok((plan, source, target))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

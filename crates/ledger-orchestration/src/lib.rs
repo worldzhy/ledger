@@ -17,6 +17,7 @@ pub mod extraction;
 pub(crate) mod failure;
 pub mod graph;
 pub mod paths;
+pub mod policy;
 pub mod preview;
 pub mod query;
 pub(crate) mod query_worker;
