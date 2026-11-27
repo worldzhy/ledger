@@ -5,8 +5,9 @@ import { Archive, CheckCircle2, ChevronRight, Database, FolderOpen, Globe, Plus 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useFormatTime } from "@/i18n/locale";
 import type { Connection, DiffRecord, ExtractionBatchSummary, WorkspaceDataFile } from "@/lib/generated";
-import { formatBytes, formatTime } from "@/lib/labels";
+import { formatBytes } from "@/lib/labels";
 
 export type CatalogMap = Record<
   string,
@@ -57,6 +58,7 @@ export function DataSources({
   onPreviewBatch,
   onOpenSettings,
 }: DataSourcesProps) {
+  const formatTime = useFormatTime();
   const databaseConns = connections.filter(
     (c) => c.kind === "postgres" || c.kind === "sqlite" || c.kind === "snowflake",
   );

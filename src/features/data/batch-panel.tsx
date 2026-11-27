@@ -3,9 +3,9 @@ import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useDictionary, useLocale } from "@/i18n/locale";
+import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
 import type { ExtractionBatchSummary } from "@/lib/generated";
-import { extractionStatusLabel, formatBytes, formatTime, writeModeLabel } from "@/lib/labels";
+import { extractionStatusLabel, formatBytes, writeModeLabel } from "@/lib/labels";
 
 type Props = {
   batches: ExtractionBatchSummary[];
@@ -20,6 +20,7 @@ type Props = {
 export function BatchPanel({ batches, selectedResource, locked, disabled, onExtract, onPreview, onDelete }: Props) {
   const dict = useDictionary().data.batch;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
+  const formatTime = useFormatTime();
   return (
     <Card>
       <CardHeader className="flex-row items-start justify-between gap-3">

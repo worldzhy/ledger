@@ -46,3 +46,20 @@ export function useLocale(): LocaleContextValue {
 export function useDictionary(): AppCopy {
   return useLocale().dict;
 }
+
+/**
+ * Returns a time formatter bound to the active locale. Components use this
+ * instead of `formatTime` from `@/lib/labels` so the displayed date follows
+ * the interface language.
+ */
+export function useFormatTime(): (iso: string) => string {
+  const locale = useLocale().locale;
+  return (iso: string) => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return iso;
+    }
+    const tag = locale === "chinese" ? "zh-CN" : "en-US";
+    return date.toLocaleString(tag, { hour12: false });
+  };
+}

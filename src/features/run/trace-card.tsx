@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useDictionary } from "@/i18n/locale";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AnalysisRecord, TraceGraph, TraceNode } from "@/lib/generated";
-import { formatTime, traceEdgeLabel } from "@/lib/labels";
+import { traceEdgeLabel } from "@/lib/labels";
 
 const EDGE_LIMIT = 40;
 const ANALYSIS_LIMIT = 20;
@@ -159,6 +159,7 @@ function AnalysisTrace({
   nodes: Map<string, TraceNode>;
   dict: Copy;
 }) {
+  const formatTime = useFormatTime();
   const incoming = graph.edges.filter((edge) => edge.to === analysis.id);
   const inputs = incoming
     .map((edge) => nodes.get(edge.from))

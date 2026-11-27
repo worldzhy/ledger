@@ -4,10 +4,10 @@ import { RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDictionary } from "@/i18n/locale";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AnalysisRecord, ArtifactPreview, ReviewStatus } from "@/lib/generated";
-import { formatTime, reviewStatusLabel } from "@/lib/labels";
+import { reviewStatusLabel } from "@/lib/labels";
 
 /** Columns the control plane reserves on reviewable results (ADR-016). */
 const ROW_ID_COLUMN = "_row_id";
@@ -41,6 +41,7 @@ export function ReviewPanel({
   onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
   const dict = useDictionary().data.review;
+  const formatTime = useFormatTime();
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");

@@ -4,7 +4,7 @@ import { ArrowLeft, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useDictionary, useLocale } from "@/i18n/locale";
+import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
 import { errorMessage } from "@/lib/api";
 import type { OutputStream, RunRecord } from "@/lib/generated";
 import {
@@ -14,7 +14,6 @@ import {
   dependencyLabel,
   engineLabel,
   formatBytes,
-  formatTime,
   granularityLabel,
   limitSummary,
   networkLabel,
@@ -51,6 +50,7 @@ export function RunDetail({
 }) {
   const dict = useDictionary().run.detail;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
+  const formatTime = useFormatTime();
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);

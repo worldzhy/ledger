@@ -5,9 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useDictionary } from "@/i18n/locale";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
 import type { DiffRecord, ExtractionBatchSummary, QueryRecord, TableRef } from "@/lib/generated";
-import { diffStatusLabel, formatTime, tableRefLabel } from "@/lib/labels";
+import { diffStatusLabel, tableRefLabel } from "@/lib/labels";
 
 type DiffSource = { id: string; label: string; table: TableRef };
 
@@ -32,6 +32,7 @@ function countsLabel(diff: DiffRecord): string {
 
 export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPreview, onDelete }: Props) {
   const dict = useDictionary().data.diff;
+  const formatTime = useFormatTime();
   const [leftId, setLeftId] = useState("");
   const [rightId, setRightId] = useState("");
   const [keyText, setKeyText] = useState("");

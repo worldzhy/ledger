@@ -4,9 +4,9 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useDictionary } from "@/i18n/locale";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
 import type { AppSnapshot } from "@/lib/generated";
-import { formatTime, stepLabel } from "@/lib/labels";
+import { stepLabel } from "@/lib/labels";
 
 export function EnvironmentCard({
   snapshot,
@@ -18,6 +18,7 @@ export function EnvironmentCard({
   onPrepare: () => Promise<string | null>;
 }) {
   const dict = useDictionary().run.environment;
+  const formatTime = useFormatTime();
   const report = snapshot.selfCheck;
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);

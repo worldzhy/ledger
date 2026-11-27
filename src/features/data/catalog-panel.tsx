@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useDictionary } from "@/i18n/locale";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
 import type { Catalog } from "@/lib/generated";
-import { formatTime, resourceKindLabel, writeModeLabel } from "@/lib/labels";
+import { resourceKindLabel, writeModeLabel } from "@/lib/labels";
 
 type Props = {
   catalog: Catalog | null;
@@ -15,6 +15,7 @@ type Props = {
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
   const dict = useDictionary().data.catalog;
+  const formatTime = useFormatTime();
   return (
     <Card className="h-fit">
       <CardHeader className="space-y-2">
