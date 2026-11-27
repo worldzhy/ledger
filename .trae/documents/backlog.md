@@ -99,6 +99,70 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 启用条件：开始动 Snowflake MCP 后端（ADR-020）之前完成，避免在旧管道上叠加 MCP transport 后再回头重构。
 
+状态（2026-11-28，命名已落地）：trait 方法 `read` 已改名为 `extract`，`ReadOutcome` 改名 `ExtractOutcome`，postgres / sqlite / snowflake 三模块文件 `read.rs` → `extract.rs`，http / s3 / mcp / server dispatch 与测试调用点同步更新（commit `fc31391`）。剩下未做：共用行流式写入器抽取、BatchSink/QuerySink 合并——仍按原评审方向，跨 connector 逐文件迁移。
+
+## 10. 预存的 protocol test 失败
+
+`ledger-connector-protocol::tests::write_back_dry_run_never_mutates_and_keeps_the_snapshot_path` 在 2026-11-28 已通过 stash 对比确认：在本次 read→extract 改名之前就已失败，非本次引入。
+
+为什么不能随便补：这是 dry-run 路径上 snapshot_path 未被保留的真实 bug，可能影响所有写回策略的回滚可用性（before-image 丢了，回滚就没有数据源）。不是 flake，不是环境问题。
+
+启用条件：开始任何 rollback 相关工作前必须先修——否则回滚机制建立在一个不保证 before-image 存在的路径上。
+
+## 11. 前端 N/M 状态机适配 8 个 BatchStrategy
+
+当前审批卡对所有策略统一显示三数字同步（insert / update / delete）。8 个策略各自只影响其中一个子集（`DeleteListed` 只产生 delete 影响、`InsertListed` 只产生 insert 影响、`UpsertAndDeleteNotListed` 三者都有），但 UI 不区分。
+
+为什么不能随便补：用户面对一个 `DeleteListed` 回写时，看到「insert 0、update 0、delete N」三行是认知负担——UI 应该只渲染该策略真正产生的数字子集。但策略→数字子集映射是设计决策，不是顺手改的事。
+
+启用条件：下一次前端审批卡迭代时。
+
+## 12. Rollback 触发流程与 UI
+
+before-image snapshot 已经在 dry-run 阶段落盘到 `.ledger/write-back-runs/<extraction_id>/before.parquet`，但"如何用这个 snapshot 回滚"的触发路径、用户交互、与对账结论的关联都未定义。
+
+为什么不能随便补：回滚是写生产的反向操作，比写回本身更敏感。需要先回答：回滚按钮何时出现（成功后？失败后？任何时候？）、回滚是独立 run 还是附加 run、回滚后是否需要再次 N/M 预检。在写回尚未在真实客户环境使用前，这些决策可以先不拍板，但文档要明确"回滚未做"。
+
+启用条件：写回链路在真实客户环境跑过一次之后。
+
+## 13. sqlite upsert / delete 策略的角色定位
+
+`sqlite/write_back.rs` 当前只实现 `UpdateListed` / `InsertListed`，其余 6 个策略返回 `InvalidRequest` stub。
+
+为什么不能随便补：sqlite 目标的角色未拍板——如果 sqlite 只是本地工作区，永久 stub 是对的；如果用户真的会从 sqlite 做回写（比如导出到本地 sqlite 再分发），6 个 stub 都要补。这是产品决策，不是代码补全。
+
+启用条件：跟用户确认 sqlite 目标在业务中的角色。
+
+## 14. 类型映射抽共享
+
+postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射。SQLite 类型集比 PG 小，无法完全共用，但"哪些类型支持"这种元数据可以集中到 `ledger-core`。
+
+为什么不能随便补：三个 connector 的 driver 类型不同（`PgRow` / `SqliteRow` / HTTP JSON），decode 路径无法完全统一——只有"类型集合是否支持"这种元数据能集中。抽错粒度会引入跨 crate 的共享耦合。
+
+启用条件：新增 ADR-015 类型时（比如加 Decimal 扩展）再考虑集中。
+
+## 15. 剩余大文件物理拆分
+
+截至 2026-11-28 的候选清单（按行数降序）：
+
+- `crates/ledger-agent/src/lib.rs`（1027，边界模糊，需设计 session）
+- `crates/ledger-query-worker/src/sql.rs`（942）
+- `crates/ledger-connector-host/src/connectors/postgres/write_back.rs`（885，内聚度高）
+- `crates/ledger-data/src/analysis/tests.rs`（884）
+- `crates/ledger-connector-host/src/server/tests.rs`（830）
+- `crates/ledger-engine/src/deps.rs`（817）
+- `crates/ledger-batch/src/lib.rs`（809）
+- `crates/ledger-data/src/extraction.rs`（753）
+
+为什么不能随便补：`agent/lib.rs` 内聚度高但边界模糊，拆错会引入跨模块耦合；`write_back.rs` 内聚度高，拆出去反而要跨模块传一堆参数。其他测试文件拆分是纯物理移动，可以独立 commit。
+
+启用条件：每个文件独立触发，不一次性动全部。
+
+附带清理项（跟拆分同 session 顺手做，不单独立项）：
+- 预存的 cargo fmt drift（`ledger-agent/src/lib.rs`、`ledger-data/*`、`ledger-tools/*`）：一次 `cargo fmt` 命令清掉，独立 commit。
+- sqlite `bind_scalar` / `bind_param` 的 doc 互相关联：postgres 已做，sqlite 同位置没做，纯注释级改动。
+- Declarative SQL transform channel（跨 row 聚合场景）：跟 write-back 无关的独立 milestone，未立项。
+
 ## 已定
 
 - 模型出口字节按实际序列化的请求体统计，包含 system 提示、历史消息与工具 schema；被用户拒绝的调用记为 0 字节。（ADR-007）
