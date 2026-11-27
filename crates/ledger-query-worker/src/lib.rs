@@ -4,8 +4,19 @@
 //! The worker owns record-level diff execution and tabular previews, and never
 //! receives credentials (ADR-012, ADR-013 decision six).
 
+pub mod convert;
 pub mod diff;
 pub mod preview;
 pub mod sql;
 
 pub use diff::{run, DiffFailure};
+
+use ledger_codes::ErrorCode;
+use ledger_query_protocol::WorkerError;
+
+pub(crate) fn failure(code: ErrorCode, message: impl Into<String>) -> WorkerError {
+    WorkerError {
+        code,
+        message: message.into(),
+    }
+}
