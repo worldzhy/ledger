@@ -2,6 +2,7 @@ import { ShieldCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useCopy } from "@/i18n/locale";
 import type { ApprovalAction, ApprovalRequest } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
 
@@ -14,22 +15,26 @@ export function ApprovalCard({
   disabled: boolean;
   onDecide: (action: ApprovalAction) => void;
 }) {
+  const copy = useCopy().conversation.approval;
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <ShieldCheck className="size-4 text-amber-600" />
-        <span className="font-medium">{toolLabel(request.tool)}需要确认</span>
+        <span className="font-medium">
+          {toolLabel(request.tool)}
+          {copy.needsConfirmation}
+        </span>
         <Badge variant="outline">{categoryLabel(request.category)}</Badge>
-        <Badge variant="outline">{request.reversible ? "可撤销" : "不可撤销"}</Badge>
+        <Badge variant="outline">{request.reversible ? copy.reversible : copy.irreversible}</Badge>
       </div>
       <p className="mt-2">{request.summary}</p>
       <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
         <li>
-          <span className="text-foreground">目标：</span>
+          <span className="text-foreground">{copy.targetLabel}</span>
           <span className="font-mono">{request.target}</span>
         </li>
         <li>
-          <span className="text-foreground">影响范围：</span>
+          <span className="text-foreground">{copy.impactLabel}</span>
           {request.impact}
         </li>
         {request.fields.map((field) => (
@@ -51,9 +56,7 @@ export function ApprovalCard({
           {actionLabel("deny")}
         </Button>
       </div>
-      {!request.permanentAllowed && (
-        <p className="mt-2 text-xs text-muted-foreground">该动作必须每次确认，不提供永久允许。</p>
-      )}
+      {!request.permanentAllowed && <p className="mt-2 text-xs text-muted-foreground">{copy.noPermanentAllow}</p>}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { useCopy } from "@/i18n/locale";
 import type {
   ApprovalAction,
   ApprovalRequest,
@@ -31,9 +32,10 @@ export function MessageList({
   disabled: boolean;
   onDecide: (id: string, action: ApprovalAction) => void;
 }) {
+  const copy = useCopy().conversation;
   return (
     <div className="space-y-3">
-      {!active && <p className="text-sm text-muted-foreground">新建会话后，用自然语言描述你想完成的数据工作。</p>}
+      {!active && <p className="text-sm text-muted-foreground">{copy.emptySession}</p>}
       {active?.messages.map((message) => (
         <MessageBubble
           key={message.id}
@@ -44,7 +46,7 @@ export function MessageList({
       {Object.entries(streaming).map(([messageId, text]) => (
         <div key={messageId} className="space-y-1">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>模型</span>
+            <span>{copy.streamingRole}</span>
             <Loader2 className="size-3 animate-spin" />
           </div>
           <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">{text || "…"}</div>
@@ -64,6 +66,7 @@ export function MessageList({
 }
 
 function MessageBubble({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
+  const copy = useCopy().conversation;
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -88,7 +91,7 @@ function MessageBubble({ message, record }: { message: ChatMessage; record?: Too
     <div className="space-y-1">
       <div className="text-xs text-muted-foreground">{roleLabel(message.role)}</div>
       <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
-        {message.content || "（无文本输出）"}
+        {message.content || copy.emptyAssistantContent}
       </div>
       {message.toolCalls.length > 0 && (
         <div className="flex flex-wrap gap-1">

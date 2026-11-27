@@ -3,6 +3,7 @@ import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
 import { Check, ChevronDown, FolderOpen, Plus } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { useCopy } from "@/i18n/locale";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export function ProjectSelector({ projects, value, disabled, onCreate, onSelect }: Props) {
+  const copy = useCopy().conversation.projectSelector;
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -40,13 +42,13 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  const display = value ? projectName(value) : "未选择项目";
+  const display = value ? projectName(value) : copy.noneSelected;
 
   async function chooseParent() {
     const selected = await pickDirectory({
       directory: true,
       multiple: false,
-      title: "选择项目位置",
+      title: copy.chooseTitle,
     });
     if (typeof selected === "string") {
       setParent(selected);
@@ -91,7 +93,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                 ref={inputRef}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="项目名…"
+                placeholder={copy.namePlaceholder}
                 disabled={pending}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void submitCreate();
@@ -113,7 +115,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                   disabled={pending}
                   onClick={() => void chooseParent()}
                 >
-                  更改
+                  {copy.change}
                 </button>
               </div>
               <div className="mt-1 flex gap-1">
@@ -123,7 +125,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                   disabled={pending || !name.trim()}
                   onClick={() => void submitCreate()}
                 >
-                  确定
+                  {copy.confirm}
                 </button>
                 <button
                   type="button"
@@ -134,7 +136,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                     setName("");
                   }}
                 >
-                  取消
+                  {copy.cancel}
                 </button>
               </div>
             </div>
@@ -148,7 +150,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
               }}
             >
               <Plus className="size-3" />
-              新建项目
+              {copy.createNew}
             </button>
           )}
 
@@ -173,7 +175,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
             ))}
 
           {!creating && projects.length === 0 && (
-            <p className="px-2 py-1 text-[11px] text-muted-foreground">还没有项目，先点"新建项目"创建一个。</p>
+            <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.emptyList}</p>
           )}
         </div>
       )}

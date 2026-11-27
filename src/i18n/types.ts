@@ -190,4 +190,74 @@ export interface AppCopy {
     /** Empty state for the preview tab */
     noPreview: string;
   };
+  conversation: {
+    /** Right panel tab labels */
+    tabs: {
+      approvals: string;
+      lineage: string;
+      review: string;
+      preview: string;
+      runs: string;
+    };
+    /** Settings panel toggle button */
+    settingsToggle: string;
+    settingsClose: string;
+    /** Header status line when engine is not selected */
+    engineNotSelected: string;
+    /** Header status line when environment not ready */
+    environmentNotReady: string;
+    /** Header status line when session is healthy */
+    sessionHealthy: string;
+    /** Header status line when no project selected */
+    noProject: string;
+    /** Right panel toggle button */
+    toggleRightPanel: string;
+    /** Account menu placeholder */
+    accountMenu: string;
+    account: string;
+    systemSettings: string;
+    /** Message list: empty state */
+    emptySession: string;
+    /** Message list: streaming role label */
+    streamingRole: string;
+    /** Message list: empty assistant content */
+    emptyAssistantContent: string;
+    /** Approval card */
+    approval: {
+      needsConfirmation: string;
+      reversible: string;
+      irreversible: string;
+      targetLabel: string;
+      impactLabel: string;
+      noPermanentAllow: string;
+    };
+    /** Project selector */
+    projectSelector: {
+      noneSelected: string;
+      chooseTitle: string;
+      namePlaceholder: string;
+      change: string;
+      confirm: string;
+      cancel: string;
+      createNew: string;
+      emptyList: string;
+    };
+    /** Composer */
+    composer: {
+      loadedSkills: string;
+      removeSkillAria: string;
+      capabilitiesListAria: string;
+      commandGroup: string;
+      skillGroup: string;
+      noMatch: string;
+      shortcutHint: string;
+      placeholder: string;
+      importFile: string;
+      send: string;
+      pendingApprovals: string;
+      sourceBuiltin: string;
+      sourceProject: string;
+      sourceGlobal: string;
+    };
+  };
 }

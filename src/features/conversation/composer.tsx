@@ -4,6 +4,7 @@ import { BookOpen, Paperclip, Send, SquarePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Textarea } from "@/components/ui/textarea";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { PromptCapabilities } from "@/lib/generated";
 
@@ -54,6 +55,7 @@ export function Composer({
   onSend: (skillIds: string[]) => void;
   onImportFile: () => void;
 }) {
+  const copy = useCopy().conversation.composer;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [catalog, setCatalog] = useState<PromptCapabilities>({ commands: [], skills: [] });
   const [capabilityError, setCapabilityError] = useState<string | null>(null);
@@ -130,7 +132,7 @@ export function Composer({
     <div className="space-y-2">
       {selectedSkills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] text-muted-foreground">已加载技能</span>
+          <span className="text-[10px] text-muted-foreground">{copy.loadedSkills}</span>
           {selectedSkills.map((skill) => (
             <span
               key={skill.id}
@@ -138,11 +140,11 @@ export function Composer({
               title={skill.description}
             >
               <BookOpen className="size-3 text-muted-foreground" />
-              {sourceLabel(skill.source)} · {skill.name}
+              {sourceLabel(skill.source, copy)} · {skill.name}
               <button
                 type="button"
                 className="text-muted-foreground hover:text-foreground"
-                aria-label={`移除技能「${skill.name}」`}
+                aria-label={`${copy.removeSkillAria}「${skill.name}」`}
                 onClick={() => setSelectedSkillIds((current) => current.filter((id) => id !== skill.id))}
               >
                 <X className="size-3" />
@@ -157,11 +159,11 @@ export function Composer({
           <div
             id="composer-capabilities"
             role="listbox"
-            aria-label="命令或技能列表"
+            aria-label={copy.capabilitiesListAria}
             className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
           >
             {commands.length > 0 && (
-              <CapabilityGroup label="命令">
+              <CapabilityGroup label={copy.commandGroup}>
                 {commands.map((command, index) => (
                   <CapabilityOption
                     key={command.id}
@@ -172,12 +174,13 @@ export function Composer({
                     active={index === currentIndex}
                     onHover={() => setActiveIndex(index)}
                     onSelect={() => selectOption(index)}
+                    copy={copy}
                   />
                 ))}
               </CapabilityGroup>
             )}
             {skills.length > 0 && (
-              <CapabilityGroup label="技能">
+              <CapabilityGroup label={copy.skillGroup}>
                 {skills.map((skill, skillIndex) => {
                   const index = commands.length + skillIndex;
                   return (
@@ -190,22 +193,23 @@ export function Composer({
                       active={index === currentIndex}
                       onHover={() => setActiveIndex(index)}
                       onSelect={() => selectOption(index)}
+                      copy={copy}
                     />
                   );
                 })}
               </CapabilityGroup>
             )}
             {optionCount === 0 && (
-              <p className="px-2 py-4 text-center text-[11px] text-muted-foreground">没有匹配的命令或技能</p>
+              <p className="px-2 py-4 text-center text-[11px] text-muted-foreground">{copy.noMatch}</p>
             )}
-            <p className="border-t px-2 pb-1 pt-1.5 text-[10px] text-muted-foreground">Enter 选择 · Esc 关闭</p>
+            <p className="border-t px-2 pb-1 pt-1.5 text-[10px] text-muted-foreground">{copy.shortcutHint}</p>
           </div>
         )}
 
         <Textarea
           ref={inputRef}
           value={draft}
-          placeholder="/ 加载命令或技能"
+          placeholder={copy.placeholder}
           disabled={locked}
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? "composer-capabilities" : undefined}
@@ -249,16 +253,16 @@ export function Composer({
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={locked} onClick={onImportFile}>
             <Paperclip />
-            引用文件
+            {copy.importFile}
           </Button>
           <Button size="sm" disabled={locked || hasApprovals || draft.trim().length === 0} onClick={send}>
             <Send />
-            发送
+            {copy.send}
           </Button>
         </div>
       </div>
       {capabilityError && <ErrorNotice variant="compact" message={capabilityError} />}
-      {hasApprovals && <p className="text-xs text-muted-foreground">有待处理的审批请求；处理后会继续本轮执行。</p>}
+      {hasApprovals && <p className="text-xs text-muted-foreground">{copy.pendingApprovals}</p>}
     </div>
   );
 }
@@ -280,6 +284,7 @@ function CapabilityOption({
   active,
   onHover,
   onSelect,
+  copy,
 }: {
   id: string;
   name: string;
@@ -288,6 +293,7 @@ function CapabilityOption({
   active: boolean;
   onHover: () => void;
   onSelect: () => void;
+  copy: Record<string, string>;
 }) {
   return (
     <button
@@ -311,14 +317,14 @@ function CapabilityOption({
         <span className="block text-xs font-medium">{name}</span>
         <span className="mt-0.5 block text-[11px] text-muted-foreground">{description}</span>
       </span>
-      <span className="shrink-0 text-[10px] text-muted-foreground">{sourceLabel(source)}</span>
+      <span className="shrink-0 text-[10px] text-muted-foreground">{sourceLabel(source, copy)}</span>
     </button>
   );
 }
 
-function sourceLabel(source: CapabilitySource): string {
+function sourceLabel(source: CapabilitySource, copy: Record<string, string>): string {
   if (source === "builtin") {
-    return "内置";
+    return copy.sourceBuiltin;
   }
-  return source === "project" ? "项目" : "全局";
+  return source === "project" ? copy.sourceProject : copy.sourceGlobal;
 }

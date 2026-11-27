@@ -17,6 +17,7 @@ import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-pa
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
+import { useCopy } from "@/i18n/locale";
 import { api } from "@/lib/api";
 import type { AppSnapshot, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
 
@@ -136,13 +137,14 @@ export function ConversationView({
   const { workbench } = sidebar;
 
   const currentTab = inspectorTab as InspectorTabKey | null;
+  const copy = useCopy().conversation;
 
   const TABS: InspectorTab[] = [
-    { key: "approvals", label: "审批", icon: <ShieldCheck className="size-4" />, count: approvals.length },
-    { key: "lineage", label: "溯源", icon: <GitBranch className="size-4" /> },
-    { key: "review", label: "复核", icon: <ListChecks className="size-4" /> },
-    { key: "preview", label: "预览", icon: <Eye className="size-4" /> },
-    { key: "runs", label: "运行", icon: <ClipboardList className="size-4" />, count: runs.length },
+    { key: "approvals", label: copy.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
+    { key: "lineage", label: copy.tabs.lineage, icon: <GitBranch className="size-4" /> },
+    { key: "review", label: copy.tabs.review, icon: <ListChecks className="size-4" /> },
+    { key: "preview", label: copy.tabs.preview, icon: <Eye className="size-4" /> },
+    { key: "runs", label: copy.tabs.runs, icon: <ClipboardList className="size-4" />, count: runs.length },
   ];
 
   /** Roll the workspace back to the snapshot recorded for a run. */
@@ -174,8 +176,8 @@ export function ConversationView({
               size="icon"
               variant={settingsTab ? "secondary" : "ghost"}
               className="h-7 w-7 shrink-0"
-              title={settingsTab ? "关闭设置" : "项目设置"}
-              aria-label="项目设置"
+              title={settingsTab ? copy.settingsClose : copy.settingsToggle}
+              aria-label={copy.settingsToggle}
               disabled={disabled}
               onClick={() => onSettingsTabChange(settingsTab ? null : "project")}
             >
@@ -209,18 +211,18 @@ export function ConversationView({
               <p className="truncate text-[11px] text-muted-foreground">
                 {workspace
                   ? !snapshot?.selectedEngine
-                    ? "尚未选择容器引擎：请在系统设置里选择引擎并完成环境自检，否则任务无法执行。"
+                    ? copy.engineNotSelected
                     : !snapshot.selfCheck?.passed
-                      ? "执行环境尚未通过自检：请在系统设置里完成准备，否则任务无法执行。"
-                      : "会话运行在当前项目下；上下文只上送工作区元数据与白名单样本，模型请求与会话都会经过审批卡片。"
-                  : "请先在项目设置（左栏顶部齿轮图标）里创建或选择一个项目，再开始会话。"}
+                      ? copy.environmentNotReady
+                      : copy.sessionHealthy
+                  : copy.noProject}
               </p>
               <Button
                 size="icon"
                 variant={currentTab ? "secondary" : "ghost"}
                 className="h-7 w-7 shrink-0"
-                title={currentTab ? "收起右面板" : "展开右面板"}
-                aria-label="展开右面板"
+                title={currentTab ? copy.settingsClose : copy.toggleRightPanel}
+                aria-label={copy.toggleRightPanel}
                 disabled={disabled}
                 onClick={() => onInspectorTabChange(currentTab ? null : "approvals")}
               >
@@ -301,6 +303,7 @@ export function ConversationView({
 }
 
 function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
+  const copy = useCopy().conversation;
   const [open, setOpen] = useState(false);
   return (
     <div className="shrink-0 border-t">
@@ -311,10 +314,10 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
             size="sm"
             className="w-full justify-start gap-2 text-xs"
             disabled
-            title="账户管理预留"
+            title={copy.accountMenu}
           >
             <User className="size-3.5" />
-            账户
+            {copy.account}
           </Button>
           <Button
             variant="ghost"
@@ -327,7 +330,7 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
             }}
           >
             <Settings2 className="size-3.5" />
-            系统设置
+            {copy.systemSettings}
           </Button>
         </div>
       )}
