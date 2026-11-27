@@ -4,6 +4,7 @@ import { ArrowLeft, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy, useLocale } from "@/i18n/locale";
 import { errorMessage } from "@/lib/api";
 import type { OutputStream, RunRecord } from "@/lib/generated";
 import {
@@ -48,6 +49,8 @@ export function RunDetail({
   onPreview: (path: string) => void;
   onTaskSaved?: () => void;
 }) {
+  const copy = useCopy().run.detail;
+  const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);
@@ -66,7 +69,7 @@ export function RunDetail({
     try {
       await onRestore(run.id);
       setConfirming(false);
-      setNotice({ tone: "success", text: "已恢复到该运行开始前的工作区状态。" });
+      setNotice({ tone: "success", text: copy.restoredNotice });
     } catch (caught) {
       setNotice({ tone: "error", text: errorMessage(caught) });
     } finally {
@@ -74,61 +77,68 @@ export function RunDetail({
     }
   }
 
+  const statusBadge = run.timedOut
+    ? copy.statusTimedOut
+    : run.exitCode === null
+      ? copy.statusRunning
+      : `${copy.statusExitCode} ${run.exitCode}`;
+
   return (
     <div className="space-y-4 text-xs">
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={onBack}>
           <ArrowLeft className="size-3.5" />
-          运行列表
+          {copy.backToList}
         </Button>
-        <Badge variant={succeeded ? "success" : "destructive"}>
-          {run.timedOut ? "超时" : run.exitCode === null ? "运行中" : `退出码 ${run.exitCode}`}
-        </Badge>
-        {run.taskId && <Badge variant="outline">任务重跑</Badge>}
+        <Badge variant={succeeded ? "success" : "destructive"}>{statusBadge}</Badge>
+        {run.taskId && <Badge variant="outline">{copy.badgeTaskRerun}</Badge>}
         <span className="ml-auto text-[10px] text-muted-foreground">{formatTime(run.startedAt)}</span>
       </div>
 
-      <Section title="执行">
-        <Field label="命令" mono>
+      <Section title={copy.sectionExec}>
+        <Field label={copy.sectionExecCommand} mono>
           {run.command}
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="耗时">{run.durationMs.toLocaleString("zh-CN")} ms</Field>
-          <Field label="工作目录" mono>
+          <Field label={copy.sectionExecDuration}>
+            {run.durationMs.toLocaleString(localeTag)} {copy.sectionExecDurationUnit}
+          </Field>
+          <Field label={copy.sectionExecWorkingDir} mono>
             {run.workingDirectory}
           </Field>
-          <Field label="引擎">
+          <Field label={copy.sectionExecEngine}>
             {engineLabel(run.engine)} {run.engineVersion}
           </Field>
-          <Field label="网络">{networkLabel(run.network)}</Field>
+          <Field label={copy.sectionExecNetwork}>{networkLabel(run.network)}</Field>
         </div>
-        <Field label="资源上限">{limitSummary(run.limits)}</Field>
-        <Field label="镜像" mono>
+        <Field label={copy.sectionExecLimits}>{limitSummary(run.limits)}</Field>
+        <Field label={copy.sectionExecImage} mono>
           {run.image} · {shortHash(run.imageDigest)}
         </Field>
         {run.artifacts.length > 0 && (
-          <Field label="产物哈希" mono>
+          <Field label={copy.sectionExecArtifactHash} mono>
             {shortHash(run.contentHash)}
           </Field>
         )}
       </Section>
 
-      <Section title="校验">
+      <Section title={copy.sectionVerify}>
         {!verification ? (
-          <p className="text-muted-foreground">该项目没有校验清单，本次运行没有可信判定。</p>
+          <p className="text-muted-foreground">{copy.verifyNoChecklist}</p>
         ) : !verification.applicable ? (
           <>
-            <Badge variant="outline">校验不适用</Badge>
-            <p className="text-muted-foreground">本次运行没有产生产物变更，因此未执行校验规则。</p>
+            <Badge variant="outline">{copy.verifyNotApplicable}</Badge>
+            <p className="text-muted-foreground">{copy.verifyNotApplicableReason}</p>
           </>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={verification.passed ? "success" : "destructive"}>
-                {verification.passed ? "校验通过" : "结果不可信"}
+                {verification.passed ? copy.verifyPassed : copy.verifyFailed}
               </Badge>
               <span className="text-muted-foreground">
-                {verification.rules.length} 条规则 · {verification.durationMs} ms
+                {verification.rules.length} {copy.verifyRulesSummary} · {verification.durationMs}{" "}
+                {copy.verifyDurationUnit}
               </span>
             </div>
             <p className="break-all font-mono text-[10px] text-muted-foreground">
@@ -150,38 +160,40 @@ export function RunDetail({
         )}
       </Section>
 
-      <Section title="依赖装配">
+      <Section title={copy.sectionDeps}>
         {run.dependencies ? (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="类型">{dependencyLabel(run.dependencies.kind)}</Field>
-              <Field label="缓存">{cacheStateLabel(run.dependencies.cacheHit)}</Field>
-              <Field label="清单" mono>
+              <Field label={copy.depsType}>{dependencyLabel(run.dependencies.kind)}</Field>
+              <Field label={copy.depsCache}>{cacheStateLabel(run.dependencies.cacheHit)}</Field>
+              <Field label={copy.depsManifest} mono>
                 {run.dependencies.manifestPath}
               </Field>
-              <Field label="锁文件" mono>
+              <Field label={copy.depsLockfile} mono>
                 {run.dependencies.lockPath}
               </Field>
-              <Field label="平台">{run.dependencies.platform}</Field>
-              <Field label="耗时">{run.dependencies.durationMs} ms</Field>
-              <Field label="锁哈希" mono>
+              <Field label={copy.depsPlatform}>{run.dependencies.platform}</Field>
+              <Field label={copy.depsDuration}>
+                {run.dependencies.durationMs} {copy.verifyDurationUnit}
+              </Field>
+              <Field label={copy.depsLockHash} mono>
                 {shortHash(run.dependencies.lockHash)}
               </Field>
-              <Field label="包源" mono>
+              <Field label={copy.depsPackageSource} mono>
                 {run.dependencies.packageIndex}
               </Field>
             </div>
-            {run.dependencies.lockLog && <Stream label="锁日志" stream={run.dependencies.lockLog} />}
-            {run.dependencies.installLog && <Stream label="安装日志" stream={run.dependencies.installLog} />}
+            {run.dependencies.lockLog && <Stream label={copy.depsLockLog} stream={run.dependencies.lockLog} />}
+            {run.dependencies.installLog && <Stream label={copy.depsInstallLog} stream={run.dependencies.installLog} />}
           </>
         ) : (
-          <p className="text-muted-foreground">本次运行没有检测到需要装配的依赖清单。</p>
+          <p className="text-muted-foreground">{copy.depsNone}</p>
         )}
       </Section>
 
-      <Section title={`产物 · ${run.artifacts.length}`}>
+      <Section title={`${copy.sectionArtifacts} · ${run.artifacts.length}`}>
         {run.artifacts.length === 0 ? (
-          <p className="text-muted-foreground">本次运行没有新增或修改工作区文件。</p>
+          <p className="text-muted-foreground">{copy.artifactsNone}</p>
         ) : (
           <ul className="divide-y rounded-md border">
             {run.artifacts.map((artifact) => (
@@ -199,7 +211,7 @@ export function RunDetail({
                   className="h-6 shrink-0 px-2 text-[11px]"
                   onClick={() => onPreview(artifact.path)}
                 >
-                  预览
+                  {copy.preview}
                 </Button>
               </li>
             ))}
@@ -208,28 +220,26 @@ export function RunDetail({
       </Section>
 
       {succeeded && (!verification || !verification.applicable || verification.passed) && (
-        <Section title="固化为任务">
-          <p className="text-muted-foreground">
-            把本次运行固化为可重跑的任务；勾选分析后，本次结果会立即登记，可直接去「复核」处理。
-          </p>
+        <Section title={copy.sectionFreeze}>
+          <p className="text-muted-foreground">{copy.freezeDescription}</p>
           <SaveTaskForm key={run.id} run={run} disabled={disabled} onSaved={() => onTaskSaved?.()} />
         </Section>
       )}
 
-      <Section title="快照">
+      <Section title={copy.sectionSnapshot}>
         {run.snapshot ? (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="粒度">{granularityLabel(run.snapshot.granularity)}</Field>
-              <Field label="文件数">{run.snapshot.fileCount}</Field>
-              <Field label="体积">{formatBytes(run.snapshot.totalBytes)}</Field>
+              <Field label={copy.snapshotGranularity}>{granularityLabel(run.snapshot.granularity)}</Field>
+              <Field label={copy.snapshotFileCount}>{run.snapshot.fileCount}</Field>
+              <Field label={copy.snapshotSize}>{formatBytes(run.snapshot.totalBytes)}</Field>
             </div>
-            <Field label="路径" mono>
+            <Field label={copy.snapshotPath} mono>
               {run.snapshot.path}
             </Field>
             {confirming ? (
               <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-2">
-                <p className="text-destructive">恢复会删除当前工作区中除 .ledger 与 .git 之外的内容，再写回该快照。</p>
+                <p className="text-destructive">{copy.restoreWarning}</p>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
@@ -238,7 +248,7 @@ export function RunDetail({
                     disabled={restoring}
                     onClick={() => void restore()}
                   >
-                    {restoring ? "正在恢复…" : "确认恢复"}
+                    {restoring ? copy.restoreConfirming : copy.restoreConfirm}
                   </Button>
                   <Button
                     size="sm"
@@ -247,7 +257,7 @@ export function RunDetail({
                     disabled={restoring}
                     onClick={() => setConfirming(false)}
                   >
-                    取消
+                    {copy.restoreCancel}
                   </Button>
                 </div>
               </div>
@@ -260,12 +270,12 @@ export function RunDetail({
                 onClick={() => setConfirming(true)}
               >
                 <RotateCcw className="size-3.5" />
-                恢复到此快照
+                {copy.restoreAction}
               </Button>
             )}
           </>
         ) : (
-          <p className="text-muted-foreground">该运行没有快照（旧记录）。</p>
+          <p className="text-muted-foreground">{copy.snapshotNone}</p>
         )}
         {notice &&
           (notice.tone === "error" ? (
@@ -275,10 +285,10 @@ export function RunDetail({
           ))}
       </Section>
 
-      <Section title="输出">
+      <Section title={copy.sectionOutput}>
         <Stream label="stdout" stream={run.stdout} />
         <Stream label="stderr" stream={run.stderr} />
-        <Field label="运行目录" mono>
+        <Field label={copy.outputRunDir} mono>
           {run.runDirectory}
         </Field>
       </Section>
@@ -296,6 +306,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Stream({ label, stream }: { label: string; stream: OutputStream }) {
+  const copy = useCopy().run.detail;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
@@ -310,10 +321,10 @@ function Stream({ label, stream }: { label: string; stream: OutputStream }) {
             {stream.inline}
           </pre>
         ) : (
-          <p className="text-[10px] text-muted-foreground">无输出。</p>
+          <p className="text-[10px] text-muted-foreground">{copy.streamEmpty}</p>
         )
       ) : (
-        <p className="text-[10px] text-muted-foreground">内容较大，仅保留在运行目录的日志文件中。</p>
+        <p className="text-[10px] text-muted-foreground">{copy.streamTooLarge}</p>
       )}
     </div>
   );
