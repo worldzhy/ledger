@@ -286,7 +286,7 @@ impl Connector for Postgres {
                 .await
             }
             BatchStrategy::UpdateAndDeleteNotInBatch => {
-                write_back_update_then_delete_not_in_batch(
+                write_back_update_and_delete_not_in_batch(
                     &mut database,
                     &schema,
                     &table,
@@ -311,7 +311,7 @@ impl Connector for Postgres {
                 .await
             }
             BatchStrategy::InsertAndDeleteNotInBatch => {
-                write_back_insert_then_delete_not_in_batch(
+                write_back_insert_and_delete_not_in_batch(
                     &mut database,
                     &schema,
                     &table,
@@ -959,7 +959,7 @@ async fn write_back_delete(
 }
 
 /// Composite: update matched rows, then delete target rows not in the batch.
-async fn write_back_update_then_delete_not_in_batch(
+async fn write_back_update_and_delete_not_in_batch(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -979,7 +979,7 @@ async fn write_back_update_then_delete_not_in_batch(
 }
 
 /// Composite: insert batch rows, then delete target rows not in the batch.
-async fn write_back_insert_then_delete_not_in_batch(
+async fn write_back_insert_and_delete_not_in_batch(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
