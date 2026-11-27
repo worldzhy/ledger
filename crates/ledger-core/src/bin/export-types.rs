@@ -147,6 +147,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         DiffRecord => "DiffRecord",
         DiffAttempt => "DiffAttempt",
         ChangeType => "ChangeType",
+        WriteBackOperation => "WriteBackOperation",
+        WriteBackColumnMap => "WriteBackColumnMap",
+        WriteBackPlan => "WriteBackPlan",
+        WriteBackPreview => "WriteBackPreview",
     );
 
     // One barrel line per exported type, kept alphabetical so the generated

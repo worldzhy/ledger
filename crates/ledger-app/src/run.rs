@@ -413,6 +413,7 @@ mod tests {
                 inputs_path: None,
                 implementation_paths: Vec::new(),
                 params: Vec::new(),
+                write_back_plan: None,
             }),
         };
         ledger_tools::tasks::add(&workspace, task).expect("task");

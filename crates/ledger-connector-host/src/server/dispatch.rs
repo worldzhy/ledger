@@ -35,6 +35,14 @@ pub(crate) async fn dispatch(
                 .await?;
             query(registry, request).await.map(Response::Query)
         }
+        // ADR-019: the wire contract is defined in M1, but the host-side write
+        // execution is not implemented yet. Refuse explicitly rather than
+        // silently ignoring the request — fail-closed until the connector trait
+        // gains a write path.
+        Request::WriteBack(_) => Err(ConnectorError::new(
+            ErrorCode::Internal,
+            "write-back execution is not implemented on this host",
+        )),
     }
 }
 

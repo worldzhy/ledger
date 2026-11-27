@@ -93,6 +93,17 @@
         "resultPath": {
           "description": "Workspace-relative path the run writes its result Parquet to.",
           "type": "string"
+        },
+        "writeBackPlan": {
+          "description": "When set, running this task also writes processed results back to the\ndeclared production connection (ADR-019 decision one addendum).\n\n`None` is a pure analysis task; `Some` is a write-back task whose\ntarget is fixed at task creation and frozen into the task snapshot.\nEvery execution still runs the full dry-run → approval → pre-execution\nrecheck → post-execution reconciliation gate — the snapshot never\nskips it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteBackPlan"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -123,6 +134,71 @@
       },
       "required": [
         "name"
+      ]
+    },
+    "WriteBackColumnMap": {
+      "description": "Mapping of one processed column onto the target table.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Source column in the processed Parquet batch.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Target column in the destination table.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "WriteBackOperation": {
+      "description": "Operation one write-back plan performs against a target (ADR-019).\n\n`Update` repairs existing rows (semantics A); `Insert` appends new rows\n(semantics B). The product-export path (semantics D) is the same plan\nrendered to portable SQL, not a distinct variant.",
+      "type": "string",
+      "enum": [
+        "update",
+        "insert"
+      ]
+    },
+    "WriteBackPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "type": "object",
+      "properties": {
+        "columnMap": {
+          "description": "Column mapping from processed batch to target table.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WriteBackColumnMap"
+          }
+        },
+        "connectionId": {
+          "description": "Target connection the plan writes to.",
+          "type": "string"
+        },
+        "matchKeys": {
+          "description": "Columns joining the processed batch to the target row; required for\n`Update`, used as the natural key for `Insert`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operation": {
+          "description": "Semantics of the write.",
+          "$ref": "#/$defs/WriteBackOperation"
+        },
+        "targetTable": {
+          "description": "Destination table name on the target connection.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "targetTable",
+        "operation",
+        "matchKeys",
+        "columnMap"
       ]
     }
   }

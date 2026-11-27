@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WriteBackPreview",
+  "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+  "type": "object",
+  "properties": {
+    "affectedRows": {
+      "description": "Rows the operation would touch on the target.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "beforeImagePath": {
+      "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `Insert` where rollback is batch-level deletion.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "takenAt": {
+      "description": "When this preview was taken (ISO 8601).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "affectedRows",
+    "takenAt"
+  ]
+}

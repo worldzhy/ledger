@@ -106,4 +106,8 @@ export type { TraceNodeKind } from "./TraceNodeKind";
 export type { VerificationResult } from "./VerificationResult";
 export type { WorkspaceDataFile } from "./WorkspaceDataFile";
 export type { WorkspaceSummary } from "./WorkspaceSummary";
+export type { WriteBackColumnMap } from "./WriteBackColumnMap";
+export type { WriteBackOperation } from "./WriteBackOperation";
+export type { WriteBackPlan } from "./WriteBackPlan";
+export type { WriteBackPreview } from "./WriteBackPreview";
 export type { WriteMode } from "./WriteMode";

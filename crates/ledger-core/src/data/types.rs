@@ -293,6 +293,72 @@ pub struct Connection {
     pub read_only: bool,
 }
 
+/// Operation one write-back plan performs against a target (ADR-019).
+///
+/// `Update` repairs existing rows (semantics A); `Insert` appends new rows
+/// (semantics B). The product-export path (semantics D) is the same plan
+/// rendered to portable SQL, not a distinct variant.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteBackOperation {
+    Update,
+    Insert,
+}
+
+/// Mapping of one processed column onto the target table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackColumnMap {
+    /// Source column in the processed Parquet batch.
+    pub source: String,
+    /// Target column in the destination table.
+    pub target: String,
+}
+
+/// Dialect-independent logical plan for writing processed results back to a
+/// production connection (ADR-019 decision one).
+///
+/// The plan carries no credentials: execution uses the connection resolved by
+/// `connection_id`, and write access is granted only for a `write-back` run
+/// (ADR-019 decision three). When attached to a task as
+/// `TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back
+/// task can never exist with an unresolved target (ADR-019 decision one addendum).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackPlan {
+    /// Target connection the plan writes to.
+    pub connection_id: String,
+    /// Destination table name on the target connection.
+    pub target_table: String,
+    /// Semantics of the write.
+    pub operation: WriteBackOperation,
+    /// Columns joining the processed batch to the target row; required for
+    /// `Update`, used as the natural key for `Insert`.
+    pub match_keys: Vec<String>,
+    /// Column mapping from processed batch to target table.
+    pub column_map: Vec<WriteBackColumnMap>,
+}
+
+/// Outcome of one dry-run pass against the target (ADR-019 decision four).
+///
+/// Captured twice per write-back execution: once as the user's approval basis,
+/// and again automatically right before execution. When the row counts diverge
+/// the execution is blocked — the approval basis is stale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackPreview {
+    /// Rows the operation would touch on the target.
+    pub affected_rows: u64,
+    /// Workspace-relative path of the before-image snapshot captured during
+    /// dry-run; `None` for `Insert` where rollback is batch-level deletion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_image_path: Option<String>,
+    /// When this preview was taken (ISO 8601).
+    pub taken_at: String,
+}
+
 /// One file of an extraction batch (ADR-011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

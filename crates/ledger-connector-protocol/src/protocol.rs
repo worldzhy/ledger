@@ -7,7 +7,7 @@
 //! The request and the response are closed enums, so a command can never be
 //! paired with the wrong body.
 
-use ledger_core::{BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind};
+use ledger_core::{BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -17,7 +17,7 @@ use ledger_codes::ErrorCode;
 ///
 /// Bumped whenever the byte shape changes: a host only answers requests of its
 /// own version and reports `VERSION_UNSUPPORTED` otherwise.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// One request line; the command's fields are flattened into the envelope so a
 /// line carries a single object.
@@ -59,9 +59,44 @@ pub enum Request {
     Discover(DiscoverRequest),
     Extract(ExtractRequest),
     Query(QueryRequest),
+    /// Write processed results back to a production connection (ADR-019).
+    ///
+    /// The host only performs actual writes when `mode` is `Execute`;
+    /// `DryRun` never mutates the target. Write access is a property of this
+    /// command's mode, not of the stored connection's credentials.
+    WriteBack(WriteBackRequest),
     /// Takes no body.
     Health,
     Cancel(CancelRequest),
+}
+
+/// Whether a write-back pass mutates the target (ADR-019 decision three).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteBackMode {
+    /// Count affected rows and snapshot the before-image; no mutation.
+    DryRun,
+    /// Apply the plan to the target.
+    Execute,
+}
+
+/// `writeBack`: one pass of a write-back plan against its target connection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackRequest {
+    pub connection: Connection,
+    #[serde(default)]
+    pub auth: Value,
+    /// The logical plan; dialect-independent, carried verbatim.
+    pub plan: WriteBackPlan,
+    pub mode: WriteBackMode,
+    /// Absolute directory holding the processed Parquet batch to write from.
+    pub batch_dir: String,
+    /// Absolute workspace-relative path the host may write the before-image
+    /// snapshot into; required for `Update` dry-run, ignored for `Execute`
+    /// of `Insert`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_dir: Option<String>,
 }
 
 /// `discover`: connection plus per-call credentials.
@@ -241,6 +276,26 @@ impl QueryResponse {
     }
 }
 
+/// `writeBack` result of one pass (ADR-019 decision four).
+///
+/// On `DryRun` the report carries the affected-row count the user approves
+/// against; on `Execute` it reports what actually changed. The control plane
+/// compares the two row counts to detect drift between approval and execution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackResponse {
+    pub mode: WriteBackMode,
+    /// Rows the pass touched (or would touch, on dry-run).
+    pub affected_rows: u64,
+    /// Rows actually persisted; `0` on dry-run.
+    #[serde(default)]
+    pub written_rows: u64,
+    /// Workspace-relative path of the before-image snapshot; `None` on
+    /// `Insert` execute or when the host did not need one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_image_path: Option<String>,
+}
+
 /// `health` result: the startup probe of the control plane
 /// (implementation spec §5.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -306,6 +361,7 @@ pub enum Response {
     Discover(DiscoverResponse),
     Extract(ExtractResponse),
     Query(QueryResponse),
+    WriteBack(WriteBackResponse),
     Health(HealthResponse),
     Cancel(CancelResponse),
 }
@@ -542,5 +598,87 @@ mod tests {
                  \"connectionKinds\":[\"sqlite\"]}}}}}}"
             )
         );
+    }
+
+    fn write_back_plan() -> WriteBackPlan {
+        WriteBackPlan {
+            connection_id: String::from("pg-prod"),
+            target_table: String::from("customer"),
+            operation: ledger_core::WriteBackOperation::Update,
+            match_keys: vec![String::from("id")],
+            column_map: vec![ledger_core::WriteBackColumnMap {
+                source: String::from("corrected_name"),
+                target: String::from("name"),
+            }],
+        }
+    }
+
+    #[test]
+    fn write_back_dry_run_never_mutates_and_keeps_the_snapshot_path() {
+        let request = RequestEnvelope::new(
+            "req-wb-1",
+            Request::WriteBack(WriteBackRequest {
+                connection: connection(),
+                auth: json!({ "password": "secret" }),
+                plan: write_back_plan(),
+                mode: WriteBackMode::DryRun,
+                batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
+                snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
+            }),
+        );
+        let line = serde_json::to_string(&request).expect("serialized");
+        assert!(line.contains("\"command\":\"writeBack\""));
+        assert!(line.contains("\"mode\":\"dryRun\""));
+        assert!(line.contains("\"operation\":\"update\""));
+        assert!(line.contains("\"snapshotDir\""));
+
+        let parsed: RequestEnvelope = serde_json::from_str(&line).expect("parsed");
+        let Request::WriteBack(req) = &parsed.request else {
+            panic!("expected writeBack request");
+        };
+        assert_eq!(req.mode, WriteBackMode::DryRun);
+        assert_eq!(req.plan, write_back_plan());
+        // Dry-run carries a snapshot directory so the host can capture the
+        // before-image; execute does not (the snapshot already exists).
+        assert!(req.snapshot_dir.is_some());
+    }
+
+    #[test]
+    fn write_back_execute_reports_written_rows_and_carries_no_snapshot_dir() {
+        let request = RequestEnvelope::new(
+            "req-wb-2",
+            Request::WriteBack(WriteBackRequest {
+                connection: connection(),
+                auth: json!({}),
+                plan: write_back_plan(),
+                mode: WriteBackMode::Execute,
+                batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
+                snapshot_dir: None,
+            }),
+        );
+        let line = serde_json::to_string(&request).expect("serialized");
+        assert!(line.contains("\"mode\":\"execute\""));
+        // Execute must not re-snapshot: the field is absent from the line.
+        assert!(!line.contains("snapshotDir"));
+
+        let response = ResponseEnvelope::succeeded(
+            "req-wb-2",
+            Response::WriteBack(WriteBackResponse {
+                mode: WriteBackMode::Execute,
+                affected_rows: 42,
+                written_rows: 42,
+                before_image_path: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
+            }),
+        );
+        let line = serde_json::to_string(&response).expect("serialized");
+        assert!(line.contains("\"command\":\"writeBack\""));
+        assert!(line.contains("\"writtenRows\":42"));
+
+        let parsed: ResponseEnvelope = serde_json::from_str(&line).expect("parsed");
+        let Response::WriteBack(body) = parsed.body().expect("body") else {
+            panic!("expected writeBack response");
+        };
+        assert_eq!(body.affected_rows, 42);
+        assert_eq!(body.written_rows, 42);
     }
 }
