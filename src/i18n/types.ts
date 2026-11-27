@@ -29,4 +29,30 @@ export interface SettingsCopy {
 
 export interface AppCopy {
   settings: SettingsCopy;
+  shell: {
+    /** aria-label for the left side splitter */
+    resizeLeft: string;
+    /** aria-label for the right side splitter */
+    resizeRight: string;
+  };
+  inspector: {
+    /** Empty state for the approvals tab */
+    noApprovals: string;
+    /** Button: approve a tool call once */
+    allowOnce: string;
+    /** Button: deny a tool call */
+    deny: string;
+    /** Empty state for the runs tab */
+    noRuns: string;
+    /** Run status: currently running */
+    running: string;
+    /** Run status: timed out */
+    timedOut: string;
+    /** Run status: exit code (e.g. "Exit code 0") */
+    exitCode: string;
+    /** Badge: this run was triggered by re-running a saved task */
+    taskRerun: string;
+    /** Empty state for the preview tab */
+    noPreview: string;
+  };
 }

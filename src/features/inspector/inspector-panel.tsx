@@ -6,6 +6,7 @@ import { ReviewPanel } from "@/features/data/review-panel";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
+import { useCopy } from "@/i18n/locale";
 import type { ArtifactPreview, RunRecord } from "@/lib/generated";
 
 export type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
@@ -57,6 +58,7 @@ export function InspectorPanel({
   preview,
   review,
 }: InspectorPanelProps) {
+  const copy = useCopy();
   const activeRun = runs.list.find((run) => run.id === runs.activeRunId) ?? null;
 
   return (
@@ -84,7 +86,7 @@ export function InspectorPanel({
         {tab === "approvals" ? (
           approvals.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              暂无待审批的工具调用。agent 运行需要批准时会出现在这里。
+              {copy.inspector.noApprovals}
             </p>
           ) : (
             <div className="space-y-2 text-xs">
@@ -99,7 +101,7 @@ export function InspectorPanel({
                       className="h-6 text-xs"
                       onClick={() => void onDecide(approval.id, "allowOnce")}
                     >
-                      允许一次
+                      {copy.inspector.allowOnce}
                     </Button>
                     <Button
                       size="sm"
@@ -107,7 +109,7 @@ export function InspectorPanel({
                       className="h-6 text-xs"
                       onClick={() => void onDecide(approval.id, "deny")}
                     >
-                      拒绝
+                      {copy.inspector.deny}
                     </Button>
                   </div>
                 </div>
@@ -133,9 +135,7 @@ export function InspectorPanel({
               onTaskSaved={runs.onTaskSaved}
             />
           ) : runs.list.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              还没有命令执行记录。agent 或手动跑的命令会出现在这里。
-            </p>
+            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.inspector.noRuns}</p>
           ) : (
             <div className="space-y-1 text-xs">
               {runs.list.map((run) => {
@@ -153,10 +153,16 @@ export function InspectorPanel({
                       <span
                         className={`shrink-0 text-[10px] font-semibold ${success ? "text-success" : "text-destructive"}`}
                       >
-                        {run.exitCode === null ? "运行中" : run.timedOut ? "超时" : `退出码 ${run.exitCode}`}
+                        {run.exitCode === null
+                          ? copy.inspector.running
+                          : run.timedOut
+                            ? copy.inspector.timedOut
+                            : `${copy.inspector.exitCode} ${run.exitCode}`}
                       </span>
                       <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        {run.taskId ? <span className="rounded bg-muted px-1 py-0.5 text-[9px]">任务重跑</span> : null}
+                        {run.taskId ? (
+                          <span className="rounded bg-muted px-1 py-0.5 text-[9px]">{copy.inspector.taskRerun}</span>
+                        ) : null}
                         {run.durationMs.toLocaleString("zh-CN")} ms · {run.engine}
                       </span>
                     </div>
@@ -182,7 +188,7 @@ export function InspectorPanel({
           <ErrorNotice message={preview.error} onDismiss={preview.onClear} />
         ) : (
           <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            点击文件、批次、查询或 Diff 结果来预览表格内容。
+            {copy.inspector.noPreview}
           </p>
         )}
       </div>

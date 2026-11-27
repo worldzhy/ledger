@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { useCopy } from "@/i18n/locale";
+
 const MIN_SIDE = 200;
 const MAX_SIDE = 520;
 const MIN_INSPECTOR = 320;
@@ -18,6 +20,7 @@ export function ViewShell({
   main: React.ReactNode;
   inspector?: React.ReactNode;
 }) {
+  const copy = useCopy();
   const [sideWidth, setSideWidth] = useState(288);
   const [inspectorWidth, setInspectorWidth] = useState(420);
 
@@ -41,7 +44,7 @@ export function ViewShell({
             {side}
           </aside>
           <Splitter
-            label="调整左栏宽度"
+            label={copy.shell.resizeLeft}
             onResize={(delta) => setSideWidth((width) => Math.min(Math.max(width + delta, MIN_SIDE), MAX_SIDE))}
           />
         </>
@@ -52,7 +55,7 @@ export function ViewShell({
       {inspector && (
         <>
           <Splitter
-            label="调整右栏宽度"
+            label={copy.shell.resizeRight}
             onResize={(delta) =>
               setInspectorWidth((width) => Math.min(Math.max(width - delta, MIN_INSPECTOR), inspectorLimit()))
             }
