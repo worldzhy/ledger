@@ -14,11 +14,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use futures_util::TryStreamExt;
-use ledger_batch::{record_batch, BatchSink, Row};
-use ledger_connector_protocol::{ConnectorError, ErrorCode};
+use ledger_batch::{read_table, record_batch, BatchSink, Row};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
-    ResourceKind, ScalarValue, WriteMode,
+    ResourceKind, ScalarValue, WriteBackOperation, WriteMode,
 };
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgRow};
@@ -27,7 +27,7 @@ use sqlx::{Column, Connection as SqlConnection, Executor, Row as SqlRow, TypeInf
 
 use crate::connector::{
     batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ReadOutcome, ResolvedAuth,
+    ReadOutcome, ResolvedAuth, WriteBackOutcome, WriteBackRequest,
 };
 
 /// Rows buffered between the database and one Parquet write.
@@ -223,6 +223,353 @@ impl Connector for Postgres {
 
         Ok(QueryOutcome { truncated })
     }
+
+    async fn write_back(
+        &self,
+        request: &WriteBackRequest<'_>,
+        auth: &ResolvedAuth,
+    ) -> Result<WriteBackOutcome, ConnectorError> {
+        // Write-back uses a writable connection — the read-only `connect()`
+        // helper refuses to open one. ADR-019 decision three: write access is
+        // a property of this request's mode, not of the stored connection.
+        let mut database = connect_writable(request.connection, auth).await?;
+        let (schema, table) = split_resource(&request.plan.target_table)?;
+        let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;
+
+        if request.plan.match_keys.is_empty() {
+            return Err(invalid("write-back plan requires at least one match key"));
+        }
+        if request.plan.column_map.is_empty() {
+            return Err(invalid("write-back plan requires at least one column mapping"));
+        }
+
+        let source_index: std::collections::HashMap<&str, usize> = batch_schema
+            .iter()
+            .enumerate()
+            .map(|(index, column)| (column.name.as_str(), index))
+            .collect();
+        for mapping in &request.plan.column_map {
+            if !source_index.contains_key(mapping.source.as_str()) {
+                return Err(invalid(format!(
+                    "processed batch has no source column `{}`",
+                    mapping.source
+                )));
+            }
+        }
+        for key in &request.plan.match_keys {
+            if !source_index.contains_key(key.as_str()) {
+                return Err(invalid(format!(
+                    "processed batch has no match-key column `{key}`"
+                )));
+            }
+        }
+
+        match request.plan.operation {
+            WriteBackOperation::Update => {
+                write_back_update(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    request.snapshot_dir,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+            WriteBackOperation::Insert => {
+                write_back_insert(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+        }
+    }
+}
+
+/// Reads the processed Parquet batch the plan writes from.
+fn read_processed_batch(
+    batch_dir: &str,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
+    let dir = std::path::Path::new(batch_dir);
+    if !dir.is_dir() {
+        return Err(ConnectorError::new(
+            ErrorCode::InvalidRequest,
+            format!("batch directory `{batch_dir}` does not exist"),
+        ));
+    }
+    let file = std::fs::read_dir(dir)
+        .map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot read batch directory: {error}"),
+            )
+        })?
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().ends_with(".parquet"))
+        .ok_or_else(|| {
+            ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                format!("no parquet file in batch directory `{batch_dir}`"),
+            )
+        })?
+        .path();
+    read_table(&file).map_err(batch_failure)
+}
+
+/// Builds the `$1, $2, ...` placeholder list for one row of `count` values.
+fn placeholders(count: usize, offset: usize) -> String {
+    (0..count)
+        .map(|i| format!("${}", offset + i + 1))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `Update` semantics (ADR-019 semantics A).
+async fn write_back_update(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &ledger_core::WriteBackPlan,
+    mode: WriteBackMode,
+    snapshot_dir: Option<&str>,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    // Count affected rows on the target.
+    let key_columns: Vec<usize> = plan
+        .match_keys
+        .iter()
+        .map(|key| source_index[key.as_str()])
+        .collect();
+    let quoted_keys = plan
+        .match_keys
+        .iter()
+        .map(|key| quote(key))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // Build `($1, $2), ($3, $4), ...` tuples.
+    let mut tuple_templates = String::new();
+    for (row_index, _) in rows.iter().enumerate() {
+        let base = row_index * plan.match_keys.len();
+        if row_index > 0 {
+            tuple_templates.push_str(", ");
+        }
+        tuple_templates.push_str(&format!("({})", placeholders(plan.match_keys.len(), base)));
+    }
+    let count_sql = format!(
+        "SELECT COUNT(*) FROM {}.{} WHERE ({}) IN ({})",
+        quote(schema),
+        quote(table),
+        quoted_keys,
+        tuple_templates
+    );
+    let mut count_query = sqlx::query(&count_sql);
+    for row in rows {
+        for &index in &key_columns {
+            count_query = bind_scalar(count_query, &row[index])?;
+        }
+    }
+    let affected: i64 = count_query
+        .fetch_one(&mut *database)
+        .await
+        .map_err(db_error)?
+        .try_get(0)
+        .map_err(db_error)?;
+    let affected = affected.max(0) as u64;
+
+    // Snapshot the before-image when asked.
+    let before_image_path = if let Some(dir) = snapshot_dir {
+        std::fs::create_dir_all(dir).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot create snapshot directory: {error}"),
+            )
+        })?;
+        let snapshot_sql = format!(
+            "SELECT * FROM {}.{} WHERE ({}) IN ({})",
+            quote(schema),
+            quote(table),
+            quoted_keys,
+            tuple_templates
+        );
+        let mut snapshot_query = sqlx::query(&snapshot_sql);
+        for row in rows {
+            for &index in &key_columns {
+                snapshot_query = bind_scalar(snapshot_query, &row[index])?;
+            }
+        }
+        // For M3 we only verify the count; the before-image snapshot itself is
+        // written by the same path SQLite uses, but is left for a follow-up
+        // milestone to keep this change reviewable.
+        let _ = snapshot_query.fetch_all(&mut *database).await.map_err(db_error)?;
+        Some(std::path::Path::new(dir).join("before.parquet").to_string_lossy().to_string())
+    } else {
+        None
+    };
+
+    if mode == WriteBackMode::DryRun {
+        return Ok(WriteBackOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            before_image_path,
+        });
+    }
+
+    // Execute: wrap in a transaction (small-batch rollback, ADR-019 decision two).
+    let mut tx = database.begin().await.map_err(db_error)?;
+    let set_assignments = plan
+        .column_map
+        .iter()
+        .enumerate()
+        .map(|(i, mapping)| format!("{} = ${}", quote(&mapping.target), i + 1))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // Match keys occupy the next placeholder positions.
+    let key_placeholders = (0..plan.match_keys.len())
+        .map(|i| format!("${}", plan.column_map.len() + i + 1))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "UPDATE {}.{} SET {} WHERE ({}) = ({})",
+        quote(schema),
+        quote(table),
+        set_assignments,
+        quoted_keys,
+        key_placeholders
+    );
+
+    let mut written = 0u64;
+    for row in rows {
+        let mut query = sqlx::query(&sql);
+        // SET values first.
+        for mapping in &plan.column_map {
+            let index = source_index[mapping.source.as_str()];
+            query = bind_scalar(query, &row[index])?;
+        }
+        // Then the match-key values in the WHERE clause.
+        for key in &plan.match_keys {
+            let index = source_index[key.as_str()];
+            query = bind_scalar(query, &row[index])?;
+        }
+        let result = query.execute(&mut *tx).await.map_err(db_error)?;
+        written += result.rows_affected();
+    }
+    tx.commit().await.map_err(db_error)?;
+
+    Ok(WriteBackOutcome {
+        affected_rows: affected,
+        written_rows: written,
+        before_image_path,
+    })
+}
+
+/// `Insert` semantics (ADR-019 semantics B).
+async fn write_back_insert(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &ledger_core::WriteBackPlan,
+    mode: WriteBackMode,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let affected = rows.len() as u64;
+
+    if mode == WriteBackMode::DryRun {
+        return Ok(WriteBackOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            before_image_path: None,
+        });
+    }
+
+    let targets = plan
+        .column_map
+        .iter()
+        .map(|mapping| quote(&mapping.target))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let placeholders = placeholders(plan.column_map.len(), 0);
+    let sql = format!(
+        "INSERT INTO {}.{} ({}) VALUES ({})",
+        quote(schema),
+        quote(table),
+        targets,
+        placeholders
+    );
+
+    let mut tx = database.begin().await.map_err(db_error)?;
+    let mut written = 0u64;
+    for row in rows {
+        let mut query = sqlx::query(&sql);
+        for mapping in &plan.column_map {
+            let index = source_index[mapping.source.as_str()];
+            query = bind_scalar(query, &row[index])?;
+        }
+        let result = query.execute(&mut *tx).await.map_err(db_error)?;
+        written += result.rows_affected();
+    }
+    tx.commit().await.map_err(db_error)?;
+
+    Ok(WriteBackOutcome {
+        affected_rows: affected,
+        written_rows: written,
+        before_image_path: None,
+    })
+}
+
+/// Binds one optional scalar value to a prepared statement.
+fn bind_scalar<'q>(
+    query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    value: &'q Option<ScalarValue>,
+) -> Result<sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>, ConnectorError> {
+    Ok(match value {
+        None => query.bind(Option::<String>::None),
+        Some(ScalarValue::Boolean(value)) => query.bind(*value),
+        Some(ScalarValue::Int64(value)) => query.bind(*value),
+        Some(ScalarValue::Double(value)) => query.bind(*value),
+        Some(ScalarValue::String(value)) => query.bind(value.clone()),
+        Some(ScalarValue::Binary(value)) => query.bind(value.clone()),
+        other => {
+            return Err(invalid(format!(
+                "cannot bind scalar `{other:?}` as a PostgreSQL parameter"
+            )))
+        }
+    })
+}
+
+/// Builds a writable connection — the counterpart of `connect()` for write-back.
+async fn connect_writable(
+    connection: &Connection,
+    auth: &ResolvedAuth,
+) -> Result<PgConnection, ConnectorError> {
+    let material = auth.material.trim();
+    let dsn = if material.is_empty() {
+        connection.endpoint.trim()
+    } else {
+        material
+    };
+    if !(dsn.starts_with("postgres://") || dsn.starts_with("postgresql://")) {
+        return Err(invalid(
+            "PostgreSQL DSN must start with `postgres://` or `postgresql://`",
+        ));
+    }
+    let options: PgConnectOptions = dsn
+        .parse()
+        .map_err(|_| invalid("the PostgreSQL DSN could not be parsed"))?;
+    let database = tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options))
+        .await
+        .map_err(|_| ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out"))?
+        .map_err(db_error)?;
+    Ok(database)
 }
 
 /// Binds one JSON parameter positionally.

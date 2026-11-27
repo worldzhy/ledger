@@ -295,3 +295,194 @@ async fn postgres_contract_discovers_reads_and_queries() {
         .expect_err("wrong password");
     assert_eq!(denied.code, ErrorCode::Unauthorized);
 }
+
+/// Writes a processed Parquet batch the write-back plan reads from.
+fn write_processed_batch(dir: &std::path::Path, rows: Vec<ledger_batch::Row>) {
+    std::fs::create_dir_all(dir).expect("batch dir");
+    let schema = vec![
+        ledger_core::ColumnSchema {
+            name: String::from("id"),
+            logical_type: LogicalType::Int64,
+            nullable: false,
+        },
+        ledger_core::ColumnSchema {
+            name: String::from("corrected_name"),
+            logical_type: LogicalType::String,
+            nullable: false,
+        },
+    ];
+    let path = dir.join("part-0001.parquet");
+    let mut sink = BatchSink::create(&path, &schema).expect("sink");
+    let batch = ledger_batch::record_batch(&schema, &rows).expect("batch");
+    sink.write(&batch).expect("write");
+    sink.finish().expect("finish");
+}
+
+#[ignore = "needs Docker and the postgres:16 image"]
+#[tokio::test]
+async fn postgres_write_back_update_dry_run_does_not_mutate() {
+    let database = TestDatabase::open().await;
+    let mut admin = sqlx::PgConnection::connect(&database.dsn)
+        .await
+        .expect("connect as admin");
+    sqlx::query(&format!("CREATE SCHEMA {SCHEMA}"))
+        .execute(&mut admin)
+        .await
+        .expect("create schema");
+    sqlx::query(&format!(
+        "CREATE TABLE {SCHEMA}.customer (id bigint PRIMARY KEY, name text NOT NULL)"
+    ))
+    .execute(&mut admin)
+    .await
+    .expect("create table");
+    sqlx::query(&format!(
+        "INSERT INTO {SCHEMA}.customer VALUES (1, 'old-alpha'), (2, 'old-beta')"
+    ))
+    .execute(&mut admin)
+    .await
+    .expect("seed rows");
+    admin.close().await.expect("close admin");
+
+    let workspace = tempfile::tempdir().expect("workspace");
+    let batch_dir = workspace.path().join("batch");
+    write_processed_batch(
+        &batch_dir,
+        vec![vec![
+            Some(ScalarValue::Int64(1)),
+            Some(ScalarValue::String(String::from("new-alpha"))),
+        ]],
+    );
+
+    let plan = ledger_core::WriteBackPlan {
+        connection_id: String::from("contract"),
+        target_table: format!("{SCHEMA}.customer"),
+        operation: ledger_core::WriteBackOperation::Update,
+        match_keys: vec![String::from("id")],
+        column_map: vec![ledger_core::WriteBackColumnMap {
+            source: String::from("corrected_name"),
+            target: String::from("name"),
+        }],
+    };
+
+    let postgres = Postgres;
+    let mut conn = connection(&database.dsn);
+    conn.read_only = false;
+    let auth = ResolvedAuth::none();
+
+    let outcome = postgres
+        .write_back(
+            &ledger_connector_host::connector::WriteBackRequest {
+                connection: &conn,
+                plan: &plan,
+                mode: ledger_connector_protocol::WriteBackMode::DryRun,
+                batch_dir: batch_dir.to_str().expect("utf8"),
+                snapshot_dir: None,
+            },
+            &auth,
+        )
+        .await
+        .expect("dry-run");
+
+    assert_eq!(outcome.affected_rows, 1, "one row matches id=1");
+    assert_eq!(outcome.written_rows, 0, "dry-run must not write");
+
+    let mut verify = sqlx::PgConnection::connect(&database.dsn)
+        .await
+        .expect("verify connect");
+    let name: String = sqlx::query_scalar(&format!(
+        "SELECT name FROM {SCHEMA}.customer WHERE id = 1"
+    ))
+    .fetch_one(&mut verify)
+    .await
+    .expect("read name");
+    assert_eq!(name, "old-alpha", "dry-run must not mutate the target");
+    verify.close().await.expect("close verify");
+}
+
+#[ignore = "needs Docker and the postgres:16 image"]
+#[tokio::test]
+async fn postgres_write_back_update_execute_persists() {
+    let database = TestDatabase::open().await;
+    let mut admin = sqlx::PgConnection::connect(&database.dsn)
+        .await
+        .expect("connect as admin");
+    sqlx::query(&format!("CREATE SCHEMA {SCHEMA}"))
+        .execute(&mut admin)
+        .await
+        .expect("create schema");
+    sqlx::query(&format!(
+        "CREATE TABLE {SCHEMA}.customer (id bigint PRIMARY KEY, name text NOT NULL)"
+    ))
+    .execute(&mut admin)
+    .await
+    .expect("create table");
+    sqlx::query(&format!(
+        "INSERT INTO {SCHEMA}.customer VALUES (1, 'old-alpha'), (2, 'old-beta')"
+    ))
+    .execute(&mut admin)
+    .await
+    .expect("seed rows");
+    admin.close().await.expect("close admin");
+
+    let workspace = tempfile::tempdir().expect("workspace");
+    let batch_dir = workspace.path().join("batch");
+    write_processed_batch(
+        &batch_dir,
+        vec![
+            vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("new-alpha"))),
+            ],
+            vec![
+                Some(ScalarValue::Int64(2)),
+                Some(ScalarValue::String(String::from("new-beta"))),
+            ],
+        ],
+    );
+
+    let plan = ledger_core::WriteBackPlan {
+        connection_id: String::from("contract"),
+        target_table: format!("{SCHEMA}.customer"),
+        operation: ledger_core::WriteBackOperation::Update,
+        match_keys: vec![String::from("id")],
+        column_map: vec![ledger_core::WriteBackColumnMap {
+            source: String::from("corrected_name"),
+            target: String::from("name"),
+        }],
+    };
+
+    let postgres = Postgres;
+    let mut conn = connection(&database.dsn);
+    conn.read_only = false;
+    let auth = ResolvedAuth::none();
+
+    let outcome = postgres
+        .write_back(
+            &ledger_connector_host::connector::WriteBackRequest {
+                connection: &conn,
+                plan: &plan,
+                mode: ledger_connector_protocol::WriteBackMode::Execute,
+                batch_dir: batch_dir.to_str().expect("utf8"),
+                snapshot_dir: None,
+            },
+            &auth,
+        )
+        .await
+        .expect("execute");
+
+    assert_eq!(outcome.affected_rows, 2, "two rows match");
+    assert_eq!(outcome.written_rows, 2, "both rows written");
+
+    let mut verify = sqlx::PgConnection::connect(&database.dsn)
+        .await
+        .expect("verify connect");
+    let mut names: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT name FROM {SCHEMA}.customer ORDER BY id"
+    ))
+    .fetch_all(&mut verify)
+    .await
+    .expect("read names");
+    names.sort();
+    assert_eq!(names, vec!["new-alpha".to_string(), "new-beta".to_string()]);
+    verify.close().await.expect("close verify");
+}
