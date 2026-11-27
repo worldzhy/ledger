@@ -2,7 +2,7 @@ import { ShieldCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ApprovalAction, ApprovalRequest } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
 
@@ -15,7 +15,7 @@ export function ApprovalCard({
   disabled: boolean;
   onDecide: (action: ApprovalAction) => void;
 }) {
-  const copy = useCopy().conversation.approval;
+  const copy = useDictionary().conversation.approval;
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">

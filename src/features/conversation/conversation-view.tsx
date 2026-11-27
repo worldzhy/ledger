@@ -17,7 +17,7 @@ import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-pa
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api } from "@/lib/api";
 import type { AppSnapshot, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
 
@@ -137,7 +137,7 @@ export function ConversationView({
   const { workbench } = sidebar;
 
   const currentTab = inspectorTab as InspectorTabKey | null;
-  const copy = useCopy().conversation;
+  const copy = useDictionary().conversation;
 
   const TABS: InspectorTab[] = [
     { key: "approvals", label: copy.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
@@ -303,7 +303,7 @@ export function ConversationView({
 }
 
 function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
-  const copy = useCopy().conversation;
+  const copy = useDictionary().conversation;
   const [open, setOpen] = useState(false);
   return (
     <div className="shrink-0 border-t">

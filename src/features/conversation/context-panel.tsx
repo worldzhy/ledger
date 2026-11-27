@@ -1,11 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ContextRecord, DocumentSummary } from "@/lib/generated";
 import { formatBytes, formatTime } from "@/lib/labels";
 
 export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] | null; onClose: () => void }) {
-  const copy = useCopy().conversation.context;
+  const copy = useDictionary().conversation.context;
   return (
     <div className="space-y-2 rounded-md border bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">

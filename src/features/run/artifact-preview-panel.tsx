@@ -1,11 +1,11 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ArtifactPreview } from "@/lib/generated";
 import { formatBytes, previewKindLabel } from "@/lib/labels";
 
 export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
-  const copy = useCopy().run.preview;
+  const copy = useDictionary().run.preview;
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="flex items-start justify-between gap-3">

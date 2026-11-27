@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { TasksCard } from "@/features/run/tasks-card";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ProjectPolicy, RepeatableTask, RunRecord } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
@@ -31,7 +31,7 @@ export type ConversationSidePanelProps = {
 
 export function ConversationSidePanel(props: ConversationSidePanelProps) {
   const locked = props.busy || props.loading;
-  const copy = useCopy().conversation.sidebar;
+  const copy = useDictionary().conversation.sidebar;
 
   return (
     <div className="space-y-2">

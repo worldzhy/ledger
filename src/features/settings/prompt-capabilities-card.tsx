@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type {
   PromptCapabilities,
@@ -33,7 +33,7 @@ export function PromptCapabilitiesCard({
   capabilitiesRevision: number;
   disabled: boolean;
 }) {
-  const copy = useCopy().settings.capabilities;
+  const copy = useDictionary().settings.capabilities;
   const [catalog, setCatalog] = useState<PromptCapabilities | null>(null);
   const [kind, setKind] = useState<PromptCapabilityKind>("command");
   const [draft, setDraft] = useState<Draft | null>(null);

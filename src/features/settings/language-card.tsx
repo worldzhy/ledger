@@ -1,7 +1,7 @@
 import { Globe } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { LanguagePreference } from "@/lib/generated";
 
 type Props = {
@@ -17,7 +17,7 @@ const OPTIONS: { id: LanguagePreference; key: "system" | "chinese" | "english" }
 ];
 
 export function LanguageCard({ preference, disabled, onSelect }: Props) {
-  const copy = useCopy();
+  const copy = useDictionary();
   const language = copy.settings.language;
 
   return (

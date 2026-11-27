@@ -3,7 +3,7 @@ import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
 import { Check, ChevronDown, FolderOpen, Plus } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -15,7 +15,7 @@ type Props = {
 };
 
 export function ProjectSelector({ projects, value, disabled, onCreate, onSelect }: Props) {
-  const copy = useCopy().conversation.projectSelector;
+  const copy = useDictionary().conversation.projectSelector;
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");

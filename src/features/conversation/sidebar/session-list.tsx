@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { MoreVertical, Pencil, Pin, PinOff } from "lucide-react";
 
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ConversationSummary } from "@/lib/generated";
 
 export type SessionListProps = {
@@ -24,7 +24,7 @@ export function SessionList({
   onRename,
   onTogglePinned,
 }: SessionListProps) {
-  const copy = useCopy().conversation.sessionList;
+  const copy = useDictionary().conversation.sessionList;
   if (loading) return <p className="text-[11px] text-muted-foreground">{copy.loading}</p>;
   if (sessions.length === 0) {
     return <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.empty}</p>;
@@ -92,7 +92,7 @@ function SessionRow({
   onRename: (title: string) => void;
   onTogglePinned: () => void;
 }) {
-  const copy = useCopy().conversation.sessionList;
+  const copy = useDictionary().conversation.sessionList;
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
@@ -175,7 +175,7 @@ type SessionRowMenuProps = {
 };
 
 function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRowMenuProps) {
-  const copy = useCopy().conversation.sessionList;
+  const copy = useDictionary().conversation.sessionList;
   return (
     <div className="absolute right-1 top-full z-50 mt-1 w-36 rounded-md border bg-popover p-0.5 shadow-md" role="menu">
       <button

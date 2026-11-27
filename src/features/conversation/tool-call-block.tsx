@@ -2,12 +2,12 @@ import { Wrench } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ChatMessage, ToolCallRecord } from "@/lib/generated";
 import { formatBytes, toolLabel, toolStatusLabel } from "@/lib/labels";
 
 export function ToolCallBlock({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
-  const copy = useCopy().conversation.toolCall;
+  const copy = useDictionary().conversation.toolCall;
   const result = message.toolResult;
   return (
     <div className="rounded-md border bg-card px-3 py-2 text-sm">

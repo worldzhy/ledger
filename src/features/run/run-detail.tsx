@@ -4,7 +4,7 @@ import { ArrowLeft, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useCopy, useLocale } from "@/i18n/locale";
+import { useDictionary, useLocale } from "@/i18n/locale";
 import { errorMessage } from "@/lib/api";
 import type { OutputStream, RunRecord } from "@/lib/generated";
 import {
@@ -49,7 +49,7 @@ export function RunDetail({
   onPreview: (path: string) => void;
   onTaskSaved?: () => void;
 }) {
-  const copy = useCopy().run.detail;
+  const copy = useDictionary().run.detail;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -306,7 +306,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Stream({ label, stream }: { label: string; stream: OutputStream }) {
-  const copy = useCopy().run.detail;
+  const copy = useDictionary().run.detail;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">

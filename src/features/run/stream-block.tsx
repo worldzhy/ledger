@@ -1,9 +1,9 @@
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { OutputStream } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
 export function StreamBlock({ title, stream }: { title: string; stream: OutputStream }) {
-  const copy = useCopy().run.stream;
+  const copy = useDictionary().run.stream;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-xs text-muted-foreground">

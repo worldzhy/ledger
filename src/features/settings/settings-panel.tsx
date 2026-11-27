@@ -11,7 +11,7 @@ import { GrantsCard } from "@/features/settings/grants-card";
 import { LanguageCard } from "@/features/settings/language-card";
 import { ModelEndpointsCard } from "@/features/settings/model-endpoints-card";
 import { PromptCapabilitiesCard } from "@/features/settings/prompt-capabilities-card";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AppSnapshot, EngineKind, LanguagePreference, ProjectPolicy } from "@/lib/generated";
 
@@ -43,7 +43,7 @@ export function SettingsPanel({
   onSelectEngine,
   onPrepareEnvironment,
 }: Props) {
-  const copy = useCopy();
+  const copy = useDictionary();
   const settingsCopy = copy.settings;
   const title = tab === "project" ? settingsCopy.title.project : settingsCopy.title.system;
   const Icon = tab === "project" ? Database : Server;

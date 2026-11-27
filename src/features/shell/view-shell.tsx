@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 
 const MIN_SIDE = 200;
 const MAX_SIDE = 520;
@@ -20,7 +20,7 @@ export function ViewShell({
   main: React.ReactNode;
   inspector?: React.ReactNode;
 }) {
-  const copy = useCopy();
+  const copy = useDictionary();
   const [sideWidth, setSideWidth] = useState(288);
   const [inspectorWidth, setInspectorWidth] = useState(420);
 

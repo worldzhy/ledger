@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { AppSnapshot } from "@/lib/generated";
 import { formatTime, stepLabel } from "@/lib/labels";
 
@@ -17,7 +17,7 @@ export function EnvironmentCard({
   disabled: boolean;
   onPrepare: () => Promise<string | null>;
 }) {
-  const copy = useCopy().run.environment;
+  const copy = useDictionary().run.environment;
   const report = snapshot.selfCheck;
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);

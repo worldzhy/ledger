@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { Connection } from "@/lib/generated";
 import { connectionKindLabel } from "@/lib/labels";
 
@@ -13,7 +13,7 @@ type Props = {
 };
 
 export function ConnectionPicker({ connections, selectedId, locked, onSelect, onRefresh }: Props) {
-  const copy = useCopy().data.connectionPicker;
+  const copy = useDictionary().data.connectionPicker;
   return (
     <Card>
       <CardHeader>

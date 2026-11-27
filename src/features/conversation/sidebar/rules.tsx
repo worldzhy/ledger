@@ -1,8 +1,8 @@
 import type { ProjectPolicy } from "@/lib/generated";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 
 export function Rules({ policy }: { policy: ProjectPolicy | null }) {
-  const copy = useCopy().conversation.rules;
+  const copy = useDictionary().conversation.rules;
   if (!policy) return <p className="text-[11px] text-muted-foreground">{copy.loading}</p>;
   const samples = policy.context.samples;
   const rows: [string, string][] = [

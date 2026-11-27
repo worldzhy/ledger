@@ -4,7 +4,7 @@ import { Play, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { RepeatableTask, RunRecord } from "@/lib/generated";
 import { networkLabel } from "@/lib/labels";
@@ -24,7 +24,7 @@ export function TasksCard({
   refreshKey?: number;
   onRun: (task: RepeatableTask) => void;
 }) {
-  const copy = useCopy().run.tasks;
+  const copy = useDictionary().run.tasks;
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { Artifact, RepeatableTask, RunRecord, TaskAnalysisSpec } from "@/lib/generated";
 
@@ -34,7 +34,7 @@ export function SaveTaskForm({
   disabled: boolean;
   onSaved: (tasks: RepeatableTask[]) => void;
 }) {
-  const copy = useCopy().run.saveTask;
+  const copy = useDictionary().run.saveTask;
   const defaults = useMemo(() => analysisDefaults(run), [run]);
   const [name, setName] = useState("");
   const [declare, setDeclare] = useState(defaults.declare);

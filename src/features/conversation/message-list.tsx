@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type {
   ApprovalAction,
   ApprovalRequest,
@@ -32,7 +32,7 @@ export function MessageList({
   disabled: boolean;
   onDecide: (id: string, action: ApprovalAction) => void;
 }) {
-  const copy = useCopy().conversation;
+  const copy = useDictionary().conversation;
   return (
     <div className="space-y-3">
       {!active && <p className="text-sm text-muted-foreground">{copy.emptySession}</p>}
@@ -66,7 +66,7 @@ export function MessageList({
 }
 
 function MessageBubble({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
-  const copy = useCopy().conversation;
+  const copy = useDictionary().conversation;
   if (message.role === "user") {
     return (
       <div className="flex justify-end">

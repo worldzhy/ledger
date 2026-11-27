@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { PolicyAction, ProjectPolicy, ToolCategory } from "@/lib/generated";
 import { categoryLabel, policyActionLabel, toolLabel } from "@/lib/labels";
@@ -17,7 +17,7 @@ export function GrantsCard({
   policy: ProjectPolicy | null;
   onChange: (policy: ProjectPolicy) => void;
 }) {
-  const copy = useCopy().settings.grants;
+  const copy = useDictionary().settings.grants;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 

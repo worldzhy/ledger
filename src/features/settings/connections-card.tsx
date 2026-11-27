@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { Connection, ConnectionKind, TestOutcome } from "@/lib/generated";
 import { connectionKindLabel } from "@/lib/labels";
@@ -21,7 +21,7 @@ const ENDPOINT_PLACEHOLDERS: Record<ConnectionKind, string> = {
 };
 
 export function ConnectionsCard({ disabled }: { disabled: boolean }) {
-  const copy = useCopy().settings.connections;
+  const copy = useDictionary().settings.connections;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);

@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { EngineCandidate, EngineKind } from "@/lib/generated";
 import { engineLabel } from "@/lib/labels";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ export function EngineCard({
   onSelect: (kind: EngineKind) => void;
   onRefresh: () => void;
 }) {
-  const copy = useCopy().run.engine;
+  const copy = useDictionary().run.engine;
   return (
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-2">

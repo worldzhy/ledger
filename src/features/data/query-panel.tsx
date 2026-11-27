@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCopy, useLocale } from "@/i18n/locale";
+import { useDictionary, useLocale } from "@/i18n/locale";
 import type { ExtractionBatchSummary, QueryAttempt, QueryInput } from "@/lib/generated";
 import { formatBytes, formatTime } from "@/lib/labels";
 
@@ -18,7 +18,7 @@ type Props = {
 };
 
 export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props) {
-  const copy = useCopy().data.query;
+  const copy = useDictionary().data.query;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [sql, setSql] = useState("SELECT * FROM input1\nLIMIT 100");

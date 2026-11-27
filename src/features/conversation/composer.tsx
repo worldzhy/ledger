@@ -4,7 +4,7 @@ import { BookOpen, Paperclip, Send, SquarePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Textarea } from "@/components/ui/textarea";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { PromptCapabilities } from "@/lib/generated";
 
@@ -55,7 +55,7 @@ export function Composer({
   onSend: (skillIds: string[]) => void;
   onImportFile: () => void;
 }) {
-  const copy = useCopy().conversation.composer;
+  const copy = useDictionary().conversation.composer;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [catalog, setCatalog] = useState<PromptCapabilities>({ commands: [], skills: [] });
   const [capabilityError, setCapabilityError] = useState<string | null>(null);

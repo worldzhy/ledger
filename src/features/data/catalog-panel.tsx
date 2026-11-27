@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { Catalog } from "@/lib/generated";
 import { formatTime, resourceKindLabel, writeModeLabel } from "@/lib/labels";
 
@@ -14,7 +14,7 @@ type Props = {
 };
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
-  const copy = useCopy().data.catalog;
+  const copy = useDictionary().data.catalog;
   return (
     <Card className="h-fit">
       <CardHeader className="space-y-2">

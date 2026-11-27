@@ -43,6 +43,6 @@ export function useLocale(): LocaleContextValue {
   return value;
 }
 
-export function useCopy(): AppCopy {
+export function useDictionary(): AppCopy {
   return useLocale().copy;
 }

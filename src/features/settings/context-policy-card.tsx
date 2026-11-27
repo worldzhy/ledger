@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { ContextPolicy, ModelEndpointView, ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
 
@@ -52,7 +52,7 @@ export function ContextPolicyCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
-  const copy = useCopy().settings.contextPolicy;
+  const copy = useDictionary().settings.contextPolicy;
 
   useEffect(() => {
     if (policy) {

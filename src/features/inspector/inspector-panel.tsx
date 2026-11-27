@@ -6,7 +6,7 @@ import { ReviewPanel } from "@/features/data/review-panel";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import type { ArtifactPreview, RunRecord } from "@/lib/generated";
 
 export type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
@@ -58,7 +58,7 @@ export function InspectorPanel({
   preview,
   review,
 }: InspectorPanelProps) {
-  const copy = useCopy();
+  const copy = useDictionary();
   const activeRun = runs.list.find((run) => run.id === runs.activeRunId) ?? null;
 
   return (

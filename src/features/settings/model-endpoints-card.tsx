@@ -4,14 +4,14 @@ import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { ModelEndpoint, ModelSettings, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
 
 export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
-  const copy = useCopy().settings.modelEndpoints;
+  const copy = useDictionary().settings.modelEndpoints;
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [hints, setHints] = useState<Record<string, string>>({});

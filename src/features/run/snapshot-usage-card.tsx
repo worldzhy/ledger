@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { SnapshotUsage } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
@@ -10,7 +10,7 @@ import { formatBytes } from "@/lib/labels";
 const WARNING_BYTES = 5 * 1024 * 1024 * 1024;
 
 export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
-  const copy = useCopy().run.snapshot;
+  const copy = useDictionary().run.snapshot;
   const [usage, setUsage] = useState<SnapshotUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
 

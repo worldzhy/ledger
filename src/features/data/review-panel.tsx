@@ -4,7 +4,7 @@ import { RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AnalysisRecord, ArtifactPreview, ReviewStatus } from "@/lib/generated";
 import { formatTime, reviewStatusLabel } from "@/lib/labels";
@@ -18,7 +18,7 @@ const ACTIONS: ReviewStatus[] = ["accepted", "rejected", "deferred"];
 
 function countsLabel(
   record: AnalysisRecord,
-  copy: ReturnType<typeof useCopy>["data"]["review"]["countsLabel"],
+  copy: ReturnType<typeof useDictionary>["data"]["review"]["countsLabel"],
 ): string {
   const counts = record.reviewCounts;
   if (!counts) {
@@ -40,7 +40,7 @@ export function ReviewPanel({
   onOpenRun: (runId: string) => void;
   onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
-  const copy = useCopy().data.review;
+  const copy = useDictionary().data.review;
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");

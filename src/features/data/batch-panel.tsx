@@ -3,7 +3,7 @@ import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useCopy, useLocale } from "@/i18n/locale";
+import { useDictionary, useLocale } from "@/i18n/locale";
 import type { ExtractionBatchSummary } from "@/lib/generated";
 import { extractionStatusLabel, formatBytes, formatTime, writeModeLabel } from "@/lib/labels";
 
@@ -18,7 +18,7 @@ type Props = {
 };
 
 export function BatchPanel({ batches, selectedResource, locked, disabled, onExtract, onPreview, onDelete }: Props) {
-  const copy = useCopy().data.batch;
+  const copy = useDictionary().data.batch;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   return (
     <Card>

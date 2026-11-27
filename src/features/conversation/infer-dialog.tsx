@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCopy } from "@/i18n/locale";
+import { useDictionary } from "@/i18n/locale";
 
 export function InferDialog({
   path,
@@ -18,7 +18,7 @@ export function InferDialog({
   onInstructionChange: (value: string) => void;
   onSubmit: () => void;
 }) {
-  const copy = useCopy().conversation.infer;
+  const copy = useDictionary().conversation.infer;
   return (
     <div className="space-y-2 rounded-md border border-dashed p-3">
       <p className="text-xs text-muted-foreground">{copy.hint}</p>
