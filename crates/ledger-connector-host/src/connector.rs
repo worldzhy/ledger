@@ -180,6 +180,70 @@ pub fn batch_failure(error: BatchError) -> ConnectorError {
     }
 }
 
+/// Rows buffered between a source cursor and one Parquet write.
+///
+/// Every connector that streams rows into a sink hand-wrote the same buffer:
+/// push a row, flush when the buffer reaches `WRITE_BATCH`, then flush the
+/// remainder. `RowStream` centralizes that loop so the connectors only
+/// translate source rows into `ScalarValue`s.
+pub const WRITE_BATCH: usize = 1_000;
+
+/// Buffers normalized rows and flushes them into a sink once the buffer fills.
+///
+/// Two sink shapes exist: `BatchSink.write` takes a pre-built `RecordBatch`
+/// (the extraction path), while `QuerySink.write` takes `&[Row]` and builds
+/// the batch itself (the query path). `RowStream` is generic over the flush
+/// closure so both paths share the same buffering logic. It stores only the
+/// buffer, not the schema, so it can outlive the borrowed schema that the
+/// caller keeps in its own variable.
+pub struct RowStream {
+    buffer: Vec<Row>,
+}
+
+impl RowStream {
+    /// Starts an empty stream.
+    pub fn new() -> Self {
+        Self {
+            buffer: Vec::with_capacity(WRITE_BATCH),
+        }
+    }
+
+    /// Appends one row; flushes automatically when the buffer fills.
+    ///
+    /// `flush` receives the buffered rows (at most `WRITE_BATCH`) and returns
+    /// the number of rows it actually wrote, or an error.
+    pub fn push(
+        &mut self,
+        row: Row,
+        mut flush: impl FnMut(&[Row]) -> Result<u64, ConnectorError>,
+    ) -> Result<(), ConnectorError> {
+        self.buffer.push(row);
+        if self.buffer.len() == WRITE_BATCH {
+            flush(&self.buffer)?;
+            self.buffer.clear();
+        }
+        Ok(())
+    }
+
+    /// Flushes whatever rows remain in the buffer. Must be called once after
+    /// the source is exhausted.
+    pub fn finish(
+        self,
+        flush: impl FnOnce(&[Row]) -> Result<u64, ConnectorError>,
+    ) -> Result<(), ConnectorError> {
+        if !self.buffer.is_empty() {
+            flush(&self.buffer)?;
+        }
+        Ok(())
+    }
+}
+
+impl Default for RowStream {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// One source kind the host can serve.
 #[async_trait]
 pub trait Connector: Send + Sync {

@@ -27,11 +27,9 @@ use sqlx::{Column, Connection as SqlConnection, Executor, Row as SqlRow, TypeInf
 
 use crate::connector::{
     batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ReadOutcome, ResolvedAuth, WriteBackOutcome, WriteBackRequest,
+    ReadOutcome, ResolvedAuth, RowStream, WriteBackOutcome, WriteBackRequest,
 };
 
-/// Rows buffered between the database and one Parquet write.
-const WRITE_BATCH: usize = 1_000;
 /// A connection attempt should fail visibly, not stall the host.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -144,23 +142,24 @@ impl Connector for Postgres {
         );
 
         let mut rows = sqlx::query(&sql).fetch(&mut database);
-        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        let schema = request.schema;
+        let mut stream = RowStream::new();
         while let Some(row) = rows.try_next().await.map_err(db_error)? {
-            let mut values = Vec::with_capacity(request.schema.len());
-            for (index, column) in request.schema.iter().enumerate() {
+            let mut values = Vec::with_capacity(schema.len());
+            for (index, column) in schema.iter().enumerate() {
                 values.push(decode(&row, index, &column.logical_type)?);
             }
-            buffer.push(values);
-            if buffer.len() == WRITE_BATCH {
-                let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+            stream.push(values, |rows| {
+                let batch = record_batch(schema, rows).map_err(batch_failure)?;
                 sink.write(&batch).map_err(batch_failure)?;
-                buffer.clear();
-            }
+                Ok(rows.len() as u64)
+            })?;
         }
-        if !buffer.is_empty() {
-            let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+        stream.finish(|rows| {
+            let batch = record_batch(schema, rows).map_err(batch_failure)?;
             sink.write(&batch).map_err(batch_failure)?;
-        }
+            Ok(rows.len() as u64)
+        })?;
         Ok(ReadOutcome::default())
     }
 
@@ -177,7 +176,7 @@ impl Connector for Postgres {
         }
         let mut rows = query.fetch(&mut database);
         let mut columns: Option<Vec<ColumnSchema>> = None;
-        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        let mut stream: Option<RowStream> = None;
         let mut written = 0u64;
         let mut truncated = false;
 
@@ -185,6 +184,7 @@ impl Connector for Postgres {
             if columns.is_none() {
                 let declared = schema_of_row(&row)?;
                 sink.begin(&declared).map_err(batch_failure)?;
+                stream = Some(RowStream::new());
                 columns = Some(declared);
             }
             if written >= request.max_rows {
@@ -197,11 +197,14 @@ impl Connector for Postgres {
                 values.push(decode(&row, index, &column.logical_type)?);
             }
             written += 1;
-            buffer.push(values);
-            if buffer.len() == WRITE_BATCH {
-                sink.write(declared, &buffer).map_err(batch_failure)?;
-                buffer.clear();
-            }
+            let declared_owned = declared.clone();
+            stream
+                .as_mut()
+                .expect("stream follows schema declaration")
+                .push(values, |rows| {
+                    sink.write(&declared_owned, rows).map_err(batch_failure)?;
+                    Ok(rows.len() as u64)
+                })?;
         }
         drop(rows);
 
@@ -217,8 +220,11 @@ impl Connector for Postgres {
                 columns
             }
         };
-        if !buffer.is_empty() {
-            sink.write(&declared, &buffer).map_err(batch_failure)?;
+        if let Some(stream) = stream {
+            stream.finish(|rows| {
+                sink.write(&declared, rows).map_err(batch_failure)?;
+                Ok(rows.len() as u64)
+            })?;
         }
 
         Ok(QueryOutcome { truncated })

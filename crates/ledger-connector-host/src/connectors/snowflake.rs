@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
-use ledger_batch::{record_batch, BatchSink, Row};
+use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
@@ -23,11 +23,9 @@ use serde_json::{json, Value};
 
 use crate::connector::{
     batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ReadOutcome, ResolvedAuth,
+    ReadOutcome, ResolvedAuth, RowStream,
 };
 
-/// Rows buffered before one Parquet batch is written.
-const WRITE_BATCH: usize = 1_000;
 /// Server-side statement timeout; the host deadline still cancels locally.
 const STATEMENT_TIMEOUT_SECONDS: u64 = 300;
 /// Delay between polls of an asynchronous statement.
@@ -185,33 +183,34 @@ impl Connector for Snowflake {
         );
         let result = client.execute(&statement, None).await?;
 
-        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        let schema = request.schema;
+        let mut stream = RowStream::new();
         for row in &result.rows {
-            if row.len() != request.schema.len() {
+            if row.len() != schema.len() {
                 return Err(ConnectorError::new(
                     ErrorCode::TypeMismatch,
                     format!(
                         "row has {} values but the schema declares {}",
                         row.len(),
-                        request.schema.len()
+                        schema.len()
                     ),
                 ));
             }
-            let mut values = Vec::with_capacity(request.schema.len());
-            for (index, column) in request.schema.iter().enumerate() {
+            let mut values = Vec::with_capacity(schema.len());
+            for (index, column) in schema.iter().enumerate() {
                 values.push(convert(cell(row, index)?, column)?);
             }
-            buffer.push(values);
-            if buffer.len() == WRITE_BATCH {
-                let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+            stream.push(values, |rows| {
+                let batch = record_batch(schema, rows).map_err(batch_failure)?;
                 sink.write(&batch).map_err(batch_failure)?;
-                buffer.clear();
-            }
+                Ok(rows.len() as u64)
+            })?;
         }
-        if !buffer.is_empty() {
-            let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+        stream.finish(|rows| {
+            let batch = record_batch(schema, rows).map_err(batch_failure)?;
             sink.write(&batch).map_err(batch_failure)?;
-        }
+            Ok(rows.len() as u64)
+        })?;
         Ok(ReadOutcome::default())
     }
 

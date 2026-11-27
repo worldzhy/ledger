@@ -24,11 +24,9 @@ use sqlx::{Column, Connection as SqlConnection, Executor, Row as SqlRow, TypeInf
 
 use crate::connector::{
     batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ReadOutcome, ResolvedAuth, WriteBackOutcome, WriteBackRequest,
+    ReadOutcome, ResolvedAuth, RowStream, WriteBackOutcome, WriteBackRequest,
 };
 
-/// Rows buffered between the database and one Parquet write.
-const WRITE_BATCH: usize = 1_000;
 /// A connection attempt should fail visibly, not stall the host.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -107,23 +105,24 @@ impl Connector for Sqlite {
         let sql = format!("SELECT {projection} FROM {}", quote(request.resource));
 
         let mut rows = sqlx::query(&sql).fetch(&mut database);
-        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        let schema = request.schema;
+        let mut stream = RowStream::new();
         while let Some(row) = rows.try_next().await.map_err(db_error)? {
-            let mut values = Vec::with_capacity(request.schema.len());
-            for (index, column) in request.schema.iter().enumerate() {
+            let mut values = Vec::with_capacity(schema.len());
+            for (index, column) in schema.iter().enumerate() {
                 values.push(decode(&row, index, &column.logical_type)?);
             }
-            buffer.push(values);
-            if buffer.len() == WRITE_BATCH {
-                let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+            stream.push(values, |rows| {
+                let batch = record_batch(schema, rows).map_err(batch_failure)?;
                 sink.write(&batch).map_err(batch_failure)?;
-                buffer.clear();
-            }
+                Ok(rows.len() as u64)
+            })?;
         }
-        if !buffer.is_empty() {
-            let batch = record_batch(request.schema, &buffer).map_err(batch_failure)?;
+        stream.finish(|rows| {
+            let batch = record_batch(schema, rows).map_err(batch_failure)?;
             sink.write(&batch).map_err(batch_failure)?;
-        }
+            Ok(rows.len() as u64)
+        })?;
         Ok(ReadOutcome::default())
     }
 
@@ -140,7 +139,7 @@ impl Connector for Sqlite {
         }
         let mut rows = query.fetch(&mut database);
         let mut columns: Option<Vec<ColumnSchema>> = None;
-        let mut buffer: Vec<Row> = Vec::with_capacity(WRITE_BATCH);
+        let mut stream: Option<RowStream> = None;
         let mut written = 0u64;
         let mut truncated = false;
 
@@ -148,6 +147,7 @@ impl Connector for Sqlite {
             if columns.is_none() {
                 let declared = schema_of_row(&row)?;
                 sink.begin(&declared).map_err(batch_failure)?;
+                stream = Some(RowStream::new());
                 columns = Some(declared);
             }
             if written >= request.max_rows {
@@ -160,11 +160,14 @@ impl Connector for Sqlite {
                 values.push(decode(&row, index, &column.logical_type)?);
             }
             written += 1;
-            buffer.push(values);
-            if buffer.len() == WRITE_BATCH {
-                sink.write(declared, &buffer).map_err(batch_failure)?;
-                buffer.clear();
-            }
+            let declared_owned = declared.clone();
+            stream
+                .as_mut()
+                .expect("stream follows schema declaration")
+                .push(values, |rows| {
+                    sink.write(&declared_owned, rows).map_err(batch_failure)?;
+                    Ok(rows.len() as u64)
+                })?;
         }
         drop(rows);
 
@@ -179,8 +182,11 @@ impl Connector for Sqlite {
                 columns
             }
         };
-        if !buffer.is_empty() {
-            sink.write(&declared, &buffer).map_err(batch_failure)?;
+        if let Some(stream) = stream {
+            stream.finish(|rows| {
+                sink.write(&declared, rows).map_err(batch_failure)?;
+                Ok(rows.len() as u64)
+            })?;
         }
 
         Ok(QueryOutcome { truncated })
@@ -351,7 +357,7 @@ async fn count_and_snapshot(
         let mut db_rows = snapshot_query.fetch(&mut *database);
         use futures_util::TryStreamExt;
         let mut columns: Option<Vec<ColumnSchema>> = None;
-        let mut buffer: Vec<Row> = Vec::new();
+        let mut stream: Option<RowStream> = None;
         let snapshot_path = std::path::Path::new(dir).join("before.parquet");
         let mut sink = BatchSink::create_with_max_rows(
             &snapshot_path,
@@ -372,6 +378,7 @@ async fn count_and_snapshot(
                 std::fs::remove_file(&snapshot_path).ok();
                 sink = BatchSink::create_with_max_rows(&snapshot_path, &declared, Some(10_000))
                     .map_err(batch_failure)?;
+                stream = Some(RowStream::new());
                 columns = Some(declared);
             }
             let declared = columns.as_ref().expect("schema was just declared");
@@ -379,17 +386,24 @@ async fn count_and_snapshot(
             for (index, column) in declared.iter().enumerate() {
                 values.push(decode(&db_row, index, &column.logical_type)?);
             }
-            buffer.push(values);
-            if buffer.len() == WRITE_BATCH {
-                let batch = record_batch(declared, &buffer).map_err(batch_failure)?;
-                sink.write(&batch).map_err(batch_failure)?;
-                buffer.clear();
-            }
+            let declared_owned = declared.clone();
+            stream
+                .as_mut()
+                .expect("stream follows schema declaration")
+                .push(values, |rows| {
+                    let batch = record_batch(&declared_owned, rows).map_err(batch_failure)?;
+                    sink.write(&batch).map_err(batch_failure)?;
+                    Ok(rows.len() as u64)
+                })?;
         }
-        if !buffer.is_empty() {
+        if let Some(stream) = stream {
             let declared = columns.as_ref().expect("schema declared");
-            let batch = record_batch(declared, &buffer).map_err(batch_failure)?;
-            sink.write(&batch).map_err(batch_failure)?;
+            let declared_owned = declared.clone();
+            stream.finish(|rows| {
+                let batch = record_batch(&declared_owned, rows).map_err(batch_failure)?;
+                sink.write(&batch).map_err(batch_failure)?;
+                Ok(rows.len() as u64)
+            })?;
         }
         let _ = sink.finish().map_err(batch_failure)?;
         Some(snapshot_path.to_string_lossy().to_string())
