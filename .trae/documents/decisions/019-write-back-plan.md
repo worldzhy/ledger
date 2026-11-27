@@ -2,6 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-11-27
+- 修订：2026-11-28（决策二由"先做 A"更新为 8 策略矩阵；决策四引用 `RunKind` 与 connector 模块结构对齐）
 - 相关：ADR-000、ADR-004、ADR-007、ADR-009、ADR-011、ADR-012
 - 依据：2026-11-27 产品边界讨论（外包业务数据处理后的生产回写需求）
 
@@ -44,12 +45,30 @@ C（双向对账同步）明确排除：生产系统持续自行写入，ledger 
 - 重复执行不跳过闸门：快照只保证任务定义完整，每次执行仍走决策四的完整链路（dry-run → 审批 → 执行前预检 → N≠M 阻断 → 执行后对账）。生产 schema 漂移由预检显式拦截，不靠快照假设生产不变。
 - 不做"同一处理逻辑派生多个回写目标"的参数化实例：当前业务中不存在该场景，提前抽象属于过度设计。
 
-## 决策二：优先级与回滚
+## 决策二：策略矩阵与回滚
 
-- 先做 A（修复回写）：业务频次最高；B（增量分发）复用 `ledger-batch` 的批次机制后续跟上。
-- 回滚按批次规模分档：
-  - 小批次：整个回写包裹在数据库事务中，失败自动 rollback。
-  - 大批次：dry-run 阶段生成 before-image 快照（被影响行原值），分批执行，出错按快照回滚。
+回写语义不止 A/B 两档——按"对批次行做什么"×"对批次外行做什么"展开为 8 个互斥策略（`BatchStrategy`）：
+
+| 策略 | 批次行 | 批次外行 | 典型场景 |
+| --- | --- | --- | --- |
+| `UpdateListed` | UPDATE | 不动 | A 修复回写（最小集） |
+| `InsertListed` | INSERT | 不动 | B 增量分发 |
+| `UpsertListed` | INSERT … ON CONFLICT UPDATE | 不动 | 同表幂等回写 |
+| `DeleteListed` | DELETE | 不动 | 清理脏行 |
+| `UpdateAndDeleteNotListed` | UPDATE | DELETE | "以批次为准"的表级修复 |
+| `InsertAndDeleteNotListed` | INSERT | DELETE | "以批次为准"的分发表 |
+| `UpsertAndDeleteNotListed` | UPSERT | DELETE | 完整同步到目标（最严格） |
+| `DeleteAll` | 不动 | DELETE | 清空目标表（极端场景） |
+
+- 命名规则：`Listed`（批次行）/ `NotListed`（批次外行）为反义对；连接符统一用 `And`，不用 `Then`（后者暴露执行顺序）。
+- N/M 预检（决策四）对所有策略生效，但**必须是三数字全相等**：insert / update / delete 三个影响行数都要在审批前后保持一致，任一漂移即阻断。
+- 8 个策略已在 PostgreSQL connector 全部实现；sqlite 仅实现 `UpdateListed` / `InsertListed`，其余返回 `InvalidRequest` stub（sqlite 目标通常是本地工作区，非生产）。
+
+回滚按批次规模分档：
+
+- 小批次：整个回写包裹在数据库事务中，失败自动 rollback。
+- 大批次：dry-run 阶段生成 before-image 快照（被影响行原值），分批执行，出错按快照回滚。
+- `DeleteListed` / `DeleteAll` 也必须生成 before-image（被删除的批次行原值），否则删除类回写不可回滚。
 
 ## 决策三：凭证分层——同一套连接，按 run 类型放开写
 

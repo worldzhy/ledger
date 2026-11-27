@@ -2,6 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-11-23
+- 修订：2026-11-28（连接器能力名 `read` 改为 `extract`，与 `ExtractionRequest` / `ExtractionRecord` / ADR-019 决策四的 `extract` run 类型对齐）
 - 已确认范围：Extraction 命名、独立实体、分区键、`writeMode` 语义、来源关联、会话产物与数据集边界、授权键、否决理由
 - 取代：ADR-007 决策三中的授权键部分
 - 相关：ADR-012（控制面与计算面分工）、ADR-013（记录级对比）、ADR-014（事件、聚合与审计记录）、ADR-015（数据集逻辑类型契约）
@@ -26,7 +27,7 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 | 实体 | 职责 |
 | --- | --- |
 | `Connection` | 一条数据源连接：类型、端点、`credentialRef`、只读约束 |
-| `Connector` | 类型级实现，声明能力 `discover` / `read` / `query` |
+| `Connector` | 类型级实现，声明能力 `discover` / `extract` / `query` |
 | `Catalog` | `discover` 的产物：资源清单与 schema |
 | `Extraction` | 一次针对单个资源的抽取 |
 | `ExtractionRecord` | 抽取的运行记录：批次文件、规范 schema、行数、哈希、水位、`writeMode`、主键、发起者与重试来源 |
@@ -74,7 +75,7 @@ ledger 是通用数据处理平台，需要接入文件（CSV、Parquet）、HTT
 
 ## 决策四：连接器契约
 
-- 能力：`discover` 返回 `Catalog`；`read`（协议命令 `Extract`）处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询，接受单条只读语句与可选按位绑定的参数（对应 `$1`、`$2`…）
+- 能力：`discover` 返回 `Catalog`；`extract`（协议命令 `Extract`）处理单个资源并返回批次文件与新 cursor；`query` 用于引用型查询，接受单条只读语句与可选按位绑定的参数（对应 `$1`、`$2`…）
 - 语义：schema → records → state，三段；state 只在批次成功提交后推进
 - 编码：落盘用 Parquet，逻辑类型与规范编码遵循 ADR-015（决策一、决策二、决策四）；连接器在写入前完成类型归一化；内存表示与连接器内部编码由实现 spec 决定
 - 幂等：同一 `(connection, resource, cursor)` 重跑产生新的 `extractionId`；源未变化时内容哈希一致，可直接验证
