@@ -850,11 +850,64 @@ async fn write_back_delete(
         rows.len() as u64
     };
 
+    // Snapshot the before-image when asked (delete is destructive).
+    let before_image_path = if let Some(dir) = snapshot_dir {
+        std::fs::create_dir_all(dir).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot create snapshot directory: {error}"),
+            )
+        })?;
+        let snapshot_sql = if is_delete_all {
+            format!("SELECT * FROM {}.{}", quote(schema), quote(table))
+        } else {
+            let quoted_keys = plan
+                .match_keys
+                .iter()
+                .map(|key| quote(key))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut tuple_templates = String::new();
+            for (row_index, _) in rows.iter().enumerate() {
+                let base = row_index * plan.match_keys.len();
+                if row_index > 0 {
+                    tuple_templates.push_str(", ");
+                }
+                tuple_templates.push_str(&format!("({})", placeholders(plan.match_keys.len(), base)));
+            }
+            format!(
+                "SELECT * FROM {}.{} WHERE ({}) IN ({})",
+                quote(schema),
+                quote(table),
+                quoted_keys,
+                tuple_templates
+            )
+        };
+        let mut snapshot_query = sqlx::query(&snapshot_sql);
+        if !is_delete_all {
+            let key_columns: Vec<usize> = plan
+                .match_keys
+                .iter()
+                .map(|key| source_index[key.as_str()])
+                .collect();
+            for row in rows {
+                for &index in &key_columns {
+                    snapshot_query = bind_scalar(snapshot_query, &row[index])?;
+                }
+            }
+        }
+        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
+        snapshot_pg_rows(database, snapshot_query, &snapshot_path).await?;
+        Some(snapshot_path.to_string_lossy().to_string())
+    } else {
+        None
+    };
+
     if mode == WriteBackMode::DryRun {
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
-            before_image_path: None,
+            before_image_path,
         });
     }
 
@@ -901,7 +954,7 @@ async fn write_back_delete(
     Ok(WriteBackOutcome {
         affected_rows: written,
         written_rows: written,
-        before_image_path: None,
+        before_image_path,
     })
 }
 
