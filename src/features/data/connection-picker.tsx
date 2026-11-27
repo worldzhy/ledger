@@ -13,16 +13,16 @@ type Props = {
 };
 
 export function ConnectionPicker({ connections, selectedId, locked, onSelect, onRefresh }: Props) {
-  const copy = useDictionary().data.connectionPicker;
+  const dict = useDictionary().data.connectionPicker;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{copy.title}</CardTitle>
-        <CardDescription>{copy.description}</CardDescription>
+        <CardTitle>{dict.title}</CardTitle>
+        <CardDescription>{dict.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-2">
         {connections.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{copy.empty}</p>
+          <p className="text-sm text-muted-foreground">{dict.empty}</p>
         ) : (
           <select
             className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
@@ -38,7 +38,7 @@ export function ConnectionPicker({ connections, selectedId, locked, onSelect, on
           </select>
         )}
         <Button size="sm" variant="outline" disabled={locked} onClick={onRefresh}>
-          {copy.refresh}
+          {dict.refresh}
         </Button>
         {selectedId && <span className="font-mono text-xs text-muted-foreground">{selectedId}</span>}
       </CardContent>

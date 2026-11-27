@@ -18,13 +18,13 @@ const ACTIONS: ReviewStatus[] = ["accepted", "rejected", "deferred"];
 
 function countsLabel(
   record: AnalysisRecord,
-  copy: ReturnType<typeof useDictionary>["data"]["review"]["countsLabel"],
+  dict: ReturnType<typeof useDictionary>["data"]["review"]["countsLabel"],
 ): string {
   const counts = record.reviewCounts;
   if (!counts) {
     return "—";
   }
-  return `${copy.pending} ${counts.pending} · ${copy.accepted} ${counts.accepted} · ${copy.rejected} ${counts.rejected} · ${copy.deferred} ${counts.deferred}`;
+  return `${dict.pending} ${counts.pending} · ${dict.accepted} ${counts.accepted} · ${dict.rejected} ${counts.rejected} · ${dict.deferred} ${counts.deferred}`;
 }
 
 /**
@@ -40,7 +40,7 @@ export function ReviewPanel({
   onOpenRun: (runId: string) => void;
   onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
-  const copy = useDictionary().data.review;
+  const dict = useDictionary().data.review;
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");
@@ -178,7 +178,7 @@ export function ReviewPanel({
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedRows.has(id));
 
   if (tracked.length === 0) {
-    return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.empty}</p>;
+    return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.empty}</p>;
   }
 
   return (
@@ -186,7 +186,7 @@ export function ReviewPanel({
       {error && <p className="rounded-md border border-destructive/50 p-2 text-destructive">{error}</p>}
 
       <section className="space-y-1">
-        <p className="text-[10px] text-muted-foreground">{copy.sectionTitle}</p>
+        <p className="text-[10px] text-muted-foreground">{dict.sectionTitle}</p>
         {tracked.map((record) => (
           <button
             key={record.analysisId}
@@ -199,14 +199,14 @@ export function ReviewPanel({
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-medium">{record.flow.name}</span>
               <div className="flex shrink-0 items-center gap-1">
-                {isStale(record) && <Badge variant="outline">{copy.staleBadge}</Badge>}
+                {isStale(record) && <Badge variant="outline">{dict.staleBadge}</Badge>}
                 <Badge variant={record.status === "succeeded" ? "success" : "destructive"}>
-                  {record.status === "succeeded" ? copy.succeeded : copy.failed}
+                  {record.status === "succeeded" ? dict.succeeded : dict.failed}
                 </Badge>
               </div>
             </div>
             <p className="mt-1 text-[10px] text-muted-foreground">
-              {formatTime(record.startedAt)} · {countsLabel(record, copy.countsLabel)}
+              {formatTime(record.startedAt)} · {countsLabel(record, dict.countsLabel)}
             </p>
           </button>
         ))}
@@ -216,8 +216,8 @@ export function ReviewPanel({
         <section className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
             <span className="font-mono">
-              {copy.flowLabel} {active.flow.name} · {copy.scriptLabel} {active.flow.scriptHash.slice(0, 8)} ·{" "}
-              {copy.paramLabel} {active.flow.paramHash.slice(0, 8)}
+              {dict.flowLabel} {active.flow.name} · {dict.scriptLabel} {active.flow.scriptHash.slice(0, 8)} ·{" "}
+              {dict.paramLabel} {active.flow.paramHash.slice(0, 8)}
             </span>
             {active.runId ? (
               <Button
@@ -227,7 +227,7 @@ export function ReviewPanel({
                 disabled={disabled || busy}
                 onClick={() => onOpenRun(active.runId!)}
               >
-                {copy.openRun}
+                {dict.openRun}
               </Button>
             ) : null}
             <Button
@@ -238,14 +238,14 @@ export function ReviewPanel({
               onClick={() => void retry()}
             >
               <RotateCcw className="h-3 w-3" />
-              {copy.retry}
+              {dict.retry}
             </Button>
           </div>
 
           {isStale(active) && (
             <p className="rounded-md border border-dashed bg-muted/40 p-2">
-              {copy.staleNotice} {active.flow.scriptHash.slice(0, 8)}
-              {copy.staleCurrent} {currentVersions.get(active.flow.name)?.slice(0, 8)}
+              {dict.staleNotice} {active.flow.scriptHash.slice(0, 8)}
+              {dict.staleCurrent} {currentVersions.get(active.flow.name)?.slice(0, 8)}
               ；既有复核判定可能已失效，可重试生成新结果。
             </p>
           )}
@@ -269,7 +269,7 @@ export function ReviewPanel({
 
               {!preview || rowIds.length === 0 ? (
                 <p className="rounded-md border border-dashed p-3 text-muted-foreground">
-                  {preview ? `${copy.noRows}` : copy.loading}
+                  {preview ? `${dict.noRows}` : dict.loading}
                 </p>
               ) : (
                 <>
@@ -280,7 +280,7 @@ export function ReviewPanel({
                           <th className="w-8 px-2 py-1.5">
                             <input
                               type="checkbox"
-                              aria-label={copy.selectAllAria}
+                              aria-label={dict.selectAllAria}
                               checked={allSelected}
                               disabled={disabled || busy}
                               onChange={() => setSelectedRows(allSelected ? new Set() : new Set(rowIds))}
@@ -302,7 +302,7 @@ export function ReviewPanel({
                               <td className="px-2 py-1.5">
                                 <input
                                   type="checkbox"
-                                  aria-label={`${copy.selectRowAria} ${rowId}`}
+                                  aria-label={`${dict.selectRowAria} ${rowId}`}
                                   checked={selectedRows.has(rowId)}
                                   disabled={disabled || busy}
                                   onChange={() => toggleRow(rowId)}
@@ -327,13 +327,13 @@ export function ReviewPanel({
                   </div>
                   {preview.truncated && (
                     <p className="text-[10px] text-muted-foreground">
-                      {copy.truncated} {preview.rows.length} {copy.rowsSuffix}
+                      {dict.truncated} {preview.rows.length} {dict.rowsSuffix}
                     </p>
                   )}
 
                   <Input
                     value={note}
-                    placeholder={copy.notePlaceholder}
+                    placeholder={dict.notePlaceholder}
                     disabled={disabled || busy}
                     onChange={(event) => setNote(event.target.value)}
                   />
@@ -348,7 +348,7 @@ export function ReviewPanel({
                         onClick={() => void apply(action)}
                       >
                         {reviewStatusLabel(action)}
-                        {selectedRows.size > 0 ? ` ${selectedRows.size} ${copy.rowsSuffix}` : ""}
+                        {selectedRows.size > 0 ? ` ${selectedRows.size} ${dict.rowsSuffix}` : ""}
                       </Button>
                     ))}
                   </div>
@@ -357,9 +357,9 @@ export function ReviewPanel({
             </>
           ) : (
             <p className="rounded-md border border-dashed p-3 text-muted-foreground">
-              {copy.failedNotice}
+              {dict.failedNotice}
               {active.errorCode ? `（${active.errorCode}）` : ""}
-              {copy.failedNoticeSuffix}
+              {dict.failedNoticeSuffix}
             </p>
           )}
         </section>

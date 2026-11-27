@@ -17,8 +17,8 @@ const OPTIONS: { id: LanguagePreference; key: "system" | "chinese" | "english" }
 ];
 
 export function LanguageCard({ preference, disabled, onSelect }: Props) {
-  const copy = useDictionary();
-  const language = copy.settings.language;
+  const dict = useDictionary();
+  const language = dict.settings.language;
 
   return (
     <div className="space-y-3">

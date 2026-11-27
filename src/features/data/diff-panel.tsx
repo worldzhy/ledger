@@ -31,7 +31,7 @@ function countsLabel(diff: DiffRecord): string {
 }
 
 export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPreview, onDelete }: Props) {
-  const copy = useDictionary().data.diff;
+  const dict = useDictionary().data.diff;
   const [leftId, setLeftId] = useState("");
   const [rightId, setRightId] = useState("");
   const [keyText, setKeyText] = useState("");
@@ -44,12 +44,12 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
     if (query?.status === "succeeded" && query.resultHash) {
       next.push({
         id: `query:${query.queryId}`,
-        label: `${copy.queryLabel} ${query.queryId}`,
+        label: `${dict.queryLabel} ${query.queryId}`,
         table: { kind: "queryResult", queryId: query.queryId, sha256: query.resultHash },
       });
     }
     return next;
-  }, [batches, query, copy]);
+  }, [batches, query, dict]);
 
   useEffect(() => {
     setLeftId((current) => (sources.some((source) => source.id === current) ? current : (sources[1]?.id ?? "")));
@@ -68,8 +68,8 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{copy.title}</CardTitle>
-        <CardDescription>{copy.description}</CardDescription>
+        <CardTitle>{dict.title}</CardTitle>
+        <CardDescription>{dict.description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -79,7 +79,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
             disabled={locked}
             onChange={(event) => setLeftId(event.target.value)}
           >
-            <option value="">{copy.leftPlaceholder}</option>
+            <option value="">{dict.leftPlaceholder}</option>
             {sources.map((source) => (
               <option key={source.id} value={source.id}>
                 {source.label}
@@ -92,7 +92,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
             disabled={locked}
             onChange={(event) => setRightId(event.target.value)}
           >
-            <option value="">{copy.rightPlaceholder}</option>
+            <option value="">{dict.rightPlaceholder}</option>
             {sources.map((source) => (
               <option key={source.id} value={source.id}>
                 {source.label}
@@ -102,7 +102,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
           <Input
             className="max-w-xs"
             value={keyText}
-            placeholder={copy.keyPlaceholder}
+            placeholder={dict.keyPlaceholder}
             disabled={locked}
             spellCheck={false}
             onChange={(event) => setKeyText(event.target.value)}
@@ -117,22 +117,22 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
               }
             }}
           >
-            {copy.run}
+            {dict.run}
           </Button>
         </div>
 
         {diffs.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.empty}</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.empty}</p>
         ) : (
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">{copy.columnTime}</th>
-                  <th className="px-3 py-2 font-medium">{copy.columnStatus}</th>
-                  <th className="px-3 py-2 font-medium">{copy.columnChanges}</th>
-                  <th className="px-3 py-2 font-medium">{copy.columnInputs}</th>
-                  <th className="px-3 py-2 font-medium">{copy.columnActions}</th>
+                  <th className="px-3 py-2 font-medium">{dict.columnTime}</th>
+                  <th className="px-3 py-2 font-medium">{dict.columnStatus}</th>
+                  <th className="px-3 py-2 font-medium">{dict.columnChanges}</th>
+                  <th className="px-3 py-2 font-medium">{dict.columnInputs}</th>
+                  <th className="px-3 py-2 font-medium">{dict.columnActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -160,7 +160,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
                           disabled={locked || diff.status !== "succeeded"}
                           onClick={() => onPreview(diff.diffId)}
                         >
-                          {copy.result}
+                          {dict.result}
                         </Button>
                         <Button
                           size="sm"
@@ -169,7 +169,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
                           onClick={() => onDelete(diff.diffId)}
                         >
                           <Trash2 />
-                          {copy.delete}
+                          {dict.delete}
                         </Button>
                       </div>
                     </td>

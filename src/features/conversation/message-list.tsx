@@ -32,10 +32,10 @@ export function MessageList({
   disabled: boolean;
   onDecide: (id: string, action: ApprovalAction) => void;
 }) {
-  const copy = useDictionary().conversation;
+  const dict = useDictionary().conversation;
   return (
     <div className="space-y-3">
-      {!active && <p className="text-sm text-muted-foreground">{copy.emptySession}</p>}
+      {!active && <p className="text-sm text-muted-foreground">{dict.emptySession}</p>}
       {active?.messages.map((message) => (
         <MessageBubble
           key={message.id}
@@ -46,7 +46,7 @@ export function MessageList({
       {Object.entries(streaming).map(([messageId, text]) => (
         <div key={messageId} className="space-y-1">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>{copy.streamingRole}</span>
+            <span>{dict.streamingRole}</span>
             <Loader2 className="size-3 animate-spin" />
           </div>
           <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">{text || "…"}</div>
@@ -66,7 +66,7 @@ export function MessageList({
 }
 
 function MessageBubble({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
-  const copy = useDictionary().conversation;
+  const dict = useDictionary().conversation;
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -91,7 +91,7 @@ function MessageBubble({ message, record }: { message: ChatMessage; record?: Too
     <div className="space-y-1">
       <div className="text-xs text-muted-foreground">{roleLabel(message.role)}</div>
       <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
-        {message.content || copy.emptyAssistantContent}
+        {message.content || dict.emptyAssistantContent}
       </div>
       {message.toolCalls.length > 0 && (
         <div className="flex flex-wrap gap-1">

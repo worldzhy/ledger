@@ -6,11 +6,11 @@ import type { CheckRuleResult } from "./CheckRuleResult";
  */
 export type VerificationResult = { 
 /**
- * Hash of the rules copy captured before the run started.
+ * Hash of the rules dict captured before the run started.
  */
 rulesHash: string, 
 /**
- * Workspace-relative path of that copy.
+ * Workspace-relative path of that dict.
  */
 rulesPath: string, 
 /**

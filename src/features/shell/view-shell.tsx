@@ -20,7 +20,7 @@ export function ViewShell({
   main: React.ReactNode;
   inspector?: React.ReactNode;
 }) {
-  const copy = useDictionary();
+  const dict = useDictionary();
   const [sideWidth, setSideWidth] = useState(288);
   const [inspectorWidth, setInspectorWidth] = useState(420);
 
@@ -44,7 +44,7 @@ export function ViewShell({
             {side}
           </aside>
           <Splitter
-            label={copy.shell.resizeLeft}
+            label={dict.shell.resizeLeft}
             onResize={(delta) => setSideWidth((width) => Math.min(Math.max(width + delta, MIN_SIDE), MAX_SIDE))}
           />
         </>
@@ -55,7 +55,7 @@ export function ViewShell({
       {inspector && (
         <>
           <Splitter
-            label={copy.shell.resizeRight}
+            label={dict.shell.resizeRight}
             onResize={(delta) =>
               setInspectorWidth((width) => Math.min(Math.max(width - delta, MIN_INSPECTOR), inspectorLimit()))
             }

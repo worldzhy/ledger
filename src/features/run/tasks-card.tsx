@@ -24,7 +24,7 @@ export function TasksCard({
   refreshKey?: number;
   onRun: (task: RepeatableTask) => void;
 }) {
-  const copy = useDictionary().run.tasks;
+  const dict = useDictionary().run.tasks;
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,22 +77,22 @@ export function TasksCard({
         savable ? (
           <SaveTaskForm key={record.id} run={record} disabled={disabled || busy} onSaved={setTasks} />
         ) : (
-          <p className="text-[11px] text-muted-foreground">{copy.notSavable}</p>
+          <p className="text-[11px] text-muted-foreground">{dict.notSavable}</p>
         )
       ) : tasks.length > 0 ? (
-        <p className="text-[11px] text-muted-foreground">{copy.noRecordHint}</p>
+        <p className="text-[11px] text-muted-foreground">{dict.noRecordHint}</p>
       ) : null}
 
       {error && <ErrorNotice variant="compact" message={error} />}
 
       {tasks.length === 0 ? (
         <p className="rounded-md border border-dashed px-3 py-4 text-center text-[11px] text-muted-foreground">
-          {copy.empty}
+          {dict.empty}
         </p>
       ) : (
         <div className="space-y-1">
           <p className="text-[11px] text-muted-foreground">
-            {copy.savedCount.replace("{count}", String(tasks.length))}
+            {dict.savedCount.replace("{count}", String(tasks.length))}
           </p>
           <ul className="divide-y divide-border/70">
             {tasks.map((task) => (
@@ -105,7 +105,7 @@ export function TasksCard({
                       </span>
                       {task.analysis && (
                         <Badge variant="secondary" className="shrink-0 px-1.5 text-[10px]">
-                          {task.analysis.requiresReview ? copy.requiresReview : copy.auto}
+                          {task.analysis.requiresReview ? dict.requiresReview : dict.auto}
                         </Badge>
                       )}
                     </div>
@@ -122,14 +122,14 @@ export function TasksCard({
                       onClick={() => onRun(task)}
                     >
                       <Play className="size-3" />
-                      {copy.rerun}
+                      {dict.rerun}
                     </Button>
                     <Button
                       size="icon"
                       variant="ghost"
                       className="size-6 text-muted-foreground"
-                      title={`${copy.deleteAria}「${task.name}」`}
-                      aria-label={`${copy.deleteAria}「${task.name}」`}
+                      title={`${dict.deleteAria}「${task.name}」`}
+                      aria-label={`${dict.deleteAria}「${task.name}」`}
                       disabled={disabled || busy}
                       onClick={() => void remove(task.id)}
                     >

@@ -10,7 +10,7 @@ import { formatBytes } from "@/lib/labels";
 const WARNING_BYTES = 5 * 1024 * 1024 * 1024;
 
 export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
-  const copy = useDictionary().run.snapshot;
+  const dict = useDictionary().run.snapshot;
   const [usage, setUsage] = useState<SnapshotUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,21 +45,21 @@ export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
       {error ? (
         <ErrorNotice variant="compact" message={error} />
       ) : usage === null ? (
-        <p className="text-xs text-muted-foreground">{workspace ? copy.loading : copy.noWorkspace}</p>
+        <p className="text-xs text-muted-foreground">{workspace ? dict.loading : dict.noWorkspace}</p>
       ) : (
         <div className="space-y-2 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">{copy.countLabel}</span>
+            <span className="text-muted-foreground">{dict.countLabel}</span>
             <span>
               {usage.count}
-              {copy.countUnit && ` ${copy.countUnit}`}
+              {dict.countUnit && ` ${dict.countUnit}`}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">{copy.sizeLabel}</span>
+            <span className="text-muted-foreground">{dict.sizeLabel}</span>
             <span className="font-mono text-xs">{formatBytes(usage.bytes)}</span>
           </div>
-          {warned && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{copy.warning}</p>}
+          {warned && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{dict.warning}</p>}
         </div>
       )}
     </div>

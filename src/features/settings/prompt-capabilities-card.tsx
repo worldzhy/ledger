@@ -33,7 +33,7 @@ export function PromptCapabilitiesCard({
   capabilitiesRevision: number;
   disabled: boolean;
 }) {
-  const copy = useDictionary().settings.capabilities;
+  const dict = useDictionary().settings.capabilities;
   const [catalog, setCatalog] = useState<PromptCapabilities | null>(null);
   const [kind, setKind] = useState<PromptCapabilityKind>("command");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -71,8 +71,8 @@ export function PromptCapabilitiesCard({
   }, [source, capabilitiesRevision]);
 
   const locked = disabled || loading || busy !== null;
-  const scopeLabel = source === "project" ? copy.scopeProject : copy.scopeGlobal;
-  const kindLabelFor = (value: PromptCapabilityKind) => (value === "command" ? copy.kindCommand : copy.kindSkill);
+  const scopeLabel = source === "project" ? dict.scopeProject : dict.scopeGlobal;
+  const kindLabelFor = (value: PromptCapabilityKind) => (value === "command" ? dict.kindCommand : dict.kindSkill);
   const labelFor = (value: PromptCapabilityKind) => `${scopeLabel}${kindLabelFor(value)}`;
   const items = catalog ? (kind === "command" ? catalog.commands : catalog.skills) : [];
 
@@ -119,7 +119,7 @@ export function PromptCapabilitiesCard({
       });
       setCatalog(saved);
       setDraft({ ...draft, originalSlug: draft.slug });
-      setNotice(`${labelFor(draft.kind)}${copy.saveOutcome}`);
+      setNotice(`${labelFor(draft.kind)}${dict.saveOutcome}`);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -134,7 +134,7 @@ export function PromptCapabilitiesCard({
     setNotice(null);
     try {
       setCatalog(await api.deletePromptCapability(draft.kind, source, draft.originalSlug));
-      setNotice(`${labelFor(draft.kind)}${copy.deleteOutcome}`);
+      setNotice(`${labelFor(draft.kind)}${dict.deleteOutcome}`);
       setDraft(null);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -162,16 +162,16 @@ export function PromptCapabilitiesCard({
         </div>
         <Button size="sm" variant="outline" disabled={locked} onClick={create}>
           <Plus />
-          {copy.newDraft}
+          {dict.newDraft}
           {labelFor(kind)}
         </Button>
       </div>
 
       {loading ? (
-        <p className="py-4 text-sm text-muted-foreground">{copy.loading}</p>
+        <p className="py-4 text-sm text-muted-foreground">{dict.loading}</p>
       ) : items.length === 0 ? (
         <p className="border-y py-4 text-sm text-muted-foreground">
-          {copy.emptyItems}
+          {dict.emptyItems}
           {labelFor(kind)}。
         </p>
       ) : (
@@ -187,7 +187,7 @@ export function PromptCapabilitiesCard({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{item.name}</span>
                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                  {item.description || copy.noDescription}
+                  {item.description || dict.noDescription}
                 </span>
               </span>
               <code className="shrink-0 text-xs text-muted-foreground">/{capabilitySlug(item)}</code>
@@ -199,21 +199,21 @@ export function PromptCapabilitiesCard({
       {draft && (
         <div className="space-y-4 border-t pt-5">
           <h3 className="text-sm font-medium">
-            {draft.originalSlug ? copy.editTitle : copy.newTitle}
+            {draft.originalSlug ? dict.editTitle : dict.newTitle}
             {labelFor(draft.kind)}
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">
-              {copy.nameLabel}
+              {dict.nameLabel}
               <Input
                 value={draft.name}
-                placeholder={draft.kind === "command" ? copy.namePlaceholderCommand : copy.namePlaceholderSkill}
+                placeholder={draft.kind === "command" ? dict.namePlaceholderCommand : dict.namePlaceholderSkill}
                 disabled={locked}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">
-              {copy.slugLabel}
+              {dict.slugLabel}
               <Input
                 value={draft.slug}
                 placeholder="weekly-report"
@@ -225,22 +225,22 @@ export function PromptCapabilitiesCard({
               />
             </label>
           </div>
-          <p className="-mt-2 text-[11px] text-muted-foreground">{copy.slugHint}</p>
+          <p className="-mt-2 text-[11px] text-muted-foreground">{dict.slugHint}</p>
           <label className="block space-y-1 text-xs text-muted-foreground">
-            {copy.descriptionLabel}
+            {dict.descriptionLabel}
             <Input
               value={draft.description}
-              placeholder={copy.descriptionPlaceholder}
+              placeholder={dict.descriptionPlaceholder}
               disabled={locked}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
             />
           </label>
           <label className="block space-y-1 text-xs text-muted-foreground">
-            {copy.contentLabel}
+            {dict.contentLabel}
             <Textarea
               className="min-h-48"
               value={draft.content}
-              placeholder={draft.kind === "command" ? copy.contentPlaceholderCommand : copy.contentPlaceholderSkill}
+              placeholder={draft.kind === "command" ? dict.contentPlaceholderCommand : dict.contentPlaceholderSkill}
               disabled={locked}
               spellCheck={false}
               onChange={(event) => setDraft({ ...draft, content: event.target.value })}
@@ -256,20 +256,20 @@ export function PromptCapabilitiesCard({
                   disabled={locked}
                   onClick={() => void remove()}
                 >
-                  {busy === "delete" ? copy.deleting : copy.delete}
+                  {busy === "delete" ? dict.deleting : dict.delete}
                 </Button>
               )}
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDraft(null)}>
-                {copy.cancel}
+                {dict.cancel}
               </Button>
               <Button
                 size="sm"
                 disabled={locked || !draft.name.trim() || !draft.slug.trim() || !draft.content.trim()}
                 onClick={() => void save()}
               >
-                {busy === "save" ? copy.saving : copy.save}
+                {busy === "save" ? dict.saving : dict.save}
               </Button>
             </div>
           </div>

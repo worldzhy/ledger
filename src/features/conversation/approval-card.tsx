@@ -15,26 +15,26 @@ export function ApprovalCard({
   disabled: boolean;
   onDecide: (action: ApprovalAction) => void;
 }) {
-  const copy = useDictionary().conversation.approval;
+  const dict = useDictionary().conversation.approval;
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <ShieldCheck className="size-4 text-amber-600" />
         <span className="font-medium">
           {toolLabel(request.tool)}
-          {copy.needsConfirmation}
+          {dict.needsConfirmation}
         </span>
         <Badge variant="outline">{categoryLabel(request.category)}</Badge>
-        <Badge variant="outline">{request.reversible ? copy.reversible : copy.irreversible}</Badge>
+        <Badge variant="outline">{request.reversible ? dict.reversible : dict.irreversible}</Badge>
       </div>
       <p className="mt-2">{request.summary}</p>
       <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
         <li>
-          <span className="text-foreground">{copy.targetLabel}</span>
+          <span className="text-foreground">{dict.targetLabel}</span>
           <span className="font-mono">{request.target}</span>
         </li>
         <li>
-          <span className="text-foreground">{copy.impactLabel}</span>
+          <span className="text-foreground">{dict.impactLabel}</span>
           {request.impact}
         </li>
         {request.fields.map((field) => (
@@ -56,7 +56,7 @@ export function ApprovalCard({
           {actionLabel("deny")}
         </Button>
       </div>
-      {!request.permanentAllowed && <p className="mt-2 text-xs text-muted-foreground">{copy.noPermanentAllow}</p>}
+      {!request.permanentAllowed && <p className="mt-2 text-xs text-muted-foreground">{dict.noPermanentAllow}</p>}
     </div>
   );
 }

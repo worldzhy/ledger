@@ -1,5 +1,5 @@
 /**
- * Type-safe interface copy for the ledger desktop app (ADR-017 decision four).
+ * Type-safe interface dictionary for the ledger desktop app (ADR-017 decision four).
  *
  * `zh.ts` and `en.ts` must both satisfy this shape; a missing key is a
  * compile error rather than a silent fallback.
@@ -64,7 +64,7 @@ export interface SettingsCopy {
     languageDescription: string;
     languagePlaceholder: string;
   };
-  /** ConnectionsCard detail copy */
+  /** ConnectionsCard detail dict */
   connections: {
     helper: string;
     empty: string;
@@ -80,7 +80,7 @@ export interface SettingsCopy {
     saveOutcome: string;
     credentialPlaceholderSuffix: string;
   };
-  /** ContextPolicyCard detail copy */
+  /** ContextPolicyCard detail dict */
   contextPolicy: {
     sampleSectionTitle: string;
     sampleSectionHint: string;
@@ -104,7 +104,7 @@ export interface SettingsCopy {
     busySave: string;
     saveOutcome: string;
   };
-  /** GrantsCard detail copy */
+  /** GrantsCard detail dict */
   grants: {
     empty: string;
     connectionGrantBadge: string;
@@ -113,7 +113,7 @@ export interface SettingsCopy {
     busyRevokeProject: string;
     busyRevokeConnection: string;
   };
-  /** ModelEndpointsCard detail copy */
+  /** ModelEndpointsCard detail dict */
   modelEndpoints: {
     helper: string;
     saveChanges: string;
@@ -130,7 +130,7 @@ export interface SettingsCopy {
     busyTest: string;
     saveOutcome: string;
   };
-  /** PromptCapabilitiesCard detail copy */
+  /** PromptCapabilitiesCard detail dict */
   capabilities: {
     kindCommand: string;
     kindSkill: string;

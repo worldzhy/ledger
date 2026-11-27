@@ -11,7 +11,7 @@ import type { ModelEndpoint, ModelSettings, TestOutcome } from "@/lib/generated"
 import { Notice } from "./notice";
 
 export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
-  const copy = useDictionary().settings.modelEndpoints;
+  const dict = useDictionary().settings.modelEndpoints;
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [hints, setHints] = useState<Record<string, string>>({});
@@ -57,22 +57,22 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
   }, [settings, keys]);
 
   const saveModel = useCallback(async () => {
-    setBusy(copy.busySave);
+    setBusy(dict.busySave);
     setError(null);
     setOutcome(null);
     try {
       await persist();
-      setOutcome({ ok: true, detail: copy.saveOutcome });
+      setOutcome({ ok: true, detail: dict.saveOutcome });
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [persist, copy]);
+  }, [persist, dict]);
 
   const testModel = useCallback(
     async (endpoint: ModelEndpoint) => {
-      setBusy(copy.busyTest);
+      setBusy(dict.busyTest);
       setError(null);
       setOutcome(null);
       try {
@@ -87,7 +87,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
         setBusy(null);
       }
     },
-    [persist, copy],
+    [persist, dict],
   );
 
   const locked = disabled || busy !== null;
@@ -97,14 +97,14 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{copy.helper}</p>
+        <p className="text-xs text-muted-foreground">{dict.helper}</p>
         {dirty && (
           <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
-            {copy.saveChanges}
+            {dict.saveChanges}
           </Button>
         )}
       </div>
-      {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">{copy.empty}</p>}
+      {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">{dict.empty}</p>}
       {settings?.endpoints.map((endpoint, index) => {
         const hint = hints[endpoint.id];
         return (
@@ -112,7 +112,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
             <div className="grid items-center gap-2 lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
               <Input
                 value={endpoint.label}
-                placeholder={copy.labelPlaceholder}
+                placeholder={dict.labelPlaceholder}
                 disabled={locked}
                 onChange={(event) =>
                   setSettings(
@@ -137,7 +137,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
               />
               <Input
                 value={endpoint.model}
-                placeholder={copy.modelPlaceholder}
+                placeholder={dict.modelPlaceholder}
                 disabled={locked}
                 spellCheck={false}
                 onChange={(event) =>
@@ -151,7 +151,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
               <Input
                 type="password"
                 value={keys[endpoint.id] ?? ""}
-                placeholder={hint ? `${copy.keySavedHint} ${hint}` : copy.keyPlaceholder}
+                placeholder={hint ? `${dict.keySavedHint} ${hint}` : dict.keyPlaceholder}
                 disabled={locked}
                 autoComplete="off"
                 onChange={(event) =>
@@ -162,10 +162,10 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
                 }
               />
               <div className="flex items-center justify-end gap-1">
-                {settings.endpointId === endpoint.id && <Badge variant="secondary">{copy.defaultBadge}</Badge>}
+                {settings.endpointId === endpoint.id && <Badge variant="secondary">{dict.defaultBadge}</Badge>}
                 {endpoint.baseUrl.startsWith("http://") && <Badge variant="destructive">HTTP</Badge>}
                 <Button size="sm" variant="outline" disabled={locked} onClick={() => void testModel(endpoint)}>
-                  {copy.test}
+                  {dict.test}
                 </Button>
                 <Button
                   size="sm"
@@ -182,7 +182,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
                     });
                   }}
                 >
-                  {copy.remove}
+                  {dict.remove}
                 </Button>
               </div>
             </div>
@@ -214,7 +214,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
           }}
         >
           <Plus />
-          {copy.addEndpoint}
+          {dict.addEndpoint}
         </Button>
       </div>
     </div>

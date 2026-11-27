@@ -52,7 +52,7 @@ export function ContextPolicyCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
-  const copy = useDictionary().settings.contextPolicy;
+  const dict = useDictionary().settings.contextPolicy;
 
   useEffect(() => {
     if (policy) {
@@ -118,7 +118,7 @@ export function ContextPolicyCard({
     if (!policy) {
       return;
     }
-    setBusy(copy.busySave);
+    setBusy(dict.busySave);
     setError(null);
     try {
       const columns = mergeColumns(sampleColumns, splitColumns(columnDraft));
@@ -132,13 +132,13 @@ export function ContextPolicyCard({
       onChange(saved);
       setSampleColumns(saved.context.samples.columns);
       setColumnDraft("");
-      setOutcome({ ok: true, detail: copy.saveOutcome });
+      setOutcome({ ok: true, detail: dict.saveOutcome });
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [columnDraft, onChange, policy, sampleColumns, copy]);
+  }, [columnDraft, onChange, policy, sampleColumns, dict]);
 
   const locked = disabled || busy !== null;
   const allowedEndpoints = policy?.context.samples.allowedEndpoints ?? [];
@@ -152,8 +152,8 @@ export function ContextPolicyCard({
   };
 
   const groups = [
-    { key: "private", label: copy.privateEndpoints, hint: copy.privateEndpointsHint, private: true },
-    { key: "public", label: copy.publicEndpoints, hint: copy.publicEndpointsHint, private: false },
+    { key: "private", label: dict.privateEndpoints, hint: dict.privateEndpointsHint, private: true },
+    { key: "public", label: dict.publicEndpoints, hint: dict.publicEndpointsHint, private: false },
   ] as const;
 
   return (
@@ -162,8 +162,8 @@ export function ContextPolicyCard({
       <div className="space-y-6">
         <div className="space-y-3">
           <div>
-            <h4 className="text-xs font-medium">{copy.sampleSectionTitle}</h4>
-            <p className="mt-0.5 text-xs text-muted-foreground">{copy.sampleSectionHint}</p>
+            <h4 className="text-xs font-medium">{dict.sampleSectionTitle}</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">{dict.sampleSectionHint}</p>
           </div>
           {endpointsError && <p className="text-xs text-destructive">{endpointsError}</p>}
           {groups.map((group) => {
@@ -176,7 +176,7 @@ export function ContextPolicyCard({
                 </p>
                 {items.length === 0 ? (
                   <p className="text-[11px] text-muted-foreground">
-                    {copy.noEndpoints}
+                    {dict.noEndpoints}
                     {group.label}。
                   </p>
                 ) : (
@@ -205,10 +205,10 @@ export function ContextPolicyCard({
               </div>
             );
           })}
-          <p className="text-[11px] text-muted-foreground">{copy.fullFileNote}</p>
+          <p className="text-[11px] text-muted-foreground">{dict.fullFileNote}</p>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">
-              {copy.rowsPerFile}
+              {dict.rowsPerFile}
               <Input
                 type="number"
                 min={1}
@@ -220,9 +220,9 @@ export function ContextPolicyCard({
             </label>
             <div className="space-y-1 text-xs text-muted-foreground">
               <div className="flex items-baseline justify-between">
-                <span>{copy.whitelistColumns}</span>
+                <span>{dict.whitelistColumns}</span>
                 <span className="text-[11px] tabular-nums">
-                  {sampleColumns.length} {copy.columnCountSuffix}
+                  {sampleColumns.length} {dict.columnCountSuffix}
                 </span>
               </div>
               <div className="flex min-h-9 flex-wrap content-start items-center gap-1 rounded-md border border-input px-1.5 py-1">
@@ -235,7 +235,7 @@ export function ContextPolicyCard({
                     <button
                       type="button"
                       className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-                      aria-label={`${copy.removeColumnAria} ${column}`}
+                      aria-label={`${dict.removeColumnAria} ${column}`}
                       disabled={columnsLocked}
                       onClick={() => setSampleColumns((current) => current.filter((value) => value !== column))}
                     >
@@ -246,7 +246,7 @@ export function ContextPolicyCard({
                 <input
                   className="h-6 min-w-24 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-50"
                   value={columnDraft}
-                  placeholder={sampleColumns.length === 0 ? copy.columnInputEmpty : copy.columnInputMore}
+                  placeholder={sampleColumns.length === 0 ? dict.columnInputEmpty : dict.columnInputMore}
                   disabled={columnsLocked}
                   spellCheck={false}
                   onChange={(event) => setColumnDraft(event.target.value)}
@@ -270,18 +270,18 @@ export function ContextPolicyCard({
                   }}
                 />
               </div>
-              <span className="block text-[11px]">{copy.columnSeparatorsHint}</span>
+              <span className="block text-[11px]">{dict.columnSeparatorsHint}</span>
             </div>
           </div>
         </div>
 
         <div className="space-y-3">
           <div>
-            <h4 className="text-xs font-medium">{copy.budgetSectionTitle}</h4>
-            <p className="mt-0.5 text-xs text-muted-foreground">{copy.budgetSectionHint}</p>
+            <h4 className="text-xs font-medium">{dict.budgetSectionTitle}</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">{dict.budgetSectionHint}</p>
           </div>
           <label className="block max-w-xs space-y-1 text-xs text-muted-foreground">
-            {copy.tokenBudget}
+            {dict.tokenBudget}
             <Input
               type="number"
               min={0}
@@ -294,7 +294,7 @@ export function ContextPolicyCard({
 
         <div>
           <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
-            {copy.save}
+            {dict.save}
           </Button>
         </div>
       </div>

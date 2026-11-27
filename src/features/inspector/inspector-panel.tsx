@@ -58,7 +58,7 @@ export function InspectorPanel({
   preview,
   review,
 }: InspectorPanelProps) {
-  const copy = useDictionary();
+  const dict = useDictionary();
   const activeRun = runs.list.find((run) => run.id === runs.activeRunId) ?? null;
 
   return (
@@ -86,7 +86,7 @@ export function InspectorPanel({
         {tab === "approvals" ? (
           approvals.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              {copy.inspector.noApprovals}
+              {dict.inspector.noApprovals}
             </p>
           ) : (
             <div className="space-y-2 text-xs">
@@ -101,7 +101,7 @@ export function InspectorPanel({
                       className="h-6 text-xs"
                       onClick={() => void onDecide(approval.id, "allowOnce")}
                     >
-                      {copy.inspector.allowOnce}
+                      {dict.inspector.allowOnce}
                     </Button>
                     <Button
                       size="sm"
@@ -109,7 +109,7 @@ export function InspectorPanel({
                       className="h-6 text-xs"
                       onClick={() => void onDecide(approval.id, "deny")}
                     >
-                      {copy.inspector.deny}
+                      {dict.inspector.deny}
                     </Button>
                   </div>
                 </div>
@@ -135,7 +135,7 @@ export function InspectorPanel({
               onTaskSaved={runs.onTaskSaved}
             />
           ) : runs.list.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.inspector.noRuns}</p>
+            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.inspector.noRuns}</p>
           ) : (
             <div className="space-y-1 text-xs">
               {runs.list.map((run) => {
@@ -154,14 +154,14 @@ export function InspectorPanel({
                         className={`shrink-0 text-[10px] font-semibold ${success ? "text-success" : "text-destructive"}`}
                       >
                         {run.exitCode === null
-                          ? copy.inspector.running
+                          ? dict.inspector.running
                           : run.timedOut
-                            ? copy.inspector.timedOut
-                            : `${copy.inspector.exitCode} ${run.exitCode}`}
+                            ? dict.inspector.timedOut
+                            : `${dict.inspector.exitCode} ${run.exitCode}`}
                       </span>
                       <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                         {run.taskId ? (
-                          <span className="rounded bg-muted px-1 py-0.5 text-[9px]">{copy.inspector.taskRerun}</span>
+                          <span className="rounded bg-muted px-1 py-0.5 text-[9px]">{dict.inspector.taskRerun}</span>
                         ) : null}
                         {run.durationMs.toLocaleString("zh-CN")} ms · {run.engine}
                       </span>
@@ -188,7 +188,7 @@ export function InspectorPanel({
           <ErrorNotice message={preview.error} onDismiss={preview.onClear} />
         ) : (
           <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            {copy.inspector.noPreview}
+            {dict.inspector.noPreview}
           </p>
         )}
       </div>

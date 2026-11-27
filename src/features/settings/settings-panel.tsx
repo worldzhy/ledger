@@ -43,8 +43,8 @@ export function SettingsPanel({
   onSelectEngine,
   onPrepareEnvironment,
 }: Props) {
-  const copy = useDictionary();
-  const settingsCopy = copy.settings;
+  const dict = useDictionary();
+  const settingsCopy = dict.settings;
   const title = tab === "project" ? settingsCopy.title.project : settingsCopy.title.system;
   const Icon = tab === "project" ? Database : Server;
   const [projectSection, setProjectSection] = useState<ProjectSection>("connections");

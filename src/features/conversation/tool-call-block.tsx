@@ -7,7 +7,7 @@ import type { ChatMessage, ToolCallRecord } from "@/lib/generated";
 import { formatBytes, toolLabel, toolStatusLabel } from "@/lib/labels";
 
 export function ToolCallBlock({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
-  const copy = useDictionary().conversation.toolCall;
+  const dict = useDictionary().conversation.toolCall;
   const result = message.toolResult;
   return (
     <div className="rounded-md border bg-card px-3 py-2 text-sm">
@@ -24,10 +24,10 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
         {record?.authorization && (
           <span>
             {record.authorization === "projectPolicy"
-              ? copy.projectGrant
+              ? dict.projectGrant
               : record.authorization === "runOnce"
-                ? copy.runOnce
-                : copy.denied}
+                ? dict.runOnce
+                : dict.denied}
           </span>
         )}
       </div>
@@ -36,18 +36,18 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
           <div className="flex flex-wrap gap-3">
             {result.rowCount !== null && (
               <span>
-                {result.rowCount} {copy.rows}
+                {result.rowCount} {dict.rows}
               </span>
             )}
             {result.statusCode !== null && <span>HTTP {result.statusCode}</span>}
             <span>
-              {copy.bytesIn} {formatBytes(result.bytesIn)} · {copy.bytesOut} {formatBytes(result.bytesOut)}
+              {dict.bytesIn} {formatBytes(result.bytesIn)} · {dict.bytesOut} {formatBytes(result.bytesOut)}
             </span>
-            {result.truncated && <span>{copy.truncated}</span>}
+            {result.truncated && <span>{dict.truncated}</span>}
           </div>
           {result.columns.length > 0 && (
             <div className="break-words">
-              {copy.columns}
+              {dict.columns}
               {result.columns.map((column) => `${column.name} (${column.kind})`).join("、")}
             </div>
           )}
@@ -57,19 +57,19 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-mono">{result.run.runId}</span>
                 <span>
-                  {copy.exitCode} {result.run.exitCode ?? copy.exitCodeNone}
+                  {dict.exitCode} {result.run.exitCode ?? dict.exitCodeNone}
                 </span>
-                {result.run.timedOut && <span>{copy.timedOut}</span>}
+                {result.run.timedOut && <span>{dict.timedOut}</span>}
                 <span>
-                  {result.run.artifacts.length} {copy.artifactCount}
+                  {result.run.artifacts.length} {dict.artifactCount}
                 </span>
                 {result.run.verificationPassed !== null ? (
                   <Badge variant={result.run.verificationPassed ? "success" : "destructive"}>
-                    {result.run.verificationPassed ? copy.verificationPassed : copy.verificationFailed}
+                    {result.run.verificationPassed ? dict.verificationPassed : dict.verificationFailed}
                   </Badge>
                 ) : (
                   !result.run.verificationApplicable && (
-                    <Badge variant="outline">{copy.verificationNotApplicable}</Badge>
+                    <Badge variant="outline">{dict.verificationNotApplicable}</Badge>
                   )
                 )}
               </div>
@@ -92,7 +92,7 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
           )}
           {result.text && (
             <details>
-              <summary className="cursor-pointer">{copy.viewContent}</summary>
+              <summary className="cursor-pointer">{dict.viewContent}</summary>
               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted/40 p-2 font-mono text-[11px]">
                 {result.text}
               </pre>

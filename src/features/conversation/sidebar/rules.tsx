@@ -2,16 +2,16 @@ import type { ProjectPolicy } from "@/lib/generated";
 import { useDictionary } from "@/i18n/locale";
 
 export function Rules({ policy }: { policy: ProjectPolicy | null }) {
-  const copy = useDictionary().conversation.rules;
-  if (!policy) return <p className="text-[11px] text-muted-foreground">{copy.loading}</p>;
+  const dict = useDictionary().conversation.rules;
+  if (!policy) return <p className="text-[11px] text-muted-foreground">{dict.loading}</p>;
   const samples = policy.context.samples;
   const rows: [string, string][] = [
-    [copy.sampling, samples.allowedEndpoints.length > 0 ? `${samples.rows} ${copy.sampleRowsUnit}` : copy.samplingOff],
-    [copy.whitelistColumns, samples.columns.length > 0 ? `${samples.columns.length} ${copy.columnsUnit}` : copy.none],
-    [copy.toolGrants, `${policy.grants.length}${copy.grantsUnit}`],
-    [copy.connectionGrants, `${policy.connectionGrants.length}${copy.grantsUnit}`],
-    [copy.sampleEndpoints, `${samples.allowedEndpoints.length}${copy.endpointsUnit}`],
-    [copy.tokenBudget, policy.context.tokenBudget > 0 ? `${policy.context.tokenBudget}` : copy.budgetUnlimited],
+    [dict.sampling, samples.allowedEndpoints.length > 0 ? `${samples.rows} ${dict.sampleRowsUnit}` : dict.samplingOff],
+    [dict.whitelistColumns, samples.columns.length > 0 ? `${samples.columns.length} ${dict.columnsUnit}` : dict.none],
+    [dict.toolGrants, `${policy.grants.length}${dict.grantsUnit}`],
+    [dict.connectionGrants, `${policy.connectionGrants.length}${dict.grantsUnit}`],
+    [dict.sampleEndpoints, `${samples.allowedEndpoints.length}${dict.endpointsUnit}`],
+    [dict.tokenBudget, policy.context.tokenBudget > 0 ? `${policy.context.tokenBudget}` : dict.budgetUnlimited],
   ];
   return (
     <div className="space-y-3">
@@ -23,7 +23,7 @@ export function Rules({ policy }: { policy: ProjectPolicy | null }) {
           </div>
         ))}
       </dl>
-      <p className="text-[11px] text-muted-foreground">{copy.footer}</p>
+      <p className="text-[11px] text-muted-foreground">{dict.footer}</p>
     </div>
   );
 }

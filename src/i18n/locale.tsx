@@ -8,7 +8,7 @@ const dictionaries: Record<AppLocale, AppCopy> = { chinese: zh, english: en };
 
 interface LocaleContextValue {
   locale: AppLocale;
-  copy: AppCopy;
+  dict: AppCopy;
 }
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
@@ -20,7 +20,7 @@ type Props = {
 };
 
 /**
- * Provides the interface copy and synchronises `document.documentElement.lang`.
+ * Provides the interface dictionary and synchronises `document.documentElement.lang`.
  *
  * The host owns locale resolution: the frontend never calls `navigator.language`
  * so the interface and the model prompt always agree (ADR-017 decision three).
@@ -30,7 +30,7 @@ export function LocaleProvider({ locale, children }: Props) {
     document.documentElement.lang = locale === "chinese" ? "zh-CN" : "en";
   }, [locale]);
 
-  const value = useMemo<LocaleContextValue>(() => ({ locale, copy: dictionaries[locale] }), [locale]);
+  const value = useMemo<LocaleContextValue>(() => ({ locale, dict: dictionaries[locale] }), [locale]);
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }
@@ -44,5 +44,5 @@ export function useLocale(): LocaleContextValue {
 }
 
 export function useDictionary(): AppCopy {
-  return useLocale().copy;
+  return useLocale().dict;
 }

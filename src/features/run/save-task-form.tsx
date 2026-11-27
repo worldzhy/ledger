@@ -34,7 +34,7 @@ export function SaveTaskForm({
   disabled: boolean;
   onSaved: (tasks: RepeatableTask[]) => void;
 }) {
-  const copy = useDictionary().run.saveTask;
+  const dict = useDictionary().run.saveTask;
   const defaults = useMemo(() => analysisDefaults(run), [run]);
   const [name, setName] = useState("");
   const [declare, setDeclare] = useState(defaults.declare);
@@ -93,13 +93,13 @@ export function SaveTaskForm({
         <Input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder={copy.namePlaceholder}
+          placeholder={dict.namePlaceholder}
           disabled={disabled || busy}
           className="h-7 max-w-xs text-xs"
         />
         <Button size="sm" disabled={disabled || busy || !ready} onClick={() => void save()}>
           <Save />
-          {copy.save}
+          {dict.save}
         </Button>
       </div>
 
@@ -110,7 +110,7 @@ export function SaveTaskForm({
           disabled={disabled || busy}
           onChange={(event) => setDeclare(event.target.checked)}
         />
-        {copy.declareLabel}
+        {dict.declareLabel}
       </label>
 
       {declare && (
@@ -118,28 +118,28 @@ export function SaveTaskForm({
           <Input
             value={resultPath}
             onChange={(event) => setResultPath(event.target.value)}
-            placeholder={copy.resultPlaceholder}
+            placeholder={dict.resultPlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
           <Input
             value={evidencePath}
             onChange={(event) => setEvidencePath(event.target.value)}
-            placeholder={copy.evidencePlaceholder}
+            placeholder={dict.evidencePlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
           <Input
             value={inputsPath}
             onChange={(event) => setInputsPath(event.target.value)}
-            placeholder={copy.inputsPlaceholder}
+            placeholder={dict.inputsPlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
           <Input
             value={implementations}
             onChange={(event) => setImplementations(event.target.value)}
-            placeholder={copy.implementationPlaceholder}
+            placeholder={dict.implementationPlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
@@ -150,12 +150,12 @@ export function SaveTaskForm({
               disabled={disabled || busy}
               onChange={(event) => setRequiresReview(event.target.checked)}
             />
-            {copy.requiresReview}
+            {dict.requiresReview}
           </label>
           <Textarea
             value={params}
             onChange={(event) => setParams(event.target.value)}
-            placeholder={copy.paramsPlaceholder}
+            placeholder={dict.paramsPlaceholder}
             disabled={disabled || busy}
             className="min-h-14 text-xs"
           />

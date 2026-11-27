@@ -49,7 +49,7 @@ export function RunDetail({
   onPreview: (path: string) => void;
   onTaskSaved?: () => void;
 }) {
-  const copy = useDictionary().run.detail;
+  const dict = useDictionary().run.detail;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [confirming, setConfirming] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -69,7 +69,7 @@ export function RunDetail({
     try {
       await onRestore(run.id);
       setConfirming(false);
-      setNotice({ tone: "success", text: copy.restoredNotice });
+      setNotice({ tone: "success", text: dict.restoredNotice });
     } catch (caught) {
       setNotice({ tone: "error", text: errorMessage(caught) });
     } finally {
@@ -78,67 +78,67 @@ export function RunDetail({
   }
 
   const statusBadge = run.timedOut
-    ? copy.statusTimedOut
+    ? dict.statusTimedOut
     : run.exitCode === null
-      ? copy.statusRunning
-      : `${copy.statusExitCode} ${run.exitCode}`;
+      ? dict.statusRunning
+      : `${dict.statusExitCode} ${run.exitCode}`;
 
   return (
     <div className="space-y-4 text-xs">
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={onBack}>
           <ArrowLeft className="size-3.5" />
-          {copy.backToList}
+          {dict.backToList}
         </Button>
         <Badge variant={succeeded ? "success" : "destructive"}>{statusBadge}</Badge>
-        {run.taskId && <Badge variant="outline">{copy.badgeTaskRerun}</Badge>}
+        {run.taskId && <Badge variant="outline">{dict.badgeTaskRerun}</Badge>}
         <span className="ml-auto text-[10px] text-muted-foreground">{formatTime(run.startedAt)}</span>
       </div>
 
-      <Section title={copy.sectionExec}>
-        <Field label={copy.sectionExecCommand} mono>
+      <Section title={dict.sectionExec}>
+        <Field label={dict.sectionExecCommand} mono>
           {run.command}
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={copy.sectionExecDuration}>
-            {run.durationMs.toLocaleString(localeTag)} {copy.sectionExecDurationUnit}
+          <Field label={dict.sectionExecDuration}>
+            {run.durationMs.toLocaleString(localeTag)} {dict.sectionExecDurationUnit}
           </Field>
-          <Field label={copy.sectionExecWorkingDir} mono>
+          <Field label={dict.sectionExecWorkingDir} mono>
             {run.workingDirectory}
           </Field>
-          <Field label={copy.sectionExecEngine}>
+          <Field label={dict.sectionExecEngine}>
             {engineLabel(run.engine)} {run.engineVersion}
           </Field>
-          <Field label={copy.sectionExecNetwork}>{networkLabel(run.network)}</Field>
+          <Field label={dict.sectionExecNetwork}>{networkLabel(run.network)}</Field>
         </div>
-        <Field label={copy.sectionExecLimits}>{limitSummary(run.limits)}</Field>
-        <Field label={copy.sectionExecImage} mono>
+        <Field label={dict.sectionExecLimits}>{limitSummary(run.limits)}</Field>
+        <Field label={dict.sectionExecImage} mono>
           {run.image} · {shortHash(run.imageDigest)}
         </Field>
         {run.artifacts.length > 0 && (
-          <Field label={copy.sectionExecArtifactHash} mono>
+          <Field label={dict.sectionExecArtifactHash} mono>
             {shortHash(run.contentHash)}
           </Field>
         )}
       </Section>
 
-      <Section title={copy.sectionVerify}>
+      <Section title={dict.sectionVerify}>
         {!verification ? (
-          <p className="text-muted-foreground">{copy.verifyNoChecklist}</p>
+          <p className="text-muted-foreground">{dict.verifyNoChecklist}</p>
         ) : !verification.applicable ? (
           <>
-            <Badge variant="outline">{copy.verifyNotApplicable}</Badge>
-            <p className="text-muted-foreground">{copy.verifyNotApplicableReason}</p>
+            <Badge variant="outline">{dict.verifyNotApplicable}</Badge>
+            <p className="text-muted-foreground">{dict.verifyNotApplicableReason}</p>
           </>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={verification.passed ? "success" : "destructive"}>
-                {verification.passed ? copy.verifyPassed : copy.verifyFailed}
+                {verification.passed ? dict.verifyPassed : dict.verifyFailed}
               </Badge>
               <span className="text-muted-foreground">
-                {verification.rules.length} {copy.verifyRulesSummary} · {verification.durationMs}{" "}
-                {copy.verifyDurationUnit}
+                {verification.rules.length} {dict.verifyRulesSummary} · {verification.durationMs}{" "}
+                {dict.verifyDurationUnit}
               </span>
             </div>
             <p className="break-all font-mono text-[10px] text-muted-foreground">
@@ -160,40 +160,40 @@ export function RunDetail({
         )}
       </Section>
 
-      <Section title={copy.sectionDeps}>
+      <Section title={dict.sectionDeps}>
         {run.dependencies ? (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={copy.depsType}>{dependencyLabel(run.dependencies.kind)}</Field>
-              <Field label={copy.depsCache}>{cacheStateLabel(run.dependencies.cacheHit)}</Field>
-              <Field label={copy.depsManifest} mono>
+              <Field label={dict.depsType}>{dependencyLabel(run.dependencies.kind)}</Field>
+              <Field label={dict.depsCache}>{cacheStateLabel(run.dependencies.cacheHit)}</Field>
+              <Field label={dict.depsManifest} mono>
                 {run.dependencies.manifestPath}
               </Field>
-              <Field label={copy.depsLockfile} mono>
+              <Field label={dict.depsLockfile} mono>
                 {run.dependencies.lockPath}
               </Field>
-              <Field label={copy.depsPlatform}>{run.dependencies.platform}</Field>
-              <Field label={copy.depsDuration}>
-                {run.dependencies.durationMs} {copy.verifyDurationUnit}
+              <Field label={dict.depsPlatform}>{run.dependencies.platform}</Field>
+              <Field label={dict.depsDuration}>
+                {run.dependencies.durationMs} {dict.verifyDurationUnit}
               </Field>
-              <Field label={copy.depsLockHash} mono>
+              <Field label={dict.depsLockHash} mono>
                 {shortHash(run.dependencies.lockHash)}
               </Field>
-              <Field label={copy.depsPackageSource} mono>
+              <Field label={dict.depsPackageSource} mono>
                 {run.dependencies.packageIndex}
               </Field>
             </div>
-            {run.dependencies.lockLog && <Stream label={copy.depsLockLog} stream={run.dependencies.lockLog} />}
-            {run.dependencies.installLog && <Stream label={copy.depsInstallLog} stream={run.dependencies.installLog} />}
+            {run.dependencies.lockLog && <Stream label={dict.depsLockLog} stream={run.dependencies.lockLog} />}
+            {run.dependencies.installLog && <Stream label={dict.depsInstallLog} stream={run.dependencies.installLog} />}
           </>
         ) : (
-          <p className="text-muted-foreground">{copy.depsNone}</p>
+          <p className="text-muted-foreground">{dict.depsNone}</p>
         )}
       </Section>
 
-      <Section title={`${copy.sectionArtifacts} · ${run.artifacts.length}`}>
+      <Section title={`${dict.sectionArtifacts} · ${run.artifacts.length}`}>
         {run.artifacts.length === 0 ? (
-          <p className="text-muted-foreground">{copy.artifactsNone}</p>
+          <p className="text-muted-foreground">{dict.artifactsNone}</p>
         ) : (
           <ul className="divide-y rounded-md border">
             {run.artifacts.map((artifact) => (
@@ -211,7 +211,7 @@ export function RunDetail({
                   className="h-6 shrink-0 px-2 text-[11px]"
                   onClick={() => onPreview(artifact.path)}
                 >
-                  {copy.preview}
+                  {dict.preview}
                 </Button>
               </li>
             ))}
@@ -220,26 +220,26 @@ export function RunDetail({
       </Section>
 
       {succeeded && (!verification || !verification.applicable || verification.passed) && (
-        <Section title={copy.sectionFreeze}>
-          <p className="text-muted-foreground">{copy.freezeDescription}</p>
+        <Section title={dict.sectionFreeze}>
+          <p className="text-muted-foreground">{dict.freezeDescription}</p>
           <SaveTaskForm key={run.id} run={run} disabled={disabled} onSaved={() => onTaskSaved?.()} />
         </Section>
       )}
 
-      <Section title={copy.sectionSnapshot}>
+      <Section title={dict.sectionSnapshot}>
         {run.snapshot ? (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={copy.snapshotGranularity}>{granularityLabel(run.snapshot.granularity)}</Field>
-              <Field label={copy.snapshotFileCount}>{run.snapshot.fileCount}</Field>
-              <Field label={copy.snapshotSize}>{formatBytes(run.snapshot.totalBytes)}</Field>
+              <Field label={dict.snapshotGranularity}>{granularityLabel(run.snapshot.granularity)}</Field>
+              <Field label={dict.snapshotFileCount}>{run.snapshot.fileCount}</Field>
+              <Field label={dict.snapshotSize}>{formatBytes(run.snapshot.totalBytes)}</Field>
             </div>
-            <Field label={copy.snapshotPath} mono>
+            <Field label={dict.snapshotPath} mono>
               {run.snapshot.path}
             </Field>
             {confirming ? (
               <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-2">
-                <p className="text-destructive">{copy.restoreWarning}</p>
+                <p className="text-destructive">{dict.restoreWarning}</p>
                 <div className="flex gap-2">
                   <Button
                     size="sm"
@@ -248,7 +248,7 @@ export function RunDetail({
                     disabled={restoring}
                     onClick={() => void restore()}
                   >
-                    {restoring ? copy.restoreConfirming : copy.restoreConfirm}
+                    {restoring ? dict.restoreConfirming : dict.restoreConfirm}
                   </Button>
                   <Button
                     size="sm"
@@ -257,7 +257,7 @@ export function RunDetail({
                     disabled={restoring}
                     onClick={() => setConfirming(false)}
                   >
-                    {copy.restoreCancel}
+                    {dict.restoreCancel}
                   </Button>
                 </div>
               </div>
@@ -270,12 +270,12 @@ export function RunDetail({
                 onClick={() => setConfirming(true)}
               >
                 <RotateCcw className="size-3.5" />
-                {copy.restoreAction}
+                {dict.restoreAction}
               </Button>
             )}
           </>
         ) : (
-          <p className="text-muted-foreground">{copy.snapshotNone}</p>
+          <p className="text-muted-foreground">{dict.snapshotNone}</p>
         )}
         {notice &&
           (notice.tone === "error" ? (
@@ -285,10 +285,10 @@ export function RunDetail({
           ))}
       </Section>
 
-      <Section title={copy.sectionOutput}>
+      <Section title={dict.sectionOutput}>
         <Stream label="stdout" stream={run.stdout} />
         <Stream label="stderr" stream={run.stderr} />
-        <Field label={copy.outputRunDir} mono>
+        <Field label={dict.outputRunDir} mono>
           {run.runDirectory}
         </Field>
       </Section>
@@ -306,7 +306,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Stream({ label, stream }: { label: string; stream: OutputStream }) {
-  const copy = useDictionary().run.detail;
+  const dict = useDictionary().run.detail;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
@@ -321,10 +321,10 @@ function Stream({ label, stream }: { label: string; stream: OutputStream }) {
             {stream.inline}
           </pre>
         ) : (
-          <p className="text-[10px] text-muted-foreground">{copy.streamEmpty}</p>
+          <p className="text-[10px] text-muted-foreground">{dict.streamEmpty}</p>
         )
       ) : (
-        <p className="text-[10px] text-muted-foreground">{copy.streamTooLarge}</p>
+        <p className="text-[10px] text-muted-foreground">{dict.streamTooLarge}</p>
       )}
     </div>
   );

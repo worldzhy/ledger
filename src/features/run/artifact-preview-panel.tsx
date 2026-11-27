@@ -5,7 +5,7 @@ import type { ArtifactPreview } from "@/lib/generated";
 import { formatBytes, previewKindLabel } from "@/lib/labels";
 
 export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
-  const copy = useDictionary().run.preview;
+  const dict = useDictionary().run.preview;
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="flex items-start justify-between gap-3">
@@ -13,19 +13,19 @@ export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPr
           <div className="break-all font-mono text-xs">{preview.path}</div>
           <div className="text-xs text-muted-foreground">
             {formatBytes(preview.bytes)}
-            {preview.truncated ? copy.truncated : ""}
+            {preview.truncated ? dict.truncated : ""}
           </div>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline">{previewKindLabel(preview.kind)}</Badge>
           <Button size="sm" variant="ghost" onClick={onClose}>
-            {copy.close}
+            {dict.close}
           </Button>
         </div>
       </div>
       {preview.kind === "table" ? (
         preview.headers.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.noTable}</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.noTable}</p>
         ) : (
           <div className="max-h-80 overflow-auto rounded-md border">
             <table className="w-full text-left text-xs">
@@ -57,7 +57,7 @@ export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPr
           {preview.text ?? ""}
         </pre>
       ) : (
-        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.binary}</p>
+        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.binary}</p>
       )}
     </div>
   );

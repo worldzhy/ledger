@@ -5,20 +5,20 @@ import type { ContextRecord, DocumentSummary } from "@/lib/generated";
 import { formatBytes, formatTime } from "@/lib/labels";
 
 export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] | null; onClose: () => void }) {
-  const copy = useDictionary().conversation.context;
+  const dict = useDictionary().conversation.context;
   return (
     <div className="space-y-2 rounded-md border bg-muted/20 p-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="text-xs text-muted-foreground">{copy.header}</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground/70">{copy.legend}</p>
+          <p className="text-xs text-muted-foreground">{dict.header}</p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground/70">{dict.legend}</p>
         </div>
         <Button size="sm" variant="ghost" onClick={onClose}>
-          {copy.collapse}
+          {dict.collapse}
         </Button>
       </div>
-      {contexts === null && <p className="text-xs text-muted-foreground">{copy.loading}</p>}
-      {contexts?.length === 0 && <p className="text-xs text-muted-foreground">{copy.empty}</p>}
+      {contexts === null && <p className="text-xs text-muted-foreground">{dict.loading}</p>}
+      {contexts?.length === 0 && <p className="text-xs text-muted-foreground">{dict.empty}</p>}
       {contexts?.map((record) => (
         <div
           key={`${record.recordedAt}-${record.hash}`}
@@ -31,23 +31,23 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
             <span className="text-muted-foreground">{formatTime(record.recordedAt)}</span>
           </div>
           <div className="text-muted-foreground">
-            {record.files} {copy.filesUnit} · {formatBytes(record.bytes)} · ≈{record.estimatedTokens} {copy.tokens}
-            {record.tokenBudget != null && ` ${copy.budgetSuffix} ${record.tokenBudget}`}
-            {record.compressedFiles > 0 && ` · ${copy.compressed} ${record.compressedFiles}`}
-            {record.trimmedFiles > 0 && ` · ${copy.trimmed} ${record.trimmedFiles}`} · {copy.rulesVersion}{" "}
-            {record.rulesVersion} · {copy.hashLabel} <span className="font-mono">{record.hash.slice(0, 12)}</span>
+            {record.files} {dict.filesUnit} · {formatBytes(record.bytes)} · ≈{record.estimatedTokens} {dict.tokens}
+            {record.tokenBudget != null && ` ${dict.budgetSuffix} ${record.tokenBudget}`}
+            {record.compressedFiles > 0 && ` · ${dict.compressed} ${record.compressedFiles}`}
+            {record.trimmedFiles > 0 && ` · ${dict.trimmed} ${record.trimmedFiles}`} · {dict.rulesVersion}{" "}
+            {record.rulesVersion} · {dict.hashLabel} <span className="font-mono">{record.hash.slice(0, 12)}</span>
           </div>
           {record.details.length > 0 && (
             <ul className="space-y-0.5 text-muted-foreground">
               {record.details.map((detail) => (
                 <li key={`${detail.path}-${detail.layers}`} className="font-mono">
                   {detail.path} · {detail.layers}
-                  {detail.columns > 0 && ` · ${detail.columns} ${copy.columns} · ${detail.rows} ${copy.rows}`}
-                  {detail.document && documentSummary(detail.document, copy)}
+                  {detail.columns > 0 && ` · ${detail.columns} ${dict.columns} · ${detail.rows} ${dict.rows}`}
+                  {detail.document && documentSummary(detail.document, dict)}
                   {detail.sampledRows > 0 &&
-                    ` · ${copy.sampleRows} ${detail.sampledRows} ${copy.rows}（${detail.sampledColumns.join("，")}）`}
-                  {detail.sensitiveColumns.length > 0 && ` · ${copy.sensitive}${detail.sensitiveColumns.join("，")}`}
-                  {detail.estimatedTokens > 0 && ` · ≈${detail.estimatedTokens} ${copy.tokens}`}
+                    ` · ${dict.sampleRows} ${detail.sampledRows} ${dict.rows}（${detail.sampledColumns.join("，")}）`}
+                  {detail.sensitiveColumns.length > 0 && ` · ${dict.sensitive}${detail.sensitiveColumns.join("，")}`}
+                  {detail.estimatedTokens > 0 && ` · ≈${detail.estimatedTokens} ${dict.tokens}`}
                 </li>
               ))}
             </ul>
@@ -59,12 +59,12 @@ export function ContextPanel({ contexts, onClose }: { contexts: ContextRecord[] 
 }
 
 /** Structure counts only; document text never enters the context list. */
-function documentSummary(document: DocumentSummary, copy: Record<string, string>): string {
+function documentSummary(document: DocumentSummary, dict: Record<string, string>): string {
   const parts: string[] = [];
-  if (document.pages != null) parts.push(`${document.pages} ${copy.pages}`);
-  if (document.paragraphs != null) parts.push(`${document.paragraphs} ${copy.paragraphs}`);
-  if (document.characters != null) parts.push(`${document.characters} ${copy.characters}`);
-  if (document.tables) parts.push(`${document.tables} ${copy.tables}`);
-  if (document.images) parts.push(`${document.images} ${copy.images}`);
-  return parts.length > 0 ? ` · ${copy.documentLabel} ${parts.join(" · ")}` : "";
+  if (document.pages != null) parts.push(`${document.pages} ${dict.pages}`);
+  if (document.paragraphs != null) parts.push(`${document.paragraphs} ${dict.paragraphs}`);
+  if (document.characters != null) parts.push(`${document.characters} ${dict.characters}`);
+  if (document.tables) parts.push(`${document.tables} ${dict.tables}`);
+  if (document.images) parts.push(`${document.images} ${dict.images}`);
+  return parts.length > 0 ? ` · ${dict.documentLabel} ${parts.join(" · ")}` : "";
 }

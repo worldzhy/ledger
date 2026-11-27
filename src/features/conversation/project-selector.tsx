@@ -15,7 +15,7 @@ type Props = {
 };
 
 export function ProjectSelector({ projects, value, disabled, onCreate, onSelect }: Props) {
-  const copy = useDictionary().conversation.projectSelector;
+  const dict = useDictionary().conversation.projectSelector;
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -42,13 +42,13 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  const display = value ? projectName(value) : copy.noneSelected;
+  const display = value ? projectName(value) : dict.noneSelected;
 
   async function chooseParent() {
     const selected = await pickDirectory({
       directory: true,
       multiple: false,
-      title: copy.chooseTitle,
+      title: dict.chooseTitle,
     });
     if (typeof selected === "string") {
       setParent(selected);
@@ -93,7 +93,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                 ref={inputRef}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={copy.namePlaceholder}
+                placeholder={dict.namePlaceholder}
                 disabled={pending}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void submitCreate();
@@ -115,7 +115,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                   disabled={pending}
                   onClick={() => void chooseParent()}
                 >
-                  {copy.change}
+                  {dict.change}
                 </button>
               </div>
               <div className="mt-1 flex gap-1">
@@ -125,7 +125,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                   disabled={pending || !name.trim()}
                   onClick={() => void submitCreate()}
                 >
-                  {copy.confirm}
+                  {dict.confirm}
                 </button>
                 <button
                   type="button"
@@ -136,7 +136,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                     setName("");
                   }}
                 >
-                  {copy.cancel}
+                  {dict.cancel}
                 </button>
               </div>
             </div>
@@ -150,7 +150,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
               }}
             >
               <Plus className="size-3" />
-              {copy.createNew}
+              {dict.createNew}
             </button>
           )}
 
@@ -175,7 +175,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
             ))}
 
           {!creating && projects.length === 0 && (
-            <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.emptyList}</p>
+            <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.emptyList}</p>
           )}
         </div>
       )}

@@ -24,10 +24,10 @@ export function SessionList({
   onRename,
   onTogglePinned,
 }: SessionListProps) {
-  const copy = useDictionary().conversation.sessionList;
-  if (loading) return <p className="text-[11px] text-muted-foreground">{copy.loading}</p>;
+  const dict = useDictionary().conversation.sessionList;
+  if (loading) return <p className="text-[11px] text-muted-foreground">{dict.loading}</p>;
   if (sessions.length === 0) {
-    return <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.empty}</p>;
+    return <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.empty}</p>;
   }
 
   const pinned = sessions.filter((s) => s.pinned);
@@ -38,7 +38,7 @@ export function SessionList({
       {pinned.length > 0 && (
         <div className="space-y-0.5">
           <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
-            {copy.pinned}
+            {dict.pinned}
           </p>
           {pinned.map((session) => (
             <SessionRow
@@ -57,7 +57,7 @@ export function SessionList({
         <div className="space-y-0.5">
           {pinned.length > 0 && (
             <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
-              {copy.recent}
+              {dict.recent}
             </p>
           )}
           {unpinned.map((session) => (
@@ -92,7 +92,7 @@ function SessionRow({
   onRename: (title: string) => void;
   onTogglePinned: () => void;
 }) {
-  const copy = useDictionary().conversation.sessionList;
+  const dict = useDictionary().conversation.sessionList;
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
@@ -133,7 +133,7 @@ function SessionRow({
           <>
             <div className="flex items-center gap-1">
               {session.pinned && <Pin className="size-2.5 shrink-0 text-muted-foreground" />}
-              <span className="block truncate text-[11px]">{session.title || copy.untitled}</span>
+              <span className="block truncate text-[11px]">{session.title || dict.untitled}</span>
             </div>
           </>
         )}
@@ -142,8 +142,8 @@ function SessionRow({
       {!editing && (
         <button
           type="button"
-          title={copy.actionsAria}
-          aria-label={copy.actionsAria}
+          title={dict.actionsAria}
+          aria-label={dict.actionsAria}
           disabled={busy}
           onClick={(e) => {
             e.stopPropagation();
@@ -175,7 +175,7 @@ type SessionRowMenuProps = {
 };
 
 function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRowMenuProps) {
-  const copy = useDictionary().conversation.sessionList;
+  const dict = useDictionary().conversation.sessionList;
   return (
     <div className="absolute right-1 top-full z-50 mt-1 w-36 rounded-md border bg-popover p-0.5 shadow-md" role="menu">
       <button
@@ -187,7 +187,7 @@ function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRo
         }}
       >
         <Pencil className="size-3" />
-        {copy.rename}
+        {dict.rename}
       </button>
       <button
         type="button"
@@ -198,7 +198,7 @@ function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRo
         }}
       >
         {pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
-        {pinned ? copy.unpin : copy.pin}
+        {pinned ? dict.unpin : dict.pin}
       </button>
     </div>
   );

@@ -137,14 +137,14 @@ export function ConversationView({
   const { workbench } = sidebar;
 
   const currentTab = inspectorTab as InspectorTabKey | null;
-  const copy = useDictionary().conversation;
+  const dict = useDictionary().conversation;
 
   const TABS: InspectorTab[] = [
-    { key: "approvals", label: copy.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
-    { key: "lineage", label: copy.tabs.lineage, icon: <GitBranch className="size-4" /> },
-    { key: "review", label: copy.tabs.review, icon: <ListChecks className="size-4" /> },
-    { key: "preview", label: copy.tabs.preview, icon: <Eye className="size-4" /> },
-    { key: "runs", label: copy.tabs.runs, icon: <ClipboardList className="size-4" />, count: runs.length },
+    { key: "approvals", label: dict.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
+    { key: "lineage", label: dict.tabs.lineage, icon: <GitBranch className="size-4" /> },
+    { key: "review", label: dict.tabs.review, icon: <ListChecks className="size-4" /> },
+    { key: "preview", label: dict.tabs.preview, icon: <Eye className="size-4" /> },
+    { key: "runs", label: dict.tabs.runs, icon: <ClipboardList className="size-4" />, count: runs.length },
   ];
 
   /** Roll the workspace back to the snapshot recorded for a run. */
@@ -176,8 +176,8 @@ export function ConversationView({
               size="icon"
               variant={settingsTab ? "secondary" : "ghost"}
               className="h-7 w-7 shrink-0"
-              title={settingsTab ? copy.settingsClose : copy.settingsToggle}
-              aria-label={copy.settingsToggle}
+              title={settingsTab ? dict.settingsClose : dict.settingsToggle}
+              aria-label={dict.settingsToggle}
               disabled={disabled}
               onClick={() => onSettingsTabChange(settingsTab ? null : "project")}
             >
@@ -211,18 +211,18 @@ export function ConversationView({
               <p className="truncate text-[11px] text-muted-foreground">
                 {workspace
                   ? !snapshot?.selectedEngine
-                    ? copy.engineNotSelected
+                    ? dict.engineNotSelected
                     : !snapshot.selfCheck?.passed
-                      ? copy.environmentNotReady
-                      : copy.sessionHealthy
-                  : copy.noProject}
+                      ? dict.environmentNotReady
+                      : dict.sessionHealthy
+                  : dict.noProject}
               </p>
               <Button
                 size="icon"
                 variant={currentTab ? "secondary" : "ghost"}
                 className="h-7 w-7 shrink-0"
-                title={currentTab ? copy.settingsClose : copy.toggleRightPanel}
-                aria-label={copy.toggleRightPanel}
+                title={currentTab ? dict.settingsClose : dict.toggleRightPanel}
+                aria-label={dict.toggleRightPanel}
                 disabled={disabled}
                 onClick={() => onInspectorTabChange(currentTab ? null : "approvals")}
               >
@@ -303,7 +303,7 @@ export function ConversationView({
 }
 
 function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
-  const copy = useDictionary().conversation;
+  const dict = useDictionary().conversation;
   const [open, setOpen] = useState(false);
   return (
     <div className="shrink-0 border-t">
@@ -314,10 +314,10 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
             size="sm"
             className="w-full justify-start gap-2 text-xs"
             disabled
-            title={copy.accountMenu}
+            title={dict.accountMenu}
           >
             <User className="size-3.5" />
-            {copy.account}
+            {dict.account}
           </Button>
           <Button
             variant="ghost"
@@ -330,7 +330,7 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
             }}
           >
             <Settings2 className="size-3.5" />
-            {copy.systemSettings}
+            {dict.systemSettings}
           </Button>
         </div>
       )}

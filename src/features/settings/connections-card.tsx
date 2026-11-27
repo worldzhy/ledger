@@ -21,7 +21,7 @@ const ENDPOINT_PLACEHOLDERS: Record<ConnectionKind, string> = {
 };
 
 export function ConnectionsCard({ disabled }: { disabled: boolean }) {
-  const copy = useDictionary().settings.connections;
+  const dict = useDictionary().settings.connections;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -42,24 +42,24 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
 
   const saveConnection = useCallback(
     async (connection: Connection) => {
-      setBusy(copy.busySave);
+      setBusy(dict.busySave);
       setError(null);
       try {
         setConnections(await api.saveConnection(connection, credentials[connection.connectionId] ?? undefined));
         setCredentials((current) => ({ ...current, [connection.connectionId]: "" }));
-        setOutcome({ ok: true, detail: copy.saveOutcome });
+        setOutcome({ ok: true, detail: dict.saveOutcome });
       } catch (caught) {
         setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
     },
-    [credentials, copy],
+    [credentials, dict],
   );
 
   const removeConnection = useCallback(
     async (id: string) => {
-      setBusy(copy.busyDelete);
+      setBusy(dict.busyDelete);
       setError(null);
       try {
         setConnections(await api.deleteConnection(id));
@@ -69,12 +69,12 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
         setBusy(null);
       }
     },
-    [copy],
+    [dict],
   );
 
   const testConnection = useCallback(
     async (id: string) => {
-      setBusy(copy.busyTest);
+      setBusy(dict.busyTest);
       setError(null);
       try {
         setOutcome(await api.testConnection(id));
@@ -84,7 +84,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
         setBusy(null);
       }
     },
-    [copy],
+    [dict],
   );
 
   const updateConnection = (index: number, patch: Partial<Connection>) => {
@@ -99,13 +99,13 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
       <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">{copy.helper}</p>
-        {connections.length === 0 && <p className="text-sm text-muted-foreground">{copy.empty}</p>}
+        <p className="text-xs text-muted-foreground">{dict.helper}</p>
+        {connections.length === 0 && <p className="text-sm text-muted-foreground">{dict.empty}</p>}
         {connections.map((connection, index) => {
           const isNew = connection.connectionId === "";
           const needsEndpoint =
             connection.kind === "s3" || connection.kind === "http" || connection.kind === "snowflake";
-          const credentialPlaceholder = `${credentialExample(connection.kind)}${copy.credentialPlaceholderSuffix}`;
+          const credentialPlaceholder = `${credentialExample(connection.kind)}${dict.credentialPlaceholderSuffix}`;
           return (
             <div key={connection.connectionId || `new-${index}`} className="space-y-2 border-t pt-3">
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -128,7 +128,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                 <Input
                   className="max-w-xs"
                   value={connection.label}
-                  placeholder={copy.labelPlaceholder}
+                  placeholder={dict.labelPlaceholder}
                   disabled={locked}
                   onChange={(event) => updateConnection(index, { label: event.target.value })}
                 />
@@ -158,7 +158,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
               />
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
-                  {copy.save}
+                  {dict.save}
                 </Button>
                 <Button
                   size="sm"
@@ -166,7 +166,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                   disabled={locked || isNew}
                   onClick={() => void testConnection(connection.connectionId)}
                 >
-                  {copy.test}
+                  {dict.test}
                 </Button>
                 <Button
                   size="sm"
@@ -175,7 +175,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                   onClick={() => void removeConnection(connection.connectionId)}
                 >
                   <Trash2 />
-                  {copy.delete}
+                  {dict.delete}
                 </Button>
               </div>
             </div>
@@ -190,7 +190,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
               ...connections,
               {
                 connectionId: "",
-                label: copy.newConnectionLabel,
+                label: dict.newConnectionLabel,
                 kind: "sqlite",
                 readOnly: true,
                 endpoint: "",
@@ -200,7 +200,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
           }
         >
           <Plus />
-          {copy.addConnection}
+          {dict.addConnection}
         </Button>
       </div>
     </div>

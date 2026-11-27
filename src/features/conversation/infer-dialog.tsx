@@ -18,25 +18,25 @@ export function InferDialog({
   onInstructionChange: (value: string) => void;
   onSubmit: () => void;
 }) {
-  const copy = useDictionary().conversation.infer;
+  const dict = useDictionary().conversation.infer;
   return (
     <div className="space-y-2 rounded-md border border-dashed p-3">
-      <p className="text-xs text-muted-foreground">{copy.hint}</p>
+      <p className="text-xs text-muted-foreground">{dict.hint}</p>
       <Input
         value={path}
-        placeholder={copy.pathPlaceholder}
+        placeholder={dict.pathPlaceholder}
         disabled={locked}
         spellCheck={false}
         onChange={(event) => onPathChange(event.target.value)}
       />
       <Textarea
         value={instruction}
-        placeholder={copy.instructionPlaceholder}
+        placeholder={dict.instructionPlaceholder}
         disabled={locked}
         onChange={(event) => onInstructionChange(event.target.value)}
       />
       <Button size="sm" disabled={locked || !path.trim() || !instruction.trim()} onClick={onSubmit}>
-        {copy.submit}
+        {dict.submit}
       </Button>
     </div>
   );

@@ -55,7 +55,7 @@ export function Composer({
   onSend: (skillIds: string[]) => void;
   onImportFile: () => void;
 }) {
-  const copy = useDictionary().conversation.composer;
+  const dict = useDictionary().conversation.composer;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [catalog, setCatalog] = useState<PromptCapabilities>({ commands: [], skills: [] });
   const [capabilityError, setCapabilityError] = useState<string | null>(null);
@@ -132,7 +132,7 @@ export function Composer({
     <div className="space-y-2">
       {selectedSkills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] text-muted-foreground">{copy.loadedSkills}</span>
+          <span className="text-[10px] text-muted-foreground">{dict.loadedSkills}</span>
           {selectedSkills.map((skill) => (
             <span
               key={skill.id}
@@ -140,11 +140,11 @@ export function Composer({
               title={skill.description}
             >
               <BookOpen className="size-3 text-muted-foreground" />
-              {sourceLabel(skill.source, copy)} · {skill.name}
+              {sourceLabel(skill.source, dict)} · {skill.name}
               <button
                 type="button"
                 className="text-muted-foreground hover:text-foreground"
-                aria-label={`${copy.removeSkillAria}「${skill.name}」`}
+                aria-label={`${dict.removeSkillAria}「${skill.name}」`}
                 onClick={() => setSelectedSkillIds((current) => current.filter((id) => id !== skill.id))}
               >
                 <X className="size-3" />
@@ -159,11 +159,11 @@ export function Composer({
           <div
             id="composer-capabilities"
             role="listbox"
-            aria-label={copy.capabilitiesListAria}
+            aria-label={dict.capabilitiesListAria}
             className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
           >
             {commands.length > 0 && (
-              <CapabilityGroup label={copy.commandGroup}>
+              <CapabilityGroup label={dict.commandGroup}>
                 {commands.map((command, index) => (
                   <CapabilityOption
                     key={command.id}
@@ -174,13 +174,13 @@ export function Composer({
                     active={index === currentIndex}
                     onHover={() => setActiveIndex(index)}
                     onSelect={() => selectOption(index)}
-                    copy={copy}
+                    dict={dict}
                   />
                 ))}
               </CapabilityGroup>
             )}
             {skills.length > 0 && (
-              <CapabilityGroup label={copy.skillGroup}>
+              <CapabilityGroup label={dict.skillGroup}>
                 {skills.map((skill, skillIndex) => {
                   const index = commands.length + skillIndex;
                   return (
@@ -193,23 +193,23 @@ export function Composer({
                       active={index === currentIndex}
                       onHover={() => setActiveIndex(index)}
                       onSelect={() => selectOption(index)}
-                      copy={copy}
+                      dict={dict}
                     />
                   );
                 })}
               </CapabilityGroup>
             )}
             {optionCount === 0 && (
-              <p className="px-2 py-4 text-center text-[11px] text-muted-foreground">{copy.noMatch}</p>
+              <p className="px-2 py-4 text-center text-[11px] text-muted-foreground">{dict.noMatch}</p>
             )}
-            <p className="border-t px-2 pb-1 pt-1.5 text-[10px] text-muted-foreground">{copy.shortcutHint}</p>
+            <p className="border-t px-2 pb-1 pt-1.5 text-[10px] text-muted-foreground">{dict.shortcutHint}</p>
           </div>
         )}
 
         <Textarea
           ref={inputRef}
           value={draft}
-          placeholder={copy.placeholder}
+          placeholder={dict.placeholder}
           disabled={locked}
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? "composer-capabilities" : undefined}
@@ -253,16 +253,16 @@ export function Composer({
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={locked} onClick={onImportFile}>
             <Paperclip />
-            {copy.importFile}
+            {dict.importFile}
           </Button>
           <Button size="sm" disabled={locked || hasApprovals || draft.trim().length === 0} onClick={send}>
             <Send />
-            {copy.send}
+            {dict.send}
           </Button>
         </div>
       </div>
       {capabilityError && <ErrorNotice variant="compact" message={capabilityError} />}
-      {hasApprovals && <p className="text-xs text-muted-foreground">{copy.pendingApprovals}</p>}
+      {hasApprovals && <p className="text-xs text-muted-foreground">{dict.pendingApprovals}</p>}
     </div>
   );
 }
@@ -284,7 +284,7 @@ function CapabilityOption({
   active,
   onHover,
   onSelect,
-  copy,
+  dict,
 }: {
   id: string;
   name: string;
@@ -293,7 +293,7 @@ function CapabilityOption({
   active: boolean;
   onHover: () => void;
   onSelect: () => void;
-  copy: Record<string, string>;
+  dict: Record<string, string>;
 }) {
   return (
     <button
@@ -317,14 +317,14 @@ function CapabilityOption({
         <span className="block text-xs font-medium">{name}</span>
         <span className="mt-0.5 block text-[11px] text-muted-foreground">{description}</span>
       </span>
-      <span className="shrink-0 text-[10px] text-muted-foreground">{sourceLabel(source, copy)}</span>
+      <span className="shrink-0 text-[10px] text-muted-foreground">{sourceLabel(source, dict)}</span>
     </button>
   );
 }
 
-function sourceLabel(source: CapabilitySource, copy: Record<string, string>): string {
+function sourceLabel(source: CapabilitySource, dict: Record<string, string>): string {
   if (source === "builtin") {
-    return copy.sourceBuiltin;
+    return dict.sourceBuiltin;
   }
-  return source === "project" ? copy.sourceProject : copy.sourceGlobal;
+  return source === "project" ? dict.sourceProject : dict.sourceGlobal;
 }

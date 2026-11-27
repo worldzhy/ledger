@@ -17,13 +17,13 @@ export function GrantsCard({
   policy: ProjectPolicy | null;
   onChange: (policy: ProjectPolicy) => void;
 }) {
-  const copy = useDictionary().settings.grants;
+  const dict = useDictionary().settings.grants;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const revoke = useCallback(
     async (tool: string, target: string, category: ToolCategory) => {
-      setBusy(copy.busyRevokeProject);
+      setBusy(dict.busyRevokeProject);
       setError(null);
       try {
         onChange(await api.revokeGrant(tool, target, category));
@@ -33,12 +33,12 @@ export function GrantsCard({
         setBusy(null);
       }
     },
-    [onChange, copy],
+    [onChange, dict],
   );
 
   const revokeConnection = useCallback(
     async (connectionId: string, resource: string, action: PolicyAction) => {
-      setBusy(copy.busyRevokeConnection);
+      setBusy(dict.busyRevokeConnection);
       setError(null);
       try {
         onChange(await api.revokeConnectionGrant(connectionId, resource, action));
@@ -48,7 +48,7 @@ export function GrantsCard({
         setBusy(null);
       }
     },
-    [onChange, copy],
+    [onChange, dict],
   );
 
   const locked = disabled || busy !== null;
@@ -58,7 +58,7 @@ export function GrantsCard({
       {error && <ErrorNotice message={error} />}
       <div className="space-y-2">
         {policy?.grants.length === 0 && policy.connectionGrants.length === 0 && (
-          <p className="text-sm text-muted-foreground">{copy.empty}</p>
+          <p className="text-sm text-muted-foreground">{dict.empty}</p>
         )}
         {policy?.connectionGrants.map((grant) => (
           <div
@@ -66,9 +66,9 @@ export function GrantsCard({
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
           >
             <span className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{copy.connectionGrantBadge}</Badge>
+              <Badge variant="outline">{dict.connectionGrantBadge}</Badge>
               <span className="font-mono">{grant.connectionId}</span>
-              <span>{grant.resource === "*" ? copy.allResources : grant.resource}</span>
+              <span>{grant.resource === "*" ? dict.allResources : grant.resource}</span>
               <span className="text-muted-foreground">{policyActionLabel(grant.action)}</span>
             </span>
             <Button
@@ -77,7 +77,7 @@ export function GrantsCard({
               disabled={locked}
               onClick={() => void revokeConnection(grant.connectionId, grant.resource, grant.action)}
             >
-              {copy.revoke}
+              {dict.revoke}
             </Button>
           </div>
         ))}
@@ -97,7 +97,7 @@ export function GrantsCard({
               disabled={locked}
               onClick={() => void revoke(grant.tool, grant.target, grant.category)}
             >
-              {copy.revoke}
+              {dict.revoke}
             </Button>
           </div>
         ))}

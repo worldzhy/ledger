@@ -17,7 +17,7 @@ export function EnvironmentCard({
   disabled: boolean;
   onPrepare: () => Promise<string | null>;
 }) {
-  const copy = useDictionary().run.environment;
+  const dict = useDictionary().run.environment;
   const report = snapshot.selfCheck;
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,18 +37,18 @@ export function EnvironmentCard({
 
   const status = report
     ? report.passed
-      ? { label: copy.statusPassed, variant: "success" as const }
-      : { label: copy.statusFailed, variant: "destructive" as const }
+      ? { label: dict.statusPassed, variant: "success" as const }
+      : { label: dict.statusFailed, variant: "destructive" as const }
     : snapshot.imageReady
-      ? { label: copy.statusNotSelfChecked, variant: "outline" as const }
-      : { label: copy.statusNotBuilt, variant: "outline" as const };
-  const action = !snapshot.imageReady ? copy.actionBuildAndCheck : report ? copy.actionRecheck : copy.actionRunCheck;
+      ? { label: dict.statusNotSelfChecked, variant: "outline" as const }
+      : { label: dict.statusNotBuilt, variant: "outline" as const };
+  const action = !snapshot.imageReady ? dict.actionBuildAndCheck : report ? dict.actionRecheck : dict.actionRunCheck;
 
   return (
     <div className="space-y-2">
       <div className="space-y-1">
-        <h4 className="text-xs font-semibold">{copy.title}</h4>
-        <p className="text-xs text-muted-foreground">{copy.description}</p>
+        <h4 className="text-xs font-semibold">{dict.title}</h4>
+        <p className="text-xs text-muted-foreground">{dict.description}</p>
       </div>
 
       <div className="space-y-2 rounded-md bg-muted/40 px-3 py-2">
@@ -59,7 +59,7 @@ export function EnvironmentCard({
               <Badge variant={status.variant}>{status.label}</Badge>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              {snapshot.imageDigest ? `镜像 ${snapshot.imageDigest.slice(0, 19)}…` : copy.imageNotBuilt}
+              {snapshot.imageDigest ? `镜像 ${snapshot.imageDigest.slice(0, 19)}…` : dict.imageNotBuilt}
               {report ? ` · ${formatTime(report.checkedAt)}` : ""}
             </p>
           </div>
@@ -70,7 +70,7 @@ export function EnvironmentCard({
             disabled={disabled || preparing || !snapshot.selectedEngine}
           >
             {preparing && <Loader2 className="size-3.5 animate-spin" />}
-            {preparing ? copy.preparing : action}
+            {preparing ? dict.preparing : action}
           </Button>
         </div>
 
@@ -92,9 +92,9 @@ export function EnvironmentCard({
           </ul>
         )}
 
-        {preparing && <p className="text-[11px] text-muted-foreground">{copy.rebuildingNote}</p>}
+        {preparing && <p className="text-[11px] text-muted-foreground">{dict.rebuildingNote}</p>}
         {!snapshot.imageReady && !preparing && (
-          <p className="text-[11px] text-muted-foreground">{copy.firstBuildNote}</p>
+          <p className="text-[11px] text-muted-foreground">{dict.firstBuildNote}</p>
         )}
         {error && <ErrorNotice variant="compact" message={error} />}
       </div>

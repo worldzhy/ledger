@@ -57,7 +57,7 @@ export const en: AppCopy = {
         "Reuses the container engine already installed on this machine; readiness is marked only after self-check passes.",
       environmentPlaceholder: "Reading runtime environment status…",
       snapshotDescription:
-        "Full workspace copy taken before each run; only the most recent 20 are kept, earlier ones are cleaned up automatically.",
+        "Full workspace snapshot taken before each run; only the most recent 20 are kept, earlier ones are cleaned up automatically.",
       snapshotPlaceholder: "Reading workspace status…",
       languageDescription: "Choose the display language for the application interface.",
       languagePlaceholder: "Reading language preference…",

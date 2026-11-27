@@ -18,16 +18,16 @@ export function EngineCard({
   onSelect: (kind: EngineKind) => void;
   onRefresh: () => void;
 }) {
-  const copy = useDictionary().run.engine;
+  const dict = useDictionary().run.engine;
   return (
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-1">
-          <h4 className="text-xs font-semibold">{copy.title}</h4>
-          <p className="text-xs text-muted-foreground">{copy.description}</p>
+          <h4 className="text-xs font-semibold">{dict.title}</h4>
+          <p className="text-xs text-muted-foreground">{dict.description}</p>
         </div>
         <Button variant="ghost" size="sm" onClick={onRefresh} disabled={disabled}>
-          {copy.refresh}
+          {dict.refresh}
         </Button>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -45,12 +45,12 @@ export function EngineCard({
                 <div className="flex items-center gap-2 text-sm font-medium">
                   {engineLabel(candidate.kind)}
                   <Badge variant={candidate.available ? "secondary" : "outline"}>
-                    {candidate.available ? candidate.version : copy.unavailable}
+                    {candidate.available ? candidate.version : dict.unavailable}
                   </Badge>
-                  {active && <Badge variant="success">{copy.selected}</Badge>}
+                  {active && <Badge variant="success">{dict.selected}</Badge>}
                 </div>
                 <p className="truncate text-xs text-muted-foreground" title={candidate.detail}>
-                  {candidate.detail.length > 0 ? candidate.detail : copy.noDetail}
+                  {candidate.detail.length > 0 ? candidate.detail : dict.noDetail}
                 </p>
               </div>
               {candidate.available && !active && (
@@ -61,7 +61,7 @@ export function EngineCard({
                   disabled={disabled}
                   onClick={() => onSelect(candidate.kind)}
                 >
-                  {copy.use}
+                  {dict.use}
                 </Button>
               )}
             </div>

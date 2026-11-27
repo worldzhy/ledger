@@ -14,27 +14,27 @@ type Props = {
 };
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
-  const copy = useDictionary().data.catalog;
+  const dict = useDictionary().data.catalog;
   return (
     <Card className="h-fit">
       <CardHeader className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-sm">{copy.title}</CardTitle>
+          <CardTitle className="text-sm">{dict.title}</CardTitle>
           <Button size="sm" variant="outline" disabled={locked || disabled} onClick={onDiscover}>
-            {copy.discover}
+            {dict.discover}
           </Button>
         </div>
         <CardDescription>
           {catalog
-            ? `${formatTime(catalog.discoveredAt)} ${copy.discoveredAt} · ${catalog.resources.length} ${copy.resourcesUnit}`
-            : copy.notLoaded}
+            ? `${formatTime(catalog.discoveredAt)} ${dict.discoveredAt} · ${catalog.resources.length} ${dict.resourcesUnit}`
+            : dict.notLoaded}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-1">
         {!catalog ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.clickToDiscover}</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.clickToDiscover}</p>
         ) : catalog.resources.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.noResources}</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.noResources}</p>
         ) : (
           catalog.resources.map((resource) => {
             const current = resource.resource === selectedResource;
@@ -53,7 +53,7 @@ export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSe
                 <span className="block break-all font-mono text-xs">{resource.resource}</span>
                 <span className="mt-0.5 block text-[11px] text-muted-foreground">
                   {resourceKindLabel(resource.kind)} · {writeModeLabel(resource.writeMode)}
-                  {resource.primaryKey.length > 0 ? ` · ${copy.primaryKey} ${resource.primaryKey.join(", ")}` : ""}
+                  {resource.primaryKey.length > 0 ? ` · ${dict.primaryKey} ${resource.primaryKey.join(", ")}` : ""}
                 </span>
               </button>
             );

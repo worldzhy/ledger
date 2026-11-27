@@ -31,14 +31,14 @@ export type ConversationSidePanelProps = {
 
 export function ConversationSidePanel(props: ConversationSidePanelProps) {
   const locked = props.busy || props.loading;
-  const copy = useDictionary().conversation.sidebar;
+  const dict = useDictionary().conversation.sidebar;
 
   return (
     <div className="space-y-2">
       {props.workspace ? (
         <>
           <Section
-            title={copy.sections.session}
+            title={dict.sections.session}
             defaultOpen
             action={
               <Button
@@ -49,26 +49,26 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
                 onClick={() => props.session.onCreateSession()}
               >
                 <Plus className="size-3" />
-                {copy.newSession}
+                {dict.newSession}
               </Button>
             }
           >
             <SessionList {...props.session} loading={props.loading} busy={locked} />
           </Section>
 
-          <Section title={copy.sections.dataSources} defaultOpen>
+          <Section title={dict.sections.dataSources} defaultOpen>
             <DataSources {...props.data} busy={locked} />
           </Section>
 
-          <Section title={copy.sections.sql}>
+          <Section title={dict.sections.sql}>
             <SqlSection {...props.sql} busy={locked} />
           </Section>
 
-          <Section title={copy.sections.rules}>
+          <Section title={dict.sections.rules}>
             <Rules policy={props.policy} />
           </Section>
 
-          <Section title={copy.sections.tasks}>
+          <Section title={dict.sections.tasks}>
             <TasksCard
               record={props.tasks.activeRun}
               workspace={props.workspace}
@@ -79,7 +79,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
           </Section>
         </>
       ) : (
-        <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.empty}</p>
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.empty}</p>
       )}
     </div>
   );

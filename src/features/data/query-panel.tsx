@@ -18,7 +18,7 @@ type Props = {
 };
 
 export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props) {
-  const copy = useDictionary().data.query;
+  const dict = useDictionary().data.query;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [sql, setSql] = useState("SELECT * FROM input1\nLIMIT 100");
@@ -63,12 +63,12 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{copy.title}</CardTitle>
-        <CardDescription>{copy.description}</CardDescription>
+        <CardTitle>{dict.title}</CardTitle>
+        <CardDescription>{dict.description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {batches.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.noInputs}</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.noInputs}</p>
         ) : (
           <div className="divide-y rounded-md border">
             {batches.map((batch) => {
@@ -89,7 +89,7 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
                       className="h-8 w-36 font-mono text-xs"
                       value={aliases[batch.extractionId]}
                       disabled={locked}
-                      aria-label={`${batch.extractionId} ${copy.aliasAriaSuffix}`}
+                      aria-label={`${batch.extractionId} ${dict.aliasAriaSuffix}`}
                       spellCheck={false}
                       onChange={(event) =>
                         setAliases((current) => ({
@@ -109,19 +109,19 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
           className="min-h-32"
           value={sql}
           disabled={locked}
-          aria-label={copy.sqlAria}
+          aria-label={dict.sqlAria}
           spellCheck={false}
           onChange={(event) => setSql(event.target.value)}
         />
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">{copy.hint}</p>
+          <p className="text-xs text-muted-foreground">{dict.hint}</p>
           <Button
             size="sm"
             variant="outline"
             disabled={locked || disabled || !sql.trim() || inputs.length === 0}
             onClick={() => onRun(sql, inputs)}
           >
-            {copy.run}
+            {dict.run}
           </Button>
         </div>
 
@@ -129,14 +129,14 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
           <div className="space-y-2 rounded-md border p-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={attempt.record.status === "succeeded" ? "success" : "destructive"}>
-                {attempt.record.status === "succeeded" ? copy.succeeded : copy.failed}
+                {attempt.record.status === "succeeded" ? dict.succeeded : dict.failed}
               </Badge>
               <span className="font-mono break-all">{attempt.record.queryId}</span>
               <span className="text-muted-foreground">{formatTime(attempt.record.startedAt)}</span>
             </div>
             {attempt.record.status === "succeeded" ? (
               <p className="text-muted-foreground">
-                {(attempt.record.rowCount ?? 0).toLocaleString(localeTag)} {copy.rowsUnit} ·{" "}
+                {(attempt.record.rowCount ?? 0).toLocaleString(localeTag)} {dict.rowsUnit} ·{" "}
                 {formatBytes(attempt.record.bytes ?? 0)}
               </p>
             ) : (
