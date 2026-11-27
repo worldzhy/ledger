@@ -70,6 +70,7 @@ enum Backend {
 ## 决策五：Snowflake 作为 McpSource 的首个实例
 
 - Snowflake 连接的 `Backend::Mcp` 指向 Snowflake 托管 MCP server 的 URL，OAuth 凭证存系统钥匙串；既有 PAT 凭证保留给 `Backend::Native` 使用。两笔凭证通过 `credentialRef` 引用，不新增凭证通道。
+- 范围说明（2026-11-27 复核补充）：本期 Bearer 头承载静态 access token，OAuth 刷新轮换（refresh token → 新 access token）不在本决策范围；token 过期后需人工更新钥匙串。
 - MCP 路走不通时（endpoint 不可达、OAuth 失效、错误码不可映射）直接失败，不回退到 Native。同一次 run 内不允许存在两种编码真相（ADR-011 决策六），半自动回退引入的凭证混乱与半路切换成本高于显式重试。Native 路径保留为独立连接类型的实现（用户显式选择），不再承担"MCP 的兜底"角色。
 - read 的类型归一化方式随后端变化：Native 路径用 `TO_VARCHAR` + 字符串重解析；MCP 路径直接消费结构化 JSON 标量映射到 ADR-015 规范类型。落地层（Parquet、schema_hash、logicalHash、staging）两后端共用。
 

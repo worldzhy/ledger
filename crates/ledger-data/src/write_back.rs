@@ -102,6 +102,70 @@ pub enum SecondGateOutcome {
     Executed { written_rows: u64 },
 }
 
+/// Post-execution reconciliation (ADR-019 decision four, final step): after
+/// the plan is applied, re-read the target table's row count and confirm it
+/// matches the rows the host reported writing.
+///
+/// This is deliberately a **control-plane step**, not an ADR-009 check: the
+/// existing checks mechanism evaluates workspace files synchronously and
+/// cannot reach an external connection. The reconciliation query goes through
+/// the same connector client, so it uses the same transport and credentials.
+pub async fn reconcile_target_row_count(
+    client: &dyn ConnectorClient,
+    connection: &Connection,
+    auth: &str,
+    target_table: &str,
+    written_rows: u64,
+) -> Result<ReconciliationOutcome, DataError> {
+    let request = ledger_connector_protocol::QueryRequest {
+        connection: connection.clone(),
+        auth: if auth.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::Value::String(auth.to_string())
+        },
+        sql: format!("SELECT COUNT(*) AS row_count FROM {target_table}"),
+        params: vec![],
+        output: ledger_connector_protocol::QueryOutput::Preview {
+            path: String::from(".ledger/snapshots/reconcile_count.parquet"),
+            max_rows: 1,
+        },
+    };
+    let response = client.query(&request).await?;
+    let actual = response.row_count();
+    Ok(if actual == written_rows {
+        ReconciliationOutcome::Matched {
+            target_table: target_table.to_string(),
+            expected: written_rows,
+            actual,
+        }
+    } else {
+        ReconciliationOutcome::Diverged {
+            target_table: target_table.to_string(),
+            expected: written_rows,
+            actual,
+        }
+    })
+}
+
+/// Outcome of [`reconcile_target_row_count`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReconciliationOutcome {
+    /// The target row count matches the rows written.
+    Matched {
+        target_table: String,
+        expected: u64,
+        actual: u64,
+    },
+    /// The target row count does not match the rows written; the run record
+    /// should flag this for manual review.
+    Diverged {
+        target_table: String,
+        expected: u64,
+        actual: u64,
+    },
+}
+
 /// Shared send: stamps the pass, builds the wire request, maps the response.
 async fn send(
     client: &dyn ConnectorClient,
@@ -148,10 +212,13 @@ mod tests {
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
         response: WriteBackResponse,
-        /// When set, the *second* write_back call returns this instead, so a
+        /// When set, the *first* write_back call returns this instead, so a
         /// second-gate test can simulate drift between the approval dry-run and
         /// the execution-time rerun.
         second_response: Option<WriteBackResponse>,
+        /// When set, the query call returns this row count (for reconciliation
+        /// tests).
+        query_row_count: Option<u64>,
         calls: std::sync::Mutex<u32>,
         captured: std::sync::Mutex<Option<WriteBackRequest>>,
     }
@@ -168,7 +235,16 @@ mod tests {
             Err(data_error(ErrorCode::Internal, "stub"))
         }
         async fn query(&self, _: &QueryRequest) -> Result<QueryResponse, DataError> {
-            Err(data_error(ErrorCode::Internal, "stub"))
+            match self.query_row_count {
+                Some(n) => Ok(QueryResponse::Preview {
+                    columns: vec![],
+                    row_count: n,
+                    bytes: 0,
+                    truncated: false,
+                    sha256: String::new(),
+                }),
+                None => Err(data_error(ErrorCode::Internal, "stub")),
+            }
         }
         async fn call_tool(&self, _: &CallToolRequest) -> Result<CallToolResponse, DataError> {
             Err(data_error(ErrorCode::Internal, "stub"))
@@ -215,6 +291,7 @@ mod tests {
         let client = StubClient {
             response: client_response,
             second_response,
+            query_row_count: None,
             calls: std::sync::Mutex::new(0),
             captured: std::sync::Mutex::new(None),
         };
@@ -341,6 +418,62 @@ mod tests {
             SecondGateOutcome::Blocked {
                 approved_n: 42,
                 rerun_m: 50
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn reconcile_matches_when_target_row_count_equals_written() {
+        let mut setup = params(WriteBackResponse {
+            mode: WriteBackMode::DryRun,
+            affected_rows: 0,
+            written_rows: 0,
+            before_image_path: None,
+        });
+        setup.0.query_row_count = Some(42);
+        let outcome = reconcile_target_row_count(
+            &setup.0,
+            setup.1.connection,
+            "",
+            "public.customers",
+            42,
+        )
+        .await
+        .expect("reconcile");
+        assert_eq!(
+            outcome,
+            ReconciliationOutcome::Matched {
+                target_table: String::from("public.customers"),
+                expected: 42,
+                actual: 42,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn reconcile_flags_divergence_when_target_row_count_differs() {
+        let mut setup = params(WriteBackResponse {
+            mode: WriteBackMode::DryRun,
+            affected_rows: 0,
+            written_rows: 0,
+            before_image_path: None,
+        });
+        setup.0.query_row_count = Some(41);
+        let outcome = reconcile_target_row_count(
+            &setup.0,
+            setup.1.connection,
+            "",
+            "public.customers",
+            42,
+        )
+        .await
+        .expect("reconcile");
+        assert_eq!(
+            outcome,
+            ReconciliationOutcome::Diverged {
+                target_table: String::from("public.customers"),
+                expected: 42,
+                actual: 41,
             }
         );
     }
