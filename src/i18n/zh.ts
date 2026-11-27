@@ -674,6 +674,7 @@ export const zh: AppCopy = {
     tools: {
       "db.query": "数据库查询",
       "data.fetch": "外部数据抓取",
+      "data.call": "调用外部动作",
       "model.infer": "模型分析",
       "model.chat": "模型对话",
       "workspace.read": "读取工作区文件",

@@ -700,6 +700,7 @@ export const en: AppCopy = {
     tools: {
       "db.query": "Database query",
       "data.fetch": "External data fetch",
+      "data.call": "Call external action",
       "model.infer": "Model analysis",
       "model.chat": "Model chat",
       "workspace.read": "Read workspace file",
