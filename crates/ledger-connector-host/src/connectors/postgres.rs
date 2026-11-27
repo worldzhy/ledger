@@ -17,8 +17,8 @@ use futures_util::TryStreamExt;
 use ledger_batch::{read_table, record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{
-    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
-    ResourceKind, ScalarValue, BatchStrategy, WriteBackPlan, WriteMode,
+    sha256_hex, BatchStrategy, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType,
+    Resource, ResourceKind, ScalarValue, WriteBackPlan, WriteMode,
 };
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgRow};
@@ -247,7 +247,9 @@ impl Connector for Postgres {
             return Err(invalid("write-back plan requires at least one match key"));
         }
         if request.plan.column_map.is_empty() {
-            return Err(invalid("write-back plan requires at least one column mapping"));
+            return Err(invalid(
+                "write-back plan requires at least one column mapping",
+            ));
         }
 
         let source_index: std::collections::HashMap<&str, usize> = batch_schema
@@ -273,7 +275,7 @@ impl Connector for Postgres {
 
         match request.plan.strategy {
             BatchStrategy::UpdateListed => {
-                write_back_update(
+                write_back_update_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -299,7 +301,7 @@ impl Connector for Postgres {
                 .await
             }
             BatchStrategy::InsertListed => {
-                write_back_insert(
+                write_back_insert_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -323,7 +325,7 @@ impl Connector for Postgres {
                 .await
             }
             BatchStrategy::UpsertListed => {
-                write_back_upsert(
+                write_back_upsert_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -348,8 +350,8 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            BatchStrategy::DeleteListed | BatchStrategy::DeleteAll => {
-                write_back_delete(
+            BatchStrategy::DeleteListed => {
+                write_back_delete_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -361,14 +363,22 @@ impl Connector for Postgres {
                 )
                 .await
             }
+            BatchStrategy::DeleteAll => {
+                write_back_delete_all(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.mode,
+                    request.snapshot_dir,
+                )
+                .await
+            }
         }
     }
 }
 
 /// Reads the processed Parquet batch the plan writes from.
-fn read_processed_batch(
-    batch_dir: &str,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
+fn read_processed_batch(batch_dir: &str) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
     let dir = std::path::Path::new(batch_dir);
     if !dir.is_dir() {
         return Err(ConnectorError::new(
@@ -452,8 +462,8 @@ fn placeholders(count: usize, offset: usize) -> String {
         .join(", ")
 }
 
-/// `Update` semantics (ADR-019 semantics A).
-async fn write_back_update(
+/// `UpdateListed` semantics (ADR-019 semantics A).
+async fn write_back_update_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -592,8 +602,8 @@ async fn write_back_update(
     })
 }
 
-/// `Insert` semantics (ADR-019 semantics B).
-async fn write_back_insert(
+/// `InsertListed` semantics (ADR-019 semantics B).
+async fn write_back_insert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -746,9 +756,9 @@ async fn delete_rows_not_listed(
     Ok(result.rows_affected())
 }
 
-/// Upsert: INSERT each batch row; on match-key conflict, UPDATE the mapped
+/// UpsertListed: INSERT each batch row; on match-key conflict, UPDATE the mapped
 /// columns. PostgreSQL dialect: `INSERT ... ON CONFLICT (keys) DO UPDATE`.
-async fn write_back_upsert(
+async fn write_back_upsert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -773,7 +783,13 @@ async fn write_back_upsert(
     let updates = plan
         .column_map
         .iter()
-        .map(|mapping| format!("{} = EXCLUDED.{}", quote(&mapping.target), quote(&mapping.target)))
+        .map(|mapping| {
+            format!(
+                "{} = EXCLUDED.{}",
+                quote(&mapping.target),
+                quote(&mapping.target)
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let placeholders = placeholders(plan.column_map.len(), 0);
@@ -821,9 +837,9 @@ async fn write_back_upsert(
     })
 }
 
-/// Delete: remove target rows matched by the batch's match keys
-/// (`DeleteListedInBatch`), or every row in the table (`DeleteAll`).
-async fn write_back_delete(
+/// DeleteListed: remove target rows matched by the batch's match keys;
+/// other rows in the table are untouched.
+async fn write_back_delete_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -833,22 +849,8 @@ async fn write_back_delete(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
-    let is_delete_all = plan.strategy == BatchStrategy::DeleteAll;
-
-    // Count rows that would be affected.
-    let affected: u64 = if is_delete_all {
-        let count: (i64,) = sqlx::query_as(&format!(
-            "SELECT COUNT(*) FROM {}.{}",
-            quote(schema),
-            quote(table)
-        ))
-        .fetch_one(&mut *database)
-        .await
-        .map_err(db_error)?;
-        count.0 as u64
-    } else {
-        rows.len() as u64
-    };
+    // Rows that would be affected: one per batch row (best estimate).
+    let affected: u64 = rows.len() as u64;
 
     // Snapshot the before-image when asked (delete is destructive).
     let before_image_path = if let Some(dir) = snapshot_dir {
@@ -858,42 +860,36 @@ async fn write_back_delete(
                 format!("cannot create snapshot directory: {error}"),
             )
         })?;
-        let snapshot_sql = if is_delete_all {
-            format!("SELECT * FROM {}.{}", quote(schema), quote(table))
-        } else {
-            let quoted_keys = plan
-                .match_keys
-                .iter()
-                .map(|key| quote(key))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let mut tuple_templates = String::new();
-            for (row_index, _) in rows.iter().enumerate() {
-                let base = row_index * plan.match_keys.len();
-                if row_index > 0 {
-                    tuple_templates.push_str(", ");
-                }
-                tuple_templates.push_str(&format!("({})", placeholders(plan.match_keys.len(), base)));
+        let quoted_keys = plan
+            .match_keys
+            .iter()
+            .map(|key| quote(key))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut tuple_templates = String::new();
+        for (row_index, _) in rows.iter().enumerate() {
+            let base = row_index * plan.match_keys.len();
+            if row_index > 0 {
+                tuple_templates.push_str(", ");
             }
-            format!(
-                "SELECT * FROM {}.{} WHERE ({}) IN ({})",
-                quote(schema),
-                quote(table),
-                quoted_keys,
-                tuple_templates
-            )
-        };
+            tuple_templates.push_str(&format!("({})", placeholders(plan.match_keys.len(), base)));
+        }
+        let snapshot_sql = format!(
+            "SELECT * FROM {}.{} WHERE ({}) IN ({})",
+            quote(schema),
+            quote(table),
+            quoted_keys,
+            tuple_templates
+        );
         let mut snapshot_query = sqlx::query(&snapshot_sql);
-        if !is_delete_all {
-            let key_columns: Vec<usize> = plan
-                .match_keys
-                .iter()
-                .map(|key| source_index[key.as_str()])
-                .collect();
-            for row in rows {
-                for &index in &key_columns {
-                    snapshot_query = bind_scalar(snapshot_query, &row[index])?;
-                }
+        let key_columns: Vec<usize> = plan
+            .match_keys
+            .iter()
+            .map(|key| source_index[key.as_str()])
+            .collect();
+        for row in rows {
+            for &index in &key_columns {
+                snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
         let snapshot_path = std::path::Path::new(dir).join("before.parquet");
@@ -912,42 +908,91 @@ async fn write_back_delete(
     }
 
     let mut tx = database.begin().await.map_err(db_error)?;
-    let mut written = 0u64;
 
-    if is_delete_all {
-        let result = sqlx::query(&format!(
-            "DELETE FROM {}.{}",
-            quote(schema),
-            quote(table)
-        ))
+    // Delete rows whose match key appears in the batch.
+    let where_clause = plan
+        .match_keys
+        .iter()
+        .map(|key| format!("{} = ?", quote(key)))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let delete_sql = format!(
+        "DELETE FROM {}.{} WHERE {}",
+        quote(schema),
+        quote(table),
+        where_clause
+    );
+    let mut written = 0u64;
+    for row in rows {
+        let mut query = sqlx::query(&delete_sql);
+        for key in &plan.match_keys {
+            let index = source_index[key.as_str()];
+            query = bind_scalar(query, &row[index])?;
+        }
+        let result = query.execute(&mut *tx).await.map_err(db_error)?;
+        written += result.rows_affected();
+    }
+
+    tx.commit().await.map_err(db_error)?;
+
+    Ok(WriteBackOutcome {
+        affected_rows: written,
+        written_rows: written,
+        before_image_path,
+    })
+}
+
+/// DeleteAll: remove every row in the target table; the batch is not read
+/// for values.
+async fn write_back_delete_all(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    mode: WriteBackMode,
+    snapshot_dir: Option<&str>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    // Count rows that would be affected.
+    let count: (i64,) = sqlx::query_as(&format!(
+        "SELECT COUNT(*) FROM {}.{}",
+        quote(schema),
+        quote(table)
+    ))
+    .fetch_one(&mut *database)
+    .await
+    .map_err(db_error)?;
+    let affected = count.0 as u64;
+
+    // Snapshot the before-image when asked (delete is destructive).
+    let before_image_path = if let Some(dir) = snapshot_dir {
+        std::fs::create_dir_all(dir).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot create snapshot directory: {error}"),
+            )
+        })?;
+        let snapshot_sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
+        let snapshot_query = sqlx::query(&snapshot_sql);
+        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
+        snapshot_pg_rows(database, snapshot_query, &snapshot_path).await?;
+        Some(snapshot_path.to_string_lossy().to_string())
+    } else {
+        None
+    };
+
+    if mode == WriteBackMode::DryRun {
+        return Ok(WriteBackOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            before_image_path,
+        });
+    }
+
+    let mut tx = database.begin().await.map_err(db_error)?;
+    let result = sqlx::query(&format!("DELETE FROM {}.{}", quote(schema), quote(table)))
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-        written = result.rows_affected();
-    } else {
-        // Delete rows whose match key appears in the batch.
-        let where_clause = plan
-            .match_keys
-            .iter()
-            .map(|key| format!("{} = ?", quote(key)))
-            .collect::<Vec<_>>()
-            .join(" AND ");
-        let delete_sql = format!(
-            "DELETE FROM {}.{} WHERE {}",
-            quote(schema),
-            quote(table),
-            where_clause
-        );
-        for row in rows {
-            let mut query = sqlx::query(&delete_sql);
-            for key in &plan.match_keys {
-                let index = source_index[key.as_str()];
-                query = bind_scalar(query, &row[index])?;
-            }
-            let result = query.execute(&mut *tx).await.map_err(db_error)?;
-            written += result.rows_affected();
-        }
-    }
+    let written = result.rows_affected();
 
     tx.commit().await.map_err(db_error)?;
 
@@ -969,8 +1014,27 @@ async fn write_back_update_and_delete_not_listed(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
-    let base = write_back_update(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
-    let deleted_not_listed = delete_rows_not_listed(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let base = write_back_update_listed(
+        database,
+        schema,
+        table,
+        plan,
+        mode,
+        snapshot_dir,
+        rows,
+        source_index,
+    )
+    .await?;
+    let deleted_not_listed = delete_rows_not_listed(
+        database,
+        schema,
+        table,
+        plan,
+        mode == WriteBackMode::Execute,
+        rows,
+        source_index,
+    )
+    .await?;
     Ok(WriteBackOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
@@ -988,8 +1052,18 @@ async fn write_back_insert_and_delete_not_listed(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
-    let base = write_back_insert(database, schema, table, plan, mode, rows, source_index).await?;
-    let deleted_not_listed = delete_rows_not_listed(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let base =
+        write_back_insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
+    let deleted_not_listed = delete_rows_not_listed(
+        database,
+        schema,
+        table,
+        plan,
+        mode == WriteBackMode::Execute,
+        rows,
+        source_index,
+    )
+    .await?;
     Ok(WriteBackOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
@@ -1009,8 +1083,27 @@ async fn write_back_upsert_and_delete_not_listed(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
-    let base = write_back_upsert(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
-    let deleted_not_listed = delete_rows_not_listed(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let base = write_back_upsert_listed(
+        database,
+        schema,
+        table,
+        plan,
+        mode,
+        snapshot_dir,
+        rows,
+        source_index,
+    )
+    .await?;
+    let deleted_not_listed = delete_rows_not_listed(
+        database,
+        schema,
+        table,
+        plan,
+        mode == WriteBackMode::Execute,
+        rows,
+        source_index,
+    )
+    .await?;
     Ok(WriteBackOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,

@@ -15,8 +15,8 @@ use futures_util::TryStreamExt;
 use ledger_batch::{read_table, record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{
-    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
-    ResourceKind, ScalarValue, BatchStrategy, WriteBackPlan, WriteMode,
+    sha256_hex, BatchStrategy, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType,
+    Resource, ResourceKind, ScalarValue, WriteBackPlan, WriteMode,
 };
 use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteRow};
@@ -208,7 +208,9 @@ impl Connector for Sqlite {
             return Err(invalid("write-back plan requires at least one match key"));
         }
         if request.plan.column_map.is_empty() {
-            return Err(invalid("write-back plan requires at least one column mapping"));
+            return Err(invalid(
+                "write-back plan requires at least one column mapping",
+            ));
         }
 
         // Index the processed columns by name so the plan's source references
@@ -236,7 +238,7 @@ impl Connector for Sqlite {
 
         match request.plan.strategy {
             BatchStrategy::UpdateListed => {
-                write_back_update(
+                write_back_update_listed(
                     &mut database,
                     request.plan,
                     request.mode,
@@ -247,14 +249,12 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            BatchStrategy::UpdateAndDeleteNotListed => {
-                Err(ConnectorError::new(
-                    ErrorCode::InvalidRequest,
-                    "updateAndDeleteNotListed is not yet implemented for sqlite",
-                ))
-            }
+            BatchStrategy::UpdateAndDeleteNotListed => Err(ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "updateAndDeleteNotListed is not yet implemented for sqlite",
+            )),
             BatchStrategy::InsertListed => {
-                write_back_insert(
+                write_back_insert_listed(
                     &mut database,
                     request.plan,
                     request.mode,
@@ -263,30 +263,22 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            BatchStrategy::InsertAndDeleteNotListed => {
-                Err(ConnectorError::new(
-                    ErrorCode::InvalidRequest,
-                    "insertAndDeleteNotListed is not yet implemented for sqlite",
-                ))
-            }
-            BatchStrategy::UpsertListed => {
-                Err(ConnectorError::new(
-                    ErrorCode::InvalidRequest,
-                    "upsertListed is not yet implemented for sqlite",
-                ))
-            }
-            BatchStrategy::UpsertAndDeleteNotListed => {
-                Err(ConnectorError::new(
-                    ErrorCode::InvalidRequest,
-                    "upsertAndDeleteNotListed is not yet implemented for sqlite",
-                ))
-            }
-            BatchStrategy::DeleteListed | BatchStrategy::DeleteAll => {
-                Err(ConnectorError::new(
-                    ErrorCode::InvalidRequest,
-                    "delete strategy is not yet implemented for sqlite",
-                ))
-            }
+            BatchStrategy::InsertAndDeleteNotListed => Err(ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "insertAndDeleteNotListed is not yet implemented for sqlite",
+            )),
+            BatchStrategy::UpsertListed => Err(ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "upsertListed is not yet implemented for sqlite",
+            )),
+            BatchStrategy::UpsertAndDeleteNotListed => Err(ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "upsertAndDeleteNotListed is not yet implemented for sqlite",
+            )),
+            BatchStrategy::DeleteListed | BatchStrategy::DeleteAll => Err(ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "delete strategy is not yet implemented for sqlite",
+            )),
         }
     }
 }
@@ -295,9 +287,7 @@ impl Connector for Sqlite {
 ///
 /// The directory holds exactly one staging file (the control plane names it
 /// when it freezes the run); we take the first `.parquet` entry.
-fn read_processed_batch(
-    batch_dir: &str,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
+fn read_processed_batch(batch_dir: &str) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
     let dir = std::path::Path::new(batch_dir);
     if !dir.is_dir() {
         return Err(ConnectorError::new(
@@ -350,12 +340,19 @@ async fn count_and_snapshot(
     // IN list. SQLite accepts `(a, b) IN ((?, ?), (?, ?))`.
     let placeholders = rows
         .iter()
-        .map(|_| format!("({})", plan.match_keys.iter().map(|_| "?").collect::<Vec<_>>().join(", ")))
+        .map(|_| {
+            format!(
+                "({})",
+                plan.match_keys
+                    .iter()
+                    .map(|_| "?")
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    let sql = format!(
-        "SELECT COUNT(*) FROM {target} WHERE ({quoted_keys}) IN ({placeholders})"
-    );
+    let sql = format!("SELECT COUNT(*) FROM {target} WHERE ({quoted_keys}) IN ({placeholders})");
     let mut query = sqlx::query(&sql);
     for row in rows {
         for &index in &key_columns {
@@ -378,7 +375,8 @@ async fn count_and_snapshot(
                 format!("cannot create snapshot directory: {error}"),
             )
         })?;
-        let snapshot_sql = format!("SELECT * FROM {target} WHERE ({quoted_keys}) IN ({placeholders})");
+        let snapshot_sql =
+            format!("SELECT * FROM {target} WHERE ({quoted_keys}) IN ({placeholders})");
         let mut snapshot_query = sqlx::query(&snapshot_sql);
         for row in rows {
             for &index in &key_columns {
@@ -445,8 +443,8 @@ async fn count_and_snapshot(
     Ok((count.max(0) as u64, before_image_path))
 }
 
-/// `Update` semantics (ADR-019 semantics A).
-async fn write_back_update(
+/// `UpdateListed` semantics (ADR-019 semantics A).
+async fn write_back_update_listed(
     database: &mut SqliteConnection,
     plan: &ledger_core::WriteBackPlan,
     mode: WriteBackMode,
@@ -484,7 +482,14 @@ async fn write_back_update(
     let target = quote(&plan.target_table);
     let sql = format!("UPDATE {target} SET {set_assignments} WHERE ({quoted_keys}) = (");
     // One set of match-key placeholders per row.
-    let sql = format!("{sql}{})", plan.match_keys.iter().map(|_| "?").collect::<Vec<_>>().join(", "));
+    let sql = format!(
+        "{sql}{})",
+        plan.match_keys
+            .iter()
+            .map(|_| "?")
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 
     let mut written = 0u64;
     for row in rows {
@@ -511,8 +516,8 @@ async fn write_back_update(
     })
 }
 
-/// `Insert` semantics (ADR-019 semantics B).
-async fn write_back_insert(
+/// `InsertListed` semantics (ADR-019 semantics B).
+async fn write_back_insert_listed(
     database: &mut SqliteConnection,
     plan: &ledger_core::WriteBackPlan,
     mode: WriteBackMode,
@@ -601,16 +606,15 @@ async fn connect_writable(
     }
     let options = SqliteConnectOptions::from_str(dsn)
         .map_err(|error| invalid(format!("invalid SQLite DSN: {error}")))?;
-    let database =
-        tokio::time::timeout(CONNECT_TIMEOUT, SqliteConnection::connect_with(&options))
-            .await
-            .map_err(|_| {
-                ConnectorError::new(
-                    ErrorCode::Unreachable,
-                    "the SQLite database did not open within the timeout",
-                )
-            })?
-            .map_err(db_error)?;
+    let database = tokio::time::timeout(CONNECT_TIMEOUT, SqliteConnection::connect_with(&options))
+        .await
+        .map_err(|_| {
+            ConnectorError::new(
+                ErrorCode::Unreachable,
+                "the SQLite database did not open within the timeout",
+            )
+        })?
+        .map_err(db_error)?;
     Ok(database)
 }
 
