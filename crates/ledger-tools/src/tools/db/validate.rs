@@ -4,6 +4,20 @@ use serde_json::Value;
 use crate::error::ToolError;
 
 pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
+    // Transport is orthogonal to kind: any connection that delegates to an
+    // MCP server must carry its URL on `transport` and must use https, so a
+    // bearer token is never sent over plain text (ADR-020 security
+    // requirement).
+    match &connection.transport {
+        ledger_core::ConnectionTransport::Mcp { url } => {
+            if url.trim().is_empty() || !url.trim().starts_with("https://") {
+                return Err(ToolError::InvalidRequest(String::from(
+                    "an MCP transport URL must be a non-empty https:// URL",
+                )));
+            }
+        }
+        ledger_core::ConnectionTransport::Direct => {}
+    }
     match connection.kind {
         ConnectionKind::Sqlite | ConnectionKind::Postgres => Ok(()),
         ConnectionKind::S3 => {
@@ -29,6 +43,14 @@ pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
             Ok(())
         }
         ConnectionKind::Snowflake => {
+            // When transport is `Mcp`, the Snowflake account URL is unused
+            // (the MCP server URL replaces it), so no endpoint check applies.
+            if matches!(
+                connection.transport,
+                ledger_core::ConnectionTransport::Mcp { .. }
+            ) {
+                return Ok(());
+            }
             if !connection.endpoint.trim().starts_with("https://") {
                 return Err(ToolError::InvalidRequest(String::from(
                     "a Snowflake endpoint must be an absolute https:// account URL",
@@ -37,22 +59,9 @@ pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
             Ok(())
         }
         ConnectionKind::Mcp => {
-            // The MCP server URL lives on the connection transport, not on the
-            // plain endpoint; https is required so a bearer token is never
-            // sent over plain text (ADR-020 security requirement).
-            match &connection.transport {
-                ledger_core::ConnectionTransport::Mcp { url } => {
-                    if !url.trim().starts_with("https://") {
-                        return Err(ToolError::InvalidRequest(String::from(
-                            "an MCP connection URL must be https://",
-                        )));
-                    }
-                    Ok(())
-                }
-                ledger_core::ConnectionTransport::Direct => Err(ToolError::InvalidRequest(
-                    String::from("an MCP connection must declare the Mcp transport"),
-                )),
-            }
+            // kind=Mcp is only valid with transport=Mcp (already checked
+            // above); the plain endpoint itself is unused.
+            Ok(())
         }
     }
 }

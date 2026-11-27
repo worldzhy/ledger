@@ -13,8 +13,8 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_core::{
-    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, ConnectionTransport,
-    LogicalType, Resource, ResourceKind, ScalarValue, WriteMode,
+    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
+    ResourceKind, ScalarValue, WriteMode,
 };
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use reqwest::{Client, StatusCode, Url};
@@ -48,12 +48,8 @@ impl Connector for Snowflake {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        // A Snowflake connection whose transport is `Mcp` is delegated to the
-        // Snowflake MCP server instead of the direct REST SQL API
-        // (ADR-020 decision two: the transport is chosen per connection).
-        if matches!(connection.transport, ConnectionTransport::Mcp { .. }) {
-            return super::mcp::McpSource.discover(connection, auth).await;
-        }
+        // Transport routing (Direct vs Mcp) is resolved at the dispatch layer,
+        // so this connector only owns the direct path.
         require_read_only(connection)?;
         let credentials = Credentials::parse(auth)?;
         let client = session(&connection.endpoint, &credentials)?;
@@ -165,12 +161,6 @@ impl Connector for Snowflake {
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
     ) -> Result<ReadOutcome, ConnectorError> {
-        if matches!(
-            request.connection.transport,
-            ConnectionTransport::Mcp { .. }
-        ) {
-            return super::mcp::McpSource.read(request, auth, sink).await;
-        }
         require_read_only(request.connection)?;
         if request.schema.is_empty() {
             return Err(invalid("extraction requires a non-empty schema"));

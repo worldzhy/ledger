@@ -204,10 +204,9 @@ fn backend_url(connection: &Connection) -> Result<String, ConnectorError> {
 #[derive(Debug, Clone, Deserialize)]
 struct ToolDescription {
     pub name: String,
-    /// Kept on the wire shape; the current role inference is name-based, so
-    /// the description is carried for forward-compatible server hints.
+    /// Server-advertised purpose; required to distinguish a data tool from
+    /// an action tool whose name merely contains `sql` / `query` / `execute`.
     #[serde(default)]
-    #[allow(dead_code)]
     pub description: Option<String>,
 }
 
@@ -220,16 +219,25 @@ enum ToolKind {
 
 /// Infers the server's role from the tool's advertised semantics.
 ///
-/// A tool is a data source when its name speaks of executing SQL or a query
-/// (the Snowflake MCP `sql_exec_tool` shape). Everything else is an action
-/// tool (ADR-020 decision three). The description is not used to flip the
-/// kind: an action tool whose description mentions rows or a result set
-/// link must not be misclassified as a data source.
+/// The inference is fail-closed: without an explicit description promising
+/// a row set, every tool defaults to `Action` so a mutation tool whose name
+/// merely contains `sql` / `query` / `execute` (e.g. `execute_pipeline`,
+/// `run_query_job`) is never silently triggered as a data extraction. Only
+/// when both the name speaks of executing SQL/query **and** the description
+/// advertises rows does the tool become `Data` (ADR-020 decision three).
 fn tool_kind(tool: &ToolDescription) -> ToolKind {
     let name = tool.name.to_ascii_lowercase();
     let name_speaks_rows =
         name.contains("sql") || name.contains("query") || name.contains("execute");
-    if name_speaks_rows {
+    let description = tool
+        .description
+        .as_deref()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let description_speaks_rows = description.contains("row")
+        || description.contains("result set")
+        || description.contains("returns") && description.contains("table");
+    if name_speaks_rows && description_speaks_rows {
         ToolKind::Data
     } else {
         ToolKind::Action
@@ -629,28 +637,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn data_tools_are_recognized_by_name_or_description() {
+    fn data_tools_are_recognized_only_when_name_and_description_agree() {
+        // A data tool: the name speaks of executing SQL *and* the
+        // description advertises a row set.
         let sql = ToolDescription {
+            name: String::from("sql_exec_tool"),
+            description: Some(String::from("Executes SQL and returns a table of rows")),
+        };
+        assert_eq!(tool_kind(&sql), ToolKind::Data);
+
+        // Fail-closed: the name speaks of SQL but the description does not
+        // promise rows — treat it as an action tool so a mutation is never
+        // silently triggered as data extraction.
+        let sql_no_rows = ToolDescription {
             name: String::from("sql_exec_tool"),
             description: None,
         };
-        assert_eq!(tool_kind(&sql), ToolKind::Data);
+        assert_eq!(tool_kind(&sql_no_rows), ToolKind::Action);
+
         let post = ToolDescription {
             name: String::from("post_message"),
             description: Some(String::from("Posts a message to a channel")),
         };
         assert_eq!(tool_kind(&post), ToolKind::Action);
+
+        // The description mentions "result set" but the name is action-shaped;
+        // without a SQL/query/execute name signal the tool stays an action.
         let create_issue = ToolDescription {
             name: String::from("create_issue"),
             description: Some(String::from(
                 "Creates a GitHub issue and returns a result set link",
             )),
         };
-        // "returns a result set link" mentions rows — the heuristic would
-        // misclassify; the ADR inference is name-first and description-aided.
-        // This test pins the current behavior; action tools with row-ish
-        // descriptions are a known inference gap.
         assert_eq!(tool_kind(&create_issue), ToolKind::Action);
+
+        // A mutation tool whose name merely contains `execute` must not be
+        // treated as a data source.
+        let execute_pipeline = ToolDescription {
+            name: String::from("execute_pipeline"),
+            description: Some(String::from("Runs a data pipeline end to end")),
+        };
+        assert_eq!(tool_kind(&execute_pipeline), ToolKind::Action);
     }
 
     #[test]

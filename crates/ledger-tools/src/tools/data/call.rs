@@ -56,9 +56,11 @@ impl CallInput {
                 format!("工具：{}", self.name),
                 format!("参数：{arguments_text}"),
             ],
-            // Action tools are one-shot external effects; a permanent grant is
-            // possible (ADR-020 decision four) but the default is per-call.
-            permanent_allowed: true,
+            // Action tools are one-shot, irreversible external effects; a
+            // permanent grant would let every future call on this connection
+            // skip approval, so the default is per-call (ADR-020 decision
+            // four: approval is on by default).
+            permanent_allowed: false,
             request_hash: String::new(),
             policy: Some(PolicyScope {
                 connection_id: connection.connection_id.clone(),

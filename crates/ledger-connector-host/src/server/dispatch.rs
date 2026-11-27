@@ -21,7 +21,7 @@ pub(crate) async fn dispatch(
             let _guard = state
                 .lock_connection(&request.connection.connection_id)
                 .await?;
-            let connector = connector(registry, request.connection.kind)?;
+            let connector = transport_connector(registry, &request.connection)?;
             let catalog = connector
                 .discover(&request.connection, &auth(&request.auth))
                 .await?;
@@ -58,7 +58,7 @@ async fn call_tool(
     registry: &Registry,
     request: CallToolRequest,
 ) -> Result<CallToolResponse, ConnectorError> {
-    let connector = connector(registry, request.connection.kind)?;
+    let connector = transport_connector(registry, &request.connection)?;
     let outcome = connector
         .call_tool(
             &crate::connector::CallToolRequest {
@@ -79,7 +79,7 @@ async fn write_back(
     registry: &Registry,
     request: WriteBackRequest,
 ) -> Result<WriteBackResponse, ConnectorError> {
-    let connector = connector(registry, request.connection.kind)?;
+    let connector = transport_connector(registry, &request.connection)?;
     let outcome = connector
         .write_back(
             &crate::connector::WriteBackRequest {
@@ -104,7 +104,7 @@ async fn extract(
     registry: &Registry,
     request: ExtractRequest,
 ) -> Result<ExtractResponse, ConnectorError> {
-    let connector = connector(registry, request.connection.kind)?;
+    let connector = transport_connector(registry, &request.connection)?;
     if request.schema.is_empty() {
         return Err(invalid("extract requires a non-empty canonical schema"));
     }
@@ -159,7 +159,7 @@ async fn query(
     registry: &Registry,
     request: QueryRequest,
 ) -> Result<QueryResponse, ConnectorError> {
-    let connector = connector(registry, request.connection.kind)?;
+    let connector = transport_connector(registry, &request.connection)?;
     let result_path = paths::result_file(request.output.path())?;
     let max_rows = request.output.max_rows();
     let mode = request.output.mode();
@@ -218,6 +218,27 @@ fn connector(
             format!("no connector is registered for {kind:?}"),
         )
     })
+}
+
+/// Resolves the connector that owns one request by transport first, then by
+/// kind.
+///
+/// A connection whose transport is `Mcp` is delegated to the universal MCP
+/// source regardless of its kind (ADR-020 decision two: transport is chosen
+/// per connection, never per resource or action). This keeps Snowflake-MCP,
+/// Postgres-MCP and every other kind-MCP combination on the same code path
+/// instead of special-casing one kind inside its own connector.
+fn transport_connector<'a>(
+    registry: &'a Registry,
+    connection: &ledger_core::Connection,
+) -> Result<&'a dyn Connector, ConnectorError> {
+    if matches!(
+        connection.transport,
+        ledger_core::ConnectionTransport::Mcp { .. }
+    ) {
+        return Ok(&crate::connectors::mcp::McpSource);
+    }
+    Ok(connector(registry, connection.kind)?.as_ref())
 }
 
 fn auth(value: &serde_json::Value) -> ResolvedAuth {
