@@ -146,13 +146,13 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 截至 2026-11-28 的候选清单（按行数降序）：
 
 - `crates/ledger-agent/src/lib.rs`（1027，边界模糊，需设计 session）
-- `crates/ledger-query-worker/src/sql.rs`（942）
+- ~~`crates/ledger-query-worker/src/sql.rs`（942）~~（已拆分，2026-11-28，commit `f206e7e`：生产代码留 `sql/mod.rs` 543 行，测试抽到 `sql/tests.rs` 396 行）
 - `crates/ledger-connector-host/src/connectors/postgres/write_back.rs`（885，内聚度高）
 - ~~`crates/ledger-data/src/analysis/tests.rs`（884）~~（已拆分，2026-11-28，commit `7e0255b`：转为 `tests/mod.rs` + `review.rs` / `inputs.rs` / `retention.rs` 子模块）
 - ~~`crates/ledger-connector-host/src/server/tests.rs`（830）~~（已拆分，2026-11-28，commit `1cac61f`：转为 `tests/mod.rs` + `protocol.rs` / `extract_staging.rs` / `query.rs` / `host_resilience.rs` / `concurrency.rs` 子模块，共享 `Harness` fixture 留在 mod.rs）
-- `crates/ledger-engine/src/deps.rs`（817）
-- `crates/ledger-batch/src/lib.rs`（809）
-- `crates/ledger-data/src/extraction.rs`（753）
+- ~~`crates/ledger-engine/src/deps.rs`（817）~~（已拆分，2026-11-28，commit `a24476f`+`83edfbf`：生产代码留 `deps/mod.rs` 580 行，测试抽到 `deps/tests.rs` 237 行）
+- ~~`crates/ledger-batch/src/lib.rs`（809）~~（已拆分，2026-11-28，commit `b8e3588`：lib.rs 留 640 行公开 API，inline 测试抽到 `tests.rs` 167 行）
+- ~~`crates/ledger-data/src/extraction.rs`（753）~~（已拆分，2026-11-28，commit `f801564`：生产代码留 `extraction/mod.rs` 420 行，测试抽到 `extraction/tests.rs` 332 行）
 
 为什么不能随便补：`agent/lib.rs` 内聚度高但边界模糊，拆错会引入跨模块耦合；`write_back.rs` 内聚度高，拆出去反而要跨模块传一堆参数。其他测试文件拆分是纯物理移动，可以独立 commit。
 
