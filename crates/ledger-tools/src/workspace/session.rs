@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use ledger_core::{ChatMessage, ChatRole, ConversationSession, ConversationSummary};
 
 use crate::error::ToolError;
-use crate::store;
+use ledger_orchestration::store;
 
 pub const SESSION_FILE: &str = "session.json";
 

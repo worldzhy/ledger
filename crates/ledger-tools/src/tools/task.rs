@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 
 use super::{parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
-use crate::store;
-use crate::tasks;
+use ledger_orchestration::store;
+use ledger_orchestration::tasks;
 
 pub struct TaskCreateTool;
 
@@ -108,7 +108,7 @@ impl Tool for TaskCreateTool {
             )));
         }
         if let Some(spec) = &input.analysis {
-            crate::analysis::validate_spec(&ctx.workspace, spec)
+            ledger_orchestration::analysis::validate_spec(&ctx.workspace, spec)
                 .map_err(ToolError::InvalidRequest)?;
         }
         let record = tasks::trusted_run(&ctx.workspace, &input.run_id)?;
@@ -201,7 +201,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::credentials::MemoryStore;
+    use ledger_orchestration::credentials::MemoryStore;
 
     fn context(workspace: &Path) -> ToolContext {
         ToolContext::load(

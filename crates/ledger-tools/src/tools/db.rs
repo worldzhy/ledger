@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::scalar::cell;
+use ledger_orchestration::scalar::cell;
 use async_trait::async_trait;
 use ledger_connector_protocol::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
 use ledger_core::{
@@ -11,10 +11,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
-use crate::connector_client::ConnectorClient;
-use crate::credentials::CredentialStore;
+use ledger_orchestration::connector_client::ConnectorClient;
+use ledger_orchestration::credentials::CredentialStore;
 use crate::error::{data_error, ErrorCode, ToolError};
-use crate::store;
+use ledger_orchestration::store;
 
 mod validate;
 

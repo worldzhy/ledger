@@ -3,7 +3,7 @@ use ledger_core::{DiffRecord, DiffStatus, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::diff::{self, DiffParams};
+use ledger_orchestration::diff::{self, DiffParams};
 use crate::error::{data_error, ErrorCode, ToolError};
 
 use super::*;

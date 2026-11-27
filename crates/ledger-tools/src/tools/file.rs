@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 
 use super::{parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
-use crate::paths::{resolve_existing, validate_relative};
-use crate::store;
+use ledger_orchestration::paths::{resolve_existing, validate_relative};
+use ledger_orchestration::store;
 
 const MAX_READ_BYTES: u64 = 256 * 1024;
 const MAX_WRITE_BYTES: usize = 1024 * 1024;

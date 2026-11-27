@@ -11,7 +11,7 @@ use url::Url;
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
-use crate::store;
+use ledger_orchestration::store;
 
 const DEFAULT_MAX_BYTES: u64 = 32 * 1024 * 1024;
 const HARD_MAX_BYTES: u64 = 256 * 1024 * 1024;

@@ -8,7 +8,7 @@ use ledger_core::{
     ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, QueryAttempt,
     QueryInput, TableRef,
 };
-use ledger_tools::credentials::KeychainStore;
+use ledger_orchestration::credentials::KeychainStore;
 use ledger_tools::{dataset, workbench};
 use tauri::State;
 

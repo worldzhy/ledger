@@ -1,6 +1,6 @@
 use super::*;
-use crate::connector_client::{ConnectorClient, HostHealth};
-use crate::credentials::MemoryStore;
+use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
+use ledger_orchestration::credentials::MemoryStore;
 use async_trait::async_trait;
 use ledger_batch::{record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};

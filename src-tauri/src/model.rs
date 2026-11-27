@@ -2,7 +2,7 @@
 //! session shares one `model.json` under the app config directory.
 
 use ledger_core::{ModelEndpointView, ModelSettings, TestOutcome};
-use ledger_tools::credentials::{CredentialStore, KeychainStore};
+use ledger_orchestration::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
 use tauri::{AppHandle, State};
 

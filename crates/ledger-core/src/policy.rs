@@ -6,7 +6,8 @@
 //! (`ledger_orchestration::policy`) owns file load/save and the grant
 //! helpers that need `store::now()`.
 
-use crate::settings::{ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy, ToolCategory, ANY_RESOURCE};
+use crate::settings::{ConnectionGrant, PolicyAction, ProjectPolicy, ANY_RESOURCE};
+use crate::tools::ToolCategory;
 
 /// The binding used by connection tools (ADR-011 decision five).
 #[derive(Debug, Clone)]

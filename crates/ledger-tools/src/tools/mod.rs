@@ -5,7 +5,7 @@ pub mod model;
 pub mod run;
 pub mod skill;
 pub mod task;
-pub mod workspace;
+pub mod file;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,12 +14,12 @@ use async_trait::async_trait;
 use ledger_core::{Connection, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
 use serde_json::Value;
 
-use crate::config;
-use crate::connector_client::{ConnectorClient, UnavailableConnectorClient};
-use crate::credentials::CredentialStore;
+use ledger_orchestration::config;
+use ledger_orchestration::connector_client::{ConnectorClient, UnavailableConnectorClient};
+use ledger_orchestration::credentials::CredentialStore;
 use crate::error::ToolError;
 use crate::session;
-use crate::store;
+use ledger_orchestration::store;
 
 /// Everything a tool needs at execution time. Built per conversation turn.
 pub struct ToolContext {
@@ -179,8 +179,8 @@ impl Registry {
 
     fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
         vec![
-            Arc::new(workspace::WorkspaceReadTool),
-            Arc::new(workspace::WorkspaceWriteTool),
+            Arc::new(file::WorkspaceReadTool),
+            Arc::new(file::WorkspaceWriteTool),
             Arc::new(skill::SkillCreateTool),
             Arc::new(task::TaskCreateTool),
             Arc::new(db::DbQueryTool::new(client.clone())),

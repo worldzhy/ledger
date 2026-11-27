@@ -4,7 +4,7 @@ use std::path::Path;
 use ledger_core::ToolCallRecord;
 
 use crate::error::ToolError;
-use crate::store;
+use ledger_orchestration::store;
 
 pub const TOOL_CALLS_FILE: &str = "tool-calls.jsonl";
 pub const CONTEXT_FILE: &str = "context.jsonl";

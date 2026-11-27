@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
-use crate::store;
+use ledger_orchestration::store;
 use crate::workspace::capabilities;
 
 pub struct SkillCreateTool;
@@ -176,7 +176,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use crate::credentials::MemoryStore;
+    use ledger_orchestration::credentials::MemoryStore;
 
     use super::*;
 

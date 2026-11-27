@@ -6,9 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use ledger_core::{
-    ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy, ToolCategory,
-};
+use ledger_core::{ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy};
+use ledger_core::tools::ToolCategory;
 
 use crate::store;
 

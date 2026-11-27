@@ -12,10 +12,10 @@ use ledger_core::{
     Connection, ConnectionKind, ExtractionStatus, ModelSettings, PreviewKind, ToolResult,
     ToolStatus,
 };
-use ledger_tools::connector_client::{ConnectorClient, StdioConnectorClient};
-use ledger_tools::credentials::MemoryStore;
+use ledger_orchestration::connector_client::{ConnectorClient, StdioConnectorClient};
+use ledger_orchestration::credentials::MemoryStore;
 use ledger_tools::tools::{Registry, ToolContext};
-use ledger_tools::{config, dataset, store, workbench};
+use ledger_orchestration::{config, dataset, store, workbench};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;

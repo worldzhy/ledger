@@ -9,9 +9,9 @@ use ledger_core::{
 };
 
 use super::*;
-use crate::config;
-use crate::connector_client::HostHealth;
-use crate::credentials::{CredentialStore, MemoryStore};
+use ledger_orchestration::config;
+use ledger_orchestration::connector_client::HostHealth;
+use ledger_orchestration::credentials::{CredentialStore, MemoryStore};
 use crate::tools::Registry;
 use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
@@ -288,7 +288,7 @@ async fn manual_and_agent_share_the_missing_catalog_error() {
     config::save_connections(workspace, &file).expect("connections");
     let client = fake();
 
-    let manual = crate::workbench::extract(
+    let manual = ledger_orchestration::workbench::extract(
         workspace,
         CONNECTION,
         "orders",

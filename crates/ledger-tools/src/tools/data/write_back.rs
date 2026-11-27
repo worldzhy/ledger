@@ -9,7 +9,7 @@ use ledger_core::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::dataset;
+use ledger_orchestration::dataset;
 use crate::error::ToolError;
 
 use super::*;
@@ -68,7 +68,7 @@ impl WriteBackInput {
         // plan-less because the frozen task snapshot is the source of truth.
         let write_back_plan = match self.mode {
             WriteBackModeInput::DryRun => Some(
-                crate::write_back::build_plan(
+                ledger_orchestration::write_back::build_plan(
                     &ctx.workspace,
                     &self.source,
                     &self.connection_id,
@@ -223,9 +223,9 @@ impl Tool for DataWriteBackTool {
             let batch_dir =
                 dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
             let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
-            let preview = crate::write_back::dry_run(
+            let preview = ledger_orchestration::write_back::dry_run(
                 self.client.as_ref(),
-                &crate::write_back::WriteBackParams {
+                &ledger_orchestration::write_back::WriteBackParams {
                     connection: &resolved.connection,
                     auth: &resolved.auth,
                     plan: &plan,
@@ -240,7 +240,7 @@ impl Tool for DataWriteBackTool {
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
             };
-            crate::write_back::save_pending(&ctx.workspace, extraction_id, &pending)?;
+            ledger_orchestration::write_back::save_pending(&ctx.workspace, extraction_id, &pending)?;
 
             let (text, truncated) = bounded_text(&json!({
                 "plan": plan,
@@ -284,7 +284,7 @@ impl Tool for DataWriteBackTool {
         };
 
         // Read the approval snapshot (the frozen plan + approved N).
-        let pending = crate::write_back::read_pending(&ctx.workspace, extraction_id)?
+        let pending = ledger_orchestration::write_back::read_pending(&ctx.workspace, extraction_id)?
             .ok_or_else(|| {
                 data_error(
                     ErrorCode::InvalidRequest,
@@ -304,9 +304,9 @@ impl Tool for DataWriteBackTool {
         let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
-        let outcome = crate::write_back::execute_with_second_gate(
+        let outcome = ledger_orchestration::write_back::execute_with_second_gate(
             self.client.as_ref(),
-            &crate::write_back::WriteBackParams {
+            &ledger_orchestration::write_back::WriteBackParams {
                 connection: &resolved.connection,
                 auth: &resolved.auth,
                 plan: &pending.plan,
@@ -318,7 +318,7 @@ impl Tool for DataWriteBackTool {
         .await?;
 
         let written_rows = match outcome {
-            crate::write_back::SecondGateOutcome::Blocked {
+            ledger_orchestration::write_back::SecondGateOutcome::Blocked {
                 approved,
                 rerun,
                 drifted_fields,
@@ -352,7 +352,7 @@ impl Tool for DataWriteBackTool {
                     duration_ms: 0,
                 });
             }
-            crate::write_back::SecondGateOutcome::Executed {
+            ledger_orchestration::write_back::SecondGateOutcome::Executed {
                 written_rows,
                 rerun_preview,
             } => (written_rows, Some(rerun_preview)),
@@ -373,14 +373,14 @@ impl Tool for DataWriteBackTool {
         };
 
         // Persist: .ledger/write-back-runs/<extraction_id>/run.json
-        let run_dir = crate::store::ledger_dir(&ctx.workspace)
+        let run_dir = ledger_orchestration::store::ledger_dir(&ctx.workspace)
             .join("write-back-runs")
             .join(extraction_id);
         std::fs::create_dir_all(&run_dir)?;
-        crate::store::write_json(&run_dir.join("run.json"), &write_back_record)?;
+        ledger_orchestration::store::write_json(&run_dir.join("run.json"), &write_back_record)?;
 
         // Remove the pending snapshot — it has been folded into the run record.
-        crate::write_back::delete_pending(&ctx.workspace, extraction_id)?;
+        ledger_orchestration::write_back::delete_pending(&ctx.workspace, extraction_id)?;
 
         let (text, truncated) = bounded_text(&json!({
             "mode": "execute",

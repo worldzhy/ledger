@@ -1,7 +1,7 @@
 //! Data connections belong to the project workspace.
 
 use ledger_core::{Connection, ConnectionKind, TestOutcome};
-use ledger_tools::credentials::{CredentialStore, KeychainStore};
+use ledger_orchestration::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
 use tauri::State;
 
