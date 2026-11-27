@@ -1,11 +1,12 @@
 # 回写控制面链路 - 实施计划
 
-## Task 1: 回写计划生成工具（agent 会话内）
-- **Status**: `pending`
+## Task 1: 回写工具 data.write_back（agent 会话内）
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: None
 - **Description**:
-  - 在 `ledger-tools` 新增 `data.plan_write_back` 工具：输入已处理批次引用（`RecordRef`）+ 目标连接 ID + 目标表名，输出 `WriteBackPlan` 草稿（匹配键、列映射占位）。计划不冻结，仅作审批输入。
+  - 在 `ledger-tools` 新增 `data.write_back` 工具（与 `data.extract` 对称）：输入已处理批次引用 + 目标连接 ID + 目标表名 + `mode: dryRun | execute`。
+  - `mode: dryRun` 时返回 `WriteBackPlan` 草稿（匹配键取目标表主键、列映射按同名列）；计划不冻结，仅作审批输入。
   - 复用数据面 prologue（`access::resolve` 解析连接与凭证）；目标表名走连接校验。
   - `Insert` 语义本期返回不支持（见 Assumptions）。
 - **Acceptance Criteria Addressed**: AC-1

@@ -184,7 +184,7 @@ impl Registry {
             Arc::new(model::ModelInferTool),
             Arc::new(data::DataDiscoverTool::new(client.clone())),
             Arc::new(data::DataExtractTool::new(client.clone())),
-            Arc::new(data::DataPlanWriteBackTool::new(client.clone())),
+            Arc::new(data::DataWriteBackTool::new(client.clone())),
             Arc::new(data::DataCallTool::new(client)),
             Arc::new(data::DataDiffTool),
         ]
