@@ -12,7 +12,7 @@
 use futures_util::TryStreamExt;
 use ledger_batch::{read_table, record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
-use ledger_core::{ColumnSchema, ScalarValue, WriteBackPlan};
+use ledger_core::{ColumnSchema, RunKind, ScalarValue, WriteBackPlan};
 use sqlx::postgres::PgConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
@@ -20,7 +20,7 @@ use crate::connector::{
     batch_failure, ResolvedAuth, RowStream, WriteBackOutcome, WriteBackRequest,
 };
 
-use super::connect::connect_writable;
+use super::connect::connect;
 use super::encode::{db_error, decode, invalid, quote, schema_of_row, split_resource};
 
 /// Reads the processed Parquet batch the plan writes from.
@@ -768,11 +768,10 @@ pub(crate) async fn run(
     request: &WriteBackRequest<'_>,
     auth: &ResolvedAuth,
 ) -> Result<WriteBackOutcome, ConnectorError> {
-    // Write-back uses a writable connection — the read-only `connect()`
-    // helper forces `default_transaction_read_only` on. The control plane
-    // already gated the run-type stamp before dispatch; PostgreSQL supports
-    // writes, so a stamped pass opens a writable connection here.
-    let mut database = connect_writable(request.connection, auth).await?;
+    // The control plane already gated the run-type stamp before dispatch;
+    // passing `RunKind::WriteBack` here tells `connect` to skip the
+    // `default_transaction_read_only` guard that read-only Analysis runs get.
+    let mut database = connect(request.connection, auth, RunKind::WriteBack).await?;
     let (schema, table) = split_resource(&request.plan.target_table)?;
     let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;
 

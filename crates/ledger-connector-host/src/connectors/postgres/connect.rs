@@ -1,11 +1,16 @@
-//! PostgreSQL connection builders.
+//! PostgreSQL connection builder.
 //!
-//! Two entry points:
+//! One entry point: [`connect`]. It reads the [`RunKind`] stamp and opens
+//! the connection with the matching access mode:
 //!
-//! * [`connect`] — read-only runs (`SET default_transaction_read_only = on`).
-//! * [`connect_writable`] — stamped write-back runs only; the control plane
+//! * [`RunKind::Analysis`] — read-only runs (`SET default_transaction_read_only = on`).
+//! * [`RunKind::WriteBack`] — stamped write-back runs only; the control plane
 //!   gates the run-type stamp before dispatch, so this path is never reached
 //!   by an `Analysis`-stamped pass.
+//!
+//! Binding the access mode to `RunKind` keeps the connection's permission
+//! model aligned with ADR-019 decision three (write is a property of the run,
+//! not of the stored connection).
 
 use std::time::Duration;
 
@@ -13,7 +18,7 @@ use sqlx::postgres::{PgConnectOptions, PgConnection};
 use sqlx::Connection as SqlConnection;
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::Connection;
+use ledger_core::{Connection, RunKind};
 
 use crate::connector::ResolvedAuth;
 
@@ -42,38 +47,28 @@ fn options(
         .map_err(|_| invalid("the PostgreSQL DSN could not be parsed"))
 }
 
-/// Builds the read-only connection a request may use.
+/// Opens a PostgreSQL connection with the access mode implied by `run_kind`.
 ///
-/// Every read-only run opens the target inside `default_transaction_read_only`
-/// (ADR-019 decision three), so this path is safe for any connection.
+/// * [`RunKind::Analysis`] — the connection runs inside
+///   `default_transaction_read_only` (ADR-019 decision three), so any
+///   connection can safely serve it.
+/// * [`RunKind::WriteBack`] — the connection stays read-write; only stamped
+///   write-back passes use this variant.
 pub(crate) async fn connect(
     connection: &Connection,
     auth: &ResolvedAuth,
+    run_kind: RunKind,
 ) -> Result<PgConnection, ConnectorError> {
     let options = options(connection, auth)?;
     let mut database = tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options))
         .await
         .map_err(|_| ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out"))?
         .map_err(db_error)?;
-    sqlx::query("SET default_transaction_read_only = on")
-        .execute(&mut database)
-        .await
-        .map_err(db_error)?;
-    Ok(database)
-}
-
-/// Builds a writable connection — the counterpart of [`connect`] for
-/// write-back. The read-only `connect()` helper forces
-/// `default_transaction_read_only` on, so stamped write-back passes need
-/// this variant.
-pub(crate) async fn connect_writable(
-    connection: &Connection,
-    auth: &ResolvedAuth,
-) -> Result<PgConnection, ConnectorError> {
-    let options = options(connection, auth)?;
-    let database = tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options))
-        .await
-        .map_err(|_| ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out"))?
-        .map_err(db_error)?;
+    if run_kind == RunKind::Analysis {
+        sqlx::query("SET default_transaction_read_only = on")
+            .execute(&mut database)
+            .await
+            .map_err(db_error)?;
+    }
     Ok(database)
 }

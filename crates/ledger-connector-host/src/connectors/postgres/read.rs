@@ -10,7 +10,7 @@ use futures_util::TryStreamExt;
 use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::ConnectorError;
 use ledger_core::{
-    sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, WriteMode,
+    sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, RunKind, WriteMode,
 };
 use sqlx::postgres::PgConnection;
 
@@ -54,7 +54,7 @@ pub(crate) async fn discover(
     connection: &Connection,
     auth: &ResolvedAuth,
 ) -> Result<Catalog, ConnectorError> {
-    let mut database = connect(connection, auth).await?;
+    let mut database = connect(connection, auth, RunKind::Analysis).await?;
     let rows = sqlx::query(COLUMNS_SQL)
         .fetch_all(&mut database)
         .await
@@ -128,7 +128,7 @@ pub(crate) async fn read(
     auth: &ResolvedAuth,
     sink: &mut BatchSink,
 ) -> Result<ReadOutcome, ConnectorError> {
-    let mut database = connect(request.connection, auth).await?;
+    let mut database = connect(request.connection, auth, RunKind::Analysis).await?;
     let (schema, table) = split_resource(request.resource)?;
     if request.schema.is_empty() {
         return Err(invalid("extraction requires a non-empty schema"));
