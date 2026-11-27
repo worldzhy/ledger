@@ -230,6 +230,8 @@ export const en: AppCopy = {
       noPermanentAllow: "This action must be confirmed every time; no permanent allow is offered.",
       writeBack: {
         planTitle: "Write-back plan",
+        strategyLabel: "Batch strategy",
+        strategyAria: "Batch strategy",
         matchKeysLabel: "Match keys",
         matchKeysEmpty: "No match keys set",
         columnMapLabel: "Column map",

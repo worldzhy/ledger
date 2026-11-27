@@ -215,6 +215,8 @@ export const zh: AppCopy = {
       noPermanentAllow: "该动作必须每次确认，不提供永久允许。",
       writeBack: {
         planTitle: "回写计划",
+        strategyLabel: "批次策略",
+        strategyAria: "批次策略",
         matchKeysLabel: "匹配键",
         matchKeysEmpty: "未设置匹配键",
         columnMapLabel: "列映射",

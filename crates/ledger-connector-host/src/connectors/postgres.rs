@@ -272,7 +272,7 @@ impl Connector for Postgres {
         }
 
         match request.plan.strategy {
-            BatchStrategy::UpdateListed | BatchStrategy::UpdateAndDeleteNotInBatch | BatchStrategy::SyncToTarget => {
+            BatchStrategy::UpdateListed => {
                 write_back_update(
                     &mut database,
                     &schema,
@@ -285,8 +285,33 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            BatchStrategy::InsertListed | BatchStrategy::InsertAndDeleteNotInBatch => {
+            BatchStrategy::UpdateAndDeleteNotInBatch => {
+                write_back_update_then_delete_excess(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    request.snapshot_dir,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+            BatchStrategy::InsertListed => {
                 write_back_insert(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+            BatchStrategy::InsertAndDeleteNotInBatch => {
+                write_back_insert_then_delete_excess(
                     &mut database,
                     &schema,
                     &table,
@@ -299,6 +324,19 @@ impl Connector for Postgres {
             }
             BatchStrategy::UpsertListed => {
                 write_back_upsert(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    request.snapshot_dir,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+            BatchStrategy::SyncToTarget => {
+                write_back_sync_to_target(
                     &mut database,
                     &schema,
                     &table,
@@ -629,6 +667,85 @@ fn bind_scalar<'q>(
     })
 }
 
+/// Counts or deletes target rows whose match key is NOT present in the batch.
+/// Used by composite strategies (SyncToTarget, *AndDeleteNotInBatch) to
+/// keep the target synchronized to the batch.
+///
+/// Returns the number of excess rows found (or deleted when executed).
+async fn delete_excess_rows(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    execute: bool,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<u64, ConnectorError> {
+    let quoted_keys = plan
+        .match_keys
+        .iter()
+        .map(|key| quote(key))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut tuple_templates = String::new();
+    for (row_index, _) in rows.iter().enumerate() {
+        let base = row_index * plan.match_keys.len();
+        if row_index > 0 {
+            tuple_templates.push_str(", ");
+        }
+        tuple_templates.push_str(&format!("({})", placeholders(plan.match_keys.len(), base)));
+    }
+    let key_columns: Vec<usize> = plan
+        .match_keys
+        .iter()
+        .map(|key| source_index[key.as_str()])
+        .collect();
+
+    if !execute {
+        // Count mode: how many target rows are NOT in the batch.
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM {}.{} WHERE ({}) NOT IN ({})",
+            quote(schema),
+            quote(table),
+            quoted_keys,
+            tuple_templates
+        );
+        let mut count_query = sqlx::query(&count_sql);
+        for row in rows {
+            for &index in &key_columns {
+                count_query = bind_scalar(count_query, &row[index])?;
+            }
+        }
+        let count: i64 = count_query
+            .fetch_one(&mut *database)
+            .await
+            .map_err(db_error)?
+            .try_get(0)
+            .map_err(db_error)?;
+        return Ok(count.max(0) as u64);
+    }
+
+    // Execute mode: delete the excess rows.
+    let delete_sql = format!(
+        "DELETE FROM {}.{} WHERE ({}) NOT IN ({})",
+        quote(schema),
+        quote(table),
+        quoted_keys,
+        tuple_templates
+    );
+    let mut delete_query = sqlx::query(&delete_sql);
+    for row in rows {
+        for &index in &key_columns {
+            delete_query = bind_scalar(delete_query, &row[index])?;
+        }
+    }
+    let result = delete_query
+        .execute(&mut *database)
+        .await
+        .map_err(db_error)?;
+    Ok(result.rows_affected())
+}
+
 /// Upsert: INSERT each batch row; on match-key conflict, UPDATE the mapped
 /// columns. PostgreSQL dialect: `INSERT ... ON CONFLICT (keys) DO UPDATE`.
 async fn write_back_upsert(
@@ -785,6 +902,66 @@ async fn write_back_delete(
         affected_rows: written,
         written_rows: written,
         before_image_path: None,
+    })
+}
+
+/// Composite: update matched rows, then delete target rows not in the batch.
+async fn write_back_update_then_delete_excess(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    mode: WriteBackMode,
+    snapshot_dir: Option<&str>,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let base = write_back_update(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
+    let excess = delete_excess_rows(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    Ok(WriteBackOutcome {
+        affected_rows: base.affected_rows + excess,
+        written_rows: base.written_rows + excess,
+        before_image_path: base.before_image_path,
+    })
+}
+
+/// Composite: insert batch rows, then delete target rows not in the batch.
+async fn write_back_insert_then_delete_excess(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    mode: WriteBackMode,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let base = write_back_insert(database, schema, table, plan, mode, rows, source_index).await?;
+    let excess = delete_excess_rows(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    Ok(WriteBackOutcome {
+        affected_rows: base.affected_rows + excess,
+        written_rows: base.written_rows + excess,
+        before_image_path: base.before_image_path,
+    })
+}
+
+/// Composite: upsert batch rows (insert or update), then delete target rows
+/// not in the batch. This is the full SyncToTarget semantics.
+async fn write_back_sync_to_target(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    mode: WriteBackMode,
+    snapshot_dir: Option<&str>,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let base = write_back_upsert(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
+    let excess = delete_excess_rows(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    Ok(WriteBackOutcome {
+        affected_rows: base.affected_rows + excess,
+        written_rows: base.written_rows + excess,
+        before_image_path: base.before_image_path,
     })
 }
 

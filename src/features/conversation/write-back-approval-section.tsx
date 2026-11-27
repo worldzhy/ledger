@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck } from "lucide-react";
+import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck, Target } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
-import type { Catalog, ColumnSchema, WriteBackColumnMap, WriteBackPlan } from "@/lib/generated";
+import type { BatchStrategy, Catalog, ColumnSchema, WriteBackColumnMap, WriteBackPlan } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on a write-back approval card
@@ -58,6 +58,7 @@ export function WriteBackApprovalSection({
 }) {
   const dict = useDictionary().conversation.approval.writeBack;
 
+  const [strategy, setStrategy] = useState<BatchStrategy>(plan.strategy);
   const [matchKeys, setMatchKeys] = useState<string[]>(plan.matchKeys);
   const [columnMap, setColumnMap] = useState<WriteBackColumnMap[]>(plan.columnMap);
   const [preview, setPreview] = useState<PreviewState>({ kind: "empty" });
@@ -69,6 +70,7 @@ export function WriteBackApprovalSection({
 
   const editedPlan: WriteBackPlan = {
     ...plan,
+    strategy,
     matchKeys,
     columnMap,
   };
@@ -77,6 +79,11 @@ export function WriteBackApprovalSection({
   useEffect(() => {
     onApproveableChange?.(preview.kind === "stable");
   }, [preview.kind, onApproveableChange]);
+
+  function editStrategy(value: BatchStrategy) {
+    setStrategy(value);
+    invalidatePreview();
+  }
 
   function editMatchKey(index: number, value: string) {
     const next = matchKeys.slice();
@@ -129,6 +136,26 @@ export function WriteBackApprovalSection({
         <Badge variant="outline" className="font-mono">
           {plan.targetTable}
         </Badge>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Target className="size-3.5" />
+          <span>{dict.strategyLabel}</span>
+        </div>
+        <select
+          aria-label={dict.strategyAria}
+          className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+          value={strategy}
+          onChange={(event) => editStrategy(event.target.value as BatchStrategy)}
+        >
+          {STRATEGY_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-muted-foreground">{STRATEGY_DESCRIPTIONS[strategy]}</p>
       </div>
 
       <div className="space-y-1.5">
@@ -275,6 +302,28 @@ function mockRerun(approvedRows: number | null): RerunOutcome {
   }
   return { drifted: false, affectedRows: approvedRows };
 }
+
+const STRATEGY_OPTIONS: { value: BatchStrategy; label: string }[] = [
+  { value: "insertListed", label: "只新增这些行" },
+  { value: "insertAndDeleteNotInBatch", label: "新增这些行，同时删除不在名单里的行" },
+  { value: "updateListed", label: "只更新这些行" },
+  { value: "updateAndDeleteNotInBatch", label: "更新这些行，同时删除不在名单里的行" },
+  { value: "upsertListed", label: "存在就更新、不存在就新增" },
+  { value: "syncToTarget", label: "这是最终状态：该加的加、该改的改、该删的删" },
+  { value: "deleteListedInBatch", label: "只删除名单里的行" },
+  { value: "deleteAll", label: "清空整张表" },
+];
+
+const STRATEGY_DESCRIPTIONS: Record<BatchStrategy, string> = {
+  insertListed: "把批次里的行插入目标表，已有的行不动。",
+  insertAndDeleteNotInBatch: "插入批次行，同时删除目标表里不在批次中的行。",
+  updateListed: "只更新目标表里匹配批次主键的行，其他行不动。",
+  updateAndDeleteNotInBatch: "更新匹配行，同时删除目标表里不在批次中的行。",
+  upsertListed: "批次行存在就更新、不存在就插入，其他行不动。",
+  syncToTarget: "批次就是目标表的最终状态，自动算出要新增、更新、删除哪些行。",
+  deleteListedInBatch: "删除目标表里匹配批次主键的行，其他行不动。",
+  deleteAll: "删除目标表的全部行（批次内容不读取）。",
+};
 
 /** Resolves the target table columns on mount so the dropdowns have real options. */
 export function useTargetColumns(plan: WriteBackPlan | null, load: () => Promise<Catalog | null>) {

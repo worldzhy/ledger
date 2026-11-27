@@ -256,6 +256,8 @@ export interface AppCopy {
       /** Write-back plan constrained-editing section */
       writeBack: {
         planTitle: string;
+        strategyLabel: string;
+        strategyAria: string;
         matchKeysLabel: string;
         matchKeysEmpty: string;
         columnMapLabel: string;

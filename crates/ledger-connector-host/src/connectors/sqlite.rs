@@ -235,7 +235,7 @@ impl Connector for Sqlite {
         }
 
         match request.plan.strategy {
-            BatchStrategy::UpdateListed | BatchStrategy::UpdateAndDeleteNotInBatch | BatchStrategy::SyncToTarget => {
+            BatchStrategy::UpdateListed => {
                 write_back_update(
                     &mut database,
                     request.plan,
@@ -247,7 +247,13 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            BatchStrategy::InsertListed | BatchStrategy::InsertAndDeleteNotInBatch => {
+            BatchStrategy::UpdateAndDeleteNotInBatch => {
+                Err(ConnectorError::new(
+                    ErrorCode::InvalidRequest,
+                    "updateAndDeleteNotInBatch is not yet implemented for sqlite",
+                ))
+            }
+            BatchStrategy::InsertListed => {
                 write_back_insert(
                     &mut database,
                     request.plan,
@@ -257,15 +263,25 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            BatchStrategy::UpsertListed => {
-                // SQLite: UPSERT via ON CONFLICT DO UPDATE (syntax supported since 3.24)
+            BatchStrategy::InsertAndDeleteNotInBatch => {
                 Err(ConnectorError::new(
                     ErrorCode::InvalidRequest,
-                    "upsert strategy is not yet implemented for sqlite",
+                    "insertAndDeleteNotInBatch is not yet implemented for sqlite",
+                ))
+            }
+            BatchStrategy::UpsertListed => {
+                Err(ConnectorError::new(
+                    ErrorCode::InvalidRequest,
+                    "upsertListed is not yet implemented for sqlite",
+                ))
+            }
+            BatchStrategy::SyncToTarget => {
+                Err(ConnectorError::new(
+                    ErrorCode::InvalidRequest,
+                    "syncToTarget is not yet implemented for sqlite",
                 ))
             }
             BatchStrategy::DeleteListedInBatch | BatchStrategy::DeleteAll => {
-                // SQLite delete paths deferred; postgres is the primary dialect.
                 Err(ConnectorError::new(
                     ErrorCode::InvalidRequest,
                     "delete strategy is not yet implemented for sqlite",
