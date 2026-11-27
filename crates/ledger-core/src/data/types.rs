@@ -345,26 +345,25 @@ pub enum WriteBackOperation {
     Insert,
 }
 
-/// Why one connector pass opens a writable connection (ADR-019 decision
-/// three).
+/// The kind of one connector pass (ADR-019 decision three).
 ///
-/// Write access is a property of the **run type**, not of the stored
+/// Write access is a property of the **run kind**, not of the stored
 /// connection: connections carry no read/write capability (the same
 /// connection can be pulled by one agent and written back by another). The
-/// control plane stamps a pass with `WriteBack` only when the task actually
+/// control plane stamps a pass `WriteBack` only when the task actually
 /// carries a write-back plan; the connector host fail-closeds any pass that
-/// arrives unstamped.
+/// arrives as `Analysis`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
-pub enum WriteBackRunType {
-    /// A normal read-only run; the host must never open a writable
+pub enum RunKind {
+    /// A normal read-only analysis pass; the host must never open a writable
     /// connection. This is the default so a request that forgets the stamp
     /// fails closed instead of silently gaining write access.
     #[default]
-    ReadOnly,
-    /// A genuine write-back run; the host may open a writable connection for
+    Analysis,
+    /// A genuine write-back pass; the host may open a writable connection for
     /// this one pass.
     WriteBack,
 }

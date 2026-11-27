@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         DiffAttempt => "DiffAttempt",
         ChangeType => "ChangeType",
         WriteBackOperation => "WriteBackOperation",
-        WriteBackRunType => "WriteBackRunType",
+        RunKind => "RunKind",
         WriteBackColumnMap => "WriteBackColumnMap",
         WriteBackPlan => "WriteBackPlan",
         WriteBackPreview => "WriteBackPreview",
