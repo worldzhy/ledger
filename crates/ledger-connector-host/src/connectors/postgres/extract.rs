@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use chrono::{SecondsFormat, Utc};
 use futures_util::TryStreamExt;
-use ledger_batch::{record_batch, BatchSink};
+use ledger_batch::BatchSink;
 use ledger_connector_protocol::ConnectorError;
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, RunKind, WriteMode,
@@ -155,17 +155,9 @@ pub(crate) async fn extract(
         for (index, column) in schema.iter().enumerate() {
             values.push(decode(&row, index, &column.logical_type)?);
         }
-        stream.push(values, |rows| {
-            let batch = record_batch(schema, rows).map_err(batch_failure)?;
-            sink.write(&batch).map_err(batch_failure)?;
-            Ok(rows.len() as u64)
-        })?;
+        stream.push_batch(values, schema, sink)?;
     }
-    stream.finish(|rows| {
-        let batch = record_batch(schema, rows).map_err(batch_failure)?;
-        sink.write(&batch).map_err(batch_failure)?;
-        Ok(rows.len() as u64)
-    })?;
+    stream.finish_batch(schema, sink)?;
     Ok(ExtractOutcome::default())
 }
 

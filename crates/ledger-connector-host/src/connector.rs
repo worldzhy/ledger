@@ -293,6 +293,39 @@ impl RowStream {
         }
         Ok(())
     }
+
+    /// Appends one row, flushing straight into `sink` once the buffer fills.
+    ///
+    /// The shared extraction-path flush: build one Arrow batch from the
+    /// buffered rows and write it through `sink`. Connectors that stream rows
+    /// into a `BatchSink` use this instead of hand-rolling the closure so the
+    /// `record_batch` → `sink.write` pipeline lives in one place.
+    pub fn push_batch(
+        &mut self,
+        row: Row,
+        columns: &[ColumnSchema],
+        sink: &mut BatchSink,
+    ) -> Result<(), ConnectorError> {
+        self.push(row, |rows| {
+            let batch = record_batch(columns, rows).map_err(batch_failure)?;
+            sink.write(&batch).map_err(batch_failure)?;
+            Ok(rows.len() as u64)
+        })
+    }
+
+    /// Flushes the remainder straight into `sink`; the extraction-path twin
+    /// of [`Self::push_batch`].
+    pub fn finish_batch(
+        self,
+        columns: &[ColumnSchema],
+        sink: &mut BatchSink,
+    ) -> Result<(), ConnectorError> {
+        self.finish(|rows| {
+            let batch = record_batch(columns, rows).map_err(batch_failure)?;
+            sink.write(&batch).map_err(batch_failure)?;
+            Ok(rows.len() as u64)
+        })
+    }
 }
 
 impl Default for RowStream {

@@ -99,7 +99,9 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 启用条件：开始动 Snowflake MCP 后端（ADR-020）之前完成，避免在旧管道上叠加 MCP transport 后再回头重构。
 
-状态（2026-11-28，命名已落地）：trait 方法 `read` 已改名为 `extract`，`ReadOutcome` 改名 `ExtractOutcome`，postgres / sqlite / snowflake 三模块文件 `read.rs` → `extract.rs`，http / s3 / mcp / server dispatch 与测试调用点同步更新（commit `fc31391`）。剩下未做：共用行流式写入器抽取、BatchSink/QuerySink 合并——仍按原评审方向，跨 connector 逐文件迁移。
+状态（2026-11-28，命名已落地）：trait 方法 `read` 已改名为 `extract`，`ReadOutcome` 改名 `ExtractOutcome`，postgres / sqlite / snowflake 三模块文件 `read.rs` → `extract.rs`，http / s3 / mcp / server dispatch 与测试调用点同步更新（commit `fc31391`）。
+
+状态（2026-11-28，共用 flush 已抽取）：取证后修正了第 9 条的剩余范围——`RowStream` + `WRITE_BATCH` 早已存在，`BatchSink` 与 `QuerySink` 也已是封装关系（QuerySink 内部 wrap BatchSink），并非两套并行抽象。真正剩余的重复是每个 connector 在 flush 闭包里手写 `record_batch(schema, rows) → sink.write(&batch)` 这段两行管道。已在 `RowStream` 上新增 `push_batch` / `finish_batch` 两个自带 flush helper（接收 `&[ColumnSchema]` + `&mut BatchSink`），snowflake / postgres / sqlite / mcp 四个 extract 路径全部迁移为一行调用；write_back 路径的 sink 是 `&mut Option<BatchSink>`（option 解包），与 extract 不同形，保持现状不动。纯结构重构，全仓 44 个测试套件全绿。
 
 ## 10. ~~预存的 protocol test 失败~~（已修复，2026-11-28）
 
