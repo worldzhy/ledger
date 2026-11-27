@@ -236,13 +236,13 @@ mod tests {
             key_columns: Vec::new(),
             schema_delta: SchemaDelta::default(),
             counts: DiffCounts::default(),
-            logical_hash: String::from("logical"),
+            output_hash: String::from("logical"),
             result_hash: String::from("result"),
         });
         let body = serde_json::to_vec(&envelope).expect("envelope");
         let status = fixture("idle").output().expect("fixture").status;
         let response: WorkerDiffResponse = decode_response(&body, status).expect("success");
-        assert_eq!(response.logical_hash, "logical");
+        assert_eq!(response.output_hash, "logical");
     }
 
     #[test]

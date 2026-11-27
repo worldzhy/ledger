@@ -149,7 +149,7 @@ fn registers_reviewable_result_with_pending_counts() {
     assert_eq!(record.result_ref.as_deref(), Some(RESULT_FILE));
     assert_eq!(record.evidence_ref.as_deref(), Some(EVIDENCE_FILE));
     assert!(record.result_hash.is_some());
-    assert!(record.logical_hash.is_some());
+    assert!(record.semantic_hash.is_some());
     assert_eq!(record.flow.script_hash.len(), 64);
     let counts = record.review_counts.expect("review counts");
     assert_eq!(counts.pending, 2);
@@ -408,7 +408,7 @@ fn failed_run_records_without_result() {
     assert_eq!(record.status, AnalysisStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::Internal));
     assert!(record.result_ref.is_none());
-    assert!(record.logical_hash.is_none());
+    assert!(record.semantic_hash.is_none());
     assert!(record.review_counts.is_none());
     assert!(attempt
         .message
@@ -426,7 +426,7 @@ fn tasks_without_analysis_cannot_register() {
 }
 
 #[test]
-fn different_params_change_param_hash_and_logical_hash() {
+fn different_params_change_param_hash_and_semantic_hash() {
     let root = tempfile::tempdir().expect("temp dir");
     let workspace = root.path();
     write_parquet(&workspace.join("outputs/result.parquet"));
@@ -454,7 +454,7 @@ fn different_params_change_param_hash_and_logical_hash() {
     .record;
 
     assert_ne!(a.flow.param_hash, b.flow.param_hash);
-    assert_ne!(a.logical_hash, b.logical_hash);
+    assert_ne!(a.semantic_hash, b.semantic_hash);
 }
 
 #[test]
@@ -488,7 +488,7 @@ fn registers_and_validates_workspace_file_input() {
 
     assert_eq!(record.status, AnalysisStatus::Succeeded);
     assert_eq!(record.inputs, vec![input]);
-    assert!(record.logical_hash.is_some());
+    assert!(record.semantic_hash.is_some());
     // Same flow/params without declared inputs yields a different logical hash.
     let without = register_from_run(
         workspace,
@@ -498,11 +498,11 @@ fn registers_and_validates_workspace_file_input() {
     )
     .expect("register without inputs")
     .record;
-    assert_ne!(record.logical_hash, without.logical_hash);
+    assert_ne!(record.semantic_hash, without.semantic_hash);
 }
 
 #[test]
-fn different_inputs_change_logical_hash() {
+fn different_inputs_change_semantic_hash() {
     let root = tempfile::tempdir().expect("temp dir");
     let workspace = root.path();
     write_parquet(&workspace.join("outputs/result.parquet"));
@@ -540,7 +540,7 @@ fn different_inputs_change_logical_hash() {
     )
     .expect("b")
     .record;
-    assert_ne!(a.logical_hash, b.logical_hash);
+    assert_ne!(a.semantic_hash, b.semantic_hash);
 }
 
 #[test]
@@ -569,7 +569,7 @@ fn tampered_input_hash_marks_record_failed() {
     assert_eq!(record.status, AnalysisStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::InputChanged));
     assert!(record.inputs.is_empty());
-    assert!(record.logical_hash.is_none());
+    assert!(record.semantic_hash.is_none());
     assert!(record.review_counts.is_none());
 }
 
@@ -636,7 +636,7 @@ fn validates_analysis_result_input() {
     .record;
     let valid = AnalysisInput::AnalysisResult {
         analysis_id: first.analysis_id.clone(),
-        logical_hash: first.logical_hash.clone().expect("logical hash"),
+        semantic_hash: first.semantic_hash.clone().expect("logical hash"),
     };
     write_inputs_manifest(
         &workspace.join("outputs/inputs.json"),
@@ -656,7 +656,7 @@ fn validates_analysis_result_input() {
     // Referencing a nonexistent analysis fails validation.
     let bogus = AnalysisInput::AnalysisResult {
         analysis_id: String::from("does-not-exist"),
-        logical_hash: "0".repeat(64),
+        semantic_hash: "0".repeat(64),
     };
     write_inputs_manifest(&workspace.join("outputs/inputs-bogus.json"), &[bogus]);
     let third = register_from_run(
@@ -673,7 +673,7 @@ fn validates_analysis_result_input() {
     // A prior result whose semantic hash no longer matches is a changed input.
     let stale = AnalysisInput::AnalysisResult {
         analysis_id: first.analysis_id.clone(),
-        logical_hash: "0".repeat(64),
+        semantic_hash: "0".repeat(64),
     };
     write_inputs_manifest(&workspace.join("outputs/inputs-stale.json"), &[stale]);
     let fourth = register_from_run(
@@ -715,7 +715,7 @@ fn implementation_files_participate_in_the_script_hash() {
         .record;
 
     assert_ne!(before.flow.script_hash, after.flow.script_hash);
-    assert_ne!(before.logical_hash, after.logical_hash);
+    assert_ne!(before.semantic_hash, after.semantic_hash);
 
     // A declared implementation file that is missing fails the record.
     fs::remove_file(workspace.join("scripts/dedupe.py")).expect("remove");
@@ -830,7 +830,7 @@ fn stored_record(id: &str, started_at: &str, inputs: Vec<AnalysisInput>) -> Anal
         row_count: None,
         result_ref: None,
         result_hash: None,
-        logical_hash: None,
+        semantic_hash: None,
         evidence_ref: None,
         review_counts: None,
         status: AnalysisStatus::Failed,
@@ -869,7 +869,7 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
             "2026-01-02T00:00:00Z",
             vec![AnalysisInput::AnalysisResult {
                 analysis_id: oldest.clone(),
-                logical_hash: String::from("h"),
+                semantic_hash: String::from("h"),
             }],
         ),
     )

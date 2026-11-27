@@ -155,7 +155,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 "keyColumns": record.key_columns,
                 "counts": counts,
                 "resultRef": &path,
-                "logicalHash": record.logical_hash,
+                "outputHash": record.output_hash,
                 "schemaDelta": record.schema_delta,
             }));
             ToolResult {

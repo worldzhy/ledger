@@ -33,7 +33,7 @@ pub struct WorkerDiffResponse {
     pub key_columns: Vec<String>,
     pub schema_delta: SchemaDelta,
     pub counts: DiffCounts,
-    pub logical_hash: String,
+    pub output_hash: String,
     pub result_hash: String,
 }
 
@@ -130,7 +130,7 @@ mod tests {
             key_columns: vec![String::from("id")],
             schema_delta: SchemaDelta::default(),
             counts: DiffCounts::default(),
-            logical_hash: String::from("logical"),
+            output_hash: String::from("logical"),
             result_hash: String::from("result"),
         });
         assert_eq!(
@@ -140,7 +140,7 @@ mod tests {
                 "keyColumns": ["id"],
                 "schemaDelta": { "leftOnly": [], "rightOnly": [] },
                 "counts": { "added": 0, "removed": 0, "changed": 0, "unchanged": 0 },
-                "logicalHash": "logical",
+                "outputHash": "logical",
                 "resultHash": "result"
             })
         );

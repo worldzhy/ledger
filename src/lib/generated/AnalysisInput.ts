@@ -5,4 +5,4 @@ import type { TableRef } from "./TableRef";
  * One content-fixed input of an analysis run. Broader than [`TableRef`]: an
  * analysis can also consume a prior analysis result (ADR-016 decision six).
  */
-export type AnalysisInput = { "kind": "table", table: TableRef, } | { "kind": "analysisResult", analysisId: string, logicalHash: string, };
+export type AnalysisInput = { "kind": "table", table: TableRef, } | { "kind": "analysisResult", analysisId: string, semanticHash: string, };

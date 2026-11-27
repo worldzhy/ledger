@@ -12,6 +12,9 @@
     "connectionId": {
       "type": "string"
     },
+    "contentHash": {
+      "type": "string"
+    },
     "extractionId": {
       "type": "string"
     },
@@ -21,9 +24,6 @@
       "minimum": 0
     },
     "finishedAt": {
-      "type": "string"
-    },
-    "logicalHash": {
       "type": "string"
     },
     "primaryKey": {
@@ -63,7 +63,7 @@
     "bytes",
     "primaryKey",
     "files",
-    "logicalHash",
+    "contentHash",
     "startedAt",
     "finishedAt",
     "table"

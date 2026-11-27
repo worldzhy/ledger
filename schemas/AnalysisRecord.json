@@ -40,13 +40,6 @@
         "$ref": "#/$defs/AnalysisInput"
       }
     },
-    "logicalHash": {
-      "description": "Semantic hash over the flow version, inputs and parameters; `None` on failure.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "resultHash": {
       "type": [
         "string",
@@ -103,6 +96,13 @@
       "items": {
         "$ref": "#/$defs/ColumnSchema"
       }
+    },
+    "semanticHash": {
+      "description": "Semantic hash over the flow version, inputs and parameters; `None` on failure.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "startedAt": {
       "type": "string"
@@ -179,14 +179,14 @@
               "type": "string",
               "const": "analysisResult"
             },
-            "logicalHash": {
+            "semanticHash": {
               "type": "string"
             }
           },
           "required": [
             "kind",
             "analysisId",
-            "logicalHash"
+            "semanticHash"
           ]
         }
       ]

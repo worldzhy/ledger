@@ -269,7 +269,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     assert_eq!(first_manifest.files.len(), 1);
     assert_eq!(first_manifest.files[0].sha256.len(), 64);
     assert_eq!(
-        first_manifest.logical_hash, second_manifest.logical_hash,
+        first_manifest.content_hash, second_manifest.content_hash,
         "the same source data must hash the same on a rerun"
     );
     assert!(dataset::cleanup_stale_staging(workspace).is_ok());
@@ -334,9 +334,9 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let second_record =
         dataset::read_diff_manifest(&dataset::diff_dir(workspace, &second_diff).expect("diff dir"))
             .expect("second manifest");
-    assert!(first_record.logical_hash.is_some());
+    assert!(first_record.output_hash.is_some());
     assert_eq!(
-        first_record.logical_hash, second_record.logical_hash,
+        first_record.output_hash, second_record.output_hash,
         "the same input pair must hash the same on a rerun"
     );
 }

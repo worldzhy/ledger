@@ -330,7 +330,7 @@ pub struct ExtractionRecord {
     pub bytes: u64,
     pub files: Vec<BatchFile>,
     /// Hash of the canonical row stream (ADR-011).
-    pub logical_hash: String,
+    pub content_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_before: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -396,7 +396,7 @@ pub struct ExtractionBatchSummary {
     pub bytes: u64,
     pub primary_key: Vec<String>,
     pub files: u64,
-    pub logical_hash: String,
+    pub content_hash: String,
     pub started_at: String,
     pub finished_at: String,
     pub table: TableRef,
@@ -414,7 +414,7 @@ impl ExtractionBatchSummary {
             bytes: record.bytes,
             primary_key: record.primary_key.clone(),
             files: record.files.len() as u64,
-            logical_hash: record.logical_hash.clone(),
+            content_hash: record.content_hash.clone(),
             started_at: record.started_at.clone(),
             finished_at: record.finished_at.clone(),
             table: TableRef::ExtractionBatch {
@@ -580,7 +580,7 @@ pub struct DiffRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logical_hash: Option<String>,
+    pub output_hash: Option<String>,
     pub status: DiffStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<ErrorCode>,
@@ -735,7 +735,7 @@ pub enum AnalysisInput {
     /// A prior successful analysis, fixed by the semantic hash it published.
     AnalysisResult {
         analysis_id: String,
-        logical_hash: String,
+        semantic_hash: String,
     },
 }
 
@@ -760,7 +760,7 @@ pub struct AnalysisRecord {
     pub result_hash: Option<String>,
     /// Semantic hash over the flow version, inputs and parameters; `None` on failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logical_hash: Option<String>,
+    pub semantic_hash: Option<String>,
     /// Relative path of `evidence.parquet`; success only (ADR-016 decision six).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_ref: Option<String>,
@@ -834,13 +834,13 @@ mod tests {
             },
             inputs: vec![AnalysisInput::AnalysisResult {
                 analysis_id: "a0".into(),
-                logical_hash: "lh".into(),
+                semantic_hash: "lh".into(),
             }],
             schema: None,
             row_count: Some(2),
             result_ref: Some("result.parquet".into()),
             result_hash: Some("rh".into()),
-            logical_hash: Some("lh".into()),
+            semantic_hash: Some("lh".into()),
             evidence_ref: Some("evidence.parquet".into()),
             review_counts: Some(ReviewCounts {
                 pending: 2,

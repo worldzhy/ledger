@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-use ledger_batch::{logical_hash_rows, read_table};
+use ledger_batch::{content_hash_rows, read_table};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
     normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionCursor,
@@ -127,7 +127,7 @@ pub async fn extract(
             );
         }
     };
-    let logical_hash = match logical_hash_rows(&schema, &primary_key, &rows) {
+    let content_hash = match content_hash_rows(&schema, &primary_key, &rows) {
         Ok(hash) => hash,
         Err(error) => {
             return failed(
@@ -154,7 +154,7 @@ pub async fn extract(
         outcome.files,
         outcome.row_count,
         outcome.bytes,
-        logical_hash,
+        content_hash,
         cursor_before,
         outcome.cursor_after.clone(),
         started_at,
@@ -368,7 +368,7 @@ fn build_record(
     files: Vec<ledger_core::BatchFile>,
     row_count: u64,
     bytes: u64,
-    logical_hash: String,
+    content_hash: String,
     cursor_before: Option<serde_json::Value>,
     cursor_after: Option<serde_json::Value>,
     started_at: String,
@@ -384,7 +384,7 @@ fn build_record(
         row_count,
         bytes,
         files,
-        logical_hash,
+        content_hash,
         cursor_before,
         cursor_after,
         initiated_by: params.initiator.clone(),
@@ -593,7 +593,7 @@ mod tests {
         .expect("extract");
         assert_eq!(record.status, ExtractionStatus::Committed);
         assert_eq!(record.row_count, 2);
-        assert_eq!(record.logical_hash.len(), 64);
+        assert_eq!(record.content_hash.len(), 64);
         assert_eq!(record.primary_key, vec![String::from("id")]);
         assert_eq!(record.files.len(), 1);
 

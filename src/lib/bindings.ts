@@ -130,7 +130,7 @@ export type AnalysisInput =
 /**  A tabular artifact referenced through the shared [`TableRef`] contract. */
 { kind: "table"; table: TableRef } | 
 /**  A prior successful analysis, fixed by the semantic hash it published. */
-{ kind: "analysisResult"; analysisId: string; logicalHash: string };
+{ kind: "analysisResult"; analysisId: string; semanticHash: string };
 
 /**
  *  Authority record of one project-defined analysis run (`manifest.json` under
@@ -148,7 +148,7 @@ export type AnalysisRecord = {
 	resultRef?: string | null,
 	resultHash?: string | null,
 	/**  Semantic hash over the flow version, inputs and parameters; `None` on failure. */
-	logicalHash?: string | null,
+	semanticHash?: string | null,
 	/**  Relative path of `evidence.parquet`; success only (ADR-016 decision six). */
 	evidenceRef?: string | null,
 	/**  Present only when `flow.requires_review` is true. */
@@ -461,7 +461,7 @@ export type DiffRecord = {
 	/**  Relative path of `result.parquet`; success only. */
 	resultRef?: string | null,
 	resultHash?: string | null,
-	logicalHash?: string | null,
+	outputHash?: string | null,
 	status: DiffStatus,
 	errorCode?: ErrorCode | null,
 	initiatedBy: Initiator,
@@ -540,7 +540,7 @@ export type ExtractionBatchSummary = {
 	bytes: number,
 	primaryKey: string[],
 	files: number,
-	logicalHash: string,
+	contentHash: string,
 	startedAt: string,
 	finishedAt: string,
 	table: TableRef,

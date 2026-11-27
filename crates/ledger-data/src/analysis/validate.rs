@@ -98,8 +98,8 @@ fn validate_input(workspace: &Path, input: &AnalysisInput) -> Result<(), Analysi
         AnalysisInput::Table { table } => validate_table(workspace, table),
         AnalysisInput::AnalysisResult {
             analysis_id,
-            logical_hash,
-        } => validate_analysis_input(workspace, analysis_id, logical_hash),
+            semantic_hash,
+        } => validate_analysis_input(workspace, analysis_id, semantic_hash),
     }
 }
 
@@ -211,7 +211,7 @@ fn validate_analysis_input(
             format!("analysis result {analysis_id} did not succeed"),
         ));
     }
-    if record.logical_hash.as_deref() != Some(expected) {
+    if record.semantic_hash.as_deref() != Some(expected) {
         return Err(AnalysisFailure::new(
             ErrorCode::InputChanged,
             format!("analysis result hash mismatch: {analysis_id}"),

@@ -512,7 +512,7 @@ fn encoding_error(error: EncodingError) -> BatchError {
 /// Hash of one extraction batch: rows sorted by the canonical key order, which
 /// is the normalized primary key or, for keyless batches, every column
 /// (ADR-011).
-pub fn compute_logical_hash(
+pub fn compute_content_hash(
     path: &Path,
     columns: &[ColumnSchema],
     key_columns: &[String],
@@ -524,11 +524,11 @@ pub fn compute_logical_hash(
             "file schema does not match the declared schema",
         ));
     }
-    logical_hash_rows(columns, key_columns, &rows)
+    content_hash_rows(columns, key_columns, &rows)
 }
 
 /// Hash of rows that were read from one or more shards of the same batch.
-pub fn logical_hash_rows(
+pub fn content_hash_rows(
     columns: &[ColumnSchema],
     key_columns: &[String],
     rows: &[Row],
@@ -701,9 +701,9 @@ mod tests {
         assert_eq!(rows.len(), 3);
 
         let hash_first =
-            compute_logical_hash(&first, &columns(), &[String::from("id")]).expect("hash");
+            compute_content_hash(&first, &columns(), &[String::from("id")]).expect("hash");
         let hash_second =
-            compute_logical_hash(&second, &columns(), &[String::from("id")]).expect("hash");
+            compute_content_hash(&second, &columns(), &[String::from("id")]).expect("hash");
         assert_eq!(hash_first, hash_second);
     }
 
@@ -775,12 +775,12 @@ mod tests {
         let path = directory.path().join("keys.parquet");
         write_rows(&path, vec![batch(vec![1, 1], vec![Some("a"), Some("b")])]);
         let error =
-            compute_logical_hash(&path, &columns(), &[String::from("id")]).expect_err("duplicate");
+            compute_content_hash(&path, &columns(), &[String::from("id")]).expect_err("duplicate");
         assert_eq!(error.code(), ErrorCode::DuplicateKey);
 
         let null_path = directory.path().join("null.parquet");
         write_rows(&null_path, vec![batch(vec![1, 2], vec![Some("a"), None])]);
-        let error = compute_logical_hash(&null_path, &columns(), &[String::from("name")])
+        let error = compute_content_hash(&null_path, &columns(), &[String::from("name")])
             .expect_err("null");
         assert_eq!(error.code(), ErrorCode::NullKey);
     }
@@ -790,7 +790,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp");
         let path = directory.path().join("keyless.parquet");
         write_rows(&path, vec![batch(vec![2, 1], vec![Some("b"), Some("a")])]);
-        let hash = compute_logical_hash(&path, &columns(), &[]).expect("hash");
+        let hash = compute_content_hash(&path, &columns(), &[]).expect("hash");
         assert_eq!(hash.len(), 64);
     }
 
@@ -801,9 +801,9 @@ mod tests {
         write_rows(&path, vec![batch(vec![2, 1], vec![Some("b"), Some("a")])]);
         let (_, rows) = read_table(&path).expect("read");
         let from_rows =
-            logical_hash_rows(&columns(), &[String::from("id")], &rows).expect("rows hash");
+            content_hash_rows(&columns(), &[String::from("id")], &rows).expect("rows hash");
         let from_file =
-            compute_logical_hash(&path, &columns(), &[String::from("id")]).expect("file hash");
+            compute_content_hash(&path, &columns(), &[String::from("id")]).expect("file hash");
         assert_eq!(from_rows, from_file);
     }
 }

@@ -96,7 +96,7 @@
         "left": {
           "$ref": "#/$defs/TableRef"
         },
-        "logicalHash": {
+        "outputHash": {
           "type": [
             "string",
             "null"

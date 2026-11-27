@@ -420,7 +420,7 @@ mod tests {
             row_count: Some(12),
             result_ref: Some(String::from("result.parquet")),
             result_hash: Some(String::from("r")),
-            logical_hash: Some(String::from("l")),
+            semantic_hash: Some(String::from("l")),
             evidence_ref: None,
             review_counts: None,
             status: AnalysisStatus::Succeeded,
@@ -452,7 +452,7 @@ mod tests {
             Some("missing"),
             vec![AnalysisInput::AnalysisResult {
                 analysis_id: String::from("a1"),
-                logical_hash: String::from("l"),
+                semantic_hash: String::from("l"),
             }],
             false,
         );

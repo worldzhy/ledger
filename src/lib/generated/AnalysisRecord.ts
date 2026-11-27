@@ -25,7 +25,7 @@ resultRef?: string | null, resultHash?: string | null,
 /**
  * Semantic hash over the flow version, inputs and parameters; `None` on failure.
  */
-logicalHash?: string | null, 
+semanticHash?: string | null, 
 /**
  * Relative path of `evidence.parquet`; success only (ADR-016 decision six).
  */

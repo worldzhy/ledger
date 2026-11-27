@@ -31,14 +31,14 @@
           "type": "string",
           "const": "analysisResult"
         },
-        "logicalHash": {
+        "semanticHash": {
           "type": "string"
         }
       },
       "required": [
         "kind",
         "analysisId",
-        "logicalHash"
+        "semanticHash"
       ]
     }
   ],

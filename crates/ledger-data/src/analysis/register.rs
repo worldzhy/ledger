@@ -56,7 +56,7 @@ fn register(
                 record.result_ref = None;
                 record.evidence_ref = None;
                 record.review_counts = None;
-                record.logical_hash = None;
+                record.semantic_hash = None;
                 message = Some(failure.message);
                 for name in [RESULT_FILE, EVIDENCE_FILE] {
                     let _ = std::fs::remove_file(target.join(name));
@@ -270,7 +270,7 @@ pub fn register_from_run(
         row_count: None,
         result_ref: None,
         result_hash: None,
-        logical_hash: None,
+        semantic_hash: None,
         evidence_ref: None,
         review_counts: None,
         status,
@@ -283,8 +283,8 @@ pub fn register_from_run(
     };
 
     if status == AnalysisStatus::Succeeded {
-        match logical_hash(&record.flow, &inputs) {
-            Ok(hash) => record.logical_hash = Some(hash),
+        match semantic_hash(&record.flow, &inputs) {
+            Ok(hash) => record.semantic_hash = Some(hash),
             Err(error) => {
                 record.status = AnalysisStatus::Failed;
                 record.error_code = Some(error.code);
@@ -399,7 +399,7 @@ fn param_hash(params: &BTreeMap<String, String>) -> String {
 /// command, implementation files and normalized parameters) plus the exact
 /// inputs. Inputs carrying a prior result's logical hash therefore propagate
 /// upstream content (ADR-016 decision six).
-fn logical_hash(
+fn semantic_hash(
     flow: &AnalysisFlowRef,
     inputs: &[AnalysisInput],
 ) -> Result<String, AnalysisFailure> {

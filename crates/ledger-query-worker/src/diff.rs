@@ -254,7 +254,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
         key_columns: keys,
         schema_delta: delta,
         counts,
-        logical_hash: hasher.finish(),
+        output_hash: hasher.finish(),
         result_hash: summary.sha256,
     })
 }
@@ -559,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn logical_hash_is_stable_across_input_layouts() {
+    fn output_hash_is_stable_across_input_layouts() {
         let first = tempfile::tempdir().expect("temp");
         let second = tempfile::tempdir().expect("temp");
         let columns = columns();
@@ -595,7 +595,7 @@ mod tests {
 
         let first_response = run(request(&first, &["id"])).expect("diff");
         let second_response = run(request(&second, &["id"])).expect("diff");
-        assert_eq!(first_response.logical_hash, second_response.logical_hash);
+        assert_eq!(first_response.output_hash, second_response.output_hash);
     }
 
     #[test]

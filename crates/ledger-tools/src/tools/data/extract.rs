@@ -223,7 +223,7 @@ impl Tool for DataExtractTool {
             "rowCount": record.row_count,
             "bytes": record.bytes,
             "sha256": sha256,
-            "logicalHash": record.logical_hash,
+            "contentHash": record.content_hash,
             "dataset": dataset_ref,
         }));
 
