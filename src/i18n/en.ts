@@ -323,4 +323,23 @@ export const en: AppCopy = {
         "Default authorization rules for connections and tools. Edit in project settings (gear icon), or ask the agent to adjust them during a session.",
     },
   },
+  data: {
+    connectionPicker: {
+      title: "Connections",
+      description:
+        "The workbench accesses connections directly with local credentials; every extract and diff is written to the workspace batch log.",
+      empty: "No data connections configured yet; add one in settings first.",
+      refresh: "Refresh",
+    },
+    catalog: {
+      title: "Catalog",
+      discover: "Discover",
+      discoveredAt: "discovered at",
+      resourcesUnit: "resources",
+      notLoaded: "Catalog not loaded yet.",
+      clickToDiscover: 'Click "Discover" to read the tables and objects exposed by the connection.',
+      noResources: "The connection returned no resources.",
+      primaryKey: "primary key",
+    },
+  },
 };

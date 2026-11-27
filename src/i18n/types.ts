@@ -353,4 +353,24 @@ export interface AppCopy {
       footer: string;
     };
   };
+  data: {
+    /** ConnectionPicker */
+    connectionPicker: {
+      title: string;
+      description: string;
+      empty: string;
+      refresh: string;
+    };
+    /** CatalogPanel */
+    catalog: {
+      title: string;
+      discover: string;
+      discoveredAt: string;
+      resourcesUnit: string;
+      notLoaded: string;
+      clickToDiscover: string;
+      noResources: string;
+      primaryKey: string;
+    };
+  };
 }

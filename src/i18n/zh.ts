@@ -306,4 +306,22 @@ export const zh: AppCopy = {
       footer: "连接与工具的默认授权规则。编辑：在项目设置（齿轮图标）里改，或让 agent 在会话中调整。",
     },
   },
+  data: {
+    connectionPicker: {
+      title: "连接",
+      description: "工作台直接以本机凭证访问连接；每次抽取与对比都会写入工作区的批次记录。",
+      empty: "还没有配置数据连接，请先在设置里添加。",
+      refresh: "刷新",
+    },
+    catalog: {
+      title: "目录",
+      discover: "发现",
+      discoveredAt: "发现于",
+      resourcesUnit: "个资源",
+      notLoaded: "尚未读取目录。",
+      clickToDiscover: "点击「发现」读取连接暴露的表与对象。",
+      noResources: "连接没有返回任何资源。",
+      primaryKey: "主键",
+    },
+  },
 };

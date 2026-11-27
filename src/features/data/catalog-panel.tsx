@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useCopy } from "@/i18n/locale";
 import type { Catalog } from "@/lib/generated";
 import { formatTime, resourceKindLabel, writeModeLabel } from "@/lib/labels";
 
@@ -13,26 +14,27 @@ type Props = {
 };
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
+  const copy = useCopy().data.catalog;
   return (
     <Card className="h-fit">
       <CardHeader className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-sm">目录</CardTitle>
+          <CardTitle className="text-sm">{copy.title}</CardTitle>
           <Button size="sm" variant="outline" disabled={locked || disabled} onClick={onDiscover}>
-            发现
+            {copy.discover}
           </Button>
         </div>
         <CardDescription>
-          {catalog ? `${formatTime(catalog.discoveredAt)} · ${catalog.resources.length} 个资源` : "尚未读取目录。"}
+          {catalog
+            ? `${formatTime(catalog.discoveredAt)} ${copy.discoveredAt} · ${catalog.resources.length} ${copy.resourcesUnit}`
+            : copy.notLoaded}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-1">
         {!catalog ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            点击「发现」读取连接暴露的表与对象。
-          </p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.clickToDiscover}</p>
         ) : catalog.resources.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">连接没有返回任何资源。</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.noResources}</p>
         ) : (
           catalog.resources.map((resource) => {
             const current = resource.resource === selectedResource;
@@ -51,7 +53,7 @@ export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSe
                 <span className="block break-all font-mono text-xs">{resource.resource}</span>
                 <span className="mt-0.5 block text-[11px] text-muted-foreground">
                   {resourceKindLabel(resource.kind)} · {writeModeLabel(resource.writeMode)}
-                  {resource.primaryKey.length > 0 ? ` · 主键 ${resource.primaryKey.join(", ")}` : ""}
+                  {resource.primaryKey.length > 0 ? ` · ${copy.primaryKey} ${resource.primaryKey.join(", ")}` : ""}
                 </span>
               </button>
             );
