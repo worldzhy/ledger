@@ -5,7 +5,7 @@ import { Archive, CheckCircle2, ChevronRight, Database, FolderOpen, Globe, Plus 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useFormatTime } from "@/i18n/locale";
+import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
 import type { Connection, DiffRecord, ExtractionBatchSummary, WorkspaceDataFile } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
@@ -20,6 +20,8 @@ export type CatalogMap = Record<
   }
 >;
 export type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
+
+type SidebarDict = ReturnType<typeof useDictionary>["conversation"]["sidebar"]["dataSources"];
 
 export type DataSourcesProps = {
   dataFiles: WorkspaceDataFile[] | null;
@@ -58,7 +60,9 @@ export function DataSources({
   onPreviewBatch,
   onOpenSettings,
 }: DataSourcesProps) {
+  const dict = useDictionary().conversation.sidebar.dataSources;
   const formatTime = useFormatTime();
+  const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const databaseConns = connections.filter(
     (c) => c.kind === "postgres" || c.kind === "sqlite" || c.kind === "snowflake",
   );
@@ -71,7 +75,7 @@ export function DataSources({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-xs font-medium">
             <FolderOpen className="size-3.5" />
-            本地文件
+            {dict.localFiles}
             {dataFiles && dataFiles.length > 0 && (
               <Badge variant="outline" className="h-5 px-1 text-[10px]">
                 {dataFiles.length}
@@ -80,15 +84,13 @@ export function DataSources({
           </div>
           <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={onImport}>
             <Plus className="size-3" />
-            导入
+            {dict.import}
           </Button>
         </div>
         {dataFiles === null ? (
-          <p className="text-[11px] text-muted-foreground">正在读取文件…</p>
+          <p className="text-[11px] text-muted-foreground">{dict.readingFiles}</p>
         ) : dataFiles.length === 0 ? (
-          <p className="px-2 py-1 text-[11px] text-muted-foreground">
-            还没有 CSV / Excel / JSON / Parquet 等数据文件。点"导入"从本地选择。
-          </p>
+          <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.noFiles}</p>
         ) : (
           <div className="space-y-0.5">
             {dataFiles.slice(0, 6).map((file) => (
@@ -109,9 +111,9 @@ export function DataSources({
                   variant="ghost"
                   className="h-6 shrink-0 px-2 text-[10px]"
                   disabled={busy}
-                  onClick={() => onInsert(`[引用] ${file.path}`)}
+                  onClick={() => onInsert(`${dict.referencePrefix} ${file.path}`)}
                 >
-                  引用
+                  {dict.reference}
                 </Button>
               </div>
             ))}
@@ -120,7 +122,8 @@ export function DataSources({
       </section>
 
       <ConnectionsGroup
-        title="数据库"
+        dict={dict}
+        title={dict.groupDatabase}
         icon={<Database className="size-3.5" />}
         connections={databaseConns}
         catalogs={catalogs}
@@ -129,7 +132,7 @@ export function DataSources({
         action={
           <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={onOpenSettings}>
             <Plus className="size-3" />
-            连接
+            {dict.connect}
           </Button>
         }
         onDiscoverOne={onDiscoverOne}
@@ -139,7 +142,8 @@ export function DataSources({
       />
 
       <ConnectionsGroup
-        title="对象存储"
+        dict={dict}
+        title={dict.groupStorage}
         icon={<Archive className="size-3.5" />}
         connections={storageConns}
         catalogs={catalogs}
@@ -152,7 +156,8 @@ export function DataSources({
       />
 
       <ConnectionsGroup
-        title="API"
+        dict={dict}
+        title={dict.groupApi}
         icon={<Globe className="size-3.5" />}
         connections={apiConns}
         catalogs={catalogs}
@@ -164,16 +169,13 @@ export function DataSources({
         onPreviewBatch={onPreviewBatch}
       />
 
-      {connections.length === 0 && (
-        <p className="px-2 py-1 text-[11px] text-muted-foreground">
-          还没有数据连接。在项目设置（左栏顶部齿轮图标）里添加 PostgreSQL / Snowflake / S3 / HTTP / SQLite
-          连接，保存后自动出现在这里。
-        </p>
-      )}
+      {connections.length === 0 && <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.noConnections}</p>}
 
       {batches.length > 0 && (
         <section className="space-y-1">
-          <h3 className="text-[11px] font-medium text-muted-foreground">已抽取批次（{batches.length}）</h3>
+          <h3 className="text-[11px] font-medium text-muted-foreground">
+            {dict.batchesTitle}（{batches.length}）
+          </h3>
           <div className="space-y-0.5">
             {batches.slice(0, 8).map((batch) => (
               <button
@@ -186,7 +188,7 @@ export function DataSources({
                 <CheckCircle2 className="size-3 shrink-0 text-success" />
                 <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{batch.resource}</span>
                 <span className="shrink-0 text-[10px] text-muted-foreground">
-                  {batch.rowCount.toLocaleString("zh-CN")} 行
+                  {batch.rowCount.toLocaleString(localeTag)} {dict.rowsSuffix}
                 </span>
               </button>
             ))}
@@ -196,7 +198,9 @@ export function DataSources({
 
       {diffs.length > 0 && (
         <section className="space-y-1">
-          <h3 className="text-[11px] font-medium text-muted-foreground">对比结果（{diffs.length}）</h3>
+          <h3 className="text-[11px] font-medium text-muted-foreground">
+            {dict.diffsTitle}（{diffs.length}）
+          </h3>
           <div className="space-y-0.5">
             {diffs.slice(0, 3).map((diff) => (
               <button
@@ -207,7 +211,7 @@ export function DataSources({
                 onClick={() => onPreviewDiff(diff.diffId)}
               >
                 <span className="block break-all font-mono text-[10px]">
-                  {refLabel(diff.left)} ↔ {refLabel(diff.right)}
+                  {refLabel(dict, diff.left)} ↔ {refLabel(dict, diff.right)}
                 </span>
                 <span className="block text-[10px] text-muted-foreground">
                   {diff.status === "succeeded" && diff.counts
@@ -224,6 +228,7 @@ export function DataSources({
 }
 
 function ConnectionsGroup({
+  dict,
   title,
   icon,
   connections,
@@ -236,6 +241,7 @@ function ConnectionsGroup({
   onExtractOne,
   onPreviewBatch,
 }: {
+  dict: SidebarDict;
   title: string;
   icon: ReactNode;
   connections: Connection[];
@@ -263,6 +269,7 @@ function ConnectionsGroup({
         {connections.map((conn) => (
           <ConnectionRow
             key={conn.connectionId}
+            dict={dict}
             connection={conn}
             catalogEntry={catalogs[conn.connectionId]}
             testResult={testResults[conn.connectionId]}
@@ -279,6 +286,7 @@ function ConnectionsGroup({
 }
 
 function ConnectionRow({
+  dict,
   connection,
   catalogEntry,
   testResult,
@@ -288,6 +296,7 @@ function ConnectionRow({
   onExtract,
   onPreviewBatch,
 }: {
+  dict: SidebarDict;
   connection: Connection;
   catalogEntry: CatalogMap[string] | undefined;
   testResult: { ok: boolean; detail: string } | undefined;
@@ -314,7 +323,7 @@ function ConnectionRow({
       );
     return (
       <Badge variant="outline" className="h-5 text-[10px] text-muted-foreground">
-        未测试
+        {dict.statusUntested}
       </Badge>
     );
   };
@@ -339,14 +348,14 @@ function ConnectionRow({
           {!catalogEntry && (
             <div className="flex gap-1">
               <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onDiscover}>
-                发现表
+                {dict.discoverTables}
               </Button>
               <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onTest}>
-                测试连接
+                {dict.testConnection}
               </Button>
             </div>
           )}
-          {catalogEntry?.loading && <p className="text-[11px] text-muted-foreground">正在发现资源…</p>}
+          {catalogEntry?.loading && <p className="text-[11px] text-muted-foreground">{dict.discovering}</p>}
           {catalogEntry?.error && <ErrorNotice variant="compact" message={catalogEntry.error} />}
           {catalogEntry?.catalog?.resources && catalogEntry.catalog.resources.length > 0 ? (
             <>
@@ -363,7 +372,7 @@ function ConnectionRow({
                           disabled={busy || existingBatch.status !== "committed"}
                           onClick={() => onPreviewBatch(existingBatch)}
                         >
-                          已抽 {existingBatch.rowCount}行
+                          {dict.extracted.replace("{count}", String(existingBatch.rowCount))}
                         </button>
                       ) : (
                         <button
@@ -372,7 +381,7 @@ function ConnectionRow({
                           disabled={busy}
                           onClick={() => onExtract(resource.resource)}
                         >
-                          抽取
+                          {dict.extract}
                         </button>
                       )}
                     </div>
@@ -381,10 +390,10 @@ function ConnectionRow({
               </div>
               <div className="flex gap-1 pt-1">
                 <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onDiscover}>
-                  刷新
+                  {dict.refresh}
                 </Button>
                 <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" disabled={busy} onClick={onTest}>
-                  测试
+                  {dict.test}
                 </Button>
               </div>
             </>
@@ -395,16 +404,19 @@ function ConnectionRow({
   );
 }
 
-function refLabel(ref: {
-  path?: string;
-  connectionId?: string;
-  resource?: string;
-  extractionId?: string;
-  queryId?: string;
-}) {
-  if (ref.queryId) return `查询 ${ref.queryId.slice(-6)}`;
-  if (ref.extractionId) return `批次 ${ref.extractionId.slice(-6)}`;
+function refLabel(
+  dict: SidebarDict,
+  ref: {
+    path?: string;
+    connectionId?: string;
+    resource?: string;
+    extractionId?: string;
+    queryId?: string;
+  },
+) {
+  if (ref.queryId) return dict.refQuery.replace("{id}", ref.queryId.slice(-6));
+  if (ref.extractionId) return dict.refBatch.replace("{id}", ref.extractionId.slice(-6));
   if (ref.path) return ref.path.split("/").pop() ?? ref.path;
   if (ref.resource) return ref.resource;
-  return "(无)";
+  return dict.refNone;
 }

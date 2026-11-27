@@ -321,6 +321,34 @@ export interface AppCopy {
       };
       newSession: string;
       empty: string;
+      /** DataSources sidebar panel */
+      dataSources: {
+        localFiles: string;
+        import: string;
+        readingFiles: string;
+        noFiles: string;
+        reference: string;
+        referencePrefix: string;
+        groupDatabase: string;
+        groupStorage: string;
+        groupApi: string;
+        connect: string;
+        noConnections: string;
+        batchesTitle: string;
+        rowsSuffix: string;
+        diffsTitle: string;
+        statusUntested: string;
+        discoverTables: string;
+        testConnection: string;
+        discovering: string;
+        extracted: string;
+        extract: string;
+        refresh: string;
+        test: string;
+        refQuery: string;
+        refBatch: string;
+        refNone: string;
+      };
     };
     /** Session list */
     sessionList: {
