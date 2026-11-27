@@ -3,4 +3,4 @@
 /**
  * Kind of a catalog resource.
  */
-export type ResourceKind = "table" | "objectPrefix" | "httpResource";
+export type ResourceKind = "table" | "objectPrefix" | "httpResource" | "mcpAction";

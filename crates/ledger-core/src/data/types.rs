@@ -258,6 +258,11 @@ pub enum ResourceKind {
     Table,
     ObjectPrefix,
     HttpResource,
+    /// An MCP tool the connector classified as an action (one-shot, not a
+    /// row set). Surfaced on the catalog so the inference result is
+    /// persisted with the connection's discovery record (ADR-020 decision
+    /// three) instead of living only in the host process memory.
+    McpAction,
 }
 
 /// One declared resource of a connection (ADR-011).
@@ -292,7 +297,9 @@ pub struct Catalog {
 /// same path. `Direct` is the ledger-first driver (REST SQL API, native
 /// client); `Mcp` delegates the whole connection to a Model Context
 /// Protocol server whose URL replaces the `endpoint`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum ConnectionTransport {
     /// Ledger-first driver implementation.

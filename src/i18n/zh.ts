@@ -699,7 +699,7 @@ export const zh: AppCopy = {
       localWrite: "本地写入",
       execute: "容器执行",
     },
-    resourceKind: { table: "表", objectPrefix: "对象前缀", httpResource: "HTTP 资源" },
+    resourceKind: { table: "表", objectPrefix: "对象前缀", httpResource: "HTTP 资源", mcpAction: "MCP 动作" },
     writeMode: { replace: "全量覆盖", append: "增量追加" },
     extractionStatus: { committed: "已提交", failed: "失败" },
     diffStatus: { succeeded: "成功", failed: "失败" },

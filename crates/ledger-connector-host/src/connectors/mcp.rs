@@ -61,9 +61,16 @@ impl Connector for McpSource {
 
         let mut resources = Vec::with_capacity(tools.len());
         for tool in &tools {
+            // The inferred role is carried on the catalog itself so it is
+            // persisted with the connection's discovery record instead of
+            // living only in host memory (ADR-020 decision three).
+            let kind = match tool_kind(tool) {
+                ToolKind::Data => ResourceKind::Table,
+                ToolKind::Action => ResourceKind::McpAction,
+            };
             resources.push(Resource {
                 resource: tool.name.clone(),
-                kind: ResourceKind::Table,
+                kind,
                 write_mode: WriteMode::Append,
                 schema: None,
                 primary_key: Vec::new(),
