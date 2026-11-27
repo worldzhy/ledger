@@ -153,6 +153,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WriteBackColumnMap => "WriteBackColumnMap",
         WriteBackPlan => "WriteBackPlan",
         WriteBackPreview => "WriteBackPreview",
+        WriteBackRecord => "WriteBackRecord",
+        WriteBackReconciliation => "WriteBackReconciliation",
     );
 
     // One barrel line per exported type, kept alphabetical so the generated

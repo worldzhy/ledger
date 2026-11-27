@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WriteBackRecord",
+  "description": "Persisted outcome of a write-back run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for rollback, and the post-execution target\nreconciliation. An analysis-only run (no write-back plan) leaves this `None`.",
+  "type": "object",
+  "properties": {
+    "approvedPreview": {
+      "description": "The dry-run preview the user approved (first gate).",
+      "$ref": "#/$defs/WriteBackPreview"
+    },
+    "plan": {
+      "description": "The logical plan that was approved and executed.",
+      "$ref": "#/$defs/WriteBackPlan"
+    },
+    "reconciliation": {
+      "description": "Post-execution target row-count reconciliation.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WriteBackReconciliation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rerunAffectedRows": {
+      "description": "Rows the execution-time rerun measured (second gate); `None` when the\nuser approved but never clicked execute.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "secondGatePassed": {
+      "description": "Whether the second gate passed (N == M). `None` when execute never ran.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "writtenRows": {
+      "description": "Rows the host reported writing; `None` when execute never ran or was blocked.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "plan",
+    "approvedPreview"
+  ],
+  "$defs": {
+    "WriteBackColumnMap": {
+      "description": "Mapping of one processed column onto the target table.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Source column in the processed Parquet batch.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Target column in the destination table.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "WriteBackOperation": {
+      "description": "Operation one write-back plan performs against a target (ADR-019).\n\n`Update` repairs existing rows (semantics A); `Insert` appends new rows\n(semantics B). The product-export path (semantics D) is the same plan\nrendered to portable SQL, not a distinct variant.",
+      "type": "string",
+      "enum": [
+        "update",
+        "insert"
+      ]
+    },
+    "WriteBackPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "type": "object",
+      "properties": {
+        "columnMap": {
+          "description": "Column mapping from processed batch to target table.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WriteBackColumnMap"
+          }
+        },
+        "connectionId": {
+          "description": "Target connection the plan writes to.",
+          "type": "string"
+        },
+        "matchKeys": {
+          "description": "Columns joining the processed batch to the target row; required for\n`Update`, used as the natural key for `Insert`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operation": {
+          "description": "Semantics of the write.",
+          "$ref": "#/$defs/WriteBackOperation"
+        },
+        "targetTable": {
+          "description": "Destination table name on the target connection.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "targetTable",
+        "operation",
+        "matchKeys",
+        "columnMap"
+      ]
+    },
+    "WriteBackPreview": {
+      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+      "type": "object",
+      "properties": {
+        "affectedRows": {
+          "description": "Rows the operation would touch on the target.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "beforeImagePath": {
+          "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `Insert` where rollback is batch-level deletion.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "takenAt": {
+          "description": "When this preview was taken (ISO 8601).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "affectedRows",
+        "takenAt"
+      ]
+    },
+    "WriteBackReconciliation": {
+      "description": "Outcome of post-execution target row-count reconciliation.",
+      "type": "object",
+      "properties": {
+        "actual": {
+          "description": "Rows the target table actually holds after execution.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "expected": {
+          "description": "Rows the host reported writing (the expected count).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "matched": {
+          "description": "Whether `actual == expected`.",
+          "type": "boolean"
+        },
+        "targetTable": {
+          "description": "Target table whose row count was re-read.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "targetTable",
+        "expected",
+        "actual",
+        "matched"
+      ]
+    }
+  }
+}

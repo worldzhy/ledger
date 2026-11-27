@@ -328,6 +328,7 @@ mod tests {
             snapshot: None,
             dependencies: None,
             verification: None,
+            write_back: None,
         }
     }
 

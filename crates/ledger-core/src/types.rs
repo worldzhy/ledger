@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::data::{AnalysisAttempt, WriteBackPlan};
+use crate::data::{AnalysisAttempt, WriteBackPlan, WriteBackRecord};
 
 /// How the user wants the interface to be localized (ADR-017 decision one).
 ///
@@ -288,6 +288,9 @@ pub struct RunRecord {
     /// Outcome of the project check list; older records have none.
     #[serde(default)]
     pub verification: Option<VerificationResult>,
+    /// Outcome of the write-back two-gate chain; analysis-only runs have none.
+    #[serde(default)]
+    pub write_back: Option<WriteBackRecord>,
 }
 
 /// Outcome of running a saved task: the run plus the analysis attempt the run

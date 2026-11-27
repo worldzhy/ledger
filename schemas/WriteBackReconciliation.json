@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WriteBackReconciliation",
+  "description": "Outcome of post-execution target row-count reconciliation.",
+  "type": "object",
+  "properties": {
+    "actual": {
+      "description": "Rows the target table actually holds after execution.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "expected": {
+      "description": "Rows the host reported writing (the expected count).",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "matched": {
+      "description": "Whether `actual == expected`.",
+      "type": "boolean"
+    },
+    "targetTable": {
+      "description": "Target table whose row count was re-read.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "targetTable",
+    "expected",
+    "actual",
+    "matched"
+  ]
+}

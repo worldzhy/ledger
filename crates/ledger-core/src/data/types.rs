@@ -420,6 +420,48 @@ pub struct WriteBackPreview {
     pub taken_at: String,
 }
 
+/// Persisted outcome of a write-back run (ADR-019 decision four).
+///
+/// Carries the whole two-gate chain for the run record: the approved preview
+/// N, the execution-time rerun M, whether the gate passed, the rows actually
+/// written, the before-image path for rollback, and the post-execution target
+/// reconciliation. An analysis-only run (no write-back plan) leaves this `None`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackRecord {
+    /// The logical plan that was approved and executed.
+    pub plan: WriteBackPlan,
+    /// The dry-run preview the user approved (first gate).
+    pub approved_preview: WriteBackPreview,
+    /// Rows the execution-time rerun measured (second gate); `None` when the
+    /// user approved but never clicked execute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun_affected_rows: Option<u64>,
+    /// Whether the second gate passed (N == M). `None` when execute never ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_gate_passed: Option<bool>,
+    /// Rows the host reported writing; `None` when execute never ran or was blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_rows: Option<u64>,
+    /// Post-execution target row-count reconciliation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reconciliation: Option<WriteBackReconciliation>,
+}
+
+/// Outcome of post-execution target row-count reconciliation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackReconciliation {
+    /// Target table whose row count was re-read.
+    pub target_table: String,
+    /// Rows the host reported writing (the expected count).
+    pub expected: u64,
+    /// Rows the target table actually holds after execution.
+    pub actual: u64,
+    /// Whether `actual == expected`.
+    pub matched: bool,
+}
+
 /// One file of an extraction batch (ADR-011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

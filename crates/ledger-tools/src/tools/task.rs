@@ -254,6 +254,7 @@ mod tests {
             snapshot: None::<SnapshotInfo>,
             dependencies: None,
             verification: None,
+            write_back: None,
         };
         let directory = workspace.join(".ledger/runs").join(id);
         std::fs::create_dir_all(&directory).expect("run directory");

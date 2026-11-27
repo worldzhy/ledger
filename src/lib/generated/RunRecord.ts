@@ -8,6 +8,7 @@ import type { OutputStream } from "./OutputStream";
 import type { ResourceLimits } from "./ResourceLimits";
 import type { SnapshotInfo } from "./SnapshotInfo";
 import type { VerificationResult } from "./VerificationResult";
+import type { WriteBackRecord } from "./WriteBackRecord";
 
 /**
  * Complete record of one execution (ADR-006).
@@ -40,4 +41,8 @@ dependencies: DependencyInfo | null,
 /**
  * Outcome of the project check list; older records have none.
  */
-verification: VerificationResult | null, };
+verification: VerificationResult | null, 
+/**
+ * Outcome of the write-back two-gate chain; analysis-only runs have none.
+ */
+writeBack: WriteBackRecord | null, };
