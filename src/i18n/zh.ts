@@ -233,6 +233,7 @@ export const zh: AppCopy = {
       sourceBuiltin: "内置",
       sourceProject: "项目",
       sourceGlobal: "全局",
+      footerHint: "⌘/Ctrl + Enter 发送 · 引用文件会复制到工作区 imports/",
     },
     toolCall: {
       projectGrant: "项目永久授权",
@@ -305,6 +306,13 @@ export const zh: AppCopy = {
       },
       newSession: "新建",
       empty: "新建或选择会话后，这里显示数据源、规则与任务。",
+      sql: {
+        noBatches: '先在"数据源"里抽取至少一个表（连接展开 → 抽取），才能跑 SQL。',
+        inputHint: "选择输入批次 → 自动分配别名（input1 / input2 …），然后写 SQL",
+        run: "运行 SQL",
+        rowsSuffix: "行",
+        failed: "失败",
+      },
       dataSources: {
         localFiles: "本地文件",
         import: "导入",

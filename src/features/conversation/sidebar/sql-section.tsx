@@ -4,6 +4,7 @@ import { CheckCircle2, XCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useDictionary, useLocale } from "@/i18n/locale";
 import type { ExtractionBatchSummary, QueryAttempt, QueryInput } from "@/lib/generated";
 
 export type SqlSectionProps = {
@@ -15,6 +16,8 @@ export type SqlSectionProps = {
 };
 
 export function SqlSection({ batches, queryAttempt, busy, onRunQuery, onPreviewQuery }: SqlSectionProps) {
+  const dict = useDictionary().conversation.sidebar.sql;
+  const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [sql, setSql] = useState("SELECT * FROM input1 LIMIT 100");
   const [aliases, setAliases] = useState<Record<string, string>>({});
 
@@ -43,15 +46,11 @@ export function SqlSection({ batches, queryAttempt, busy, onRunQuery, onPreviewQ
   return (
     <div className="space-y-3">
       {committed.length === 0 ? (
-        <p className="px-2 py-1 text-[11px] text-muted-foreground">
-          先在"数据源"里抽取至少一个表（连接展开 → 抽取），才能跑 SQL。
-        </p>
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.noBatches}</p>
       ) : (
         <>
           <div className="space-y-1">
-            <p className="text-[10px] text-muted-foreground">
-              选择输入批次 → 自动分配别名（input1 / input2 …），然后写 SQL
-            </p>
+            <p className="text-[10px] text-muted-foreground">{dict.inputHint}</p>
             {committed.map((batch) => {
               const selected = aliases[batch.extractionId] !== undefined;
               return (
@@ -89,7 +88,7 @@ export function SqlSection({ batches, queryAttempt, busy, onRunQuery, onPreviewQ
             disabled={runDisabled}
             onClick={() => onRunQuery(sql, inputs)}
           >
-            运行 SQL
+            {dict.run}
           </Button>
         </>
       )}
@@ -111,8 +110,8 @@ export function SqlSection({ batches, queryAttempt, busy, onRunQuery, onPreviewQ
           </span>
           <span className="block text-[10px] text-muted-foreground">
             {queryAttempt.record.status === "succeeded"
-              ? `${queryAttempt.record.rowCount?.toLocaleString("zh-CN") ?? "?"} 行`
-              : (queryAttempt.record.errorCode ?? "失败")}
+              ? `${queryAttempt.record.rowCount?.toLocaleString(localeTag) ?? "?"} ${dict.rowsSuffix}`
+              : (queryAttempt.record.errorCode ?? dict.failed)}
           </span>
         </button>
       )}

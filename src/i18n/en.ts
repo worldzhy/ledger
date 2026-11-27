@@ -248,6 +248,7 @@ export const en: AppCopy = {
       sourceBuiltin: "Builtin",
       sourceProject: "Project",
       sourceGlobal: "Global",
+      footerHint: "⌘/Ctrl + Enter to send · referenced files are copied into workspace imports/",
     },
     toolCall: {
       projectGrant: "Project permanent grant",
@@ -321,6 +322,14 @@ export const en: AppCopy = {
       },
       newSession: "New",
       empty: "After creating or selecting a session, data sources, rules, and tasks appear here.",
+      sql: {
+        noBatches:
+          "Extract at least one table in Data sources first (expand a connection → Extract), then you can run SQL.",
+        inputHint: "Pick input batches → aliases are assigned automatically (input1 / input2 …), then write SQL",
+        run: "Run SQL",
+        rowsSuffix: "rows",
+        failed: "failed",
+      },
       dataSources: {
         localFiles: "Local files",
         import: "Import",

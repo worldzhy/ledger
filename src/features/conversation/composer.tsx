@@ -249,7 +249,7 @@ export function Composer({
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>⌘/Ctrl + Enter 发送 · 引用文件会复制到工作区 imports/</span>
+        <span>{dict.footerHint}</span>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={locked} onClick={onImportFile}>
             <Paperclip />

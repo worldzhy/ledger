@@ -275,6 +275,7 @@ export interface AppCopy {
       sourceBuiltin: string;
       sourceProject: string;
       sourceGlobal: string;
+      footerHint: string;
     };
     /** Tool call result block */
     toolCall: {
@@ -352,6 +353,14 @@ export interface AppCopy {
       };
       newSession: string;
       empty: string;
+      /** SQL section in sidebar */
+      sql: {
+        noBatches: string;
+        inputHint: string;
+        run: string;
+        rowsSuffix: string;
+        failed: string;
+      };
       /** DataSources sidebar panel */
       dataSources: {
         localFiles: string;
