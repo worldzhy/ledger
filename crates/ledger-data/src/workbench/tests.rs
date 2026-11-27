@@ -120,6 +120,16 @@ impl ConnectorClient for FakeConnector {
             "fake connector does not query",
         ))
     }
+
+    async fn call_tool(
+        &self,
+        _request: &ledger_connector_protocol::CallToolRequest,
+    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
+        Err(data_error(
+            ErrorCode::Internal,
+            "fake connector does not call tools",
+        ))
+    }
 }
 
 /// Locks are global per (connection, resource); every test picks its own id so
@@ -133,6 +143,7 @@ fn save_profile(workspace: &Path, id: &str) {
         read_only: true,
         endpoint: String::new(),
         credential_ref: String::new(),
+        transport: Default::default(),
     });
     config::save_connections(workspace, &file).expect("connections");
 }

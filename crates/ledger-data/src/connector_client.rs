@@ -17,8 +17,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{
-    ConnectorError, DiscoverRequest, ExtractRequest, ExtractResponse, QueryRequest, QueryResponse,
-    Request, RequestEnvelope, Response, ResponseEnvelope, PROTOCOL_VERSION,
+    CallToolRequest, CallToolResponse, ConnectorError, DiscoverRequest, ExtractRequest,
+    ExtractResponse, QueryRequest, QueryResponse, Request, RequestEnvelope, Response,
+    ResponseEnvelope, PROTOCOL_VERSION,
 };
 use ledger_core::{Catalog, Connection, ConnectionKind};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -54,6 +55,11 @@ pub trait ConnectorClient: Send + Sync {
 
     /// One read-only statement written to the path named by `request.output`.
     async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, DataError>;
+
+    /// One action-style tool invocation against an MCP connection
+    /// (ADR-020 decision one). The result returns inline; it never lands in
+    /// an extraction or query batch.
+    async fn call_tool(&self, request: &CallToolRequest) -> Result<CallToolResponse, DataError>;
 }
 
 /// Client used until the first real connector lands.
@@ -81,6 +87,10 @@ impl ConnectorClient for UnavailableConnectorClient {
     }
 
     async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, DataError> {
+        Err(unavailable())
+    }
+
+    async fn call_tool(&self, _request: &CallToolRequest) -> Result<CallToolResponse, DataError> {
         Err(unavailable())
     }
 }
@@ -367,6 +377,16 @@ impl ConnectorClient for StdioConnectorClient {
         match response {
             Response::Query(body) => Ok(body),
             _ => Err(unexpected_response("a query result")),
+        }
+    }
+
+    async fn call_tool(&self, request: &CallToolRequest) -> Result<CallToolResponse, DataError> {
+        let response = self
+            .call(Request::CallTool(request.clone()), Some(QUERY_TIMEOUT_MS))
+            .await?;
+        match response {
+            Response::CallTool(body) => Ok(body),
+            _ => Err(unexpected_response("a tool result")),
         }
     }
 }

@@ -6,4 +6,4 @@
  * Declared order is the reporting order of `Registry::kinds`, so a host's
  * `Health` answer does not depend on registration order.
  */
-export type ConnectionKind = "postgres" | "sqlite" | "s3" | "http" | "snowflake";
+export type ConnectionKind = "postgres" | "sqlite" | "s3" | "http" | "snowflake" | "mcp";

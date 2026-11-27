@@ -308,6 +308,11 @@ export type Connection = {
 	endpoint: string,
 	credentialRef: string,
 	readOnly: boolean,
+	/**
+	 *  Transport chosen at connection level (ADR-020 decision two); older
+	 *  stored connections default to `Direct`.
+	 */
+	transport?: ConnectionTransport,
 };
 
 /**
@@ -330,7 +335,28 @@ export type ConnectionGrant = {
  *  Declared order is the reporting order of `Registry::kinds`, so a host's
  *  `Health` answer does not depend on registration order.
  */
-export type ConnectionKind = "postgres" | "sqlite" | "s3" | "http" | "snowflake";
+export type ConnectionKind = "postgres" | "sqlite" | "s3" | "http" | "snowflake" | 
+/**
+ *  Universal MCP-backed connection (ADR-020 decision three); one
+ *  connector serves every MCP server, the concrete system is read from
+ *  the connection's backend and tool catalog.
+ */
+"mcp";
+
+/**
+ *  How one connection reaches its external system (ADR-020 decision two).
+ * 
+ *  The transport is chosen per connection, never per resource or per action:
+ *  every read, query, write-back and tool call of one connection travels the
+ *  same path. `Direct` is the ledger-first driver (REST SQL API, native
+ *  client); `Mcp` delegates the whole connection to a Model Context
+ *  Protocol server whose URL replaces the `endpoint`.
+ */
+export type ConnectionTransport = 
+/**  Ledger-first driver implementation. */
+{ kind: "direct" } | 
+/**  MCP server URL (https) this connection is delegated to. */
+{ kind: "mcp"; url: string };
 
 /**
  *  One file's contribution to a model request (ADR-008 decision four).
@@ -944,6 +970,17 @@ export type TaskAnalysisSpec = {
 	 */
 	implementationPaths?: string[],
 	params?: TaskParameter[],
+	/**
+	 *  When set, running this task also writes processed results back to the
+	 *  declared production connection (ADR-019 decision one addendum).
+	 * 
+	 *  `None` is a pure analysis task; `Some` is a write-back task whose
+	 *  target is fixed at task creation and frozen into the task snapshot.
+	 *  Every execution still runs the full dry-run → approval → pre-execution
+	 *  recheck → post-execution reconciliation gate — the snapshot never
+	 *  skips it.
+	 */
+	writeBackPlan?: WriteBackPlan | null,
 };
 
 /**  One declared input parameter of a task-defined analysis flow (ADR-016 decision two). */
@@ -1065,9 +1102,9 @@ export type TraceNodeKind =
 
 /**  Trust verdict for one run, produced only by executing the check list. */
 export type VerificationResult = {
-	/**  Hash of the rules dict captured before the run started. */
+	/**  Hash of the rules copy captured before the run started. */
 	rulesHash: string,
-	/**  Workspace-relative path of that dict. */
+	/**  Workspace-relative path of that copy. */
 	rulesPath: string,
 	/**  False when the run produced no artifacts, so checks were not applied. */
 	applicable?: boolean,
@@ -1089,6 +1126,49 @@ export type WorkspaceSummary = {
 	path: string,
 	fileCount: number,
 	totalBytes: number,
+};
+
+/**  Mapping of one processed column onto the target table. */
+export type WriteBackColumnMap = {
+	/**  Source column in the processed Parquet batch. */
+	source: string,
+	/**  Target column in the destination table. */
+	target: string,
+};
+
+/**
+ *  Operation one write-back plan performs against a target (ADR-019).
+ * 
+ *  `Update` repairs existing rows (semantics A); `Insert` appends new rows
+ *  (semantics B). The product-export path (semantics D) is the same plan
+ *  rendered to portable SQL, not a distinct variant.
+ */
+export type WriteBackOperation = "update" | "insert";
+
+/**
+ *  Dialect-independent logical plan for writing processed results back to a
+ *  production connection (ADR-019 decision one).
+ * 
+ *  The plan carries no credentials: execution uses the connection resolved by
+ *  `connection_id`, and write access is granted only for a `write-back` run
+ *  (ADR-019 decision three). When attached to a task as
+ *  `TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back
+ *  task can never exist with an unresolved target (ADR-019 decision one addendum).
+ */
+export type WriteBackPlan = {
+	/**  Target connection the plan writes to. */
+	connectionId: string,
+	/**  Destination table name on the target connection. */
+	targetTable: string,
+	/**  Semantics of the write. */
+	operation: WriteBackOperation,
+	/**
+	 *  Columns joining the processed batch to the target row; required for
+	 *  `Update`, used as the natural key for `Insert`.
+	 */
+	matchKeys: string[],
+	/**  Column mapping from processed batch to target table. */
+	columnMap: WriteBackColumnMap[],
 };
 
 /**  Whether a resource receives whole snapshots or incremental rows (ADR-011). */

@@ -107,6 +107,16 @@ impl ConnectorClient for FakeConnector {
             "fake connector does not query",
         ))
     }
+
+    async fn call_tool(
+        &self,
+        _request: &ledger_connector_protocol::CallToolRequest,
+    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
+        Err(data_error(
+            ErrorCode::Internal,
+            "fake connector does not call tools",
+        ))
+    }
 }
 
 fn fake() -> Arc<dyn ConnectorClient> {
@@ -127,6 +137,7 @@ fn profile() -> Connection {
         read_only: true,
         endpoint: String::from("memory"),
         credential_ref: String::new(),
+        transport: Default::default(),
     }
 }
 
@@ -496,6 +507,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
         endpoint: String::from("https://example.com/a"),
         credential_ref: String::from("http-cred"),
         read_only: true,
+        transport: Default::default(),
     };
 
     let before = destination(&connection, "");

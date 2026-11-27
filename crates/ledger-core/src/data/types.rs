@@ -230,6 +230,10 @@ pub enum ConnectionKind {
     S3,
     Http,
     Snowflake,
+    /// Universal MCP-backed connection (ADR-020 decision three); one
+    /// connector serves every MCP server, the concrete system is read from
+    /// the connection's backend and tool catalog.
+    Mcp,
 }
 
 impl ConnectionKind {
@@ -240,6 +244,7 @@ impl ConnectionKind {
             ConnectionKind::S3 => "S3",
             ConnectionKind::Http => "HTTP",
             ConnectionKind::Snowflake => "Snowflake",
+            ConnectionKind::Mcp => "MCP",
         }
     }
 }
@@ -280,6 +285,23 @@ pub struct Catalog {
     pub fingerprint: String,
 }
 
+/// How one connection reaches its external system (ADR-020 decision two).
+///
+/// The transport is chosen per connection, never per resource or per action:
+/// every read, query, write-back and tool call of one connection travels the
+/// same path. `Direct` is the ledger-first driver (REST SQL API, native
+/// client); `Mcp` delegates the whole connection to a Model Context
+/// Protocol server whose URL replaces the `endpoint`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum ConnectionTransport {
+    /// Ledger-first driver implementation.
+    #[default]
+    Direct,
+    /// MCP server URL (https) this connection is delegated to.
+    Mcp { url: String },
+}
+
 /// A stored connection; secrets live in the keychain, never here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +313,10 @@ pub struct Connection {
     pub endpoint: String,
     pub credential_ref: String,
     pub read_only: bool,
+    /// Transport chosen at connection level (ADR-020 decision two); older
+    /// stored connections default to `Direct`.
+    #[serde(default)]
+    pub transport: ConnectionTransport,
 }
 
 /// Operation one write-back plan performs against a target (ADR-019).

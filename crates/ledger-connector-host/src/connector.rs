@@ -91,6 +91,29 @@ pub struct WriteBackOutcome {
     pub before_image_path: Option<String>,
 }
 
+/// One action-style tool invocation (ADR-020 decision one).
+///
+/// The result is not materialized into Parquet; it returns inline to the
+/// caller. First-party connectors refuse it (`call_tool` default); only the
+/// MCP adapter implements it.
+#[derive(Debug)]
+pub struct CallToolRequest<'a> {
+    pub connection: &'a Connection,
+    /// Tool name as exposed by the server's `list_tools`.
+    pub name: &'a str,
+    /// Tool arguments; null when the tool takes none.
+    pub arguments: &'a serde_json::Value,
+}
+
+/// What one action-style invocation returned.
+#[derive(Debug, Clone)]
+pub struct CallToolOutcome {
+    /// MCP `content` blocks, passed through verbatim.
+    pub content: Vec<serde_json::Value>,
+    /// The server reported a tool-level failure (not a transport failure).
+    pub is_error: bool,
+}
+
 /// Parquet destination of one query; the host owns the file, the connector only
 /// appends rows of the schema it declares with `begin`.
 pub struct QuerySink {
@@ -290,6 +313,21 @@ pub trait Connector: Send + Sync {
         Err(ConnectorError::new(
             ErrorCode::UnsupportedType,
             "this connector does not support write-back",
+        ))
+    }
+
+    /// Calls one action-style tool (ADR-020 decision one).
+    ///
+    /// The default implementation refuses the call so first-party connectors
+    /// fail closed; only the MCP adapter implements it.
+    async fn call_tool(
+        &self,
+        _request: &CallToolRequest<'_>,
+        _auth: &ResolvedAuth,
+    ) -> Result<CallToolOutcome, ConnectorError> {
+        Err(ConnectorError::new(
+            ErrorCode::UnsupportedType,
+            "this connector does not support action-style tool calls",
         ))
     }
 }

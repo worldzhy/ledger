@@ -20,6 +20,7 @@ fn connection(dsn: &str) -> Connection {
         endpoint: dsn.to_string(),
         credential_ref: String::from("unused"),
         read_only: true,
+        transport: Default::default(),
     }
 }
 
@@ -300,7 +301,9 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
     let dsn = db_path.to_string_lossy().into_owned();
 
     let mut admin = sqlx::SqliteConnection::connect_with(
-        &SqliteConnectOptions::new().filename(&db_path).create_if_missing(true),
+        &SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(true),
     )
     .await
     .expect("create database");
@@ -360,14 +363,16 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
     assert_eq!(outcome.affected_rows, 1, "one row matches id=1");
     assert_eq!(outcome.written_rows, 0, "dry-run must not write");
     let snapshot = outcome.before_image_path.expect("before-image snapshot");
-    assert!(std::path::Path::new(&snapshot).exists(), "snapshot file exists");
+    assert!(
+        std::path::Path::new(&snapshot).exists(),
+        "snapshot file exists"
+    );
 
     // Target must be unchanged after dry-run.
-    let mut verify = sqlx::SqliteConnection::connect_with(
-        &SqliteConnectOptions::new().filename(&db_path),
-    )
-    .await
-    .expect("verify connect");
+    let mut verify =
+        sqlx::SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&db_path))
+            .await
+            .expect("verify connect");
     let name: String = sqlx::query_scalar("SELECT name FROM customer WHERE id = 1")
         .fetch_one(&mut verify)
         .await
@@ -383,7 +388,9 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
     let dsn = db_path.to_string_lossy().into_owned();
 
     let mut admin = sqlx::SqliteConnection::connect_with(
-        &SqliteConnectOptions::new().filename(&db_path).create_if_missing(true),
+        &SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(true),
     )
     .await
     .expect("create database");
@@ -445,11 +452,10 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
     assert_eq!(outcome.affected_rows, 2, "two rows match");
     assert_eq!(outcome.written_rows, 2, "both rows written");
 
-    let mut verify = sqlx::SqliteConnection::connect_with(
-        &SqliteConnectOptions::new().filename(&db_path),
-    )
-    .await
-    .expect("verify connect");
+    let mut verify =
+        sqlx::SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&db_path))
+            .await
+            .expect("verify connect");
     let mut names: Vec<String> = sqlx::query_scalar("SELECT name FROM customer ORDER BY id")
         .fetch_all(&mut verify)
         .await

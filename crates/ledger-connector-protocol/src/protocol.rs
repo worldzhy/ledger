@@ -17,7 +17,7 @@ use ledger_codes::ErrorCode;
 ///
 /// Bumped whenever the byte shape changes: a host only answers requests of its
 /// own version and reports `VERSION_UNSUPPORTED` otherwise.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// One request line; the command's fields are flattened into the envelope so a
 /// line carries a single object.
@@ -65,6 +65,9 @@ pub enum Request {
     /// `DryRun` never mutates the target. Write access is a property of this
     /// command's mode, not of the stored connection's credentials.
     WriteBack(WriteBackRequest),
+    /// Calls one action-style tool of an MCP connection, e.g. post_message
+    /// (ADR-020 decision three). First-party connectors refuse it.
+    CallTool(CallToolRequest),
     /// Takes no body.
     Health,
     Cancel(CancelRequest),
@@ -193,6 +196,25 @@ pub enum QueryMode {
     Materialized,
 }
 
+/// `callTool`: one action-style tool invocation against an MCP connection
+/// (ADR-020 decision three).
+///
+/// The result is returned inline: it does not land in the extraction or
+/// query batches, and the control plane is responsible for archiving it as a
+/// session artifact when the caller asks for one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallToolRequest {
+    pub connection: Connection,
+    #[serde(default)]
+    pub auth: Value,
+    /// Tool name as exposed by the server's `list_tools`.
+    pub name: String,
+    /// Tool arguments; empty means the tool takes none.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub arguments: Value,
+}
+
 /// `cancel`: aborts an in-flight request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -296,6 +318,19 @@ pub struct WriteBackResponse {
     pub before_image_path: Option<String>,
 }
 
+/// `callTool` result of one action-style invocation (ADR-020 decision three).
+///
+/// `content` mirrors the MCP `content` block list verbatim; `is_error` maps
+/// the server's `isError` flag so the control plane can distinguish a tool
+/// that failed from a transport failure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallToolResponse {
+    pub content: Vec<Value>,
+    #[serde(default)]
+    pub is_error: bool,
+}
+
 /// `health` result: the startup probe of the control plane
 /// (implementation spec §5.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -362,6 +397,7 @@ pub enum Response {
     Extract(ExtractResponse),
     Query(QueryResponse),
     WriteBack(WriteBackResponse),
+    CallTool(CallToolResponse),
     Health(HealthResponse),
     Cancel(CancelResponse),
 }
@@ -420,6 +456,7 @@ mod tests {
             endpoint: String::from("file:data.db"),
             credential_ref: String::new(),
             read_only: true,
+            transport: Default::default(),
         }
     }
 

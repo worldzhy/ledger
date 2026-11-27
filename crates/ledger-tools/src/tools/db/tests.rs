@@ -57,6 +57,13 @@ impl ConnectorClient for FakeConnector {
             sha256,
         })
     }
+
+    async fn call_tool(
+        &self,
+        _request: &ledger_connector_protocol::CallToolRequest,
+    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
+        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    }
 }
 
 fn context(workspace: &std::path::Path, kind: ConnectionKind) -> ToolContext {
@@ -85,6 +92,7 @@ fn context(workspace: &std::path::Path, kind: ConnectionKind) -> ToolContext {
             read_only: true,
             endpoint: String::new(),
             credential_ref: String::from("db-ref"),
+            transport: Default::default(),
         }],
     }
 }
@@ -172,6 +180,7 @@ fn non_sql_profile(kind: ConnectionKind, endpoint: &str) -> Connection {
         read_only: true,
         endpoint: endpoint.to_string(),
         credential_ref: String::from("source-ref"),
+        transport: Default::default(),
     }
 }
 
@@ -264,6 +273,13 @@ impl ConnectorClient for DiscoveryConnector {
     }
 
     async fn query(&self, _request: &WireQueryRequest) -> Result<QueryResponse, DataError> {
+        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    }
+
+    async fn call_tool(
+        &self,
+        _request: &ledger_connector_protocol::CallToolRequest,
+    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
         Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 }

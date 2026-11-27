@@ -1,6 +1,8 @@
 //! Command dispatch: health, cancel, discover, extract, query and write-back.
 
-use ledger_connector_protocol::{WriteBackRequest, WriteBackResponse};
+use ledger_connector_protocol::{
+    CallToolRequest, CallToolResponse, WriteBackRequest, WriteBackResponse,
+};
 
 pub(crate) async fn dispatch(
     request: Request,
@@ -43,7 +45,34 @@ pub(crate) async fn dispatch(
                 .await?;
             write_back(registry, request).await.map(Response::WriteBack)
         }
+        Request::CallTool(request) => {
+            let _guard = state
+                .lock_connection(&request.connection.connection_id)
+                .await?;
+            call_tool(registry, request).await.map(Response::CallTool)
+        }
     }
+}
+
+async fn call_tool(
+    registry: &Registry,
+    request: CallToolRequest,
+) -> Result<CallToolResponse, ConnectorError> {
+    let connector = connector(registry, request.connection.kind)?;
+    let outcome = connector
+        .call_tool(
+            &crate::connector::CallToolRequest {
+                connection: &request.connection,
+                name: &request.name,
+                arguments: &request.arguments,
+            },
+            &auth(&request.auth),
+        )
+        .await?;
+    Ok(CallToolResponse {
+        content: outcome.content,
+        is_error: outcome.is_error,
+    })
 }
 
 async fn write_back(

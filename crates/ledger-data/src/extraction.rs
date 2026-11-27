@@ -514,6 +514,16 @@ mod tests {
                 "fake client does not query",
             ))
         }
+
+        async fn call_tool(
+            &self,
+            _request: &ledger_connector_protocol::CallToolRequest,
+        ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
+            Err(data_error(
+                ErrorCode::Internal,
+                "fake client does not call tools",
+            ))
+        }
     }
 
     fn schema() -> Vec<ColumnSchema> {
@@ -539,6 +549,7 @@ mod tests {
             endpoint: String::from("memory"),
             credential_ref: String::new(),
             read_only: true,
+            transport: Default::default(),
         }
     }
 

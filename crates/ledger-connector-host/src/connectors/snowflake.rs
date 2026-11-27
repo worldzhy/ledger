@@ -13,8 +13,8 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_core::{
-    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
-    ResourceKind, ScalarValue, WriteMode,
+    sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, ConnectionTransport,
+    LogicalType, Resource, ResourceKind, ScalarValue, WriteMode,
 };
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use reqwest::{Client, StatusCode, Url};
@@ -48,6 +48,12 @@ impl Connector for Snowflake {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
+        // A Snowflake connection whose transport is `Mcp` is delegated to the
+        // Snowflake MCP server instead of the direct REST SQL API
+        // (ADR-020 decision two: the transport is chosen per connection).
+        if matches!(connection.transport, ConnectionTransport::Mcp { .. }) {
+            return super::mcp::McpSource.discover(connection, auth).await;
+        }
         require_read_only(connection)?;
         let credentials = Credentials::parse(auth)?;
         let client = session(&connection.endpoint, &credentials)?;
@@ -159,6 +165,12 @@ impl Connector for Snowflake {
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
     ) -> Result<ReadOutcome, ConnectorError> {
+        if matches!(
+            request.connection.transport,
+            ConnectionTransport::Mcp { .. }
+        ) {
+            return super::mcp::McpSource.read(request, auth, sink).await;
+        }
         require_read_only(request.connection)?;
         if request.schema.is_empty() {
             return Err(invalid("extraction requires a non-empty schema"));
@@ -619,7 +631,7 @@ fn convert(value: &Value, column: &ColumnSchema) -> Result<Option<ScalarValue>, 
             .parse::<f64>()
             .map(ScalarValue::Double)
             .map_err(|_| mismatch())?,
-        LogicalType::Decimal { precision, scale } => decimal(&text, precision, scale)?,
+        LogicalType::Decimal { precision, scale } => decimal_from_text(&text, precision, scale)?,
         LogicalType::String => ScalarValue::String(text),
         LogicalType::Binary => ScalarValue::Binary(hex(&text).ok_or_else(mismatch)?),
         LogicalType::Date => {
@@ -645,7 +657,15 @@ fn convert(value: &Value, column: &ColumnSchema) -> Result<Option<ScalarValue>, 
 }
 
 /// Parses a fixed-point number into the declared precision and scale.
-fn decimal(text: &str, precision: u32, scale: i32) -> Result<ScalarValue, ConnectorError> {
+///
+/// Pub(super) so the MCP adapter reuses the same decimal normalization for
+/// structured JSON numbers (ADR-020 decision five: the MCP path consumes
+/// JSON scalars directly, but the fixed-point rules are shared).
+pub(super) fn decimal_from_text(
+    text: &str,
+    precision: u32,
+    scale: i32,
+) -> Result<ScalarValue, ConnectorError> {
     let (negative, body) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
@@ -850,29 +870,29 @@ mod tests {
     #[test]
     fn decimals_are_scaled_and_checked_against_the_declaration() {
         assert!(matches!(
-            decimal("12.34", 10, 2).expect("decimal"),
+            decimal_from_text("12.34", 10, 2).expect("decimal"),
             ScalarValue::Decimal {
                 unscaled: 1234,
                 scale: 2
             }
         ));
         assert!(matches!(
-            decimal("-0.5", 10, 2).expect("decimal"),
+            decimal_from_text("-0.5", 10, 2).expect("decimal"),
             ScalarValue::Decimal {
                 unscaled: -50,
                 scale: 2
             }
         ));
         assert!(matches!(
-            decimal("7", 10, 0).expect("decimal"),
+            decimal_from_text("7", 10, 0).expect("decimal"),
             ScalarValue::Decimal {
                 unscaled: 7,
                 scale: 0
             }
         ));
-        assert!(decimal("1.234", 10, 2).is_err());
-        assert!(decimal("12345678901", 10, 0).is_err());
-        assert!(decimal("abc", 10, 2).is_err());
+        assert!(decimal_from_text("1.234", 10, 2).is_err());
+        assert!(decimal_from_text("12345678901", 10, 0).is_err());
+        assert!(decimal_from_text("abc", 10, 2).is_err());
     }
 
     #[test]

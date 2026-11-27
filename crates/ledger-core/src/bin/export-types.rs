@@ -118,6 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WorkspaceDataFile => "WorkspaceDataFile",
         WriteMode => "WriteMode",
         ConnectionKind => "ConnectionKind",
+        ConnectionTransport => "ConnectionTransport",
         ResourceKind => "ResourceKind",
         LogicalType => "LogicalType",
         ColumnSchema => "ColumnSchema",

@@ -47,6 +47,7 @@ pub fn kind_label(kind: ConnectionKind) -> &'static str {
         ConnectionKind::S3 => "s3",
         ConnectionKind::Http => "http",
         ConnectionKind::Snowflake => "snowflake",
+        ConnectionKind::Mcp => "mcp",
     }
 }
 

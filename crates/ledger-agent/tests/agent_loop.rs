@@ -82,6 +82,13 @@ impl ConnectorClient for FakeConnector {
             sha256: summary.sha256,
         })
     }
+
+    async fn call_tool(
+        &self,
+        _request: &ledger_connector_protocol::CallToolRequest,
+    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
+        Err(data_error(ErrorCode::Internal, "not used in this test"))
+    }
 }
 
 #[derive(Default)]
@@ -335,6 +342,7 @@ fn write_settings(workspace: &Path, base_url: &str) {
                 read_only: true,
                 endpoint: String::new(),
                 credential_ref: String::from("dsn"),
+                transport: Default::default(),
             }],
         },
     )

@@ -87,6 +87,7 @@ fn connection(dsn: &str) -> Connection {
         endpoint: dsn.to_string(),
         credential_ref: String::from("unused"),
         read_only: true,
+        transport: Default::default(),
     }
 }
 
@@ -389,12 +390,11 @@ async fn postgres_write_back_update_dry_run_does_not_mutate() {
     let mut verify = sqlx::PgConnection::connect(&database.dsn)
         .await
         .expect("verify connect");
-    let name: String = sqlx::query_scalar(&format!(
-        "SELECT name FROM {SCHEMA}.customer WHERE id = 1"
-    ))
-    .fetch_one(&mut verify)
-    .await
-    .expect("read name");
+    let name: String =
+        sqlx::query_scalar(&format!("SELECT name FROM {SCHEMA}.customer WHERE id = 1"))
+            .fetch_one(&mut verify)
+            .await
+            .expect("read name");
     assert_eq!(name, "old-alpha", "dry-run must not mutate the target");
     verify.close().await.expect("close verify");
 }
@@ -476,12 +476,11 @@ async fn postgres_write_back_update_execute_persists() {
     let mut verify = sqlx::PgConnection::connect(&database.dsn)
         .await
         .expect("verify connect");
-    let mut names: Vec<String> = sqlx::query_scalar(&format!(
-        "SELECT name FROM {SCHEMA}.customer ORDER BY id"
-    ))
-    .fetch_all(&mut verify)
-    .await
-    .expect("read names");
+    let mut names: Vec<String> =
+        sqlx::query_scalar(&format!("SELECT name FROM {SCHEMA}.customer ORDER BY id"))
+            .fetch_all(&mut verify)
+            .await
+            .expect("read names");
     names.sort();
     assert_eq!(names, vec!["new-alpha".to_string(), "new-beta".to_string()]);
     verify.close().await.expect("close verify");

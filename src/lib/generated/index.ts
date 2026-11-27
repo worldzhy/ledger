@@ -28,6 +28,7 @@ export type { ColumnSchema } from "./ColumnSchema";
 export type { Connection } from "./Connection";
 export type { ConnectionGrant } from "./ConnectionGrant";
 export type { ConnectionKind } from "./ConnectionKind";
+export type { ConnectionTransport } from "./ConnectionTransport";
 export type { ContextFileDetail } from "./ContextFileDetail";
 export type { ContextPolicy } from "./ContextPolicy";
 export type { ContextRecord } from "./ContextRecord";

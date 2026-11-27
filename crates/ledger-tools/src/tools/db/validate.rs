@@ -36,6 +36,24 @@ pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
             }
             Ok(())
         }
+        ConnectionKind::Mcp => {
+            // The MCP server URL lives on the connection transport, not on the
+            // plain endpoint; https is required so a bearer token is never
+            // sent over plain text (ADR-020 security requirement).
+            match &connection.transport {
+                ledger_core::ConnectionTransport::Mcp { url } => {
+                    if !url.trim().starts_with("https://") {
+                        return Err(ToolError::InvalidRequest(String::from(
+                            "an MCP connection URL must be https://",
+                        )));
+                    }
+                    Ok(())
+                }
+                ledger_core::ConnectionTransport::Direct => Err(ToolError::InvalidRequest(
+                    String::from("an MCP connection must declare the Mcp transport"),
+                )),
+            }
+        }
     }
 }
 
@@ -117,6 +135,10 @@ pub fn validate_credential(connection: &Connection, material: &str) -> Result<()
                     )));
                 }
             }
+        }
+        ConnectionKind::Mcp => {
+            // MCP credentials are a bearer token; empty is accepted for local
+            // servers that require none.
         }
     }
     Ok(())

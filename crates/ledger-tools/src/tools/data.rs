@@ -12,10 +12,12 @@ use crate::error::{data_error, ErrorCode, ToolError};
 use crate::extraction::{self};
 use crate::store;
 
+mod call;
 mod diff_tool;
 mod discover;
 mod extract;
 
+pub use call::{CallInput, DataCallTool};
 pub use diff_tool::{DataDiffTool, DiffInput};
 pub use discover::{DataDiscoverTool, DiscoverInput};
 pub use extract::{DataExtractTool, ExtractInput};

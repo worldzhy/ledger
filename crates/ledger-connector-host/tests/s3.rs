@@ -21,6 +21,7 @@ fn connection(endpoint: String) -> Connection {
         endpoint,
         credential_ref: String::from("contract"),
         read_only: true,
+        transport: Default::default(),
     }
 }
 

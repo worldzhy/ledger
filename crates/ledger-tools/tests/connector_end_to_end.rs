@@ -89,6 +89,7 @@ fn context(workspace: &Path, dsn: &str) -> ToolContext {
             read_only: true,
             endpoint: dsn.to_string(),
             credential_ref: String::new(),
+            transport: Default::default(),
         }],
     }
 }
@@ -155,6 +156,7 @@ fn write_profile(workspace: &Path, connection_id: &str, dsn: &str) {
         read_only: true,
         endpoint: dsn.to_string(),
         credential_ref: String::new(),
+        transport: Default::default(),
     });
     config::save_connections(workspace, &file).expect("connections");
 }

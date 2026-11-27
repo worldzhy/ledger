@@ -333,7 +333,10 @@ pub async fn test(
                 outcome?;
                 Ok(String::from("连接可用，只读查询返回 1"))
             }
-            ConnectionKind::S3 | ConnectionKind::Http | ConnectionKind::Snowflake => {
+            ConnectionKind::S3
+            | ConnectionKind::Http
+            | ConnectionKind::Snowflake
+            | ConnectionKind::Mcp => {
                 let catalog = connector.discover(&wire, &material).await?;
                 Ok(format!("连接可用，发现 {} 个资源", catalog.resources.len()))
             }

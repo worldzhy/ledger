@@ -254,6 +254,7 @@ fn connection() -> Connection {
         endpoint: String::from("file:fixture.db"),
         credential_ref: String::new(),
         read_only: true,
+        transport: Default::default(),
     }
 }
 

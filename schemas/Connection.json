@@ -22,6 +22,13 @@
     },
     "readOnly": {
       "type": "boolean"
+    },
+    "transport": {
+      "description": "Transport chosen at connection level (ADR-020 decision two); older\nstored connections default to `Direct`.",
+      "$ref": "#/$defs/ConnectionTransport",
+      "default": {
+        "kind": "direct"
+      }
     }
   },
   "required": [
@@ -35,13 +42,57 @@
   "$defs": {
     "ConnectionKind": {
       "description": "Kind of an external connection.\n\nDeclared order is the reporting order of `Registry::kinds`, so a host's\n`Health` answer does not depend on registration order.",
-      "type": "string",
-      "enum": [
-        "postgres",
-        "sqlite",
-        "s3",
-        "http",
-        "snowflake"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "postgres",
+            "sqlite",
+            "s3",
+            "http",
+            "snowflake"
+          ]
+        },
+        {
+          "description": "Universal MCP-backed connection (ADR-020 decision three); one\nconnector serves every MCP server, the concrete system is read from\nthe connection's backend and tool catalog.",
+          "type": "string",
+          "const": "mcp"
+        }
+      ]
+    },
+    "ConnectionTransport": {
+      "description": "How one connection reaches its external system (ADR-020 decision two).\n\nThe transport is chosen per connection, never per resource or per action:\nevery read, query, write-back and tool call of one connection travels the\nsame path. `Direct` is the ledger-first driver (REST SQL API, native\nclient); `Mcp` delegates the whole connection to a Model Context\nProtocol server whose URL replaces the `endpoint`.",
+      "oneOf": [
+        {
+          "description": "Ledger-first driver implementation.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "direct"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "MCP server URL (https) this connection is delegated to.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "mcp"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        }
       ]
     }
   }
