@@ -305,23 +305,23 @@ function mockRerun(approvedRows: number | null): RerunOutcome {
 
 const STRATEGY_OPTIONS: { value: BatchStrategy; label: string }[] = [
   { value: "insertListed", label: "只新增这些行" },
-  { value: "insertAndDeleteNotInBatch", label: "新增这些行，同时删除不在名单里的行" },
+  { value: "insertAndDeleteNotListed", label: "新增这些行，同时删除不在名单里的行" },
   { value: "updateListed", label: "只更新这些行" },
-  { value: "updateAndDeleteNotInBatch", label: "更新这些行，同时删除不在名单里的行" },
+  { value: "updateAndDeleteNotListed", label: "更新这些行，同时删除不在名单里的行" },
   { value: "upsertListed", label: "存在就更新、不存在就新增" },
-  { value: "syncToTarget", label: "这是最终状态：该加的加、该改的改、该删的删" },
-  { value: "deleteListedInBatch", label: "只删除名单里的行" },
+  { value: "upsertAndDeleteNotListed", label: "这是最终状态：该加的加、该改的改、该删的删" },
+  { value: "deleteListed", label: "只删除名单里的行" },
   { value: "deleteAll", label: "清空整张表" },
 ];
 
 const STRATEGY_DESCRIPTIONS: Record<BatchStrategy, string> = {
   insertListed: "把批次里的行插入目标表，已有的行不动。",
-  insertAndDeleteNotInBatch: "插入批次行，同时删除目标表里不在批次中的行。",
+  insertAndDeleteNotListed: "插入批次行，同时删除目标表里不在名单中的行。",
   updateListed: "只更新目标表里匹配批次主键的行，其他行不动。",
-  updateAndDeleteNotInBatch: "更新匹配行，同时删除目标表里不在批次中的行。",
+  updateAndDeleteNotListed: "更新匹配行，同时删除目标表里不在名单中的行。",
   upsertListed: "批次行存在就更新、不存在就插入，其他行不动。",
-  syncToTarget: "批次就是目标表的最终状态，自动算出要新增、更新、删除哪些行。",
-  deleteListedInBatch: "删除目标表里匹配批次主键的行，其他行不动。",
+  upsertAndDeleteNotListed: "批次就是目标表的最终状态，自动算出要新增、更新、删除哪些行。",
+  deleteListed: "删除目标表里匹配批次主键的行，其他行不动。",
   deleteAll: "删除目标表的全部行（批次内容不读取）。",
 };
 

@@ -74,9 +74,9 @@
           "const": "insertListed"
         },
         {
-          "description": "Insert the batch rows, then delete target rows not present in the batch.",
+          "description": "Insert the batch rows, then delete target rows not listed in the batch.",
           "type": "string",
-          "const": "insertAndDeleteNotInBatch"
+          "const": "insertAndDeleteNotListed"
         },
         {
           "description": "Only update target rows matched by the batch; unmatched rows untouched.",
@@ -84,9 +84,9 @@
           "const": "updateListed"
         },
         {
-          "description": "Update matched rows, then delete target rows not present in the batch.",
+          "description": "Update matched rows, then delete target rows not listed in the batch.",
           "type": "string",
-          "const": "updateAndDeleteNotInBatch"
+          "const": "updateAndDeleteNotListed"
         },
         {
           "description": "Batch rows: update if the match key exists, insert if it does not.",
@@ -94,14 +94,14 @@
           "const": "upsertListed"
         },
         {
-          "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not present in the batch.",
+          "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not listed in the batch.",
           "type": "string",
-          "const": "syncToTarget"
+          "const": "upsertAndDeleteNotListed"
         },
         {
           "description": "Delete target rows matched by the batch's match keys; others untouched.",
           "type": "string",
-          "const": "deleteListedInBatch"
+          "const": "deleteListed"
         },
         {
           "description": "Delete every row in the target table (the batch is not read for values).",

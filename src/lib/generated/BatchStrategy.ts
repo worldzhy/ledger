@@ -10,4 +10,4 @@
  * that exist in the target but not in the batch (the target becomes the
  * batch).
  */
-export type BatchStrategy = "insertListed" | "insertAndDeleteNotInBatch" | "updateListed" | "updateAndDeleteNotInBatch" | "upsertListed" | "syncToTarget" | "deleteListedInBatch" | "deleteAll";
+export type BatchStrategy = "insertListed" | "insertAndDeleteNotListed" | "updateListed" | "updateAndDeleteNotListed" | "upsertListed" | "upsertAndDeleteNotListed" | "deleteListed" | "deleteAll";

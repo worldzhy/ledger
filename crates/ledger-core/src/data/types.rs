@@ -346,19 +346,19 @@ pub struct Connection {
 pub enum BatchStrategy {
     /// Only insert the batch rows into the target; existing rows untouched.
     InsertListed,
-    /// Insert the batch rows, then delete target rows not present in the batch.
-    InsertAndDeleteNotInBatch,
+    /// Insert the batch rows, then delete target rows not listed in the batch.
+    InsertAndDeleteNotListed,
     /// Only update target rows matched by the batch; unmatched rows untouched.
     UpdateListed,
-    /// Update matched rows, then delete target rows not present in the batch.
-    UpdateAndDeleteNotInBatch,
+    /// Update matched rows, then delete target rows not listed in the batch.
+    UpdateAndDeleteNotListed,
     /// Batch rows: update if the match key exists, insert if it does not.
     UpsertListed,
     /// The batch is the target's final state — upsert batch rows and delete
-    /// every target row not present in the batch.
-    SyncToTarget,
+    /// every target row not listed in the batch.
+    UpsertAndDeleteNotListed,
     /// Delete target rows matched by the batch's match keys; others untouched.
-    DeleteListedInBatch,
+    DeleteListed,
     /// Delete every row in the target table (the batch is not read for values).
     DeleteAll,
 }

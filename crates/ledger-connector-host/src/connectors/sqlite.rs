@@ -247,10 +247,10 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            BatchStrategy::UpdateAndDeleteNotInBatch => {
+            BatchStrategy::UpdateAndDeleteNotListed => {
                 Err(ConnectorError::new(
                     ErrorCode::InvalidRequest,
-                    "updateAndDeleteNotInBatch is not yet implemented for sqlite",
+                    "updateAndDeleteNotListed is not yet implemented for sqlite",
                 ))
             }
             BatchStrategy::InsertListed => {
@@ -263,10 +263,10 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            BatchStrategy::InsertAndDeleteNotInBatch => {
+            BatchStrategy::InsertAndDeleteNotListed => {
                 Err(ConnectorError::new(
                     ErrorCode::InvalidRequest,
-                    "insertAndDeleteNotInBatch is not yet implemented for sqlite",
+                    "insertAndDeleteNotListed is not yet implemented for sqlite",
                 ))
             }
             BatchStrategy::UpsertListed => {
@@ -275,13 +275,13 @@ impl Connector for Sqlite {
                     "upsertListed is not yet implemented for sqlite",
                 ))
             }
-            BatchStrategy::SyncToTarget => {
+            BatchStrategy::UpsertAndDeleteNotListed => {
                 Err(ConnectorError::new(
                     ErrorCode::InvalidRequest,
-                    "syncToTarget is not yet implemented for sqlite",
+                    "upsertAndDeleteNotListed is not yet implemented for sqlite",
                 ))
             }
-            BatchStrategy::DeleteListedInBatch | BatchStrategy::DeleteAll => {
+            BatchStrategy::DeleteListed | BatchStrategy::DeleteAll => {
                 Err(ConnectorError::new(
                     ErrorCode::InvalidRequest,
                     "delete strategy is not yet implemented for sqlite",

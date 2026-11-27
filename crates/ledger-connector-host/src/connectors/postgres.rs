@@ -285,8 +285,8 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            BatchStrategy::UpdateAndDeleteNotInBatch => {
-                write_back_update_and_delete_not_in_batch(
+            BatchStrategy::UpdateAndDeleteNotListed => {
+                write_back_update_and_delete_not_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -310,8 +310,8 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            BatchStrategy::InsertAndDeleteNotInBatch => {
-                write_back_insert_and_delete_not_in_batch(
+            BatchStrategy::InsertAndDeleteNotListed => {
+                write_back_insert_and_delete_not_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -335,8 +335,8 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            BatchStrategy::SyncToTarget => {
-                write_back_sync_to_target(
+            BatchStrategy::UpsertAndDeleteNotListed => {
+                write_back_upsert_and_delete_not_listed(
                     &mut database,
                     &schema,
                     &table,
@@ -348,7 +348,7 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            BatchStrategy::DeleteListedInBatch | BatchStrategy::DeleteAll => {
+            BatchStrategy::DeleteListed | BatchStrategy::DeleteAll => {
                 write_back_delete(
                     &mut database,
                     &schema,
@@ -667,12 +667,12 @@ fn bind_scalar<'q>(
     })
 }
 
-/// Counts or deletes target rows whose match key is NOT present in the batch.
-/// Used by composite strategies (SyncToTarget, *AndDeleteNotInBatch) to
-/// keep the target synchronized to the batch.
+/// Counts or deletes target rows whose match key is NOT listed in the batch.
+/// Used by composite strategies (UpsertAndDeleteNotListed,
+/// *AndDeleteNotListed) to keep the target synchronized to the batch.
 ///
-/// Returns the number of rows not in the batch found (or deleted when executed).
-async fn delete_rows_not_in_batch(
+/// Returns the number of rows not listed in the batch found (or deleted when executed).
+async fn delete_rows_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -702,7 +702,7 @@ async fn delete_rows_not_in_batch(
         .collect();
 
     if !execute {
-        // Count mode: how many target rows are NOT in the batch.
+        // Count mode: how many target rows are NOT listed in the batch.
         let count_sql = format!(
             "SELECT COUNT(*) FROM {}.{} WHERE ({}) NOT IN ({})",
             quote(schema),
@@ -725,7 +725,7 @@ async fn delete_rows_not_in_batch(
         return Ok(count.max(0) as u64);
     }
 
-    // Execute mode: delete the rows not in the batch.
+    // Execute mode: delete the rows not listed in the batch.
     let delete_sql = format!(
         "DELETE FROM {}.{} WHERE ({}) NOT IN ({})",
         quote(schema),
@@ -958,8 +958,8 @@ async fn write_back_delete(
     })
 }
 
-/// Composite: update matched rows, then delete target rows not in the batch.
-async fn write_back_update_and_delete_not_in_batch(
+/// Composite: update matched rows, then delete target rows not listed in the batch.
+async fn write_back_update_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -970,16 +970,16 @@ async fn write_back_update_and_delete_not_in_batch(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
     let base = write_back_update(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
-    let deleted_not_in_batch = delete_rows_not_in_batch(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let deleted_not_listed = delete_rows_not_listed(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
     Ok(WriteBackOutcome {
-        affected_rows: base.affected_rows + deleted_not_in_batch,
-        written_rows: base.written_rows + deleted_not_in_batch,
+        affected_rows: base.affected_rows + deleted_not_listed,
+        written_rows: base.written_rows + deleted_not_listed,
         before_image_path: base.before_image_path,
     })
 }
 
-/// Composite: insert batch rows, then delete target rows not in the batch.
-async fn write_back_insert_and_delete_not_in_batch(
+/// Composite: insert batch rows, then delete target rows not listed in the batch.
+async fn write_back_insert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -989,17 +989,17 @@ async fn write_back_insert_and_delete_not_in_batch(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
     let base = write_back_insert(database, schema, table, plan, mode, rows, source_index).await?;
-    let deleted_not_in_batch = delete_rows_not_in_batch(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let deleted_not_listed = delete_rows_not_listed(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
     Ok(WriteBackOutcome {
-        affected_rows: base.affected_rows + deleted_not_in_batch,
-        written_rows: base.written_rows + deleted_not_in_batch,
+        affected_rows: base.affected_rows + deleted_not_listed,
+        written_rows: base.written_rows + deleted_not_listed,
         before_image_path: base.before_image_path,
     })
 }
 
 /// Composite: upsert batch rows (insert or update), then delete target rows
-/// not in the batch. This is the full SyncToTarget semantics.
-async fn write_back_sync_to_target(
+/// not listed in the batch. This is the full target-state sync semantics.
+async fn write_back_upsert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -1010,10 +1010,10 @@ async fn write_back_sync_to_target(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
     let base = write_back_upsert(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
-    let deleted_not_in_batch = delete_rows_not_in_batch(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let deleted_not_listed = delete_rows_not_listed(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
     Ok(WriteBackOutcome {
-        affected_rows: base.affected_rows + deleted_not_in_batch,
-        written_rows: base.written_rows + deleted_not_in_batch,
+        affected_rows: base.affected_rows + deleted_not_listed,
+        written_rows: base.written_rows + deleted_not_listed,
         before_image_path: base.before_image_path,
     })
 }

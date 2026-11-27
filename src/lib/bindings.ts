@@ -263,21 +263,21 @@ export type ArtifactPreview = {
 export type BatchStrategy = 
 /**  Only insert the batch rows into the target; existing rows untouched. */
 "insertListed" | 
-/**  Insert the batch rows, then delete target rows not present in the batch. */
-"insertAndDeleteNotInBatch" | 
+/**  Insert the batch rows, then delete target rows not listed in the batch. */
+"insertAndDeleteNotListed" | 
 /**  Only update target rows matched by the batch; unmatched rows untouched. */
 "updateListed" | 
-/**  Update matched rows, then delete target rows not present in the batch. */
-"updateAndDeleteNotInBatch" | 
+/**  Update matched rows, then delete target rows not listed in the batch. */
+"updateAndDeleteNotListed" | 
 /**  Batch rows: update if the match key exists, insert if it does not. */
 "upsertListed" | 
 /**
  *  The batch is the target's final state — upsert batch rows and delete
- *  every target row not present in the batch.
+ *  every target row not listed in the batch.
  */
-"syncToTarget" | 
+"upsertAndDeleteNotListed" | 
 /**  Delete target rows matched by the batch's match keys; others untouched. */
-"deleteListedInBatch" | 
+"deleteListed" | 
 /**  Delete every row in the target table (the batch is not read for values). */
 "deleteAll";
 
