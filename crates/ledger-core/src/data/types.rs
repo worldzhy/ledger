@@ -473,8 +473,6 @@ pub struct WriteBackReconciliation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WriteBackPending {
-    /// The approval-card call id this snapshot belongs to (one dry-run = one call).
-    pub call_id: String,
     /// The frozen logical plan the user approved (already edited in the card).
     pub plan: WriteBackPlan,
     /// The approved dry-run preview (the first gate / N).

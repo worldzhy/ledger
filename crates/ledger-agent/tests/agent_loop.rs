@@ -89,6 +89,13 @@ impl ConnectorClient for FakeConnector {
     ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
         Err(data_error(ErrorCode::Internal, "not used in this test"))
     }
+
+    async fn write_back(
+        &self,
+        _request: &ledger_connector_protocol::WriteBackRequest,
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
+        Err(data_error(ErrorCode::Internal, "not used in this test"))
+    }
 }
 
 #[derive(Default)]

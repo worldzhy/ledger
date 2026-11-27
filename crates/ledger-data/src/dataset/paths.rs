@@ -106,10 +106,14 @@ pub fn write_back_pending_root(workspace: &Path) -> PathBuf {
     store::ledger_dir(workspace).join("write-back-pending")
 }
 
-/// One dry-run approval snapshot file, keyed by the approval-card call id.
-pub fn write_back_pending_file(workspace: &Path, call_id: &str) -> Result<PathBuf, DataError> {
-    store::validate_id(call_id)?;
-    Ok(write_back_pending_root(workspace).join(format!("{call_id}.json")))
+/// One dry-run approval snapshot file, keyed by the extraction batch id.
+/// The extraction id is the natural identity shared by the dry-run pass and
+/// the later execute pass: both read the same processed batch directory, and
+/// the extraction id is its parent directory name — no extra id to thread
+/// through the plan or remember across calls.
+pub fn write_back_pending_file(workspace: &Path, extraction_id: &str) -> Result<PathBuf, DataError> {
+    store::validate_id(extraction_id)?;
+    Ok(write_back_pending_root(workspace).join(format!("{extraction_id}.json")))
 }
 
 /// `<UTC timestamp>-<6 hex>`, used for extraction, diff and query identities.

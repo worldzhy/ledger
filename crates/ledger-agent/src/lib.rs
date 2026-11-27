@@ -968,6 +968,7 @@ mod tests {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: scope,
+            write_back_plan: None,
         }
     }
 

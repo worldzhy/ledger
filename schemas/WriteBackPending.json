@@ -8,10 +8,6 @@
       "description": "The approved dry-run preview (the first gate / N).",
       "$ref": "#/$defs/WriteBackPreview"
     },
-    "callId": {
-      "description": "The approval-card call id this snapshot belongs to (one dry-run = one call).",
-      "type": "string"
-    },
     "plan": {
       "description": "The frozen logical plan the user approved (already edited in the card).",
       "$ref": "#/$defs/WriteBackPlan"
@@ -22,7 +18,6 @@
     }
   },
   "required": [
-    "callId",
     "plan",
     "approvedPreview",
     "source"

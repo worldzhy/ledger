@@ -204,22 +204,24 @@ async fn send(
 ///
 /// Dry-run is an approval-basis pass, not a run, so it never produces a
 /// RunRecord; this file is the only durable record of the approved N until
-/// execute reads it back.
+/// execute reads it back. Keyed by the extraction id, which both passes
+/// derive from the same batch directory.
 pub fn save_pending(
     workspace: &Path,
+    extraction_id: &str,
     pending: &ledger_core::WriteBackPending,
 ) -> Result<(), DataError> {
-    let path = crate::dataset::write_back_pending_file(workspace, &pending.call_id)?;
+    let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
     crate::store::write_json(&path, pending)
 }
 
-/// Reads the approval snapshot for one dry-run call; `None` when the snapshot
+/// Reads the approval snapshot for one dry-run pass; `None` when the snapshot
 /// was never written (or was removed after execute folded it into a run).
 pub fn read_pending(
     workspace: &Path,
-    call_id: &str,
+    extraction_id: &str,
 ) -> Result<Option<ledger_core::WriteBackPending>, DataError> {
-    let path = crate::dataset::write_back_pending_file(workspace, call_id)?;
+    let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
     if !path.is_file() {
         return Ok(None);
     }
@@ -227,8 +229,8 @@ pub fn read_pending(
 }
 
 /// Removes the snapshot after execute has folded it into the run record.
-pub fn delete_pending(workspace: &Path, call_id: &str) -> Result<(), DataError> {
-    let path = crate::dataset::write_back_pending_file(workspace, call_id)?;
+pub fn delete_pending(workspace: &Path, extraction_id: &str) -> Result<(), DataError> {
+    let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
     if path.is_file() {
         std::fs::remove_file(path)?;
     }
@@ -519,11 +521,10 @@ mod tests {
     fn pending_snapshot_survives_save_read_delete_round_trip() {
         let workspace = tempfile::tempdir().expect("workspace");
         let pending = ledger_core::WriteBackPending {
-            call_id: String::from("call-2026"),
             plan: plan(),
             approved_preview: WriteBackPreview {
                 affected_rows: 42,
-                before_image_path: Some(String::from(".ledger/write-back-snapshots/call-2026/before.parquet")),
+                before_image_path: Some(String::from(".ledger/write-back-snapshots/ext-1/before.parquet")),
                 taken_at: String::from("2026-11-27T00:00:00.000Z"),
             },
             source: ledger_core::TableRef::ExtractionBatch {
@@ -534,18 +535,18 @@ mod tests {
         };
 
         // Missing snapshot reads as None, never panics.
-        assert!(read_pending(workspace.path(), "call-2026")
+        assert!(read_pending(workspace.path(), "ext-1")
             .expect("read")
             .is_none());
 
-        save_pending(workspace.path(), &pending).expect("save");
-        let loaded = read_pending(workspace.path(), "call-2026")
+        save_pending(workspace.path(), "ext-1", &pending).expect("save");
+        let loaded = read_pending(workspace.path(), "ext-1")
             .expect("read")
             .expect("present");
         assert_eq!(loaded, pending);
 
-        delete_pending(workspace.path(), "call-2026").expect("delete");
-        assert!(read_pending(workspace.path(), "call-2026")
+        delete_pending(workspace.path(), "ext-1").expect("delete");
+        assert!(read_pending(workspace.path(), "ext-1")
             .expect("read after delete")
             .is_none());
     }

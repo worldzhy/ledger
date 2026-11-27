@@ -15,10 +15,6 @@ import type { WriteBackPreview } from "./WriteBackPreview";
  */
 export type WriteBackPending = { 
 /**
- * The approval-card call id this snapshot belongs to (one dry-run = one call).
- */
-callId: string, 
-/**
  * The frozen logical plan the user approved (already edited in the card).
  */
 plan: WriteBackPlan, 

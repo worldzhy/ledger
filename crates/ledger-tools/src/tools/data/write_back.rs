@@ -280,7 +280,7 @@ impl Tool for DataWriteBackTool {
         &self,
         args: &Value,
         ctx: &ToolContext,
-        call_id: &str,
+        _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: WriteBackInput = parse_args(args)?;
         let (plan, _source, _target) = build_plan(&ctx.workspace, &input)?;
@@ -290,6 +290,12 @@ impl Tool for DataWriteBackTool {
         // approval snapshot (plan + preview + source batch). The approval
         // card then reads this N to render its resident preview block.
         if input.mode == WriteBackModeInput::DryRun {
+            let TableRef::ExtractionBatch { connection_id: src_conn, resource: src_res, extraction_id } = &input.source else {
+                return Err(data_error(
+                    ErrorCode::InvalidRequest,
+                    "only an extraction batch can be the write-back source today",
+                ));
+            };
             let resolved = access::resolve(
                 &ctx.workspace,
                 &input.connection_id,
@@ -297,20 +303,8 @@ impl Tool for DataWriteBackTool {
                 self.client.as_ref(),
                 ctx.credentials.as_ref(),
             )?;
-            let batch_dir = match &input.source {
-                TableRef::ExtractionBatch {
-                    connection_id,
-                    resource,
-                    extraction_id,
-                } => dataset::extraction_dir(&ctx.workspace, connection_id, resource, extraction_id)?,
-                TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => {
-                    return Err(data_error(
-                        ErrorCode::InvalidRequest,
-                        "only an extraction batch can be the write-back source today",
-                    ));
-                }
-            };
-            let snapshot_dir = format!(".ledger/write-back-snapshots/{call_id}");
+            let batch_dir = dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
+            let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
             let preview = crate::write_back::dry_run(
                 self.client.as_ref(),
                 &crate::write_back::WriteBackParams {
@@ -324,12 +318,11 @@ impl Tool for DataWriteBackTool {
             .await?;
 
             let pending = ledger_core::WriteBackPending {
-                call_id: call_id.to_string(),
                 plan: plan.clone(),
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
             };
-            crate::write_back::save_pending(&ctx.workspace, &pending)?;
+            crate::write_back::save_pending(&ctx.workspace, extraction_id, &pending)?;
 
             let (text, truncated) = bounded_text(&json!({
                 "plan": plan,
@@ -356,13 +349,110 @@ impl Tool for DataWriteBackTool {
             });
         }
 
-        // Execute mode stays plan-less: the second gate (N == M) is re-run
-        // by the control plane at execute time (Task 4); this tool never
-        // opens a writable connection on its own.
+        // Execute mode: read the pending snapshot, run the second gate
+        // (N == M), and — if it passes — execute and fold the result into
+        // a RunRecord.write_back. This is the real execution path, not a
+        // plan-less placeholder anymore.
+        let TableRef::ExtractionBatch { connection_id: src_conn, resource: src_res, extraction_id } = &input.source else {
+            return Err(data_error(
+                ErrorCode::InvalidRequest,
+                "only an extraction batch can be the write-back source today",
+            ));
+        };
+
+        // Read the approval snapshot (the frozen plan + approved N).
+        let pending = crate::write_back::read_pending(&ctx.workspace, extraction_id)?
+            .ok_or_else(|| {
+                data_error(
+                    ErrorCode::InvalidRequest,
+                    format!("no pending approval snapshot for extraction `{extraction_id}`; run dryRun first"),
+                )
+            })?;
+
+        // Resolve connection and credentials for the execute pass.
+        let resolved = access::resolve(
+            &ctx.workspace,
+            &input.connection_id,
+            &ctx.connections,
+            self.client.as_ref(),
+            ctx.credentials.as_ref(),
+        )?;
+        let batch_dir = dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
+        let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
+
+        // Second gate: re-run dry-run, compare N (approved) vs M (rerun).
+        let outcome = crate::write_back::execute_with_second_gate(
+            self.client.as_ref(),
+            &crate::write_back::WriteBackParams {
+                connection: &resolved.connection,
+                auth: &resolved.auth,
+                plan: &pending.plan,
+                batch_dir: &batch_dir,
+                snapshot_dir: Some(snapshot_dir),
+            },
+            pending.approved_preview.affected_rows,
+        )
+        .await?;
+
+        let written_rows = match outcome {
+            crate::write_back::SecondGateOutcome::Blocked { approved_n, rerun_m } => {
+                let (text, truncated) = bounded_text(&json!({
+                    "mode": "execute",
+                    "blocked": true,
+                    "approved_n": approved_n,
+                    "rerun_m": rerun_m,
+                    "note": format!("second gate blocked: approved N={approved_n} != rerun M={rerun_m}; re-approve the dry-run preview and try again")
+                }));
+                return Ok(ToolResult {
+                    protocol: String::from(ledger_core::TOOL_PROTOCOL),
+                    status: ToolStatus::Failed,
+                    error_code: Some(ErrorCode::InvalidRequest),
+                    error_message: Some(format!("N/M drift: {approved_n} != {rerun_m}")),
+                    artifact_path: None,
+                    bytes_in: 0,
+                    bytes_out: 0,
+                    content_hash: None,
+                    row_count: None,
+                    columns: Vec::new(),
+                    truncated,
+                    status_code: None,
+                    text: Some(text),
+                    run: None,
+                    duration_ms: 0,
+                });
+            }
+            crate::write_back::SecondGateOutcome::Executed { written_rows } => written_rows,
+        };
+
+        // Fold the approved plan + preview + rerun + written rows into a
+        // WriteBackRecord. write-back does not go through docker, so the
+        // full RunRecord (engine/image/mounts/network/...) does not apply;
+        // the WriteBackRecord is persisted as its own file under the
+        // write-back runs directory.
+        let write_back_record = ledger_core::WriteBackRecord {
+            plan: pending.plan.clone(),
+            approved_preview: pending.approved_preview.clone(),
+            rerun_affected_rows: Some(pending.approved_preview.affected_rows),
+            second_gate_passed: Some(true),
+            written_rows: Some(written_rows),
+            reconciliation: None,
+        };
+
+        // Persist: .ledger/write-back-runs/<extraction_id>/run.json
+        let run_dir = crate::store::ledger_dir(&ctx.workspace)
+            .join("write-back-runs")
+            .join(extraction_id);
+        std::fs::create_dir_all(&run_dir)?;
+        crate::store::write_json(&run_dir.join("run.json"), &write_back_record)?;
+
+        // Remove the pending snapshot — it has been folded into the run record.
+        crate::write_back::delete_pending(&ctx.workspace, extraction_id)?;
+
         let (text, truncated) = bounded_text(&json!({
-            "plan": plan,
             "mode": "execute",
-            "note": "execute: the control plane will re-run dry-run and block if the affected-row count drifted before writing"
+            "written_rows": written_rows,
+            "record_path": format!(".ledger/write-back-runs/{extraction_id}/run.json"),
+            "note": "execute completed; the write-back record has been persisted"
         }));
         Ok(ToolResult {
             protocol: String::from(ledger_core::TOOL_PROTOCOL),
@@ -373,7 +463,7 @@ impl Tool for DataWriteBackTool {
             bytes_in: 0,
             bytes_out: 0,
             content_hash: None,
-            row_count: None,
+            row_count: Some(written_rows),
             columns: Vec::new(),
             truncated,
             status_code: None,
