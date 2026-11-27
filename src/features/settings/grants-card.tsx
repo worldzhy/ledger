@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { PolicyAction, ProjectPolicy, ToolCategory } from "@/lib/generated";
 import { categoryLabel, policyActionLabel, toolLabel } from "@/lib/labels";
@@ -16,12 +17,13 @@ export function GrantsCard({
   policy: ProjectPolicy | null;
   onChange: (policy: ProjectPolicy) => void;
 }) {
+  const copy = useCopy().settings.grants;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const revoke = useCallback(
     async (tool: string, target: string, category: ToolCategory) => {
-      setBusy("正在撤销项目授权");
+      setBusy(copy.busyRevokeProject);
       setError(null);
       try {
         onChange(await api.revokeGrant(tool, target, category));
@@ -31,12 +33,12 @@ export function GrantsCard({
         setBusy(null);
       }
     },
-    [onChange],
+    [onChange, copy],
   );
 
   const revokeConnection = useCallback(
     async (connectionId: string, resource: string, action: PolicyAction) => {
-      setBusy("正在撤销连接授权");
+      setBusy(copy.busyRevokeConnection);
       setError(null);
       try {
         onChange(await api.revokeConnectionGrant(connectionId, resource, action));
@@ -46,7 +48,7 @@ export function GrantsCard({
         setBusy(null);
       }
     },
-    [onChange],
+    [onChange, copy],
   );
 
   const locked = disabled || busy !== null;
@@ -56,7 +58,7 @@ export function GrantsCard({
       {error && <ErrorNotice message={error} />}
       <div className="space-y-2">
         {policy?.grants.length === 0 && policy.connectionGrants.length === 0 && (
-          <p className="text-sm text-muted-foreground">没有永久授权。</p>
+          <p className="text-sm text-muted-foreground">{copy.empty}</p>
         )}
         {policy?.connectionGrants.map((grant) => (
           <div
@@ -64,9 +66,9 @@ export function GrantsCard({
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
           >
             <span className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">连接授权</Badge>
+              <Badge variant="outline">{copy.connectionGrantBadge}</Badge>
               <span className="font-mono">{grant.connectionId}</span>
-              <span>{grant.resource === "*" ? "全部资源" : grant.resource}</span>
+              <span>{grant.resource === "*" ? copy.allResources : grant.resource}</span>
               <span className="text-muted-foreground">{policyActionLabel(grant.action)}</span>
             </span>
             <Button
@@ -75,7 +77,7 @@ export function GrantsCard({
               disabled={locked}
               onClick={() => void revokeConnection(grant.connectionId, grant.resource, grant.action)}
             >
-              撤销
+              {copy.revoke}
             </Button>
           </div>
         ))}
@@ -95,7 +97,7 @@ export function GrantsCard({
               disabled={locked}
               onClick={() => void revoke(grant.tool, grant.target, grant.category)}
             >
-              撤销
+              {copy.revoke}
             </Button>
           </div>
         ))}

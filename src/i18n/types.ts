@@ -64,6 +64,102 @@ export interface SettingsCopy {
     languageDescription: string;
     languagePlaceholder: string;
   };
+  /** ConnectionsCard detail copy */
+  connections: {
+    helper: string;
+    empty: string;
+    labelPlaceholder: string;
+    save: string;
+    test: string;
+    delete: string;
+    newConnectionLabel: string;
+    addConnection: string;
+    busySave: string;
+    busyDelete: string;
+    busyTest: string;
+    saveOutcome: string;
+    credentialPlaceholderSuffix: string;
+  };
+  /** ContextPolicyCard detail copy */
+  contextPolicy: {
+    sampleSectionTitle: string;
+    sampleSectionHint: string;
+    privateEndpoints: string;
+    privateEndpointsHint: string;
+    publicEndpoints: string;
+    publicEndpointsHint: string;
+    noEndpoints: string;
+    fullFileNote: string;
+    rowsPerFile: string;
+    whitelistColumns: string;
+    columnCountSuffix: string;
+    removeColumnAria: string;
+    columnInputEmpty: string;
+    columnInputMore: string;
+    columnSeparatorsHint: string;
+    budgetSectionTitle: string;
+    budgetSectionHint: string;
+    tokenBudget: string;
+    save: string;
+    busySave: string;
+    saveOutcome: string;
+  };
+  /** GrantsCard detail copy */
+  grants: {
+    empty: string;
+    connectionGrantBadge: string;
+    allResources: string;
+    revoke: string;
+    busyRevokeProject: string;
+    busyRevokeConnection: string;
+  };
+  /** ModelEndpointsCard detail copy */
+  modelEndpoints: {
+    helper: string;
+    saveChanges: string;
+    empty: string;
+    labelPlaceholder: string;
+    modelPlaceholder: string;
+    keySavedHint: string;
+    keyPlaceholder: string;
+    defaultBadge: string;
+    test: string;
+    remove: string;
+    addEndpoint: string;
+    busySave: string;
+    busyTest: string;
+    saveOutcome: string;
+  };
+  /** PromptCapabilitiesCard detail copy */
+  capabilities: {
+    kindCommand: string;
+    kindSkill: string;
+    scopeProject: string;
+    scopeGlobal: string;
+    newDraft: string;
+    loading: string;
+    emptyItems: string;
+    noDescription: string;
+    editTitle: string;
+    newTitle: string;
+    nameLabel: string;
+    namePlaceholderCommand: string;
+    namePlaceholderSkill: string;
+    slugLabel: string;
+    slugHint: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
+    contentLabel: string;
+    contentPlaceholderCommand: string;
+    contentPlaceholderSkill: string;
+    delete: string;
+    deleting: string;
+    cancel: string;
+    save: string;
+    saving: string;
+    saveOutcome: string;
+    deleteOutcome: string;
+  };
 }
 
 export interface AppCopy {

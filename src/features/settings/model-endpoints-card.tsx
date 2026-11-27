@@ -4,12 +4,14 @@ import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { ModelEndpoint, ModelSettings, TestOutcome } from "@/lib/generated";
 
 import { Notice } from "./notice";
 
 export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
+  const copy = useCopy().settings.modelEndpoints;
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [hints, setHints] = useState<Record<string, string>>({});
@@ -55,22 +57,22 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
   }, [settings, keys]);
 
   const saveModel = useCallback(async () => {
-    setBusy("正在保存模型设置");
+    setBusy(copy.busySave);
     setError(null);
     setOutcome(null);
     try {
       await persist();
-      setOutcome({ ok: true, detail: "模型设置与密钥已保存。" });
+      setOutcome({ ok: true, detail: copy.saveOutcome });
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [persist]);
+  }, [persist, copy]);
 
   const testModel = useCallback(
     async (endpoint: ModelEndpoint) => {
-      setBusy("正在测试模型端点");
+      setBusy(copy.busyTest);
       setError(null);
       setOutcome(null);
       try {
@@ -85,7 +87,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
         setBusy(null);
       }
     },
-    [persist],
+    [persist, copy],
   );
 
   const locked = disabled || busy !== null;
@@ -95,16 +97,14 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs text-muted-foreground">
-          应用级配置，所有项目共享。只支持 OpenAI 兼容的 Chat Completions 接口；密钥只写入系统钥匙串。
-        </p>
+        <p className="text-xs text-muted-foreground">{copy.helper}</p>
         {dirty && (
           <Button size="sm" disabled={locked || !settings} onClick={() => void saveModel()}>
-            保存修改
+            {copy.saveChanges}
           </Button>
         )}
       </div>
-      {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">还没有配置模型端点。</p>}
+      {settings?.endpoints.length === 0 && <p className="text-sm text-muted-foreground">{copy.empty}</p>}
       {settings?.endpoints.map((endpoint, index) => {
         const hint = hints[endpoint.id];
         return (
@@ -112,7 +112,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
             <div className="grid items-center gap-2 lg:grid-cols-[150px_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
               <Input
                 value={endpoint.label}
-                placeholder="名称"
+                placeholder={copy.labelPlaceholder}
                 disabled={locked}
                 onChange={(event) =>
                   setSettings(
@@ -137,7 +137,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
               />
               <Input
                 value={endpoint.model}
-                placeholder="模型名"
+                placeholder={copy.modelPlaceholder}
                 disabled={locked}
                 spellCheck={false}
                 onChange={(event) =>
@@ -151,7 +151,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
               <Input
                 type="password"
                 value={keys[endpoint.id] ?? ""}
-                placeholder={hint ? `已保存 ${hint}` : "API Key"}
+                placeholder={hint ? `${copy.keySavedHint} ${hint}` : copy.keyPlaceholder}
                 disabled={locked}
                 autoComplete="off"
                 onChange={(event) =>
@@ -162,10 +162,10 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
                 }
               />
               <div className="flex items-center justify-end gap-1">
-                {settings.endpointId === endpoint.id && <Badge variant="secondary">默认</Badge>}
+                {settings.endpointId === endpoint.id && <Badge variant="secondary">{copy.defaultBadge}</Badge>}
                 {endpoint.baseUrl.startsWith("http://") && <Badge variant="destructive">HTTP</Badge>}
                 <Button size="sm" variant="outline" disabled={locked} onClick={() => void testModel(endpoint)}>
-                  测试
+                  {copy.test}
                 </Button>
                 <Button
                   size="sm"
@@ -182,7 +182,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
                     });
                   }}
                 >
-                  移除
+                  {copy.remove}
                 </Button>
               </div>
             </div>
@@ -214,7 +214,7 @@ export function ModelEndpointsCard({ disabled }: { disabled: boolean }) {
           }}
         >
           <Plus />
-          添加端点
+          {copy.addEndpoint}
         </Button>
       </div>
     </div>

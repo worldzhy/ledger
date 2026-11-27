@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type {
   PromptCapabilities,
@@ -23,11 +24,6 @@ type Draft = {
   content: string;
 };
 
-const KIND_LABELS: Record<PromptCapabilityKind, string> = {
-  command: "命令",
-  skill: "技能",
-};
-
 export function PromptCapabilitiesCard({
   source,
   capabilitiesRevision,
@@ -37,6 +33,7 @@ export function PromptCapabilitiesCard({
   capabilitiesRevision: number;
   disabled: boolean;
 }) {
+  const copy = useCopy().settings.capabilities;
   const [catalog, setCatalog] = useState<PromptCapabilities | null>(null);
   const [kind, setKind] = useState<PromptCapabilityKind>("command");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -74,8 +71,9 @@ export function PromptCapabilitiesCard({
   }, [source, capabilitiesRevision]);
 
   const locked = disabled || loading || busy !== null;
-  const scopeLabel = source === "project" ? "项目" : "全局";
-  const labelFor = (value: PromptCapabilityKind) => `${scopeLabel}${KIND_LABELS[value]}`;
+  const scopeLabel = source === "project" ? copy.scopeProject : copy.scopeGlobal;
+  const kindLabelFor = (value: PromptCapabilityKind) => (value === "command" ? copy.kindCommand : copy.kindSkill);
+  const labelFor = (value: PromptCapabilityKind) => `${scopeLabel}${kindLabelFor(value)}`;
   const items = catalog ? (kind === "command" ? catalog.commands : catalog.skills) : [];
 
   const selectKind = (next: PromptCapabilityKind) => {
@@ -121,7 +119,7 @@ export function PromptCapabilitiesCard({
       });
       setCatalog(saved);
       setDraft({ ...draft, originalSlug: draft.slug });
-      setNotice(`${labelFor(draft.kind)}已保存。`);
+      setNotice(`${labelFor(draft.kind)}${copy.saveOutcome}`);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -136,7 +134,7 @@ export function PromptCapabilitiesCard({
     setNotice(null);
     try {
       setCatalog(await api.deletePromptCapability(draft.kind, source, draft.originalSlug));
-      setNotice(`${labelFor(draft.kind)}已删除。`);
+      setNotice(`${labelFor(draft.kind)}${copy.deleteOutcome}`);
       setDraft(null);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -164,14 +162,18 @@ export function PromptCapabilitiesCard({
         </div>
         <Button size="sm" variant="outline" disabled={locked} onClick={create}>
           <Plus />
-          新建{labelFor(kind)}
+          {copy.newDraft}
+          {labelFor(kind)}
         </Button>
       </div>
 
       {loading ? (
-        <p className="py-4 text-sm text-muted-foreground">正在读取…</p>
+        <p className="py-4 text-sm text-muted-foreground">{copy.loading}</p>
       ) : items.length === 0 ? (
-        <p className="border-y py-4 text-sm text-muted-foreground">还没有{labelFor(kind)}。</p>
+        <p className="border-y py-4 text-sm text-muted-foreground">
+          {copy.emptyItems}
+          {labelFor(kind)}。
+        </p>
       ) : (
         <div className="divide-y border-y">
           {items.map((item) => (
@@ -185,7 +187,7 @@ export function PromptCapabilitiesCard({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{item.name}</span>
                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                  {item.description || "无描述"}
+                  {item.description || copy.noDescription}
                 </span>
               </span>
               <code className="shrink-0 text-xs text-muted-foreground">/{capabilitySlug(item)}</code>
@@ -197,21 +199,21 @@ export function PromptCapabilitiesCard({
       {draft && (
         <div className="space-y-4 border-t pt-5">
           <h3 className="text-sm font-medium">
-            {draft.originalSlug ? "编辑" : "新建"}
+            {draft.originalSlug ? copy.editTitle : copy.newTitle}
             {labelFor(draft.kind)}
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">
-              名称
+              {copy.nameLabel}
               <Input
                 value={draft.name}
-                placeholder={draft.kind === "command" ? "例如：整理周报" : "例如：SQL 审查"}
+                placeholder={draft.kind === "command" ? copy.namePlaceholderCommand : copy.namePlaceholderSkill}
                 disabled={locked}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">
-              标识
+              {copy.slugLabel}
               <Input
                 value={draft.slug}
                 placeholder="weekly-report"
@@ -223,24 +225,22 @@ export function PromptCapabilitiesCard({
               />
             </label>
           </div>
-          <p className="-mt-2 text-[11px] text-muted-foreground">标识仅支持字母、数字、- 和 _，用于文件名与 / 调用。</p>
+          <p className="-mt-2 text-[11px] text-muted-foreground">{copy.slugHint}</p>
           <label className="block space-y-1 text-xs text-muted-foreground">
-            描述
+            {copy.descriptionLabel}
             <Input
               value={draft.description}
-              placeholder="简要说明用途"
+              placeholder={copy.descriptionPlaceholder}
               disabled={locked}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
             />
           </label>
           <label className="block space-y-1 text-xs text-muted-foreground">
-            Markdown 内容
+            {copy.contentLabel}
             <Textarea
               className="min-h-48"
               value={draft.content}
-              placeholder={
-                draft.kind === "command" ? "选中命令后填入输入框的指令内容" : "选中技能后注入下一次 Agent 请求的上下文"
-              }
+              placeholder={draft.kind === "command" ? copy.contentPlaceholderCommand : copy.contentPlaceholderSkill}
               disabled={locked}
               spellCheck={false}
               onChange={(event) => setDraft({ ...draft, content: event.target.value })}
@@ -256,20 +256,20 @@ export function PromptCapabilitiesCard({
                   disabled={locked}
                   onClick={() => void remove()}
                 >
-                  {busy === "delete" ? "删除中…" : "删除"}
+                  {busy === "delete" ? copy.deleting : copy.delete}
                 </Button>
               )}
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDraft(null)}>
-                取消
+                {copy.cancel}
               </Button>
               <Button
                 size="sm"
                 disabled={locked || !draft.name.trim() || !draft.slug.trim() || !draft.content.trim()}
                 onClick={() => void save()}
               >
-                {busy === "save" ? "保存中…" : "保存"}
+                {busy === "save" ? copy.saving : copy.save}
               </Button>
             </div>
           </div>

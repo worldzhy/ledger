@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { Connection, ConnectionKind, TestOutcome } from "@/lib/generated";
 import { connectionKindLabel } from "@/lib/labels";
@@ -19,16 +20,8 @@ const ENDPOINT_PLACEHOLDERS: Record<ConnectionKind, string> = {
   snowflake: "https://<org>-<account>.snowflakecomputing.com",
 };
 
-const CREDENTIAL_PLACEHOLDERS: Record<ConnectionKind, string> = {
-  sqlite: "sqlite:/path/to.db?mode=ro（留空表示不修改）",
-  postgres: "postgres://user:password@host/database（留空表示不修改）",
-  s3: '{"accessKeyId":"…","secretAccessKey":"…","region":"us-east-1"}（留空表示不修改）',
-  http: '{"bearer":"…","dataPath":"data","pagination":{"tokenParam":"cursor","tokenPath":"next"},"primaryKey":["id"]}（留空表示不修改；公开接口可留空）',
-  snowflake:
-    '{"token":"…","database":"ANALYTICS","schema":"PUBLIC","warehouse":"COMPUTE_WH","role":"ANALYST"}（留空表示不修改）',
-};
-
 export function ConnectionsCard({ disabled }: { disabled: boolean }) {
+  const copy = useCopy().settings.connections;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -49,44 +42,50 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
 
   const saveConnection = useCallback(
     async (connection: Connection) => {
-      setBusy("正在保存连接");
+      setBusy(copy.busySave);
       setError(null);
       try {
         setConnections(await api.saveConnection(connection, credentials[connection.connectionId] ?? undefined));
         setCredentials((current) => ({ ...current, [connection.connectionId]: "" }));
-        setOutcome({ ok: true, detail: "连接已保存，凭证只保存在系统钥匙串。" });
+        setOutcome({ ok: true, detail: copy.saveOutcome });
       } catch (caught) {
         setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
     },
-    [credentials],
+    [credentials, copy],
   );
 
-  const removeConnection = useCallback(async (id: string) => {
-    setBusy("正在删除连接");
-    setError(null);
-    try {
-      setConnections(await api.deleteConnection(id));
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const removeConnection = useCallback(
+    async (id: string) => {
+      setBusy(copy.busyDelete);
+      setError(null);
+      try {
+        setConnections(await api.deleteConnection(id));
+      } catch (caught) {
+        setError(errorMessage(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [copy],
+  );
 
-  const testConnection = useCallback(async (id: string) => {
-    setBusy("正在测试连接");
-    setError(null);
-    try {
-      setOutcome(await api.testConnection(id));
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(null);
-    }
-  }, []);
+  const testConnection = useCallback(
+    async (id: string) => {
+      setBusy(copy.busyTest);
+      setError(null);
+      try {
+        setOutcome(await api.testConnection(id));
+      } catch (caught) {
+        setError(errorMessage(caught));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [copy],
+  );
 
   const updateConnection = (index: number, patch: Partial<Connection>) => {
     setConnections((current) =>
@@ -100,14 +99,13 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
     <div className="space-y-4">
       <Notice error={error} outcome={outcome} />
       <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">
-          只支持只读连接；SQL 填 DSN，S3/HTTP 填连接器约定的 JSON。凭证只保存在系统钥匙串。
-        </p>
-        {connections.length === 0 && <p className="text-sm text-muted-foreground">还没有配置数据连接。</p>}
+        <p className="text-xs text-muted-foreground">{copy.helper}</p>
+        {connections.length === 0 && <p className="text-sm text-muted-foreground">{copy.empty}</p>}
         {connections.map((connection, index) => {
           const isNew = connection.connectionId === "";
           const needsEndpoint =
             connection.kind === "s3" || connection.kind === "http" || connection.kind === "snowflake";
+          const credentialPlaceholder = `${credentialExample(connection.kind)}${copy.credentialPlaceholderSuffix}`;
           return (
             <div key={connection.connectionId || `new-${index}`} className="space-y-2 border-t pt-3">
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -130,7 +128,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                 <Input
                   className="max-w-xs"
                   value={connection.label}
-                  placeholder="连接名称"
+                  placeholder={copy.labelPlaceholder}
                   disabled={locked}
                   onChange={(event) => updateConnection(index, { label: event.target.value })}
                 />
@@ -148,7 +146,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
               <Textarea
                 className="min-h-16 font-mono text-xs"
                 value={credentials[connection.connectionId] ?? ""}
-                placeholder={CREDENTIAL_PLACEHOLDERS[connection.kind]}
+                placeholder={credentialPlaceholder}
                 disabled={locked}
                 spellCheck={false}
                 onChange={(event) =>
@@ -160,7 +158,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
               />
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" disabled={locked} onClick={() => void saveConnection(connection)}>
-                  保存
+                  {copy.save}
                 </Button>
                 <Button
                   size="sm"
@@ -168,7 +166,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                   disabled={locked || isNew}
                   onClick={() => void testConnection(connection.connectionId)}
                 >
-                  测试
+                  {copy.test}
                 </Button>
                 <Button
                   size="sm"
@@ -177,7 +175,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                   onClick={() => void removeConnection(connection.connectionId)}
                 >
                   <Trash2 />
-                  删除
+                  {copy.delete}
                 </Button>
               </div>
             </div>
@@ -192,7 +190,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
               ...connections,
               {
                 connectionId: "",
-                label: "新连接",
+                label: copy.newConnectionLabel,
                 kind: "sqlite",
                 readOnly: true,
                 endpoint: "",
@@ -202,9 +200,25 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
           }
         >
           <Plus />
-          添加连接
+          {copy.addConnection}
         </Button>
       </div>
     </div>
   );
+}
+
+/** Examples for the credential placeholder; language-independent examples. */
+function credentialExample(kind: ConnectionKind): string {
+  switch (kind) {
+    case "sqlite":
+      return "sqlite:/path/to.db?mode=ro";
+    case "postgres":
+      return "postgres://user:password@host/database";
+    case "s3":
+      return '{"accessKeyId":"…","secretAccessKey":"…","region":"us-east-1"}';
+    case "http":
+      return '{"bearer":"…","dataPath":"data","pagination":{"tokenParam":"cursor","tokenPath":"next"},"primaryKey":["id"]}';
+    case "snowflake":
+      return '{"token":"…","database":"ANALYTICS","schema":"PUBLIC","warehouse":"COMPUTE_WH","role":"ANALYST"}';
+  }
 }

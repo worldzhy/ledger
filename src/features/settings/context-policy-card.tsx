@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { ContextPolicy, ModelEndpointView, ProjectPolicy, SamplePolicy, TestOutcome } from "@/lib/generated";
 
@@ -51,6 +52,7 @@ export function ContextPolicyCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
+  const copy = useCopy().settings.contextPolicy;
 
   useEffect(() => {
     if (policy) {
@@ -116,7 +118,7 @@ export function ContextPolicyCard({
     if (!policy) {
       return;
     }
-    setBusy("正在保存上下文策略");
+    setBusy(copy.busySave);
     setError(null);
     try {
       const columns = mergeColumns(sampleColumns, splitColumns(columnDraft));
@@ -130,13 +132,13 @@ export function ContextPolicyCard({
       onChange(saved);
       setSampleColumns(saved.context.samples.columns);
       setColumnDraft("");
-      setOutcome({ ok: true, detail: "上下文策略已保存。" });
+      setOutcome({ ok: true, detail: copy.saveOutcome });
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [columnDraft, onChange, policy, sampleColumns]);
+  }, [columnDraft, onChange, policy, sampleColumns, copy]);
 
   const locked = disabled || busy !== null;
   const allowedEndpoints = policy?.context.samples.allowedEndpoints ?? [];
@@ -150,8 +152,8 @@ export function ContextPolicyCard({
   };
 
   const groups = [
-    { key: "private", label: "私网端点", hint: "本机与内网地址", private: true },
-    { key: "public", label: "公网端点", hint: "域名与公网地址", private: false },
+    { key: "private", label: copy.privateEndpoints, hint: copy.privateEndpointsHint, private: true },
+    { key: "public", label: copy.publicEndpoints, hint: copy.publicEndpointsHint, private: false },
   ] as const;
 
   return (
@@ -160,10 +162,8 @@ export function ContextPolicyCard({
       <div className="space-y-6">
         <div className="space-y-3">
           <div>
-            <h4 className="text-xs font-medium">数据样本</h4>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              按白名单列发送每个文件的前几行；命中敏感规则的列自动剔除。只有勾选的模型端点会收到样本，全部不勾选即不发送。
-            </p>
+            <h4 className="text-xs font-medium">{copy.sampleSectionTitle}</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">{copy.sampleSectionHint}</p>
           </div>
           {endpointsError && <p className="text-xs text-destructive">{endpointsError}</p>}
           {groups.map((group) => {
@@ -175,7 +175,10 @@ export function ContextPolicyCard({
                   <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{group.hint}</span>
                 </p>
                 {items.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground">尚未配置{group.label}。</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {copy.noEndpoints}
+                    {group.label}。
+                  </p>
                 ) : (
                   <ul className="space-y-1.5">
                     {items.map((endpoint) => (
@@ -202,10 +205,10 @@ export function ContextPolicyCard({
               </div>
             );
           })}
-          <p className="text-[11px] text-muted-foreground">完整文件（L4）只能送往本机或私网端点，与这里的勾选无关。</p>
+          <p className="text-[11px] text-muted-foreground">{copy.fullFileNote}</p>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">
-              每个文件样本行数（1–5）
+              {copy.rowsPerFile}
               <Input
                 type="number"
                 min={1}
@@ -217,8 +220,10 @@ export function ContextPolicyCard({
             </label>
             <div className="space-y-1 text-xs text-muted-foreground">
               <div className="flex items-baseline justify-between">
-                <span>白名单列</span>
-                <span className="text-[11px] tabular-nums">{sampleColumns.length} 列</span>
+                <span>{copy.whitelistColumns}</span>
+                <span className="text-[11px] tabular-nums">
+                  {sampleColumns.length} {copy.columnCountSuffix}
+                </span>
               </div>
               <div className="flex min-h-9 flex-wrap content-start items-center gap-1 rounded-md border border-input px-1.5 py-1">
                 {sampleColumns.map((column) => (
@@ -230,7 +235,7 @@ export function ContextPolicyCard({
                     <button
                       type="button"
                       className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-                      aria-label={`移除 ${column}`}
+                      aria-label={`${copy.removeColumnAria} ${column}`}
                       disabled={columnsLocked}
                       onClick={() => setSampleColumns((current) => current.filter((value) => value !== column))}
                     >
@@ -241,7 +246,7 @@ export function ContextPolicyCard({
                 <input
                   className="h-6 min-w-24 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-50"
                   value={columnDraft}
-                  placeholder={sampleColumns.length === 0 ? "输入后回车，或直接粘贴多列" : "继续添加…"}
+                  placeholder={sampleColumns.length === 0 ? copy.columnInputEmpty : copy.columnInputMore}
                   disabled={columnsLocked}
                   spellCheck={false}
                   onChange={(event) => setColumnDraft(event.target.value)}
@@ -265,20 +270,18 @@ export function ContextPolicyCard({
                   }}
                 />
               </div>
-              <span className="block text-[11px]">支持逗号、分号、换行或制表符分隔；大量列可直接粘贴。</span>
+              <span className="block text-[11px]">{copy.columnSeparatorsHint}</span>
             </div>
           </div>
         </div>
 
         <div className="space-y-3">
           <div>
-            <h4 className="text-xs font-medium">上下文预算</h4>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              限制每次请求的上下文总量；超出时先减少样本行，再把文件信息压缩为一行。
-            </p>
+            <h4 className="text-xs font-medium">{copy.budgetSectionTitle}</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">{copy.budgetSectionHint}</p>
           </div>
           <label className="block max-w-xs space-y-1 text-xs text-muted-foreground">
-            token 预算（0 表示不限制）
+            {copy.tokenBudget}
             <Input
               type="number"
               min={0}
@@ -291,7 +294,7 @@ export function ContextPolicyCard({
 
         <div>
           <Button size="sm" disabled={locked || !policy} onClick={() => void saveContext()}>
-            保存上下文策略
+            {copy.save}
           </Button>
         </div>
       </div>
