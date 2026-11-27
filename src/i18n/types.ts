@@ -404,5 +404,53 @@ export interface AppCopy {
       preview: string;
       delete: string;
     };
+    /** DiffPanel */
+    diff: {
+      title: string;
+      description: string;
+      leftPlaceholder: string;
+      rightPlaceholder: string;
+      keyPlaceholder: string;
+      run: string;
+      empty: string;
+      columnTime: string;
+      columnStatus: string;
+      columnChanges: string;
+      columnInputs: string;
+      columnActions: string;
+      result: string;
+      delete: string;
+      queryLabel: string;
+    };
+    /** ReviewPanel */
+    review: {
+      empty: string;
+      sectionTitle: string;
+      staleBadge: string;
+      succeeded: string;
+      failed: string;
+      countsLabel: {
+        pending: string;
+        accepted: string;
+        rejected: string;
+        deferred: string;
+      };
+      flowLabel: string;
+      scriptLabel: string;
+      paramLabel: string;
+      openRun: string;
+      retry: string;
+      staleNotice: string;
+      staleCurrent: string;
+      noRows: string;
+      loading: string;
+      selectAllAria: string;
+      selectRowAria: string;
+      truncated: string;
+      notePlaceholder: string;
+      rowsSuffix: string;
+      failedNotice: string;
+      failedNoticeSuffix: string;
+    };
   };
 }

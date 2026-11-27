@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useCopy } from "@/i18n/locale";
 import type { DiffRecord, ExtractionBatchSummary, QueryRecord, TableRef } from "@/lib/generated";
 import { diffStatusLabel, formatTime, tableRefLabel } from "@/lib/labels";
 
@@ -30,6 +31,7 @@ function countsLabel(diff: DiffRecord): string {
 }
 
 export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPreview, onDelete }: Props) {
+  const copy = useCopy().data.diff;
   const [leftId, setLeftId] = useState("");
   const [rightId, setRightId] = useState("");
   const [keyText, setKeyText] = useState("");
@@ -42,12 +44,12 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
     if (query?.status === "succeeded" && query.resultHash) {
       next.push({
         id: `query:${query.queryId}`,
-        label: `查询 ${query.queryId}`,
+        label: `${copy.queryLabel} ${query.queryId}`,
         table: { kind: "queryResult", queryId: query.queryId, sha256: query.resultHash },
       });
     }
     return next;
-  }, [batches, query]);
+  }, [batches, query, copy]);
 
   useEffect(() => {
     setLeftId((current) => (sources.some((source) => source.id === current) ? current : (sources[1]?.id ?? "")));
@@ -66,8 +68,8 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
   return (
     <Card>
       <CardHeader>
-        <CardTitle>对比</CardTitle>
-        <CardDescription>选择两个批次或当前查询结果做记录级对比；留空键列时使用资源声明的主键。</CardDescription>
+        <CardTitle>{copy.title}</CardTitle>
+        <CardDescription>{copy.description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -77,7 +79,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
             disabled={locked}
             onChange={(event) => setLeftId(event.target.value)}
           >
-            <option value="">左侧输入</option>
+            <option value="">{copy.leftPlaceholder}</option>
             {sources.map((source) => (
               <option key={source.id} value={source.id}>
                 {source.label}
@@ -90,7 +92,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
             disabled={locked}
             onChange={(event) => setRightId(event.target.value)}
           >
-            <option value="">右侧输入</option>
+            <option value="">{copy.rightPlaceholder}</option>
             {sources.map((source) => (
               <option key={source.id} value={source.id}>
                 {source.label}
@@ -100,7 +102,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
           <Input
             className="max-w-xs"
             value={keyText}
-            placeholder="键列，逗号分隔（可选）"
+            placeholder={copy.keyPlaceholder}
             disabled={locked}
             spellCheck={false}
             onChange={(event) => setKeyText(event.target.value)}
@@ -115,22 +117,22 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
               }
             }}
           >
-            运行对比
+            {copy.run}
           </Button>
         </div>
 
         {diffs.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">还没有对比记录。</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.empty}</p>
         ) : (
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">时间</th>
-                  <th className="px-3 py-2 font-medium">状态</th>
-                  <th className="px-3 py-2 font-medium">变化</th>
-                  <th className="px-3 py-2 font-medium">输入</th>
-                  <th className="px-3 py-2 font-medium">操作</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnTime}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnStatus}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnChanges}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnInputs}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -158,7 +160,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
                           disabled={locked || diff.status !== "succeeded"}
                           onClick={() => onPreview(diff.diffId)}
                         >
-                          结果
+                          {copy.result}
                         </Button>
                         <Button
                           size="sm"
@@ -167,7 +169,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
                           onClick={() => onDelete(diff.diffId)}
                         >
                           <Trash2 />
-                          删除
+                          {copy.delete}
                         </Button>
                       </div>
                     </td>

@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@/i18n/locale";
 import type { AnalysisRecord, ArtifactPreview } from "@/lib/generated";
 
 import { ReviewPanel } from "./review-panel";
@@ -48,6 +49,14 @@ function preview(): ArtifactPreview {
   };
 }
 
+function renderPanel() {
+  return render(
+    <LocaleProvider locale="chinese">
+      <ReviewPanel disabled={false} onOpenRun={() => {}} onRetryAnalysis={async () => {}} />
+    </LocaleProvider>,
+  );
+}
+
 describe("ReviewPanel", () => {
   beforeEach(() => {
     vi.mocked(api.listAnalyses).mockReset();
@@ -63,7 +72,7 @@ describe("ReviewPanel", () => {
     );
     const user = userEvent.setup();
 
-    render(<ReviewPanel disabled={false} onOpenRun={() => {}} onRetryAnalysis={async () => {}} />);
+    renderPanel();
 
     await user.click(await screen.findByLabelText("选择行 r1"));
     await user.click(screen.getByRole("button", { name: "已接受 1 行" }));
@@ -76,7 +85,7 @@ describe("ReviewPanel", () => {
     vi.mocked(api.previewAnalysis).mockResolvedValue(preview());
     const user = userEvent.setup();
 
-    render(<ReviewPanel disabled={false} onOpenRun={() => {}} onRetryAnalysis={async () => {}} />);
+    renderPanel();
 
     await waitFor(() => expect(api.previewAnalysis).toHaveBeenCalledWith("a1", "pending", 100));
     const filters = screen.getAllByRole("button", { name: "已拒绝" });
@@ -91,7 +100,7 @@ describe("ReviewPanel", () => {
     vi.mocked(api.reviewAnalysisRows).mockRejectedValue(new Error("workspace is locked"));
     const user = userEvent.setup();
 
-    render(<ReviewPanel disabled={false} onOpenRun={() => {}} onRetryAnalysis={async () => {}} />);
+    renderPanel();
 
     await user.click(await screen.findByLabelText("选择行 r1"));
     await user.click(screen.getByRole("button", { name: "已接受 1 行" }));

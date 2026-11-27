@@ -4,6 +4,7 @@ import { RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AnalysisRecord, ArtifactPreview, ReviewStatus } from "@/lib/generated";
 import { formatTime, reviewStatusLabel } from "@/lib/labels";
@@ -15,12 +16,15 @@ const STATUS_COLUMN = "_review_status";
 const FILTERS: ReviewStatus[] = ["pending", "accepted", "rejected", "deferred"];
 const ACTIONS: ReviewStatus[] = ["accepted", "rejected", "deferred"];
 
-function countsLabel(record: AnalysisRecord): string {
+function countsLabel(
+  record: AnalysisRecord,
+  copy: ReturnType<typeof useCopy>["data"]["review"]["countsLabel"],
+): string {
   const counts = record.reviewCounts;
   if (!counts) {
     return "—";
   }
-  return `待 ${counts.pending} · 接受 ${counts.accepted} · 拒绝 ${counts.rejected} · 暂缓 ${counts.deferred}`;
+  return `${copy.pending} ${counts.pending} · ${copy.accepted} ${counts.accepted} · ${copy.rejected} ${counts.rejected} · ${copy.deferred} ${counts.deferred}`;
 }
 
 /**
@@ -36,6 +40,7 @@ export function ReviewPanel({
   onOpenRun: (runId: string) => void;
   onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
+  const copy = useCopy().data.review;
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");
@@ -173,11 +178,7 @@ export function ReviewPanel({
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedRows.has(id));
 
   if (tracked.length === 0) {
-    return (
-      <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-        还没有声明需要复核的分析流程。任务声明“结果需要人工复核”后，运行结果会出现在这里，失败时也可以重试。
-      </p>
-    );
+    return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.empty}</p>;
   }
 
   return (
@@ -185,7 +186,7 @@ export function ReviewPanel({
       {error && <p className="rounded-md border border-destructive/50 p-2 text-destructive">{error}</p>}
 
       <section className="space-y-1">
-        <p className="text-[10px] text-muted-foreground">分析结果</p>
+        <p className="text-[10px] text-muted-foreground">{copy.sectionTitle}</p>
         {tracked.map((record) => (
           <button
             key={record.analysisId}
@@ -198,14 +199,14 @@ export function ReviewPanel({
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-medium">{record.flow.name}</span>
               <div className="flex shrink-0 items-center gap-1">
-                {isStale(record) && <Badge variant="outline">旧版本</Badge>}
+                {isStale(record) && <Badge variant="outline">{copy.staleBadge}</Badge>}
                 <Badge variant={record.status === "succeeded" ? "success" : "destructive"}>
-                  {record.status === "succeeded" ? "成功" : "失败"}
+                  {record.status === "succeeded" ? copy.succeeded : copy.failed}
                 </Badge>
               </div>
             </div>
             <p className="mt-1 text-[10px] text-muted-foreground">
-              {formatTime(record.startedAt)} · {countsLabel(record)}
+              {formatTime(record.startedAt)} · {countsLabel(record, copy.countsLabel)}
             </p>
           </button>
         ))}
@@ -215,8 +216,8 @@ export function ReviewPanel({
         <section className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
             <span className="font-mono">
-              流程 {active.flow.name} · 脚本 {active.flow.scriptHash.slice(0, 8)} · 参数{" "}
-              {active.flow.paramHash.slice(0, 8)}
+              {copy.flowLabel} {active.flow.name} · {copy.scriptLabel} {active.flow.scriptHash.slice(0, 8)} ·{" "}
+              {copy.paramLabel} {active.flow.paramHash.slice(0, 8)}
             </span>
             {active.runId ? (
               <Button
@@ -226,7 +227,7 @@ export function ReviewPanel({
                 disabled={disabled || busy}
                 onClick={() => onOpenRun(active.runId!)}
               >
-                查看产生它的运行记录
+                {copy.openRun}
               </Button>
             ) : null}
             <Button
@@ -237,14 +238,15 @@ export function ReviewPanel({
               onClick={() => void retry()}
             >
               <RotateCcw className="h-3 w-3" />
-              重试
+              {copy.retry}
             </Button>
           </div>
 
           {isStale(active) && (
             <p className="rounded-md border border-dashed bg-muted/40 p-2">
-              该结果来自流程旧版本（脚本 {active.flow.scriptHash.slice(0, 8)}），当前版本为{" "}
-              {currentVersions.get(active.flow.name)?.slice(0, 8)}；既有复核判定可能已失效，可重试生成新结果。
+              {copy.staleNotice} {active.flow.scriptHash.slice(0, 8)}
+              {copy.staleCurrent} {currentVersions.get(active.flow.name)?.slice(0, 8)}
+              ；既有复核判定可能已失效，可重试生成新结果。
             </p>
           )}
 
@@ -267,7 +269,7 @@ export function ReviewPanel({
 
               {!preview || rowIds.length === 0 ? (
                 <p className="rounded-md border border-dashed p-3 text-muted-foreground">
-                  {preview ? `没有${reviewStatusLabel(filter)}的行。` : "正在读取结果…"}
+                  {preview ? `${copy.noRows}` : copy.loading}
                 </p>
               ) : (
                 <>
@@ -278,7 +280,7 @@ export function ReviewPanel({
                           <th className="w-8 px-2 py-1.5">
                             <input
                               type="checkbox"
-                              aria-label="全选"
+                              aria-label={copy.selectAllAria}
                               checked={allSelected}
                               disabled={disabled || busy}
                               onChange={() => setSelectedRows(allSelected ? new Set() : new Set(rowIds))}
@@ -300,7 +302,7 @@ export function ReviewPanel({
                               <td className="px-2 py-1.5">
                                 <input
                                   type="checkbox"
-                                  aria-label={`选择行 ${rowId}`}
+                                  aria-label={`${copy.selectRowAria} ${rowId}`}
                                   checked={selectedRows.has(rowId)}
                                   disabled={disabled || busy}
                                   onChange={() => toggleRow(rowId)}
@@ -324,12 +326,14 @@ export function ReviewPanel({
                     </table>
                   </div>
                   {preview.truncated && (
-                    <p className="text-[10px] text-muted-foreground">只显示前 {preview.rows.length} 行。</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {copy.truncated} {preview.rows.length} {copy.rowsSuffix}
+                    </p>
                   )}
 
                   <Input
                     value={note}
-                    placeholder="复核备注（可选）"
+                    placeholder={copy.notePlaceholder}
                     disabled={disabled || busy}
                     onChange={(event) => setNote(event.target.value)}
                   />
@@ -344,7 +348,7 @@ export function ReviewPanel({
                         onClick={() => void apply(action)}
                       >
                         {reviewStatusLabel(action)}
-                        {selectedRows.size > 0 ? ` ${selectedRows.size} 行` : ""}
+                        {selectedRows.size > 0 ? ` ${selectedRows.size} ${copy.rowsSuffix}` : ""}
                       </Button>
                     ))}
                   </div>
@@ -353,7 +357,9 @@ export function ReviewPanel({
             </>
           ) : (
             <p className="rounded-md border border-dashed p-3 text-muted-foreground">
-              本次运行失败{active.errorCode ? `（${active.errorCode}）` : ""}，没有可复核的结果。修复后可以重试。
+              {copy.failedNotice}
+              {active.errorCode ? `（${active.errorCode}）` : ""}
+              {copy.failedNoticeSuffix}
             </p>
           )}
         </section>
