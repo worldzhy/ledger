@@ -85,6 +85,20 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 状态（2026-11-26）：新增 `LocalRead`/`LocalWrite`，`workspace.read` 与 `workspace.write` 改用本地类别，审批卡片不再把本地文件操作显示为出入站。策略版本升到 4，加载 v3 策略时把这两类旧授权就地迁移，不要求用户重新授权。其余工具类别不变。
 
+## 9. Connector read/query 的 sink 统一（纯结构重构，无行为变更）
+
+当前 `Connector` trait 的 `read` 与 `query` 各自手写「行流式写入」管道：buffer → `record_batch` → `sink.write`（见 snowflake.rs 188-214）。同时存在两套几乎同形的写入抽象：`BatchSink`（流式分批，面向落地批次）与 `QuerySink`（`begin/write/finish`，面向单次结果）。
+
+为什么不能随便补：这是纯结构重构但触及所有第一方 connector 的内部实现路径，必须在测试全绿下逐 connector 迁移，不能一刀切。
+
+重构方向（2026-11-27 评审）：
+- **保留两个方法签名**：`read`（资源名 + 控制面已提交 schema + cursor，connector 内部生成 SQL）与 `query`（自由 SQL + 参数，connector 执行）输入语义不同，不合并。
+- **抽取共用行流式写入器**：buffer → `record_batch` → sink.write 这段管道抽成 helper，read/query 都调它。
+- **统一 sink**：`BatchSink` 与 `QuerySink` 的 begin/write/finish 形态合并为一个带「分批上限」参数的 sink；落地批次默认按 `WRITE_BATCH` 分批，单次查询按整结果一次性 finish。
+- 命名对齐：评估 trait 方法 `read` 是否改名 `extract`，与线协议命令 `extract` 对齐（当前跨层错开：协议叫 extract、trait 叫 read）。命名取向单独拍板，不夹带在重构里。
+
+启用条件：开始动 Snowflake MCP 后端（ADR-020）之前完成，避免在旧管道上叠加 MCP transport 后再回头重构。
+
 ## 已定
 
 - 模型出口字节按实际序列化的请求体统计，包含 system 提示、历史消息与工具 schema；被用户拒绝的调用记为 0 字节。（ADR-007）
