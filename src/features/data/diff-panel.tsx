@@ -31,6 +31,7 @@ function countsLabel(diff: DiffRecord): string {
 }
 
 export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPreview, onDelete }: Props) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().data.diff;
   const formatTime = useFormatTime();
   const [leftId, setLeftId] = useState("");
@@ -142,7 +143,7 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
                     <td className="px-3 py-2">{formatTime(diff.startedAt)}</td>
                     <td className="px-3 py-2">
                       <Badge variant={diff.status === "succeeded" ? "success" : "destructive"}>
-                        {diffStatusLabel(diff.status)}
+                        {diffStatusLabel(labels, diff.status)}
                       </Badge>
                       {diff.status === "failed" && diff.errorCode && (
                         <span className="ml-2 font-mono text-muted-foreground">{diff.errorCode}</span>
@@ -150,8 +151,10 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
                     </td>
                     <td className="px-3 py-2 font-mono">{countsLabel(diff)}</td>
                     <td className="px-3 py-2">
-                      <div className="font-mono break-all">{tableRefLabel(diff.left)}</div>
-                      <div className="font-mono break-all text-muted-foreground">→ {tableRefLabel(diff.right)}</div>
+                      <div className="font-mono break-all">{tableRefLabel(labels, diff.left)}</div>
+                      <div className="font-mono break-all text-muted-foreground">
+                        → {tableRefLabel(labels, diff.right)}
+                      </div>
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-1">

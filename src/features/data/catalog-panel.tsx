@@ -14,6 +14,7 @@ type Props = {
 };
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().data.catalog;
   const formatTime = useFormatTime();
   return (
@@ -53,7 +54,7 @@ export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSe
               >
                 <span className="block break-all font-mono text-xs">{resource.resource}</span>
                 <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  {resourceKindLabel(resource.kind)} · {writeModeLabel(resource.writeMode)}
+                  {resourceKindLabel(labels, resource.kind)} · {writeModeLabel(labels, resource.writeMode)}
                   {resource.primaryKey.length > 0 ? ` · ${dict.primaryKey} ${resource.primaryKey.join(", ")}` : ""}
                 </span>
               </button>

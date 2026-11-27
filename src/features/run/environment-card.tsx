@@ -17,6 +17,7 @@ export function EnvironmentCard({
   disabled: boolean;
   onPrepare: () => Promise<string | null>;
 }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().run.environment;
   const formatTime = useFormatTime();
   const report = snapshot.selfCheck;
@@ -85,7 +86,7 @@ export function EnvironmentCard({
                   <XCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
                 )}
                 <div className="min-w-0 space-y-0.5">
-                  <div>{stepLabel(step.id)}</div>
+                  <div>{stepLabel(labels, step.id)}</div>
                   <p className="break-words text-[11px] text-muted-foreground">{step.detail}</p>
                 </div>
               </li>

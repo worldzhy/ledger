@@ -18,6 +18,7 @@ type Props = {
 };
 
 export function BatchPanel({ batches, selectedResource, locked, disabled, onExtract, onPreview, onDelete }: Props) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().data.batch;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const formatTime = useFormatTime();
@@ -60,12 +61,12 @@ export function BatchPanel({ batches, selectedResource, locked, disabled, onExtr
                     <td className="px-3 py-2 font-mono break-all">{batch.extractionId}</td>
                     <td className="px-3 py-2">
                       <Badge variant={batch.status === "committed" ? "success" : "destructive"}>
-                        {extractionStatusLabel(batch.status)}
+                        {extractionStatusLabel(labels, batch.status)}
                       </Badge>
                     </td>
                     <td className="px-3 py-2">{batch.rowCount.toLocaleString(localeTag)}</td>
                     <td className="px-3 py-2">{formatBytes(batch.bytes)}</td>
-                    <td className="px-3 py-2">{writeModeLabel(batch.writeMode)}</td>
+                    <td className="px-3 py-2">{writeModeLabel(labels, batch.writeMode)}</td>
                     <td className="px-3 py-2">{formatTime(batch.startedAt)}</td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-1">

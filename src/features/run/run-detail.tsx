@@ -48,6 +48,7 @@ export function RunDetail({
   onPreview: (path: string) => void;
   onTaskSaved?: () => void;
 }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().run.detail;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const formatTime = useFormatTime();
@@ -109,9 +110,9 @@ export function RunDetail({
           <Field label={dict.sectionExecEngine}>
             {engineLabel(run.engine)} {run.engineVersion}
           </Field>
-          <Field label={dict.sectionExecNetwork}>{networkLabel(run.network)}</Field>
+          <Field label={dict.sectionExecNetwork}>{networkLabel(labels, run.network)}</Field>
         </div>
-        <Field label={dict.sectionExecLimits}>{limitSummary(run.limits)}</Field>
+        <Field label={dict.sectionExecLimits}>{limitSummary(labels, run.limits)}</Field>
         <Field label={dict.sectionExecImage} mono>
           {run.image} · {shortHash(run.imageDigest)}
         </Field>
@@ -148,7 +149,7 @@ export function RunDetail({
               {verification.rules.map((rule) => (
                 <li key={rule.index} className="space-y-0.5 px-2 py-1.5">
                   <div className="flex items-center gap-2">
-                    <Badge variant={CHECK_TONE[rule.status]}>{checkStatusLabel(rule.status)}</Badge>
+                    <Badge variant={CHECK_TONE[rule.status]}>{checkStatusLabel(labels, rule.status)}</Badge>
                     <span className="font-mono">{rule.rule}</span>
                   </div>
                   <p className="break-all text-[10px] text-muted-foreground">{rule.target}</p>
@@ -165,7 +166,7 @@ export function RunDetail({
           <>
             <div className="grid grid-cols-2 gap-3">
               <Field label={dict.depsType}>{dependencyLabel(run.dependencies.kind)}</Field>
-              <Field label={dict.depsCache}>{cacheStateLabel(run.dependencies.cacheHit)}</Field>
+              <Field label={dict.depsCache}>{cacheStateLabel(labels, run.dependencies.cacheHit)}</Field>
               <Field label={dict.depsManifest} mono>
                 {run.dependencies.manifestPath}
               </Field>
@@ -201,7 +202,7 @@ export function RunDetail({
                 <div className="min-w-0 space-y-0.5">
                   <p className="break-all font-mono">{artifact.path}</p>
                   <p className="text-[10px] text-muted-foreground">
-                    {changeLabel(artifact.change)} · {formatBytes(artifact.sizeBytes)} ·{" "}
+                    {changeLabel(labels, artifact.change)} · {formatBytes(artifact.sizeBytes)} ·{" "}
                     {shortHash(artifact.contentHash)}
                   </p>
                 </div>

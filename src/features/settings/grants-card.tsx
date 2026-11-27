@@ -17,6 +17,7 @@ export function GrantsCard({
   policy: ProjectPolicy | null;
   onChange: (policy: ProjectPolicy) => void;
 }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().settings.grants;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +70,7 @@ export function GrantsCard({
               <Badge variant="outline">{dict.connectionGrantBadge}</Badge>
               <span className="font-mono">{grant.connectionId}</span>
               <span>{grant.resource === "*" ? dict.allResources : grant.resource}</span>
-              <span className="text-muted-foreground">{policyActionLabel(grant.action)}</span>
+              <span className="text-muted-foreground">{policyActionLabel(labels, grant.action)}</span>
             </span>
             <Button
               size="sm"
@@ -87,9 +88,9 @@ export function GrantsCard({
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
           >
             <span className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{toolLabel(grant.tool)}</Badge>
+              <Badge variant="outline">{toolLabel(labels, grant.tool)}</Badge>
               <span className="font-mono">{grant.target.split("#")[0]}</span>
-              <span className="text-muted-foreground">{categoryLabel(grant.category)}</span>
+              <span className="text-muted-foreground">{categoryLabel(labels, grant.category)}</span>
             </span>
             <Button
               size="sm"

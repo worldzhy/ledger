@@ -5,6 +5,7 @@ import type { ArtifactPreview } from "@/lib/generated";
 import { formatBytes, previewKindLabel } from "@/lib/labels";
 
 export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().run.preview;
   return (
     <div className="space-y-2 rounded-md border p-3">
@@ -17,7 +18,7 @@ export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPr
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline">{previewKindLabel(preview.kind)}</Badge>
+          <Badge variant="outline">{previewKindLabel(labels, preview.kind)}</Badge>
           <Button size="sm" variant="ghost" onClick={onClose}>
             {dict.close}
           </Button>

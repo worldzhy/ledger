@@ -66,6 +66,7 @@ export function MessageList({
 }
 
 function MessageBubble({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().conversation;
   if (message.role === "user") {
     return (
@@ -89,7 +90,7 @@ function MessageBubble({ message, record }: { message: ChatMessage; record?: Too
 
   return (
     <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">{roleLabel(message.role)}</div>
+      <div className="text-xs text-muted-foreground">{roleLabel(labels, message.role)}</div>
       <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
         {message.content || dict.emptyAssistantContent}
       </div>
@@ -97,7 +98,7 @@ function MessageBubble({ message, record }: { message: ChatMessage; record?: Too
         <div className="flex flex-wrap gap-1">
           {message.toolCalls.map((call) => (
             <Badge key={call.id} variant="outline">
-              {toolLabel(call.tool)}
+              {toolLabel(labels, call.tool)}
             </Badge>
           ))}
         </div>

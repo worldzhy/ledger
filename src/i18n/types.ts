@@ -618,4 +618,34 @@ export interface AppCopy {
       streamTooLarge: string;
     };
   };
+  /**
+   * Enum-to-label tables previously hardcoded in `@/lib/labels`. Keyed by the
+   * canonical backend value so the caller does not need to branch on locale.
+   */
+  labels: {
+    steps: Record<string, string>;
+    networkEnabled: string;
+    networkDisabled: string;
+    changeCreated: string;
+    changeModified: string;
+    cacheHit: string;
+    cacheMiss: string;
+    limitSummary: { memory: string; cpu: string; time: string };
+    tools: Record<string, string>;
+    toolStatus: Record<"pendingApproval" | "running" | "succeeded" | "failed" | "denied", string>;
+    role: Record<"system" | "user" | "assistant" | "tool", string>;
+    action: Record<"allowOnce" | "allowProject" | "deny", string>;
+    policyActionRead: string;
+    policyActionWrite: string;
+    toolCategory: Record<"inboundRead" | "outboundWrite" | "localRead" | "localWrite" | "execute", string>;
+    resourceKind: Record<"table" | "objectPrefix" | "httpResource", string>;
+    writeMode: Record<"replace" | "append", string>;
+    extractionStatus: Record<"committed" | "failed", string>;
+    diffStatus: Record<"succeeded" | "failed", string>;
+    reviewStatus: Record<"pending" | "accepted" | "rejected" | "deferred", string>;
+    tableRefQueryResult: string;
+    checkStatus: Record<"passed" | "failed" | "error", string>;
+    previewKind: Record<"table" | "text" | "binary", string>;
+    traceEdge: Record<"consumed" | "produced" | "triggered" | "changed", string>;
+  };
 }

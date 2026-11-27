@@ -7,18 +7,19 @@ import type { ChatMessage, ToolCallRecord } from "@/lib/generated";
 import { formatBytes, toolLabel, toolStatusLabel } from "@/lib/labels";
 
 export function ToolCallBlock({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().conversation.toolCall;
   const result = message.toolResult;
   return (
     <div className="rounded-md border bg-card px-3 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Wrench className="size-3.5" />
-        <span>{toolLabel(message.toolName ?? "tool")}</span>
+        <span>{toolLabel(labels, message.toolName ?? "tool")}</span>
         {result && (
           <Badge
             variant={result.status === "succeeded" ? "success" : result.status === "denied" ? "outline" : "destructive"}
           >
-            {toolStatusLabel(result.status)}
+            {toolStatusLabel(labels, result.status)}
           </Badge>
         )}
         {record?.authorization && (

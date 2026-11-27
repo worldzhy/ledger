@@ -24,6 +24,7 @@ export function TasksCard({
   refreshKey?: number;
   onRun: (task: RepeatableTask) => void;
 }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().run.tasks;
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const [busy, setBusy] = useState(false);
@@ -137,7 +138,7 @@ export function TasksCard({
                     </Button>
                   </div>
                 </div>
-                <p className="text-[10px] text-muted-foreground">{networkLabel(task.network)}</p>
+                <p className="text-[10px] text-muted-foreground">{networkLabel(labels, task.network)}</p>
               </li>
             ))}
           </ul>

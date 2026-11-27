@@ -17,6 +17,7 @@ function interpolate(template: string, vars: Record<string, string | number>): s
 }
 
 export function TraceCard({ workspace, refreshKey }: { workspace: string | null; refreshKey: string | null }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().run.trace;
   const [graph, setGraph] = useState<TraceGraph | null>(null);
   const [analyses, setAnalyses] = useState<AnalysisRecord[]>([]);
@@ -125,7 +126,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
               {graph.edges.slice(0, EDGE_LIMIT).map((edge, index) => (
                 <li key={`${edge.from}-${edge.to}-${edge.kind}-${index}`} className="py-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="secondary">{traceEdgeLabel(edge.kind)}</Badge>
+                    <Badge variant="secondary">{traceEdgeLabel(labels, edge.kind)}</Badge>
                     <span className="break-all font-mono">{nodes.get(edge.from)?.label ?? edge.from}</span>
                     <span className="text-muted-foreground">→</span>
                     <span className="break-all font-mono">{nodes.get(edge.to)?.label ?? edge.to}</span>

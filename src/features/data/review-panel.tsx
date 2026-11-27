@@ -40,6 +40,7 @@ export function ReviewPanel({
   onOpenRun: (runId: string) => void;
   onRetryAnalysis: (analysisId: string) => Promise<void>;
 }) {
+  const labels = useDictionary().labels;
   const dict = useDictionary().data.review;
   const formatTime = useFormatTime();
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
@@ -263,7 +264,7 @@ export function ReviewPanel({
                     disabled={disabled || busy}
                     onClick={() => setFilter(status)}
                   >
-                    {reviewStatusLabel(status)}
+                    {reviewStatusLabel(labels, status)}
                   </Button>
                 ))}
               </div>
@@ -313,7 +314,7 @@ export function ReviewPanel({
                                 <td key={cellIndex} className="whitespace-nowrap px-2 py-1.5">
                                   {preview.headers[cellIndex] === STATUS_COLUMN ? (
                                     <Badge variant={status === "accepted" ? "success" : "outline"}>
-                                      {reviewStatusLabel(status)}
+                                      {reviewStatusLabel(labels, status)}
                                     </Badge>
                                   ) : (
                                     <span className="font-mono">{cell}</span>
@@ -348,7 +349,7 @@ export function ReviewPanel({
                         disabled={disabled || busy || selectedRows.size === 0}
                         onClick={() => void apply(action)}
                       >
-                        {reviewStatusLabel(action)}
+                        {reviewStatusLabel(labels, action)}
                         {selectedRows.size > 0 ? ` ${selectedRows.size} ${dict.rowsSuffix}` : ""}
                       </Button>
                     ))}

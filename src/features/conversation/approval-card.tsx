@@ -16,15 +16,16 @@ export function ApprovalCard({
   onDecide: (action: ApprovalAction) => void;
 }) {
   const dict = useDictionary().conversation.approval;
+  const labels = useDictionary().labels;
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <ShieldCheck className="size-4 text-amber-600" />
         <span className="font-medium">
-          {toolLabel(request.tool)}
+          {toolLabel(labels, request.tool)}
           {dict.needsConfirmation}
         </span>
-        <Badge variant="outline">{categoryLabel(request.category)}</Badge>
+        <Badge variant="outline">{categoryLabel(labels, request.category)}</Badge>
         <Badge variant="outline">{request.reversible ? dict.reversible : dict.irreversible}</Badge>
       </div>
       <p className="mt-2">{request.summary}</p>
@@ -45,15 +46,15 @@ export function ApprovalCard({
       </ul>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" disabled={disabled} onClick={() => onDecide("allowOnce")}>
-          {actionLabel("allowOnce")}
+          {actionLabel(labels, "allowOnce")}
         </Button>
         {request.permanentAllowed && (
           <Button size="sm" variant="outline" disabled={disabled} onClick={() => onDecide("allowProject")}>
-            {actionLabel("allowProject")}
+            {actionLabel(labels, "allowProject")}
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onDecide("deny")}>
-          {actionLabel("deny")}
+          {actionLabel(labels, "deny")}
         </Button>
       </div>
       {!request.permanentAllowed && <p className="mt-2 text-xs text-muted-foreground">{dict.noPermanentAllow}</p>}
