@@ -15,6 +15,7 @@ vi.mock("@/lib/api", () => ({
 import { api } from "@/lib/api";
 
 import { ApprovalCard } from "./approval-card";
+import { WriteBackApprovalSection, type RerunOutcome } from "./write-back-approval-section";
 
 const plan: WriteBackPlan = {
   connectionId: "conn-1",
@@ -139,5 +140,54 @@ describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
     setup(nonWriteBackRequest());
     expect(approveButton()).toBeEnabled();
     expect(screen.queryByTestId("write-back-preview")).toBeNull();
+  });
+
+  it("renders an approved vs rerun breakdown comparison table when the second gate drifts", async () => {
+    const user = userEvent.setup();
+    // First rerun lands a stable preview with updated=12.
+    const stableBreakdown = { inserted: 0, updated: 12, deleted: 0 };
+    // Second rerun drifts on updated (12 -> 8) and deleted (0 -> 2).
+    let callCount = 0;
+    const onRerunPreview = vi.fn((): RerunOutcome => {
+      callCount += 1;
+      if (callCount === 1) {
+        return { drifted: false, affectedRows: 12, breakdown: stableBreakdown };
+      }
+      return {
+        drifted: true,
+        approvedRows: 12,
+        rerunRows: 10,
+        approvedBreakdown: stableBreakdown,
+        rerunBreakdown: { inserted: 0, updated: 8, deleted: 2 },
+      };
+    });
+
+    render(
+      <WriteBackApprovalSection
+        plan={plan}
+        catalog={catalog}
+        catalogLoading={false}
+        catalogError={null}
+        onRerunPreview={onRerunPreview}
+        onApproveableChange={vi.fn()}
+      />,
+      { wrapper: ({ children }) => <LocaleProvider locale="chinese">{children}</LocaleProvider> },
+    );
+
+    // First rerun: stable preview shows the breakdown rows.
+    await user.click(screen.getByTestId("write-back-rerun"));
+    await waitFor(() => expect(screen.getByTestId("write-back-preview")).toHaveTextContent("预检通过"));
+
+    // Second rerun: drift triggers the comparison table.
+    await user.click(screen.getByTestId("write-back-rerun"));
+    await waitFor(() => expect(screen.getByTestId("write-back-preview")).toHaveTextContent("重新确认"));
+
+    // The drift table shows approved -> rerun for updated and deleted.
+    const preview = screen.getByTestId("write-back-preview");
+    expect(preview).toHaveTextContent("更新");
+    expect(preview).toHaveTextContent("12");
+    expect(preview).toHaveTextContent("8");
+    expect(preview).toHaveTextContent("删除");
+    expect(preview).toHaveTextContent("2");
   });
 });

@@ -107,6 +107,7 @@ pub async fn execute_with_second_gate(
     let written = execute(client, params).await?;
     Ok(SecondGateOutcome::Executed {
         written_rows: written,
+        rerun_preview: rerun,
     })
 }
 
@@ -122,8 +123,13 @@ pub enum SecondGateOutcome {
         /// the tool adapter only formats the response.
         drifted_fields: Vec<&'static str>,
     },
-    /// The gate passed and the plan was applied.
-    Executed { written_rows: u64 },
+    /// The gate passed and the plan was applied. Carries the rerun preview so
+    /// the caller can persist the actual gate-time measurement rather than
+    /// cloning the approved preview.
+    Executed {
+        written_rows: u64,
+        rerun_preview: WriteBackPreview,
+    },
 }
 
 /// Post-execution reconciliation (ADR-019 decision four, final step): after

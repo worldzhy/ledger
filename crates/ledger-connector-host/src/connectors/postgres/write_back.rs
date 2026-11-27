@@ -491,7 +491,45 @@ async fn write_back_upsert_listed(
     // `snapshot_dir` is reserved for future rollback parity with update/delete.
     let _ = snapshot_dir;
 
+    // Execute: wrap in a transaction (small-batch rollback, ADR-019 decision two).
     let mut tx = database.begin().await.map_err(db_error)?;
+
+    // Before-state: count how many listed match keys already exist in the
+    // target table. Combined with the after-state count below, this lets us
+    // split insert vs update without relying on the merged rows_affected()
+    // (ADR-022 option C: measured, not inferred).
+    let key_columns: Vec<usize> = plan
+        .match_keys
+        .iter()
+        .map(|key| source_index[key.as_str()])
+        .collect();
+    let tuple_templates: Vec<String> = rows
+        .iter()
+        .enumerate()
+        .map(|(row_index, _)| {
+            let base = row_index * plan.match_keys.len();
+            format!("({})", placeholders(plan.match_keys.len(), base))
+        })
+        .collect();
+    let count_sql = format!(
+        "SELECT COUNT(*) FROM {}.{} WHERE ({}) IN ({})",
+        quote(schema),
+        quote(table),
+        keys,
+        tuple_templates.join(", ")
+    );
+    let mut before_query = sqlx::query_scalar::<_, i64>(&count_sql);
+    for row in rows {
+        for &index in &key_columns {
+            before_query = bind_scalar(before_query, &row[index])?;
+        }
+    }
+    let before_count = before_query
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .max(0) as u64;
+
     let mut written = 0u64;
     for row in rows {
         let mut query = sqlx::query(&sql);
@@ -502,13 +540,32 @@ async fn write_back_upsert_listed(
         let result = query.execute(&mut *tx).await.map_err(db_error)?;
         written += result.rows_affected();
     }
+
+    // After-state: same count query now reflects rows that exist post-merge.
+    let mut after_query = sqlx::query_scalar::<_, i64>(&count_sql);
+    for row in rows {
+        for &index in &key_columns {
+            after_query = bind_scalar(after_query, &row[index])?;
+        }
+    }
+    let after_count = after_query
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .max(0) as u64;
+
     tx.commit().await.map_err(db_error)?;
 
+    // inserted = rows that did not exist before (after_count grew);
+    // updated = rows that existed before and were touched. On conflict
+    // rows_affected() counts 1 per row, so inserted + updated == written.
+    let inserted = after_count.saturating_sub(before_count);
+    let updated = written.saturating_sub(inserted);
     Ok(WriteBackOutcome {
         affected_rows: written,
         written_rows: written,
-        inserted_rows: None,
-        updated_rows: None,
+        inserted_rows: Some(inserted),
+        updated_rows: Some(updated),
         deleted_rows: Some(0),
         before_image_path: None,
     })

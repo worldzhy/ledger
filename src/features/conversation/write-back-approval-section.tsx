@@ -39,7 +39,7 @@ export type RowBreakdown = {
   deleted: number | null;
 };
 
-type RerunOutcome =
+export type RerunOutcome =
   | { drifted: false; affectedRows: number; breakdown: RowBreakdown }
   | {
       drifted: true;

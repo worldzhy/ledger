@@ -439,7 +439,10 @@ impl Tool for DataWriteBackTool {
                     duration_ms: 0,
                 });
             }
-            crate::write_back::SecondGateOutcome::Executed { written_rows } => written_rows,
+            crate::write_back::SecondGateOutcome::Executed {
+                written_rows,
+                rerun_preview,
+            } => (written_rows, Some(rerun_preview)),
         };
 
         // Fold the approved plan + preview + rerun + written rows into a
@@ -450,7 +453,7 @@ impl Tool for DataWriteBackTool {
         let write_back_record = ledger_core::WriteBackRecord {
             plan: pending.plan.clone(),
             approved_preview: pending.approved_preview.clone(),
-            rerun_preview: Some(pending.approved_preview.clone()),
+            rerun_preview,
             second_gate_passed: Some(true),
             written_rows: Some(written_rows),
             reconciliation: None,
