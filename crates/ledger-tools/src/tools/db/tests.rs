@@ -7,7 +7,7 @@ use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
     Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
 };
-use ledger_data::error::{data_error, DataError};
+use ledger_orchestration::error::{data_error, DataError};
 use std::sync::Mutex;
 
 struct FakeConnector {

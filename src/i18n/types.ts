@@ -277,6 +277,9 @@ export interface AppCopy {
         rerunAria: string;
         affectedRowsUnit: string;
         driftSuffix: string;
+        insertedLabel: string;
+        updatedLabel: string;
+        deletedLabel: string;
       };
     };
     /** Project selector */

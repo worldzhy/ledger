@@ -236,6 +236,9 @@ export const zh: AppCopy = {
         rerunAria: "重跑 dry-run 预检",
         affectedRowsUnit: "行",
         driftSuffix: "，请重新确认",
+        insertedLabel: "新增",
+        updatedLabel: "更新",
+        deletedLabel: "删除",
       },
     },
     projectSelector: {

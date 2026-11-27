@@ -44,6 +44,9 @@ pub async fn dry_run(
     let response = send(client, RunKind::WriteBack, WriteBackMode::DryRun, params).await?;
     Ok(WriteBackPreview {
         affected_rows: response.affected_rows,
+        inserted_rows: response.inserted_rows,
+        updated_rows: response.updated_rows,
+        deleted_rows: response.deleted_rows,
         before_image_path: response.before_image_path,
         taken_at: crate::store::now(),
     })
@@ -61,30 +64,44 @@ pub async fn execute(
 }
 
 /// The second gate (ADR-019 decision four): compare the approved preview's
-/// affected rows `n` against the rows the rerun dry-run just measured `m`.
+/// row breakdown against the rows the rerun dry-run just measured. The gate
+/// passes only when every computable field matches — a sum-level equality can
+/// mask a swap (e.g. approved `(10, 5, 2)` vs rerun `(8, 7, 2)` sums to 17
+/// both, but the target already drifted).
 ///
-/// `true` means the approval basis is still fresh and execute may proceed;
-/// `false` means the target drifted between approval and execution and the
-/// pass must be blocked for re-confirmation.
-pub fn second_gate_passes(approved_n: u64, rerun_m: u64) -> bool {
-    approved_n == rerun_m
+/// `None` fields are strategies that cannot split insert from update; both
+/// sides must agree on `None` vs `Some(_)`.
+pub fn second_gate_passes(approved: &WriteBackPreview, rerun: &WriteBackPreview) -> bool {
+    approved.inserted_rows == rerun.inserted_rows
+        && approved.updated_rows == rerun.updated_rows
+        && approved.deleted_rows == rerun.deleted_rows
 }
 
-/// Runs the full second-gate sequence: re-run the dry-run, compare against
-/// the approved `n`, and only then execute. Returns the written row count
-/// when the gate passes; returns `Ok(None)` when the gate blocks (drift), so
-/// the caller can surface the N/M divergence to the user instead of treating
-/// it as a hard error.
+/// Runs the full second-gate sequence: re-run the dry-run, compare against the
+/// approved preview's breakdown, and only then execute. Returns the written
+/// row count when the gate passes; returns `Ok(None)` when the gate blocks
+/// (drift), so the caller can surface the per-field divergence to the user
+/// instead of treating it as a hard error.
 pub async fn execute_with_second_gate(
     client: &dyn ConnectorClient,
     params: &WriteBackParams<'_>,
-    approved_affected_rows: u64,
+    approved: &WriteBackPreview,
 ) -> Result<SecondGateOutcome, DataError> {
     let rerun = dry_run(client, params).await?;
-    if !second_gate_passes(approved_affected_rows, rerun.affected_rows) {
+    if !second_gate_passes(approved, &rerun) {
+        let drifted_fields: Vec<&'static str> = [
+            ("inserted", approved.inserted_rows != rerun.inserted_rows),
+            ("updated", approved.updated_rows != rerun.updated_rows),
+            ("deleted", approved.deleted_rows != rerun.deleted_rows),
+        ]
+        .into_iter()
+        .filter(|(_, drifted)| *drifted)
+        .map(|(field, _)| field)
+        .collect();
         return Ok(SecondGateOutcome::Blocked {
-            approved_n: approved_affected_rows,
-            rerun_m: rerun.affected_rows,
+            approved: approved.clone(),
+            rerun,
+            drifted_fields,
         });
     }
     let written = execute(client, params).await?;
@@ -96,8 +113,15 @@ pub async fn execute_with_second_gate(
 /// Outcome of [`execute_with_second_gate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecondGateOutcome {
-    /// The target drifted; execute did not run.
-    Blocked { approved_n: u64, rerun_m: u64 },
+    /// The target drifted on one or more breakdown fields; execute did not run.
+    Blocked {
+        approved: WriteBackPreview,
+        rerun: WriteBackPreview,
+        /// Which breakdown fields drifted; each is one of `"inserted"`,
+        /// `"updated"`, `"deleted"`. Computed by the orchestration layer so
+        /// the tool adapter only formats the response.
+        drifted_fields: Vec<&'static str>,
+    },
     /// The gate passed and the plan was applied.
     Executed { written_rows: u64 },
 }
@@ -366,6 +390,9 @@ mod tests {
             mode: WriteBackMode::DryRun,
             affected_rows: 42,
             written_rows: 0,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
             before_image_path: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
         });
         let preview = dry_run(&client, &params).await.expect("dry run");
@@ -386,6 +413,9 @@ mod tests {
             mode: WriteBackMode::Execute,
             affected_rows: 42,
             written_rows: 42,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
             before_image_path: None,
         });
         let written = execute(&client, &params).await.expect("execute");
@@ -402,6 +432,9 @@ mod tests {
             mode: WriteBackMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
             before_image_path: None,
         });
         // Calling send directly with an Analysis stamp must fail closed; the
@@ -415,21 +448,40 @@ mod tests {
 
     #[test]
     fn second_gate_passes_only_when_rows_match() {
-        assert!(second_gate_passes(42, 42));
-        assert!(!second_gate_passes(42, 43));
-        assert!(!second_gate_passes(42, 0));
+        let make = |inserted: Option<u64>| WriteBackPreview {
+            affected_rows: 0,
+            inserted_rows: inserted,
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
+            before_image_path: None,
+            taken_at: String::new(),
+        };
+        assert!(second_gate_passes(&make(Some(42)), &make(Some(42))));
+        assert!(!second_gate_passes(&make(Some(42)), &make(Some(43))));
+        assert!(!second_gate_passes(&make(Some(42)), &make(None)));
     }
 
     #[tokio::test]
     async fn second_gate_executes_when_rerun_rows_match() {
-        // Approval dry-run measured 42; execution-time rerun also measures 42.
+        // Approval dry-run measured inserted=42; execution-time rerun also measures 42.
         let (client, params) = params(WriteBackResponse {
             mode: WriteBackMode::DryRun,
             affected_rows: 42,
             written_rows: 42,
+            inserted_rows: Some(42),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
             before_image_path: None,
         });
-        let outcome = execute_with_second_gate(&client, &params, 42)
+        let approved = WriteBackPreview {
+            affected_rows: 42,
+            inserted_rows: Some(42),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
+            before_image_path: None,
+            taken_at: String::from("2026-11-28T00:00:00.000Z"),
+        };
+        let outcome = execute_with_second_gate(&client, &params, &approved)
             .await
             .expect("gate");
         assert_eq!(outcome, SecondGateOutcome::Executed { written_rows: 42 });
@@ -437,34 +489,48 @@ mod tests {
 
     #[tokio::test]
     async fn second_gate_blocks_when_rerun_rows_drift() {
-        // Approved n = 42 (from the earlier approval dry-run). The execution-time
-        // rerun dry-run (the only call execute_with_second_gate makes) measures
-        // 50 — the target changed between approval and execution. Execute must
-        // not run.
+        // Approved preview has inserted=42 (from the earlier approval dry-run).
+        // The execution-time rerun dry-run (the only call
+        // execute_with_second_gate makes) measures inserted=50 — the target
+        // changed between approval and execution. Execute must not run.
         let (client, params) = params_with_second(
             WriteBackResponse {
                 mode: WriteBackMode::Execute,
                 affected_rows: 50,
                 written_rows: 999,
+                inserted_rows: Some(50),
+                updated_rows: Some(0),
+                deleted_rows: Some(0),
                 before_image_path: None,
             },
             Some(WriteBackResponse {
                 mode: WriteBackMode::DryRun,
                 affected_rows: 50,
                 written_rows: 0,
+                inserted_rows: Some(50),
+                updated_rows: Some(0),
+                deleted_rows: Some(0),
                 before_image_path: None,
             }),
         );
-        let outcome = execute_with_second_gate(&client, &params, 42)
+        let approved = WriteBackPreview {
+            affected_rows: 42,
+            inserted_rows: Some(42),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
+            before_image_path: None,
+            taken_at: String::from("2026-11-28T00:00:00.000Z"),
+        };
+        let outcome = execute_with_second_gate(&client, &params, &approved)
             .await
             .expect("gate");
-        assert_eq!(
-            outcome,
-            SecondGateOutcome::Blocked {
-                approved_n: 42,
-                rerun_m: 50
+        match outcome {
+            SecondGateOutcome::Blocked { approved: a, rerun: r, .. } => {
+                assert_eq!(a.inserted_rows, Some(42));
+                assert_eq!(r.inserted_rows, Some(50));
             }
-        );
+            other => panic!("expected Blocked, got {other:?}"),
+        }
     }
 
     /// TR-4.2 (spec FR-5): the plan that rides the execution pass must be
@@ -503,6 +569,9 @@ mod tests {
             mode: WriteBackMode::Execute,
             affected_rows: 42,
             written_rows: 42,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
             before_image_path: None,
         });
         params.plan = distinctive_plan;
@@ -512,8 +581,8 @@ mod tests {
         assert_eq!(preview.affected_rows, 42);
 
         // Second pass: gated execute (the stub's response already says
-        // affected_rows=42, so N==M and execute runs).
-        let outcome = execute_with_second_gate(&client, &params, preview.affected_rows)
+        // affected_rows=42, so breakdown matches and execute runs).
+        let outcome = execute_with_second_gate(&client, &params, &preview)
             .await
             .expect("second gate");
         assert_eq!(outcome, SecondGateOutcome::Executed { written_rows: 42 });
@@ -550,6 +619,9 @@ mod tests {
             mode: WriteBackMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
             before_image_path: None,
         });
         setup.0.query_row_count = Some(42);
@@ -573,6 +645,9 @@ mod tests {
             mode: WriteBackMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
             before_image_path: None,
         });
         setup.0.query_row_count = Some(41);
@@ -597,6 +672,9 @@ mod tests {
             plan: plan(),
             approved_preview: WriteBackPreview {
                 affected_rows: 42,
+                inserted_rows: None,
+                updated_rows: None,
+                deleted_rows: Some(0),
                 before_image_path: Some(String::from(
                     ".ledger/write-back-snapshots/ext-1/before.parquet",
                 )),

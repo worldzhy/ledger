@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 ledger-core = { path = "../ledger-core" }
 ledger-codes = { path = "../ledger-codes" }
-ledger-data = { path = "../ledger-data" }
+ledger-orchestration = { path = "../ledger-orchestration" }
 ledger-batch = { path = "../ledger-batch" }
 ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 serde = { version = "1", features = ["derive"] }

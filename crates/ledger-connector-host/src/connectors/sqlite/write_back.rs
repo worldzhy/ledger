@@ -260,6 +260,9 @@ async fn write_back_update_listed(
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(affected),
+            deleted_rows: Some(0),
             before_image_path,
         });
     }
@@ -312,6 +315,9 @@ async fn write_back_update_listed(
     Ok(WriteBackOutcome {
         affected_rows: affected,
         written_rows: written,
+        inserted_rows: Some(0),
+        updated_rows: Some(written),
+        deleted_rows: Some(0),
         before_image_path,
     })
 }
@@ -332,6 +338,9 @@ async fn write_back_insert_listed(
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
+            inserted_rows: Some(affected),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
             before_image_path: None,
         });
     }
@@ -365,6 +374,9 @@ async fn write_back_insert_listed(
     Ok(WriteBackOutcome {
         affected_rows: affected,
         written_rows: written,
+        inserted_rows: Some(written),
+        updated_rows: Some(0),
+        deleted_rows: Some(0),
         before_image_path: None,
     })
 }

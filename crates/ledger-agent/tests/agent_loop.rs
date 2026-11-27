@@ -15,7 +15,7 @@ use ledger_core::{
     ChatRole, ColumnSchema, Connection, ConnectionKind, Locale, LogicalType, ModelEndpoint,
     ModelSettings, PolicyAction, ScalarValue, ToolStatus,
 };
-use ledger_data::error::{data_error, DataError};
+use ledger_orchestration::error::{data_error, DataError};
 use ledger_tools::config::{self, ConnectionsFile};
 use ledger_tools::connector_client::{ConnectorClient, HostHealth};
 use ledger_tools::credentials::{CredentialStore, MemoryStore};

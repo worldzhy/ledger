@@ -108,6 +108,18 @@ pub struct WriteBackPlan {
 pub struct WriteBackPreview {
     /// Rows the operation would touch on the target.
     pub affected_rows: u64,
+    /// Inserted row count; `None` when the strategy cannot split insert from
+    /// update (upsert classes), `Some(0)` when the strategy does not insert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inserted_rows: Option<u64>,
+    /// Updated row count; `None` when the strategy cannot split insert from
+    /// update (upsert classes), `Some(0)` when the strategy does not update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_rows: Option<u64>,
+    /// Deleted row count; `None` when the strategy cannot report it,
+    /// `Some(0)` when the strategy does not delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_rows: Option<u64>,
     /// Workspace-relative path of the before-image snapshot captured during
     /// dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,11 +141,12 @@ pub struct WriteBackRecord {
     pub plan: WriteBackPlan,
     /// The dry-run preview the user approved (first gate).
     pub approved_preview: WriteBackPreview,
-    /// Rows the execution-time rerun measured (second gate); `None` when the
-    /// user approved but never clicked execute.
+    /// The dry-run preview the execution-time rerun measured (second gate);
+    /// `None` when the user approved but never clicked execute.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rerun_affected_rows: Option<u64>,
-    /// Whether the second gate passed (N == M). `None` when execute never ran.
+    pub rerun_preview: Option<WriteBackPreview>,
+    /// Whether the second gate passed (breakdown fields all match). `None`
+    /// when execute never ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_gate_passed: Option<bool>,
     /// Rows the host reported writing; `None` when execute never ran or was blocked.

@@ -13,6 +13,21 @@ export type WriteBackPreview = {
  */
 affectedRows: number, 
 /**
+ * Inserted row count; `None` when the strategy cannot split insert from
+ * update (upsert classes), `Some(0)` when the strategy does not insert.
+ */
+insertedRows?: number | null, 
+/**
+ * Updated row count; `None` when the strategy cannot split insert from
+ * update (upsert classes), `Some(0)` when the strategy does not update.
+ */
+updatedRows?: number | null, 
+/**
+ * Deleted row count; `None` when the strategy cannot report it,
+ * `Some(0)` when the strategy does not delete.
+ */
+deletedRows?: number | null, 
+/**
  * Workspace-relative path of the before-image snapshot captured during
  * dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
  */

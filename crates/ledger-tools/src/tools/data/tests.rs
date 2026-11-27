@@ -15,7 +15,7 @@ use crate::credentials::{CredentialStore, MemoryStore};
 use crate::tools::Registry;
 use ledger_batch::{record_batch, BatchSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
-use ledger_data::error::{data_error, DataError};
+use ledger_orchestration::error::{data_error, DataError};
 
 /// Locks are global per (connection, resource); keep this id distinct from
 /// the extraction tests so parallel runs cannot collide.

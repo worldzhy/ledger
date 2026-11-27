@@ -18,12 +18,36 @@ import type { BatchStrategy, Catalog, ColumnSchema, WriteBackColumnMap, WriteBac
  */
 export type PreviewState =
   | { kind: "empty" }
-  | { kind: "stable"; approvedRows: number }
+  | { kind: "stable"; approvedRows: number; breakdown: RowBreakdown }
   | { kind: "stale"; priorRows: number | null }
-  | { kind: "blocked"; approvedRows: number; rerunRows: number };
+  | {
+      kind: "blocked";
+      approvedRows: number;
+      rerunRows: number;
+      approvedBreakdown: RowBreakdown;
+      rerunBreakdown: RowBreakdown;
+    };
+
+/**
+ * Optional per-operation row counts the dry-run reported. Fields are `null`
+ * when the strategy cannot split insert from update (upsert classes); the UI
+ * hides those rows instead of showing a fake zero.
+ */
+export type RowBreakdown = {
+  inserted: number | null;
+  updated: number | null;
+  deleted: number | null;
+};
 
 type RerunOutcome =
-  { drifted: false; affectedRows: number } | { drifted: true; approvedRows: number; rerunRows: number };
+  | { drifted: false; affectedRows: number; breakdown: RowBreakdown }
+  | {
+      drifted: true;
+      approvedRows: number;
+      rerunRows: number;
+      approvedBreakdown: RowBreakdown;
+      rerunBreakdown: RowBreakdown;
+    };
 
 /**
  * Constrainted editor + resident preview block for a `data.write_back` dry-run
@@ -50,7 +74,7 @@ export function WriteBackApprovalSection({
   catalogLoading: boolean;
   catalogError: string | null;
   /** Produces the re-run outcome; defaults to a local mock when not provided. */
-  onRerunPreview?: (currentApproved: number | null) => RerunOutcome;
+  onRerunPreview?: (currentApproved: number | null, approvedBreakdown: RowBreakdown | null) => RerunOutcome;
   /** Fired whenever the edited plan diverges from the original draft. */
   onEditedPlan?: (edited: WriteBackPlan) => void;
   /** Reports whether the preview currently allows the approve action. */
@@ -117,12 +141,22 @@ export function WriteBackApprovalSection({
     // Yield a tick so the loading spinner is visible in manual verification.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const approved = preview.kind === "stable" || preview.kind === "blocked" ? preview.approvedRows : null;
-    const outcome = onRerunPreview ? onRerunPreview(approved) : mockRerun(approved);
+    const approvedBreakdown =
+      preview.kind === "stable" ? preview.breakdown : preview.kind === "blocked" ? preview.approvedBreakdown : null;
+    const outcome = onRerunPreview
+      ? onRerunPreview(approved, approvedBreakdown)
+      : mockRerun(approved, approvedBreakdown);
     setRerunning(false);
     if (outcome.drifted) {
-      setPreview({ kind: "blocked", approvedRows: outcome.approvedRows, rerunRows: outcome.rerunRows });
+      setPreview({
+        kind: "blocked",
+        approvedRows: outcome.approvedRows,
+        rerunRows: outcome.rerunRows,
+        approvedBreakdown: outcome.approvedBreakdown,
+        rerunBreakdown: outcome.rerunBreakdown,
+      });
     } else {
-      setPreview({ kind: "stable", approvedRows: outcome.affectedRows });
+      setPreview({ kind: "stable", approvedRows: outcome.affectedRows, breakdown: outcome.breakdown });
     }
   }
 
@@ -234,6 +268,12 @@ function renderPreviewBlock(
   onRerun: () => void,
 ) {
   const { surface, Icon, message } = previewAppearance(dict, preview);
+  const breakdownRows =
+    preview.kind === "stable"
+      ? renderBreakdownRows(dict, preview.breakdown)
+      : preview.kind === "blocked"
+        ? renderDriftBreakdownRows(dict, preview.approvedBreakdown, preview.rerunBreakdown)
+        : null;
   return (
     <div className={`space-y-2 rounded-md border p-2.5 text-xs ${surface}`} data-testid="write-back-preview">
       <div className="flex items-center justify-between gap-2">
@@ -254,7 +294,71 @@ function renderPreviewBlock(
         </Button>
       </div>
       <p>{message}</p>
+      {breakdownRows}
     </div>
+  );
+}
+
+/**
+ * Renders only the operation rows the dry-run reported as computable. Upsert
+ * strategies leave `inserted`/`updated` null; those rows are omitted rather
+ * than shown as zero (ADR-022).
+ */
+function renderBreakdownRows(
+  dict: ReturnType<typeof useDictionary>["conversation"]["approval"]["writeBack"],
+  breakdown: RowBreakdown,
+) {
+  const rows: { label: string; value: number | null }[] = [
+    { label: dict.insertedLabel, value: breakdown.inserted },
+    { label: dict.updatedLabel, value: breakdown.updated },
+    { label: dict.deletedLabel, value: breakdown.deleted },
+  ];
+  return (
+    <dl className="space-y-1 border-t border-border/60 pt-1.5">
+      {rows
+        .filter((row) => row.value !== null)
+        .map((row) => (
+          <div key={row.label} className="flex items-center justify-between">
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="font-mono">{row.value}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+/**
+ * Renders approved vs rerun breakdown side-by-side; the row is highlighted
+ * when the two sides disagree — this is what the second gate compares.
+ */
+function renderDriftBreakdownRows(
+  dict: ReturnType<typeof useDictionary>["conversation"]["approval"]["writeBack"],
+  approved: RowBreakdown,
+  rerun: RowBreakdown,
+) {
+  const rows: { label: string; a: number | null; b: number | null }[] = [
+    { label: dict.insertedLabel, a: approved.inserted, b: rerun.inserted },
+    { label: dict.updatedLabel, a: approved.updated, b: rerun.updated },
+    { label: dict.deletedLabel, a: approved.deleted, b: rerun.deleted },
+  ];
+  return (
+    <dl className="space-y-1 border-t border-border/60 pt-1.5">
+      {rows
+        .filter((row) => row.a !== null || row.b !== null)
+        .map((row) => {
+          const drifted = row.a !== row.b;
+          return (
+            <div key={row.label} className="flex items-center justify-between">
+              <dt className={drifted ? "font-medium text-destructive" : "text-muted-foreground"}>{row.label}</dt>
+              <dd className="font-mono">
+                <span className={drifted ? "text-destructive" : "text-muted-foreground"}>{row.a ?? "–"}</span>
+                <span className="mx-1 text-muted-foreground">→</span>
+                <span className={drifted ? "text-destructive" : ""}>{row.b ?? "–"}</span>
+              </dd>
+            </div>
+          );
+        })}
+    </dl>
   );
 }
 
@@ -285,7 +389,7 @@ function previewAppearance(
       return {
         surface: "border-destructive/50 bg-destructive/10 text-foreground",
         Icon: ShieldAlert,
-        message: `${dict.previewBlocked}：${preview.approvedRows} → ${preview.rerunRows} ${dict.affectedRowsUnit}${dict.driftSuffix}`,
+        message: `${dict.previewBlocked}${dict.driftSuffix}`,
       };
   }
 }
@@ -296,11 +400,14 @@ function previewAppearance(
  * is deterministic; the blocked/drifted path is reachable in manual
  * verification by editing the plan twice in a row.
  */
-function mockRerun(approvedRows: number | null): RerunOutcome {
+function mockRerun(approvedRows: number | null, approvedBreakdown: RowBreakdown | null): RerunOutcome {
+  // Mock breakdown follows the strategy the test card renders with; the real
+  // control plane wires this from the dry-run response (ADR-022).
+  const breakdown: RowBreakdown = approvedBreakdown ?? { inserted: null, updated: 12, deleted: 0 };
   if (approvedRows === null) {
-    return { drifted: false, affectedRows: 12 };
+    return { drifted: false, affectedRows: 12, breakdown };
   }
-  return { drifted: false, affectedRows: approvedRows };
+  return { drifted: false, affectedRows: approvedRows, breakdown };
 }
 
 const STRATEGY_OPTIONS: { value: BatchStrategy; label: string }[] = [

@@ -1231,9 +1231,36 @@
             "null"
           ]
         },
+        "deletedRows": {
+          "description": "Deleted row count; `None` when the strategy cannot report it,\n`Some(0)` when the strategy does not delete.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "insertedRows": {
+          "description": "Inserted row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not insert.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
         "takenAt": {
           "description": "When this preview was taken (ISO 8601).",
           "type": "string"
+        },
+        "updatedRows": {
+          "description": "Updated row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not update.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         }
       },
       "required": [

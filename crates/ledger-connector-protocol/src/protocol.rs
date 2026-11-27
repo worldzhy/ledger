@@ -326,6 +326,18 @@ pub struct WriteBackResponse {
     /// Rows actually persisted; `0` on dry-run.
     #[serde(default)]
     pub written_rows: u64,
+    /// Inserted row count; `None` when the strategy cannot split insert from
+    /// update (upsert classes), `Some(0)` when the strategy does not insert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inserted_rows: Option<u64>,
+    /// Updated row count; `None` when the strategy cannot split insert from
+    /// update (upsert classes), `Some(0)` when the strategy does not update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_rows: Option<u64>,
+    /// Deleted row count; `None` when the strategy cannot report it,
+    /// `Some(0)` when the strategy does not delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_rows: Option<u64>,
     /// Workspace-relative path of the before-image snapshot; `None` on
     /// `Insert` execute or when the host did not need one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -722,6 +734,9 @@ mod tests {
                 mode: WriteBackMode::Execute,
                 affected_rows: 42,
                 written_rows: 42,
+                inserted_rows: None,
+                updated_rows: None,
+                deleted_rows: Some(0),
                 before_image_path: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
             }),
         );

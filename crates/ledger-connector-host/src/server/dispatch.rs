@@ -108,6 +108,9 @@ async fn write_back(
         mode: request.mode,
         affected_rows: outcome.affected_rows,
         written_rows: outcome.written_rows,
+        inserted_rows: outcome.inserted_rows,
+        updated_rows: outcome.updated_rows,
+        deleted_rows: outcome.deleted_rows,
         before_image_path: outcome.before_image_path,
     })
 }

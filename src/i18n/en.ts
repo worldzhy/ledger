@@ -251,6 +251,9 @@ export const en: AppCopy = {
         rerunAria: "Re-run dry-run preview",
         affectedRowsUnit: "rows",
         driftSuffix: ", please re-confirm",
+        insertedLabel: "Insert",
+        updatedLabel: "Update",
+        deletedLabel: "Delete",
       },
     },
     projectSelector: {

@@ -92,8 +92,8 @@ impl From<ledger_batch::BatchError> for ToolError {
 
 /// Data-plane failures enter the tool layer as coded errors; the code and the
 /// user-facing message are already in the shared vocabulary.
-impl From<ledger_data::DataError> for ToolError {
-    fn from(error: ledger_data::DataError) -> Self {
+impl From<ledger_orchestration::DataError> for ToolError {
+    fn from(error: ledger_orchestration::DataError) -> Self {
         ToolError::Coded {
             code: error.error_code(),
             message: error.to_string(),

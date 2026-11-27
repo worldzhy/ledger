@@ -87,6 +87,15 @@ pub struct WriteBackOutcome {
     pub affected_rows: u64,
     /// Rows actually persisted; `0` on dry-run.
     pub written_rows: u64,
+    /// Inserted row count; `None` when the strategy cannot split insert from
+    /// update (upsert classes), `Some(0)` when the strategy does not insert.
+    pub inserted_rows: Option<u64>,
+    /// Updated row count; `None` when the strategy cannot split insert from
+    /// update (upsert classes), `Some(0)` when the strategy does not update.
+    pub updated_rows: Option<u64>,
+    /// Deleted row count; `None` when the strategy cannot report it,
+    /// `Some(0)` when the strategy does not delete.
+    pub deleted_rows: Option<u64>,
     /// Workspace-relative path of the before-image snapshot, when captured.
     pub before_image_path: Option<String>,
 }

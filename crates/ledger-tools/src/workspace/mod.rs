@@ -2,7 +2,7 @@
 //! and capability detection.
 //!
 //! Storage primitives, credentials and connection config live in
-//! `ledger-data`; they are re-exported at the crate root.
+//! `ledger-orchestration`; they are re-exported at the crate root.
 
 pub mod audit;
 pub mod capabilities;

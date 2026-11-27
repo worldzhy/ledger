@@ -273,6 +273,9 @@ async fn write_back_update_listed(
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(affected),
+            deleted_rows: Some(0),
             before_image_path,
         });
     }
@@ -321,6 +324,9 @@ async fn write_back_update_listed(
     Ok(WriteBackOutcome {
         affected_rows: affected,
         written_rows: written,
+        inserted_rows: Some(0),
+        updated_rows: Some(written),
+        deleted_rows: Some(0),
         before_image_path,
     })
 }
@@ -341,6 +347,9 @@ async fn write_back_insert_listed(
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
+            inserted_rows: Some(affected),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
             before_image_path: None,
         });
     }
@@ -376,6 +385,9 @@ async fn write_back_insert_listed(
     Ok(WriteBackOutcome {
         affected_rows: affected,
         written_rows: written,
+        inserted_rows: Some(written),
+        updated_rows: Some(0),
+        deleted_rows: Some(0),
         before_image_path: None,
     })
 }
@@ -416,27 +428,62 @@ async fn write_back_upsert_listed(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let placeholders = placeholders(plan.column_map.len(), 0);
+    let value_placeholders = placeholders(plan.column_map.len(), 0);
     let sql = format!(
         "INSERT INTO {}.{} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
         quote(schema),
         quote(table),
         targets,
-        placeholders,
+        value_placeholders,
         keys,
         updates
     );
 
-    let affected = if mode == WriteBackMode::DryRun {
-        rows.len() as u64
-    } else {
-        0
-    };
-
+    // On dry-run, pre-count matching rows to split inserted vs updated:
+    // matching rows would update; non-matching batch rows would insert.
+    // This avoids the ON CONFLICT merged-count ambiguity (ADR-022).
     if mode == WriteBackMode::DryRun {
+        let key_columns: Vec<usize> = plan
+            .match_keys
+            .iter()
+            .map(|key| source_index[key.as_str()])
+            .collect();
+        let tuple_templates: Vec<String> = rows
+            .iter()
+            .enumerate()
+            .map(|(row_index, _)| {
+                let base = row_index * plan.match_keys.len();
+                format!("({})", placeholders(plan.match_keys.len(), base))
+            })
+            .collect();
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM {}.{} WHERE ({}) IN ({})",
+            quote(schema),
+            quote(table),
+            keys,
+            tuple_templates.join(", ")
+        );
+        let mut count_query = sqlx::query(&count_sql);
+        for row in rows {
+            for &index in &key_columns {
+                count_query = bind_scalar(count_query, &row[index])?;
+            }
+        }
+        let matched: i64 = count_query
+            .fetch_one(&mut *database)
+            .await
+            .map_err(db_error)?
+            .try_get(0)
+            .map_err(db_error)?;
+        let matched = matched.max(0) as u64;
+        let batch_size = rows.len() as u64;
+        let inserted = batch_size.saturating_sub(matched);
         return Ok(WriteBackOutcome {
-            affected_rows: affected,
+            affected_rows: batch_size,
             written_rows: 0,
+            inserted_rows: Some(inserted),
+            updated_rows: Some(matched),
+            deleted_rows: Some(0),
             before_image_path: None,
         });
     }
@@ -460,6 +507,9 @@ async fn write_back_upsert_listed(
     Ok(WriteBackOutcome {
         affected_rows: written,
         written_rows: written,
+        inserted_rows: None,
+        updated_rows: None,
+        deleted_rows: Some(0),
         before_image_path: None,
     })
 }
@@ -530,6 +580,9 @@ async fn write_back_delete_listed(
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(0),
+            deleted_rows: Some(affected),
             before_image_path,
         });
     }
@@ -565,6 +618,9 @@ async fn write_back_delete_listed(
     Ok(WriteBackOutcome {
         affected_rows: written,
         written_rows: written,
+        inserted_rows: Some(0),
+        updated_rows: Some(0),
+        deleted_rows: Some(written),
         before_image_path,
     })
 }
@@ -610,6 +666,9 @@ async fn write_back_delete_all(
         return Ok(WriteBackOutcome {
             affected_rows: affected,
             written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(0),
+            deleted_rows: Some(affected),
             before_image_path,
         });
     }
@@ -626,6 +685,9 @@ async fn write_back_delete_all(
     Ok(WriteBackOutcome {
         affected_rows: written,
         written_rows: written,
+        inserted_rows: Some(0),
+        updated_rows: Some(0),
+        deleted_rows: Some(written),
         before_image_path,
     })
 }
@@ -665,6 +727,9 @@ async fn write_back_update_and_delete_not_listed(
     Ok(WriteBackOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
+        inserted_rows: base.inserted_rows,
+        updated_rows: base.updated_rows,
+        deleted_rows: base.deleted_rows.map(|value| value + deleted_not_listed),
         before_image_path: base.before_image_path,
     })
 }
@@ -694,6 +759,9 @@ async fn write_back_insert_and_delete_not_listed(
     Ok(WriteBackOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
+        inserted_rows: base.inserted_rows,
+        updated_rows: base.updated_rows,
+        deleted_rows: base.deleted_rows.map(|value| value + deleted_not_listed),
         before_image_path: base.before_image_path,
     })
 }
@@ -734,6 +802,9 @@ async fn write_back_upsert_and_delete_not_listed(
     Ok(WriteBackOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
+        inserted_rows: base.inserted_rows,
+        updated_rows: base.updated_rows,
+        deleted_rows: base.deleted_rows.map(|value| value + deleted_not_listed),
         before_image_path: base.before_image_path,
     })
 }

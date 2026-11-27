@@ -58,8 +58,8 @@ impl From<ledger_tools::ToolError> for AppError {
     }
 }
 
-impl From<ledger_data::DataError> for AppError {
-    fn from(error: ledger_data::DataError) -> Self {
+impl From<ledger_orchestration::DataError> for AppError {
+    fn from(error: ledger_orchestration::DataError) -> Self {
         Self::new(error.error_code(), error.to_string())
     }
 }

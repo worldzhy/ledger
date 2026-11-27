@@ -390,7 +390,7 @@ impl Tool for DataWriteBackTool {
         let batch_dir = dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
         let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
 
-        // Second gate: re-run dry-run, compare N (approved) vs M (rerun).
+        // Second gate: re-run dry-run, compare approved vs rerun breakdown.
         let outcome = crate::write_back::execute_with_second_gate(
             self.client.as_ref(),
             &crate::write_back::WriteBackParams {
@@ -400,27 +400,32 @@ impl Tool for DataWriteBackTool {
                 batch_dir: &batch_dir,
                 snapshot_dir: Some(snapshot_dir),
             },
-            pending.approved_preview.affected_rows,
+            &pending.approved_preview,
         )
         .await?;
 
         let written_rows = match outcome {
             crate::write_back::SecondGateOutcome::Blocked {
-                approved_n,
-                rerun_m,
+                approved,
+                rerun,
+                drifted_fields,
             } => {
                 let (text, truncated) = bounded_text(&json!({
                     "mode": "execute",
                     "blocked": true,
-                    "approved_n": approved_n,
-                    "rerun_m": rerun_m,
-                    "note": format!("second gate blocked: approved N={approved_n} != rerun M={rerun_m}; re-approve the dry-run preview and try again")
+                    "approved": approved,
+                    "rerun": rerun,
+                    "drifted_fields": drifted_fields,
+                    "note": format!(
+                        "second gate blocked: breakdown drifted on {:?}; re-approve the dry-run preview and try again",
+                        drifted_fields
+                    )
                 }));
                 return Ok(ToolResult {
                     protocol: String::from(ledger_core::TOOL_PROTOCOL),
                     status: ToolStatus::Failed,
                     error_code: Some(ErrorCode::InvalidRequest),
-                    error_message: Some(format!("N/M drift: {approved_n} != {rerun_m}")),
+                    error_message: Some(format!("breakdown drift on {:?}", drifted_fields)),
                     artifact_path: None,
                     bytes_in: 0,
                     bytes_out: 0,
@@ -445,7 +450,7 @@ impl Tool for DataWriteBackTool {
         let write_back_record = ledger_core::WriteBackRecord {
             plan: pending.plan.clone(),
             approved_preview: pending.approved_preview.clone(),
-            rerun_affected_rows: Some(pending.approved_preview.affected_rows),
+            rerun_preview: Some(pending.approved_preview.clone()),
             second_gate_passed: Some(true),
             written_rows: Some(written_rows),
             reconciliation: None,
