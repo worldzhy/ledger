@@ -85,9 +85,9 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 状态（2026-11-26）：新增 `LocalRead`/`LocalWrite`，`workspace.read` 与 `workspace.write` 改用本地类别，审批卡片不再把本地文件操作显示为出入站。策略版本升到 4，加载 v3 策略时把这两类旧授权就地迁移，不要求用户重新授权。其余工具类别不变。
 
-## 9. Connector read/query 的 sink 统一（纯结构重构，无行为变更）
+## 9. ~~Connector extract/query 的 sink 统一~~（已关闭，2026-11-28）
 
-当前 `Connector` trait 的 `read` 与 `query` 各自手写「行流式写入」管道：buffer → `record_batch` → `sink.write`（见 snowflake.rs 188-214）。同时存在两套几乎同形的写入抽象：`BatchSink`（流式分批，面向落地批次）与 `QuerySink`（`begin/write/finish`，面向单次结果）。
+当前 `Connector` trait 的 `extract` 与 `query` 各自手写「行流式写入」管道：buffer → `record_batch` → `sink.write`（见 snowflake.rs 188-214）。同时存在两套几乎同形的写入抽象：`BatchSink`（流式分批，面向落地批次）与 `QuerySink`（`begin/write/finish`，面向单次结果）。
 
 为什么不能随便补：这是纯结构重构但触及所有第一方 connector 的内部实现路径，必须在测试全绿下逐 connector 迁移，不能一刀切。
 
@@ -102,6 +102,8 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 状态（2026-11-28，命名已落地）：trait 方法 `read` 已改名为 `extract`，`ReadOutcome` 改名 `ExtractOutcome`，postgres / sqlite / snowflake 三模块文件 `read.rs` → `extract.rs`，http / s3 / mcp / server dispatch 与测试调用点同步更新（commit `fc31391`）。
 
 状态（2026-11-28，共用 flush 已抽取）：取证后修正了第 9 条的剩余范围——`RowStream` + `WRITE_BATCH` 早已存在，`BatchSink` 与 `QuerySink` 也已是封装关系（QuerySink 内部 wrap BatchSink），并非两套并行抽象。真正剩余的重复是每个 connector 在 flush 闭包里手写 `record_batch(schema, rows) → sink.write(&batch)` 这段两行管道。已在 `RowStream` 上新增 `push_batch` / `finish_batch` 两个自带 flush helper（接收 `&[ColumnSchema]` + `&mut BatchSink`），snowflake / postgres / sqlite / mcp 四个 extract 路径全部迁移为一行调用；write_back 路径的 sink 是 `&mut Option<BatchSink>`（option 解包），与 extract 不同形，保持现状不动。纯结构重构，全仓 44 个测试套件全绿。
+
+状态（2026-11-28，本条关闭）：重构方向四条全部落地或判定为无需做——①保留 extract/query 两签名（输入语义不同，未合并）②共用行流式写入器（RowStream 早已存在，本轮把 flush 闭包也抽进去）③BatchSink/QuerySink 合并（取证判定二者是封装关系而非并行抽象，强行合并会压扁 QuerySink 的 schema 延迟声明语义，不做）④read→extract 命名（commit `fc31391` 已完成）。本条关闭，ADR-020 的前置依赖解除。
 
 ## 10. ~~预存的 protocol test 失败~~（已修复，2026-11-28）
 
