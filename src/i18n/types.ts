@@ -259,5 +259,98 @@ export interface AppCopy {
       sourceProject: string;
       sourceGlobal: string;
     };
+    /** Tool call result block */
+    toolCall: {
+      projectGrant: string;
+      runOnce: string;
+      denied: string;
+      rows: string;
+      bytesIn: string;
+      bytesOut: string;
+      truncated: string;
+      columns: string;
+      exitCode: string;
+      exitCodeNone: string;
+      timedOut: string;
+      artifactCount: string;
+      verificationPassed: string;
+      verificationFailed: string;
+      verificationNotApplicable: string;
+      viewContent: string;
+    };
+    /** Context record panel */
+    context: {
+      header: string;
+      legend: string;
+      collapse: string;
+      loading: string;
+      empty: string;
+      filesUnit: string;
+      budgetSuffix: string;
+      compressed: string;
+      trimmed: string;
+      rulesVersion: string;
+      hashLabel: string;
+      columns: string;
+      rows: string;
+      sampleRows: string;
+      sensitive: string;
+      tokens: string;
+      documentLabel: string;
+      pages: string;
+      paragraphs: string;
+      characters: string;
+      tables: string;
+      images: string;
+    };
+    /** Infer dialog */
+    infer: {
+      hint: string;
+      pathPlaceholder: string;
+      instructionPlaceholder: string;
+      submit: string;
+    };
+    /** Side panel sections */
+    sidebar: {
+      sections: {
+        session: string;
+        dataSources: string;
+        sql: string;
+        rules: string;
+        tasks: string;
+      };
+      newSession: string;
+      empty: string;
+    };
+    /** Session list */
+    sessionList: {
+      loading: string;
+      empty: string;
+      pinned: string;
+      recent: string;
+      untitled: string;
+      actionsAria: string;
+      rename: string;
+      unpin: string;
+      pin: string;
+    };
+    /** Rules summary */
+    rules: {
+      loading: string;
+      sampling: string;
+      sampleRowsUnit: string;
+      samplingOff: string;
+      whitelistColumns: string;
+      columnsUnit: string;
+      none: string;
+      toolGrants: string;
+      grantsUnit: string;
+      connectionGrants: string;
+      sampleEndpoints: string;
+      endpointsUnit: string;
+      tokenBudget: string;
+      budgetUnlimited: string;
+      footer: string;
+    };
   };
 }

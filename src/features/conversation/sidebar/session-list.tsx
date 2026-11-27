@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { MoreVertical, Pencil, Pin, PinOff } from "lucide-react";
 
+import { useCopy } from "@/i18n/locale";
 import type { ConversationSummary } from "@/lib/generated";
 
 export type SessionListProps = {
@@ -23,9 +24,10 @@ export function SessionList({
   onRename,
   onTogglePinned,
 }: SessionListProps) {
-  if (loading) return <p className="text-[11px] text-muted-foreground">正在读取会话…</p>;
+  const copy = useCopy().conversation.sessionList;
+  if (loading) return <p className="text-[11px] text-muted-foreground">{copy.loading}</p>;
   if (sessions.length === 0) {
-    return <p className="px-2 py-1 text-[11px] text-muted-foreground">还没有会话，点击上方"新建"开始。</p>;
+    return <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.empty}</p>;
   }
 
   const pinned = sessions.filter((s) => s.pinned);
@@ -35,7 +37,9 @@ export function SessionList({
     <div className="space-y-2">
       {pinned.length > 0 && (
         <div className="space-y-0.5">
-          <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">置顶</p>
+          <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
+            {copy.pinned}
+          </p>
           {pinned.map((session) => (
             <SessionRow
               key={session.id}
@@ -53,7 +57,7 @@ export function SessionList({
         <div className="space-y-0.5">
           {pinned.length > 0 && (
             <p className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
-              最近
+              {copy.recent}
             </p>
           )}
           {unpinned.map((session) => (
@@ -88,6 +92,7 @@ function SessionRow({
   onRename: (title: string) => void;
   onTogglePinned: () => void;
 }) {
+  const copy = useCopy().conversation.sessionList;
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
@@ -128,7 +133,7 @@ function SessionRow({
           <>
             <div className="flex items-center gap-1">
               {session.pinned && <Pin className="size-2.5 shrink-0 text-muted-foreground" />}
-              <span className="block truncate text-[11px]">{session.title || "(空会话)"}</span>
+              <span className="block truncate text-[11px]">{session.title || copy.untitled}</span>
             </div>
           </>
         )}
@@ -137,8 +142,8 @@ function SessionRow({
       {!editing && (
         <button
           type="button"
-          title="会话操作"
-          aria-label="会话操作"
+          title={copy.actionsAria}
+          aria-label={copy.actionsAria}
           disabled={busy}
           onClick={(e) => {
             e.stopPropagation();
@@ -170,6 +175,7 @@ type SessionRowMenuProps = {
 };
 
 function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRowMenuProps) {
+  const copy = useCopy().conversation.sessionList;
   return (
     <div className="absolute right-1 top-full z-50 mt-1 w-36 rounded-md border bg-popover p-0.5 shadow-md" role="menu">
       <button
@@ -181,7 +187,7 @@ function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRo
         }}
       >
         <Pencil className="size-3" />
-        重命名
+        {copy.rename}
       </button>
       <button
         type="button"
@@ -192,7 +198,7 @@ function SessionRowMenu({ pinned, onClose, onRename, onTogglePinned }: SessionRo
         }}
       >
         {pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
-        {pinned ? "取消置顶" : "置顶会话"}
+        {pinned ? copy.unpin : copy.pin}
       </button>
     </div>
   );

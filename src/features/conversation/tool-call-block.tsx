@@ -2,10 +2,12 @@ import { Wrench } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy } from "@/i18n/locale";
 import type { ChatMessage, ToolCallRecord } from "@/lib/generated";
 import { formatBytes, toolLabel, toolStatusLabel } from "@/lib/labels";
 
 export function ToolCallBlock({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
+  const copy = useCopy().conversation.toolCall;
   const result = message.toolResult;
   return (
     <div className="rounded-md border bg-card px-3 py-2 text-sm">
@@ -22,26 +24,30 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
         {record?.authorization && (
           <span>
             {record.authorization === "projectPolicy"
-              ? "项目永久授权"
+              ? copy.projectGrant
               : record.authorization === "runOnce"
-                ? "本次允许"
-                : "已拒绝"}
+                ? copy.runOnce
+                : copy.denied}
           </span>
         )}
       </div>
       {result && (
         <div className="mt-1 space-y-1 text-xs text-muted-foreground">
           <div className="flex flex-wrap gap-3">
-            {result.rowCount !== null && <span>{result.rowCount} 行</span>}
+            {result.rowCount !== null && (
+              <span>
+                {result.rowCount} {copy.rows}
+              </span>
+            )}
             {result.statusCode !== null && <span>HTTP {result.statusCode}</span>}
             <span>
-              入 {formatBytes(result.bytesIn)} · 出 {formatBytes(result.bytesOut)}
+              {copy.bytesIn} {formatBytes(result.bytesIn)} · {copy.bytesOut} {formatBytes(result.bytesOut)}
             </span>
-            {result.truncated && <span>已截断</span>}
+            {result.truncated && <span>{copy.truncated}</span>}
           </div>
           {result.columns.length > 0 && (
             <div className="break-words">
-              列：
+              {copy.columns}
               {result.columns.map((column) => `${column.name} (${column.kind})`).join("、")}
             </div>
           )}
@@ -50,15 +56,21 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
             <div className="space-y-1 rounded-md border border-dashed px-2 py-1">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-mono">{result.run.runId}</span>
-                <span>退出码 {result.run.exitCode ?? "无"}</span>
-                {result.run.timedOut && <span>已超时</span>}
-                <span>{result.run.artifacts.length} 个产物</span>
+                <span>
+                  {copy.exitCode} {result.run.exitCode ?? copy.exitCodeNone}
+                </span>
+                {result.run.timedOut && <span>{copy.timedOut}</span>}
+                <span>
+                  {result.run.artifacts.length} {copy.artifactCount}
+                </span>
                 {result.run.verificationPassed !== null ? (
                   <Badge variant={result.run.verificationPassed ? "success" : "destructive"}>
-                    {result.run.verificationPassed ? "校验通过" : "结果不可信"}
+                    {result.run.verificationPassed ? copy.verificationPassed : copy.verificationFailed}
                   </Badge>
                 ) : (
-                  !result.run.verificationApplicable && <Badge variant="outline">校验不适用</Badge>
+                  !result.run.verificationApplicable && (
+                    <Badge variant="outline">{copy.verificationNotApplicable}</Badge>
+                  )
                 )}
               </div>
               {result.run.artifacts.length > 0 && (
@@ -80,7 +92,7 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
           )}
           {result.text && (
             <details>
-              <summary className="cursor-pointer">查看文件内容</summary>
+              <summary className="cursor-pointer">{copy.viewContent}</summary>
               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted/40 p-2 font-mono text-[11px]">
                 {result.text}
               </pre>

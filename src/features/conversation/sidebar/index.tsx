@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { TasksCard } from "@/features/run/tasks-card";
+import { useCopy } from "@/i18n/locale";
 import type { ProjectPolicy, RepeatableTask, RunRecord } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
@@ -30,13 +31,14 @@ export type ConversationSidePanelProps = {
 
 export function ConversationSidePanel(props: ConversationSidePanelProps) {
   const locked = props.busy || props.loading;
+  const copy = useCopy().conversation.sidebar;
 
   return (
     <div className="space-y-2">
       {props.workspace ? (
         <>
           <Section
-            title="会话"
+            title={copy.sections.session}
             defaultOpen
             action={
               <Button
@@ -47,26 +49,26 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
                 onClick={() => props.session.onCreateSession()}
               >
                 <Plus className="size-3" />
-                新建
+                {copy.newSession}
               </Button>
             }
           >
             <SessionList {...props.session} loading={props.loading} busy={locked} />
           </Section>
 
-          <Section title="数据源" defaultOpen>
+          <Section title={copy.sections.dataSources} defaultOpen>
             <DataSources {...props.data} busy={locked} />
           </Section>
 
-          <Section title="SQL 查询">
+          <Section title={copy.sections.sql}>
             <SqlSection {...props.sql} busy={locked} />
           </Section>
 
-          <Section title="规则">
+          <Section title={copy.sections.rules}>
             <Rules policy={props.policy} />
           </Section>
 
-          <Section title="任务">
+          <Section title={copy.sections.tasks}>
             <TasksCard
               record={props.tasks.activeRun}
               workspace={props.workspace}
@@ -77,7 +79,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
           </Section>
         </>
       ) : (
-        <p className="px-2 py-1 text-[11px] text-muted-foreground">新建或选择会话后，这里显示数据源、规则与任务。</p>
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">{copy.empty}</p>
       )}
     </div>
   );
