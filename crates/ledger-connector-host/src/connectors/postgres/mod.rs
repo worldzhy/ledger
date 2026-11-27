@@ -76,6 +76,6 @@ impl Connector for Postgres {
         request: &WriteBackRequest<'_>,
         auth: &ResolvedAuth,
     ) -> Result<WriteBackOutcome, ConnectorError> {
-        write_back::run(request, auth).await
+        write_back::dispatch(request, auth).await
     }
 }

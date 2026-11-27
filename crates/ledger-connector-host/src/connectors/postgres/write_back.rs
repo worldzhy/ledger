@@ -10,48 +10,19 @@
 //! undone (ADR-019 decision two).
 
 use futures_util::TryStreamExt;
-use ledger_batch::{read_table, record_batch, BatchSink, Row};
+use ledger_batch::{record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{ColumnSchema, RunKind, ScalarValue, WriteBackPlan};
 use sqlx::postgres::PgConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
 use crate::connector::{
-    batch_failure, ResolvedAuth, RowStream, WriteBackOutcome, WriteBackRequest,
+    batch_failure, read_processed_batch, ResolvedAuth, RowStream, WriteBackOutcome,
+    WriteBackRequest,
 };
 
 use super::connect::connect;
 use super::encode::{db_error, decode, invalid, quote, schema_of_row, split_resource};
-
-/// Reads the processed Parquet batch the plan writes from.
-pub(crate) fn read_processed_batch(
-    batch_dir: &str,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
-    let dir = std::path::Path::new(batch_dir);
-    if !dir.is_dir() {
-        return Err(ConnectorError::new(
-            ErrorCode::InvalidRequest,
-            format!("batch directory `{batch_dir}` does not exist"),
-        ));
-    }
-    let file = std::fs::read_dir(dir)
-        .map_err(|error| {
-            ConnectorError::new(
-                ErrorCode::Internal,
-                format!("cannot read batch directory: {error}"),
-            )
-        })?
-        .flatten()
-        .find(|entry| entry.file_name().to_string_lossy().ends_with(".parquet"))
-        .ok_or_else(|| {
-            ConnectorError::new(
-                ErrorCode::InvalidRequest,
-                format!("no parquet file in batch directory `{batch_dir}`"),
-            )
-        })?
-        .path();
-    read_table(&file).map_err(batch_failure)
-}
 
 /// Streams the matching target rows into `before.parquet` for rollback
 /// (ADR-019 decision two). Declares the schema from the first row and decodes
@@ -764,7 +735,7 @@ async fn write_back_upsert_and_delete_not_listed(
 
 /// Dispatches one write-back request to the strategy function selected by
 /// `request.plan.strategy`.
-pub(crate) async fn run(
+pub(crate) async fn dispatch(
     request: &WriteBackRequest<'_>,
     auth: &ResolvedAuth,
 ) -> Result<WriteBackOutcome, ConnectorError> {

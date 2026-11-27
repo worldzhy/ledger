@@ -16,15 +16,15 @@ use ledger_batch::{read_table, record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{
     sha256_hex, BatchStrategy, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType,
-    Resource, ResourceKind, ScalarValue, WriteBackPlan, WriteMode,
+    Resource, ResourceKind, RunKind, ScalarValue, WriteBackPlan, WriteMode,
 };
 use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteRow};
 use sqlx::{Column, Connection as SqlConnection, Executor, Row as SqlRow, TypeInfo, ValueRef};
 
 use crate::connector::{
-    batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ReadOutcome, ResolvedAuth, RowStream, WriteBackOutcome, WriteBackRequest,
+    batch_failure, read_processed_batch, Connector, ExtractionRequest, QueryOutcome, QueryRequest,
+    QuerySink, ReadOutcome, ResolvedAuth, RowStream, WriteBackOutcome, WriteBackRequest,
 };
 
 /// A connection attempt should fail visibly, not stall the host.
@@ -44,7 +44,7 @@ impl Connector for Sqlite {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        let mut database = connect(connection, auth).await?;
+        let mut database = connect(connection, auth, RunKind::Analysis).await?;
         let tables = sqlx::query(TABLES_SQL)
             .fetch_all(&mut database)
             .await
@@ -92,7 +92,7 @@ impl Connector for Sqlite {
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
     ) -> Result<ReadOutcome, ConnectorError> {
-        let mut database = connect(request.connection, auth).await?;
+        let mut database = connect(request.connection, auth, RunKind::Analysis).await?;
         if request.schema.is_empty() {
             return Err(invalid("extraction requires a non-empty schema"));
         }
@@ -132,7 +132,7 @@ impl Connector for Sqlite {
         auth: &ResolvedAuth,
         sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError> {
-        let mut database = connect(request.connection, auth).await?;
+        let mut database = connect(request.connection, auth, RunKind::Analysis).await?;
         let mut query = sqlx::query(request.sql);
         for param in &request.params {
             query = bind_param(query, param)?;
@@ -197,11 +197,10 @@ impl Connector for Sqlite {
         request: &WriteBackRequest<'_>,
         auth: &ResolvedAuth,
     ) -> Result<WriteBackOutcome, ConnectorError> {
-        // Write-back uses a writable connection — the read-only `connect()`
-        // helper opens the database with `.read_only(true)`. The control plane
-        // already gated the run-type stamp before dispatch; SQLite supports
-        // writes, so a stamped pass opens a writable connection here.
-        let mut database = connect_writable(request.connection, auth).await?;
+        // The control plane already gated the run-type stamp before dispatch;
+        // passing `RunKind::WriteBack` here tells `connect` to skip the
+        // `.read_only(true)` guard that read-only Analysis runs get.
+        let mut database = connect(request.connection, auth, RunKind::WriteBack).await?;
         let (schema, rows) = read_processed_batch(request.batch_dir)?;
 
         if request.plan.match_keys.is_empty() {
@@ -281,37 +280,6 @@ impl Connector for Sqlite {
             )),
         }
     }
-}
-
-/// Reads the processed Parquet batch the plan writes from.
-///
-/// The directory holds exactly one staging file (the control plane names it
-/// when it freezes the run); we take the first `.parquet` entry.
-fn read_processed_batch(batch_dir: &str) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
-    let dir = std::path::Path::new(batch_dir);
-    if !dir.is_dir() {
-        return Err(ConnectorError::new(
-            ErrorCode::InvalidRequest,
-            format!("batch directory `{batch_dir}` does not exist"),
-        ));
-    }
-    let file = std::fs::read_dir(dir)
-        .map_err(|error| {
-            ConnectorError::new(
-                ErrorCode::Internal,
-                format!("cannot read batch directory: {error}"),
-            )
-        })?
-        .flatten()
-        .find(|entry| entry.file_name().to_string_lossy().ends_with(".parquet"))
-        .ok_or_else(|| {
-            ConnectorError::new(
-                ErrorCode::InvalidRequest,
-                format!("no parquet file in batch directory `{batch_dir}`"),
-            )
-        })?
-        .path();
-    read_table(&file).map_err(batch_failure)
 }
 
 /// Counts rows the plan would touch and, on dry-run of `Update`, captures the
@@ -590,34 +558,6 @@ fn bind_scalar<'q>(
     })
 }
 
-/// Builds a writable connection — the counterpart of `connect()` for write-back.
-async fn connect_writable(
-    connection: &Connection,
-    auth: &ResolvedAuth,
-) -> Result<SqliteConnection, ConnectorError> {
-    let material = auth.material.trim();
-    let dsn = if material.is_empty() {
-        connection.endpoint.trim()
-    } else {
-        material
-    };
-    if dsn.is_empty() {
-        return Err(invalid("the connection has no database path"));
-    }
-    let options = SqliteConnectOptions::from_str(dsn)
-        .map_err(|error| invalid(format!("invalid SQLite DSN: {error}")))?;
-    let database = tokio::time::timeout(CONNECT_TIMEOUT, SqliteConnection::connect_with(&options))
-        .await
-        .map_err(|_| {
-            ConnectorError::new(
-                ErrorCode::Unreachable,
-                "the SQLite database did not open within the timeout",
-            )
-        })?
-        .map_err(db_error)?;
-    Ok(database)
-}
-
 /// Binds one JSON parameter positionally (`?` placeholders).
 ///
 /// Scalars keep their native type; arrays and objects travel as JSON text and
@@ -651,13 +591,17 @@ fn bind_param<'q>(
     })
 }
 
-/// Builds the read-only connection a request may use.
+/// Opens a SQLite connection with the access mode implied by `run_kind`.
 ///
-/// The database is opened with `.read_only(true)` (ADR-019 decision three), so
-/// this path is safe for any connection.
+/// * [`RunKind::Analysis`] — the database is opened with `.read_only(true)`
+///   and `PRAGMA query_only = ON` (ADR-019 decision three), so any
+///   connection can safely serve it.
+/// * [`RunKind::WriteBack`] — the database stays read-write; only stamped
+///   write-back passes use this variant.
 async fn connect(
     connection: &Connection,
     auth: &ResolvedAuth,
+    run_kind: RunKind,
 ) -> Result<SqliteConnection, ConnectorError> {
     let material = auth.material.trim();
     let dsn = if material.is_empty() {
@@ -668,9 +612,11 @@ async fn connect(
     if dsn.is_empty() {
         return Err(invalid("the connection has no database path"));
     }
-    let options = SqliteConnectOptions::from_str(dsn)
-        .map_err(|error| invalid(format!("invalid SQLite DSN: {error}")))?
-        .read_only(true);
+    let mut options = SqliteConnectOptions::from_str(dsn)
+        .map_err(|error| invalid(format!("invalid SQLite DSN: {error}")))?;
+    if run_kind == RunKind::Analysis {
+        options = options.read_only(true);
+    }
     let mut database =
         tokio::time::timeout(CONNECT_TIMEOUT, SqliteConnection::connect_with(&options))
             .await
@@ -681,10 +627,12 @@ async fn connect(
                 )
             })?
             .map_err(db_error)?;
-    sqlx::query("PRAGMA query_only = ON")
-        .execute(&mut database)
-        .await
-        .map_err(db_error)?;
+    if run_kind == RunKind::Analysis {
+        sqlx::query("PRAGMA query_only = ON")
+            .execute(&mut database)
+            .await
+            .map_err(db_error)?;
+    }
     Ok(database)
 }
 

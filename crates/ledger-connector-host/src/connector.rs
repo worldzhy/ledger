@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use async_trait::async_trait;
-use ledger_batch::{record_batch, BatchError, BatchSink, BatchSummary, Row};
+use ledger_batch::{read_table, record_batch, BatchError, BatchSink, BatchSummary, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, QueryMode, WriteBackMode};
 use ledger_core::{Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan};
 use serde_json::Value;
@@ -201,6 +201,40 @@ pub fn batch_failure(error: BatchError) -> ConnectorError {
         BatchError::Data { code, message } => ConnectorError::new(code, message),
         BatchError::Io(error) => ConnectorError::new(ErrorCode::Internal, error.to_string()),
     }
+}
+
+/// Reads the processed Parquet batch a write-back plan writes from.
+///
+/// The control plane stages one batch directory per extraction; this helper
+/// takes the first `.parquet` entry in it. Shared across all connectors so
+/// they do not each re-implement the directory scan.
+pub fn read_processed_batch(
+    batch_dir: &str,
+) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
+    let dir = std::path::Path::new(batch_dir);
+    if !dir.is_dir() {
+        return Err(ConnectorError::new(
+            ErrorCode::InvalidRequest,
+            format!("batch directory `{batch_dir}` does not exist"),
+        ));
+    }
+    let file = std::fs::read_dir(dir)
+        .map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot read batch directory: {error}"),
+            )
+        })?
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().ends_with(".parquet"))
+        .ok_or_else(|| {
+            ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                format!("no parquet file in batch directory `{batch_dir}`"),
+            )
+        })?
+        .path();
+    read_table(&file).map_err(batch_failure)
 }
 
 /// Rows buffered between a source cursor and one Parquet write.
