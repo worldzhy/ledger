@@ -14,13 +14,14 @@
   - `rule` TR-1.2: `Insert` operation 返回不支持错误码，不构造计划。证据：单测覆盖。
 
 ## Task 2: 审批卡受约束编辑与旧预览作废
-- **Status**: `pending`
+- **Status**: `pending`（前端，留下一里程碑独立做；数据面 Task 1/3/4/5/6 已完成）
 - **Priority**: high
 - **Depends On**: Task 1
 - **Description**:
   - 前端审批卡展示计划 + 影响行数 + before-image 摘要；匹配键/列映射下拉选项来自对目标表的 discover 结果（真实列名）。
   - 任何编辑触发「待重跑 dry-run」状态：旧 `WriteBackPreview` 作废，「批准」按钮在重跑完成前不可用。
   - 预检结果为常驻结果块（N==M 绿色、N!=M 红色阻断、待重跑灰色）。
+  - 数据面已就绪：`ledger-data::write_back::{dry_run, execute_with_second_gate, reconcile_target_row_count}` 全部可用；`WriteBackRecord` 已挂到 `RunRecord.write_back`。前端只需编排调用 + 渲染。
 - **Acceptance Criteria Addressed**: AC-2, AC-6
 - **Test Requirements**:
   - `rule` TR-2.1: 状态机覆盖「展示 N → 编辑 → 待重跑（批准禁用）→ 重跑出新 N → 可批准」。证据：前端审批卡组件测试。
