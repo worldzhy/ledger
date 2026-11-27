@@ -217,68 +217,75 @@ impl AgentRuntime {
         let system = system_prompt(&context_text, &tool_context.connections, self.locale);
         let session_dir = session::dir(workspace, session_id)?;
 
-        let (impact, summary, field_labels, trimmed_extra, loaded_skills, denied_notice) = match self.locale {
-            Locale::Chinese => {
-                let sample_text = if bundle.sampled_rows > 0 {
-                    format!("，以及 {} 行白名单列样本", bundle.sampled_rows)
-                } else {
-                    String::new()
-                };
-                let impact = format!(
+        let (impact, summary, field_labels, trimmed_extra, loaded_skills, denied_notice) =
+            match self.locale {
+                Locale::Chinese => {
+                    let sample_text = if bundle.sampled_rows > 0 {
+                        format!("，以及 {} 行白名单列样本", bundle.sampled_rows)
+                    } else {
+                        String::new()
+                    };
+                    let impact = format!(
                     "本次发送 {} 个文件的元数据{sample_text}，共 {} 字节（约 {} tokens）；不包含完整文件内容，系统提示与历史消息另计",
                     bundle.details.len(),
                     bundle.bytes,
                     bundle.estimated_tokens
                 );
-                (
-                    impact,
-                    format!("向 {} 发送会话与工作区元数据", endpoint.label),
                     (
-                        String::from("端点"),
-                        String::from("传输"),
-                        String::from("模型"),
-                        String::from("上下文"),
-                        String::from("文件数"),
-                        String::from("样本行数"),
-                        String::from("估算 token"),
-                        String::from("上下文哈希"),
-                    ),
-                    String::from("；另有 {} 个文件因上下文预算未列出"),
-                    String::from("；加载 {} 个技能"),
-                    String::from("用户拒绝了本次模型调用，没有发送任何内容。"),
-                )
-            }
-            Locale::English => {
-                let sample_text = if bundle.sampled_rows > 0 {
-                    format!(", plus {} sampled whitelisted-column rows", bundle.sampled_rows)
-                } else {
-                    String::new()
-                };
-                let impact = format!(
+                        impact,
+                        format!("向 {} 发送会话与工作区元数据", endpoint.label),
+                        (
+                            String::from("端点"),
+                            String::from("传输"),
+                            String::from("模型"),
+                            String::from("上下文"),
+                            String::from("文件数"),
+                            String::from("样本行数"),
+                            String::from("估算 token"),
+                            String::from("上下文哈希"),
+                        ),
+                        String::from("；另有 {} 个文件因上下文预算未列出"),
+                        String::from("；加载 {} 个技能"),
+                        String::from("用户拒绝了本次模型调用，没有发送任何内容。"),
+                    )
+                }
+                Locale::English => {
+                    let sample_text = if bundle.sampled_rows > 0 {
+                        format!(
+                            ", plus {} sampled whitelisted-column rows",
+                            bundle.sampled_rows
+                        )
+                    } else {
+                        String::new()
+                    };
+                    let impact = format!(
                     "Sending metadata for {} files{sample_text}: {} bytes (~{} tokens); full file contents are not included; system prompt and history are counted separately",
                     bundle.details.len(),
                     bundle.bytes,
                     bundle.estimated_tokens
                 );
-                (
-                    impact,
-                    format!("Sending session and workspace metadata to {}", endpoint.label),
                     (
-                        String::from("Endpoint"),
-                        String::from("Transport"),
-                        String::from("Model"),
-                        String::from("Context"),
-                        String::from("File count"),
-                        String::from("Sampled rows"),
-                        String::from("Estimated tokens"),
-                        String::from("Context hash"),
-                    ),
-                    String::from("; {} more files omitted due to context budget"),
-                    String::from("; {} skills loaded"),
-                    String::from("User denied this model call; nothing was sent."),
-                )
-            }
-        };
+                        impact,
+                        format!(
+                            "Sending session and workspace metadata to {}",
+                            endpoint.label
+                        ),
+                        (
+                            String::from("Endpoint"),
+                            String::from("Transport"),
+                            String::from("Model"),
+                            String::from("Context"),
+                            String::from("File count"),
+                            String::from("Sampled rows"),
+                            String::from("Estimated tokens"),
+                            String::from("Context hash"),
+                        ),
+                        String::from("; {} more files omitted due to context budget"),
+                        String::from("; {} skills loaded"),
+                        String::from("User denied this model call; nothing was sent."),
+                    )
+                }
+            };
         let mut impact = impact;
         if bundle.trimmed_files > 0 {
             impact.push_str(&trimmed_extra.replace("{}", &bundle.trimmed_files.to_string()));
@@ -304,13 +311,21 @@ impl AgentRuntime {
             reversible: true,
             fields: vec![
                 format!("{}：{}", field_labels.0, endpoint.base_url),
-                format!("{}：{}", field_labels.1, tools::transport_label(&endpoint.base_url)),
+                format!(
+                    "{}：{}",
+                    field_labels.1,
+                    tools::transport_label(&endpoint.base_url)
+                ),
                 format!("{}：{}", field_labels.2, endpoint.model),
                 format!("{}：{}", field_labels.3, bundle.layers),
                 format!("{}：{}", field_labels.4, bundle.details.len()),
                 format!("{}：{}", field_labels.5, bundle.sampled_rows),
                 format!("{}：{}", field_labels.6, bundle.estimated_tokens),
-                format!("{}：{}", field_labels.7, &bundle.hash[..12.min(bundle.hash.len())]),
+                format!(
+                    "{}：{}",
+                    field_labels.7,
+                    &bundle.hash[..12.min(bundle.hash.len())]
+                ),
             ],
             permanent_allowed: true,
             request_hash,

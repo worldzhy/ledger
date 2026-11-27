@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_core::{
-    BatchStrategy, ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus, WriteBackColumnMap,
-    WriteBackPlan,
+    BatchStrategy, ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus,
+    WriteBackColumnMap, WriteBackPlan,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -85,9 +85,9 @@ impl WriteBackInput {
                 WriteBackModeInput::DryRun => String::from(
                     "仅预检影响行数并生成回写计划草稿，不写入目标表；经审批确认后才进入执行",
                 ),
-                WriteBackModeInput::Execute => String::from(
-                    "将把处理批次写入目标表；执行前会自动重跑预检，行数漂移即阻断",
-                ),
+                WriteBackModeInput::Execute => {
+                    String::from("将把处理批次写入目标表；执行前会自动重跑预检，行数漂移即阻断")
+                }
             },
             reversible: true,
             fields: vec![
@@ -289,7 +289,12 @@ impl Tool for DataWriteBackTool {
         // approval snapshot (plan + preview + source batch). The approval
         // card then reads this N to render its resident preview block.
         if input.mode == WriteBackModeInput::DryRun {
-            let TableRef::ExtractionBatch { connection_id: src_conn, resource: src_res, extraction_id } = &input.source else {
+            let TableRef::ExtractionBatch {
+                connection_id: src_conn,
+                resource: src_res,
+                extraction_id,
+            } = &input.source
+            else {
                 return Err(data_error(
                     ErrorCode::InvalidRequest,
                     "only an extraction batch can be the write-back source today",
@@ -302,7 +307,8 @@ impl Tool for DataWriteBackTool {
                 self.client.as_ref(),
                 ctx.credentials.as_ref(),
             )?;
-            let batch_dir = dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
+            let batch_dir =
+                dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
             let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
             let preview = crate::write_back::dry_run(
                 self.client.as_ref(),
@@ -352,7 +358,12 @@ impl Tool for DataWriteBackTool {
         // (N == M), and — if it passes — execute and fold the result into
         // a RunRecord.write_back. This is the real execution path, not a
         // plan-less placeholder anymore.
-        let TableRef::ExtractionBatch { connection_id: src_conn, resource: src_res, extraction_id } = &input.source else {
+        let TableRef::ExtractionBatch {
+            connection_id: src_conn,
+            resource: src_res,
+            extraction_id,
+        } = &input.source
+        else {
             return Err(data_error(
                 ErrorCode::InvalidRequest,
                 "only an extraction batch can be the write-back source today",
@@ -394,7 +405,10 @@ impl Tool for DataWriteBackTool {
         .await?;
 
         let written_rows = match outcome {
-            crate::write_back::SecondGateOutcome::Blocked { approved_n, rerun_m } => {
+            crate::write_back::SecondGateOutcome::Blocked {
+                approved_n,
+                rerun_m,
+            } => {
                 let (text, truncated) = bounded_text(&json!({
                     "mode": "execute",
                     "blocked": true,

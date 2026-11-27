@@ -470,15 +470,10 @@ mod tests {
             before_image_path: None,
         });
         setup.0.query_row_count = Some(42);
-        let outcome = reconcile_target_row_count(
-            &setup.0,
-            setup.1.connection,
-            "",
-            "public.customers",
-            42,
-        )
-        .await
-        .expect("reconcile");
+        let outcome =
+            reconcile_target_row_count(&setup.0, setup.1.connection, "", "public.customers", 42)
+                .await
+                .expect("reconcile");
         assert_eq!(
             outcome,
             ReconciliationOutcome::Matched {
@@ -498,15 +493,10 @@ mod tests {
             before_image_path: None,
         });
         setup.0.query_row_count = Some(41);
-        let outcome = reconcile_target_row_count(
-            &setup.0,
-            setup.1.connection,
-            "",
-            "public.customers",
-            42,
-        )
-        .await
-        .expect("reconcile");
+        let outcome =
+            reconcile_target_row_count(&setup.0, setup.1.connection, "", "public.customers", 42)
+                .await
+                .expect("reconcile");
         assert_eq!(
             outcome,
             ReconciliationOutcome::Diverged {
@@ -524,7 +514,9 @@ mod tests {
             plan: plan(),
             approved_preview: WriteBackPreview {
                 affected_rows: 42,
-                before_image_path: Some(String::from(".ledger/write-back-snapshots/ext-1/before.parquet")),
+                before_image_path: Some(String::from(
+                    ".ledger/write-back-snapshots/ext-1/before.parquet",
+                )),
                 taken_at: String::from("2026-11-27T00:00:00.000Z"),
             },
             source: ledger_core::TableRef::ExtractionBatch {
@@ -551,4 +543,3 @@ mod tests {
             .is_none());
     }
 }
-

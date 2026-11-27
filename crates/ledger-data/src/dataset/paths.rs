@@ -111,7 +111,10 @@ pub fn write_back_pending_root(workspace: &Path) -> PathBuf {
 /// the later execute pass: both read the same processed batch directory, and
 /// the extraction id is its parent directory name — no extra id to thread
 /// through the plan or remember across calls.
-pub fn write_back_pending_file(workspace: &Path, extraction_id: &str) -> Result<PathBuf, DataError> {
+pub fn write_back_pending_file(
+    workspace: &Path,
+    extraction_id: &str,
+) -> Result<PathBuf, DataError> {
     store::validate_id(extraction_id)?;
     Ok(write_back_pending_root(workspace).join(format!("{extraction_id}.json")))
 }

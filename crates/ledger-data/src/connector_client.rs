@@ -64,10 +64,7 @@ pub trait ConnectorClient: Send + Sync {
     /// One pass of a write-back plan against its target connection
     /// (ADR-019 decision four). The control plane stamps `run_kind`; the
     /// host fail-closes on anything but `WriteBack`.
-    async fn write_back(
-        &self,
-        request: &WriteBackRequest,
-    ) -> Result<WriteBackResponse, DataError>;
+    async fn write_back(&self, request: &WriteBackRequest) -> Result<WriteBackResponse, DataError>;
 }
 
 /// Client used until the first real connector lands.
@@ -405,10 +402,7 @@ impl ConnectorClient for StdioConnectorClient {
         }
     }
 
-    async fn write_back(
-        &self,
-        request: &WriteBackRequest,
-    ) -> Result<WriteBackResponse, DataError> {
+    async fn write_back(&self, request: &WriteBackRequest) -> Result<WriteBackResponse, DataError> {
         let response = self
             .call(Request::WriteBack(request.clone()), Some(QUERY_TIMEOUT_MS))
             .await?;
