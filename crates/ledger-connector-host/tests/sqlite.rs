@@ -19,7 +19,6 @@ fn connection(dsn: &str) -> Connection {
         label: String::from("contract"),
         endpoint: dsn.to_string(),
         credential_ref: String::from("unused"),
-        read_only: true,
         transport: Default::default(),
     }
 }
@@ -340,9 +339,7 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
     };
 
     let sqlite = Sqlite;
-    // Note: write-back uses a writable connection, so `read_only` is false.
-    let mut conn = connection(&dsn);
-    conn.read_only = false;
+    let conn = connection(&dsn);
     let auth = ResolvedAuth::none();
 
     // Dry-run: must not mutate, must report affected rows, must snapshot.
@@ -432,7 +429,6 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
 
     let sqlite = Sqlite;
     let mut conn = connection(&dsn);
-    conn.read_only = false;
     let auth = ResolvedAuth::none();
 
     let outcome = sqlite

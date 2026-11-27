@@ -111,4 +111,5 @@ export type { WriteBackColumnMap } from "./WriteBackColumnMap";
 export type { WriteBackOperation } from "./WriteBackOperation";
 export type { WriteBackPlan } from "./WriteBackPlan";
 export type { WriteBackPreview } from "./WriteBackPreview";
+export type { WriteBackRunType } from "./WriteBackRunType";
 export type { WriteMode } from "./WriteMode";

@@ -44,7 +44,6 @@ impl Connector for Http {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        require_read_only(connection)?;
         let credentials = Credentials::parse(auth)?;
         let location = Location::parse(&connection.endpoint)?;
         let client = client()?;
@@ -97,7 +96,6 @@ impl Connector for Http {
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
     ) -> Result<ReadOutcome, ConnectorError> {
-        require_read_only(request.connection)?;
         if request.schema.is_empty() {
             return Err(invalid("the extraction schema has no columns"));
         }
@@ -652,14 +650,6 @@ fn cursor_token(cursor: Option<&Value>) -> Result<Option<String>, ConnectorError
             Some(_) => Err(invalid("the HTTP cursor must hold a string `token`")),
         },
         Some(_) => Err(invalid("the HTTP cursor must be an object")),
-    }
-}
-
-fn require_read_only(connection: &Connection) -> Result<(), ConnectorError> {
-    if connection.read_only {
-        Ok(())
-    } else {
-        Err(invalid("only read-only connections are supported"))
     }
 }
 

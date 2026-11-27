@@ -548,7 +548,6 @@ mod tests {
             label: String::from("fake"),
             endpoint: String::from("memory"),
             credential_ref: String::new(),
-            read_only: true,
             transport: Default::default(),
         }
     }

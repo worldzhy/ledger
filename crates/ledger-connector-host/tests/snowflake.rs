@@ -30,7 +30,6 @@ fn connection(server: &MockServer) -> Connection {
         label: String::from("contract"),
         endpoint: server.uri(),
         credential_ref: String::from("contract"),
-        read_only: true,
         transport: Default::default(),
     }
 }

@@ -45,7 +45,6 @@ impl Connector for S3 {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        require_read_only(connection)?;
         let credentials = Credentials::parse(auth)?;
         let location = Location::parse(&connection.endpoint)?;
         let client = credentials.client()?;
@@ -117,7 +116,6 @@ impl Connector for S3 {
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
     ) -> Result<ReadOutcome, ConnectorError> {
-        require_read_only(request.connection)?;
         let credentials = Credentials::parse(auth)?;
         let location = Location::parse(&request.connection.endpoint)?;
         let key = location.key_of(request.resource)?;
@@ -433,14 +431,6 @@ fn object_error(key: &str, error: impl std::fmt::Display) -> ConnectorError {
 
 fn invalid(message: impl Into<String>) -> ConnectorError {
     ConnectorError::new(ErrorCode::InvalidRequest, message)
-}
-
-fn require_read_only(connection: &Connection) -> Result<(), ConnectorError> {
-    if connection.read_only {
-        Ok(())
-    } else {
-        Err(invalid("only read-only connections are supported"))
-    }
 }
 
 /// Maps an SDK failure onto the shared vocabulary without echoing credentials.

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WriteBackRunType",
+  "description": "Why one connector pass opens a writable connection (ADR-019 decision\nthree).\n\nWrite access is a property of the **run type**, not of the stored\nconnection: the control plane stamps every write-back pass with\n`WriteBack`; the connector host fail-closeds any pass that arrives\nunstamped. A connection's `read_only` flag is only an admission switch\n(can this connection be used at all) and never grants write access.",
+  "oneOf": [
+    {
+      "description": "A normal read-only run; the host must never open a writable\nconnection. This is the default so a request that forgets the stamp\nfails closed instead of silently gaining write access.",
+      "type": "string",
+      "const": "readOnly"
+    },
+    {
+      "description": "A genuine write-back run; the host may open a writable connection for\nthis one pass.",
+      "type": "string",
+      "const": "writeBack"
+    }
+  ]
+}

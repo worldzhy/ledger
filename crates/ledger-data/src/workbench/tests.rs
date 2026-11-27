@@ -140,7 +140,6 @@ fn save_profile(workspace: &Path, id: &str) {
         connection_id: id.to_string(),
         label: String::from("fake"),
         kind: ConnectionKind::Sqlite,
-        read_only: true,
         endpoint: String::new(),
         credential_ref: String::new(),
         transport: Default::default(),

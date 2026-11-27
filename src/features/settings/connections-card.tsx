@@ -153,9 +153,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                       name={`transport-${index}`}
                       disabled={locked}
                       checked={connection.transport.kind === "direct"}
-                      onChange={() =>
-                        updateConnection(index, { transport: { kind: "direct" } })
-                      }
+                      onChange={() => updateConnection(index, { transport: { kind: "direct" } })}
                     />
                     <span>{dict.transportDirect}</span>
                   </label>
@@ -167,7 +165,10 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                       checked={connection.transport.kind === "mcp"}
                       onChange={() =>
                         updateConnection(index, {
-                          transport: { kind: "mcp", url: connection.transport.kind === "mcp" ? connection.transport.url : "" },
+                          transport: {
+                            kind: "mcp",
+                            url: connection.transport.kind === "mcp" ? connection.transport.url : "",
+                          },
                         })
                       }
                     />
@@ -240,7 +241,6 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                 connectionId: "",
                 label: dict.newConnectionLabel,
                 kind: "sqlite",
-                readOnly: true,
                 endpoint: "",
                 credentialRef: "",
                 transport: { kind: "direct" },

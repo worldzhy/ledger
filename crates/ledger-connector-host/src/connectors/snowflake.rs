@@ -50,7 +50,6 @@ impl Connector for Snowflake {
     ) -> Result<Catalog, ConnectorError> {
         // Transport routing (Direct vs Mcp) is resolved at the dispatch layer,
         // so this connector only owns the direct path.
-        require_read_only(connection)?;
         let credentials = Credentials::parse(auth)?;
         let client = session(&connection.endpoint, &credentials)?;
 
@@ -161,7 +160,6 @@ impl Connector for Snowflake {
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
     ) -> Result<ReadOutcome, ConnectorError> {
-        require_read_only(request.connection)?;
         if request.schema.is_empty() {
             return Err(invalid("extraction requires a non-empty schema"));
         }
@@ -801,13 +799,10 @@ fn label(logical: &LogicalType) -> &'static str {
     }
 }
 
-fn require_read_only(connection: &Connection) -> Result<(), ConnectorError> {
-    if connection.read_only {
-        Ok(())
-    } else {
-        Err(invalid("Snowflake connections must be read-only"))
-    }
-}
+/// Snowflake native connector is read-only by construction: write-back runs
+/// through the MCP transport (ADR-020), not the native REST path. This
+/// connector does not implement `write_back`, so a write-back attempt on the
+/// native transport fails at the trait level with `UnsupportedType`.
 
 fn invalid(message: impl Into<String>) -> ConnectorError {
     ConnectorError::new(ErrorCode::InvalidRequest, message)

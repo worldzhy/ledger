@@ -4,12 +4,18 @@ import type { ConnectionTransport } from "./ConnectionTransport";
 
 /**
  * A stored connection; secrets live in the keychain, never here.
+ *
+ * A connection carries **no read/write capability** (ADR-019 decision
+ * three): the application does not care whether a connection is read-only
+ * or read-write. Read runs open a read-only transaction and write runs open
+ * a writable one; if a connection cannot honor a given run, the failure
+ * surfaces during execution instead of being pre-declared on the connection.
  */
 export type Connection = { connectionId: string, kind: ConnectionKind, label: string, 
 /**
  * DSN, bucket or base URL without secrets.
  */
-endpoint: string, credentialRef: string, readOnly: boolean, 
+endpoint: string, credentialRef: string, 
 /**
  * Transport chosen at connection level (ADR-020 decision two); older
  * stored connections default to `Direct`.

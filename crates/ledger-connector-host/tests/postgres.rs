@@ -86,7 +86,6 @@ fn connection(dsn: &str) -> Connection {
         label: String::from("contract"),
         endpoint: dsn.to_string(),
         credential_ref: String::from("unused"),
-        read_only: true,
         transport: Default::default(),
     }
 }
@@ -366,8 +365,7 @@ async fn postgres_write_back_update_dry_run_does_not_mutate() {
     };
 
     let postgres = Postgres;
-    let mut conn = connection(&database.dsn);
-    conn.read_only = false;
+    let conn = connection(&database.dsn);
     let auth = ResolvedAuth::none();
 
     let outcome = postgres
@@ -452,8 +450,7 @@ async fn postgres_write_back_update_execute_persists() {
     };
 
     let postgres = Postgres;
-    let mut conn = connection(&database.dsn);
-    conn.read_only = false;
+    let conn = connection(&database.dsn);
     let auth = ResolvedAuth::none();
 
     let outcome = postgres

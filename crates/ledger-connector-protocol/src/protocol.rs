@@ -7,7 +7,9 @@
 //! The request and the response are closed enums, so a command can never be
 //! paired with the wrong body.
 
-use ledger_core::{BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan};
+use ledger_core::{
+    BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan, WriteBackRunType,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -17,7 +19,7 @@ use ledger_codes::ErrorCode;
 ///
 /// Bumped whenever the byte shape changes: a host only answers requests of its
 /// own version and reports `VERSION_UNSUPPORTED` otherwise.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// One request line; the command's fields are flattened into the envelope so a
 /// line carries a single object.
@@ -93,6 +95,14 @@ pub struct WriteBackRequest {
     /// The logical plan; dialect-independent, carried verbatim.
     pub plan: WriteBackPlan,
     pub mode: WriteBackMode,
+    /// Why this pass may open a writable connection (ADR-019 decision three).
+    ///
+    /// The control plane stamps every write-back pass with `WriteBack`. The
+    /// host rejects a pass whose stamp is `ReadOnly`: write access is granted
+    /// only for a genuine write-back run, never inferred from the request's
+    /// existence. The field is required (no `#[serde(default)]`) so a request
+    /// that forgets the stamp fails to decode rather than failing open.
+    pub run_type: WriteBackRunType,
     /// Absolute directory holding the processed Parquet batch to write from.
     pub batch_dir: String,
     /// Absolute workspace-relative path the host may write the before-image
@@ -455,7 +465,6 @@ mod tests {
             label: String::from("local"),
             endpoint: String::from("file:data.db"),
             credential_ref: String::new(),
-            read_only: true,
             transport: Default::default(),
         }
     }
@@ -659,6 +668,7 @@ mod tests {
                 auth: json!({ "password": "secret" }),
                 plan: write_back_plan(),
                 mode: WriteBackMode::DryRun,
+                run_type: ledger_core::WriteBackRunType::WriteBack,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
             }),
@@ -666,6 +676,7 @@ mod tests {
         let line = serde_json::to_string(&request).expect("serialized");
         assert!(line.contains("\"command\":\"writeBack\""));
         assert!(line.contains("\"mode\":\"dryRun\""));
+        assert!(line.contains("\"runType\":\"writeBack\""));
         assert!(line.contains("\"operation\":\"update\""));
         assert!(line.contains("\"snapshotDir\""));
 
@@ -689,6 +700,7 @@ mod tests {
                 auth: json!({}),
                 plan: write_back_plan(),
                 mode: WriteBackMode::Execute,
+                run_type: ledger_core::WriteBackRunType::WriteBack,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: None,
             }),

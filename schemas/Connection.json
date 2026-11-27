@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Connection",
-  "description": "A stored connection; secrets live in the keychain, never here.",
+  "description": "A stored connection; secrets live in the keychain, never here.\n\nA connection carries **no read/write capability** (ADR-019 decision\nthree): the application does not care whether a connection is read-only\nor read-write. Read runs open a read-only transaction and write runs open\na writable one; if a connection cannot honor a given run, the failure\nsurfaces during execution instead of being pre-declared on the connection.",
   "type": "object",
   "properties": {
     "connectionId": {
@@ -20,9 +20,6 @@
     "label": {
       "type": "string"
     },
-    "readOnly": {
-      "type": "boolean"
-    },
     "transport": {
       "description": "Transport chosen at connection level (ADR-020 decision two); older\nstored connections default to `Direct`.",
       "$ref": "#/$defs/ConnectionTransport",
@@ -36,8 +33,7 @@
     "kind",
     "label",
     "endpoint",
-    "credentialRef",
-    "readOnly"
+    "credentialRef"
   ],
   "$defs": {
     "ConnectionKind": {

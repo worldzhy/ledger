@@ -339,7 +339,6 @@ fn write_settings(workspace: &Path, base_url: &str) {
                 connection_id: String::from("local"),
                 label: String::from("Local SQLite"),
                 kind: ConnectionKind::Sqlite,
-                read_only: true,
                 endpoint: String::new(),
                 credential_ref: String::from("dsn"),
                 transport: Default::default(),

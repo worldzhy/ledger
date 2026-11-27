@@ -299,7 +299,15 @@ export type ColumnSchema = {
 	nullable: boolean,
 };
 
-/**  A stored connection; secrets live in the keychain, never here. */
+/**
+ *  A stored connection; secrets live in the keychain, never here.
+ * 
+ *  A connection carries **no read/write capability** (ADR-019 decision
+ *  three): the application does not care whether a connection is read-only
+ *  or read-write. Read runs open a read-only transaction and write runs open
+ *  a writable one; if a connection cannot honor a given run, the failure
+ *  surfaces during execution instead of being pre-declared on the connection.
+ */
 export type Connection = {
 	connectionId: string,
 	kind: ConnectionKind,
@@ -307,7 +315,6 @@ export type Connection = {
 	/**  DSN, bucket or base URL without secrets. */
 	endpoint: string,
 	credentialRef: string,
-	readOnly: boolean,
 	/**
 	 *  Transport chosen at connection level (ADR-020 decision two); older
 	 *  stored connections default to `Direct`.
@@ -787,7 +794,14 @@ export type Resource = {
 };
 
 /**  Kind of a catalog resource. */
-export type ResourceKind = "table" | "objectPrefix" | "httpResource";
+export type ResourceKind = "table" | "objectPrefix" | "httpResource" | 
+/**
+ *  An MCP tool the connector classified as an action (one-shot, not a
+ *  row set). Surfaced on the catalog so the inference result is
+ *  persisted with the connection's discovery record (ADR-020 decision
+ *  three) instead of living only in the host process memory.
+ */
+"mcpAction";
 
 /**  Resource ceilings applied to one execution. */
 export type ResourceLimits = {

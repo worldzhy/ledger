@@ -37,11 +37,10 @@ pub struct DbQueryInput {
 impl DbQueryInput {
     pub fn prepare(&self, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let connection = find_connection(ctx, &self.connection_id)?;
-        if !connection.read_only {
-            return Err(ToolError::InvalidRequest(String::from(
-                "only read-only connections are supported",
-            )));
-        }
+        // Read-only queries are allowed on every connection: the connector
+        // opens them inside a read-only transaction (ADR-019 decision three).
+        // Connections carry no read/write capability; write access is granted
+        // only for a genuine write-back run stamped by the control plane.
         let sql = self.sql.trim();
         if sql.is_empty() {
             return Err(ToolError::InvalidRequest(String::from(
@@ -153,11 +152,7 @@ impl Tool for DbQueryTool {
     ) -> Result<ToolResult, ToolError> {
         let input: DbQueryInput = parse_args(args)?;
         let connection = find_connection(ctx, &input.connection_id)?;
-        if !connection.read_only {
-            return Err(ToolError::InvalidRequest(String::from(
-                "only read-only connections are supported",
-            )));
-        }
+        // Read-only queries run on every connection; see `DbQueryInput::prepare`.
         let max_rows = input
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)

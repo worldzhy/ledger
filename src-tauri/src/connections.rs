@@ -38,11 +38,9 @@ pub async fn save_connection(
             "connection label must not be empty",
         ));
     }
-    if !connection.read_only {
-        return Err(AppError::invalid_input(
-            "only read-only connections are supported",
-        ));
-    }
+    // Write-back-enabled connections are created on purpose (ADR-019 decision
+    // three): the user opts a connection into write-back here, and write
+    // access is still released only per-run behind the approval gate.
     if matches!(
         connection.kind,
         ConnectionKind::Sqlite | ConnectionKind::Postgres

@@ -236,8 +236,9 @@ impl Connector for Postgres {
         auth: &ResolvedAuth,
     ) -> Result<WriteBackOutcome, ConnectorError> {
         // Write-back uses a writable connection — the read-only `connect()`
-        // helper refuses to open one. ADR-019 decision three: write access is
-        // a property of this request's mode, not of the stored connection.
+        // helper forces `default_transaction_read_only` on. The control plane
+        // already gated the run-type stamp before dispatch; PostgreSQL supports
+        // writes, so a stamped pass opens a writable connection here.
         let mut database = connect_writable(request.connection, auth).await?;
         let (schema, table) = split_resource(&request.plan.target_table)?;
         let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;
@@ -330,6 +331,55 @@ fn read_processed_batch(
     read_table(&file).map_err(batch_failure)
 }
 
+/// Streams the matching target rows into `before.parquet` for rollback
+/// (ADR-019 decision two). Declares the schema from the first row and decodes
+/// every column through the same logical-type mapping as the query path.
+async fn snapshot_pg_rows(
+    database: &mut PgConnection,
+    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    path: &std::path::Path,
+) -> Result<(), ConnectorError> {
+    let mut rows = query.fetch(database);
+    let mut columns: Option<Vec<ColumnSchema>> = None;
+    let mut sink: Option<BatchSink> = None;
+    let mut stream: Option<RowStream> = None;
+
+    while let Some(row) = rows.try_next().await.map_err(db_error)? {
+        if columns.is_none() {
+            let declared = schema_of_row(&row)?;
+            sink = Some(
+                BatchSink::create_with_max_rows(path, &declared, Some(10_000))
+                    .map_err(batch_failure)?,
+            );
+            stream = Some(RowStream::new());
+            columns = Some(declared);
+        }
+        let declared = columns.as_ref().expect("schema was just declared");
+        let mut values = Vec::with_capacity(declared.len());
+        for (index, column) in declared.iter().enumerate() {
+            values.push(decode(&row, index, &column.logical_type)?);
+        }
+        let declared_owned = declared.clone();
+        stream
+            .as_mut()
+            .expect("stream follows schema declaration")
+            .push(values, |rows| {
+                let batch = record_batch(&declared_owned, rows).map_err(batch_failure)?;
+                sink.as_mut()
+                    .expect("sink follows schema declaration")
+                    .write(&batch)
+                    .map_err(batch_failure)?;
+                Ok(rows.len() as u64)
+            })?;
+    }
+    drop(rows);
+    if let Some(sink) = sink {
+        let _ = stream;
+        sink.finish().map_err(batch_failure)?;
+    }
+    Ok(())
+}
+
 /// Builds the `$1, $2, ...` placeholder list for one row of `count` values.
 fn placeholders(count: usize, offset: usize) -> String {
     (0..count)
@@ -412,11 +462,12 @@ async fn write_back_update(
                 snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
-        // For M3 we only verify the count; the before-image snapshot itself is
-        // written by the same path SQLite uses, but is left for a follow-up
-        // milestone to keep this change reviewable.
-        let _ = snapshot_query.fetch_all(&mut *database).await.map_err(db_error)?;
-        Some(std::path::Path::new(dir).join("before.parquet").to_string_lossy().to_string())
+        // Materialize the matching target rows to Parquet so a bad execute
+        // can be undone (ADR-019 decision two). Rows go through the same
+        // schema declaration and decode path as `query`.
+        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
+        snapshot_pg_rows(database, snapshot_query, &snapshot_path).await?;
+        Some(snapshot_path.to_string_lossy().to_string())
     } else {
         None
     };
@@ -611,13 +662,13 @@ fn bind_param<'q>(
 }
 
 /// Builds the read-only connection a request may use.
+///
+/// Every read-only run opens the target inside `default_transaction_read_only`
+/// (ADR-019 decision three), so this path is safe for any connection.
 async fn connect(
     connection: &Connection,
     auth: &ResolvedAuth,
 ) -> Result<PgConnection, ConnectorError> {
-    if !connection.read_only {
-        return Err(invalid("only read-only connections are supported"));
-    }
     let material = auth.material.trim();
     let dsn = if material.is_empty() {
         connection.endpoint.trim()

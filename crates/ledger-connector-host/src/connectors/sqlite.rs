@@ -198,8 +198,9 @@ impl Connector for Sqlite {
         auth: &ResolvedAuth,
     ) -> Result<WriteBackOutcome, ConnectorError> {
         // Write-back uses a writable connection — the read-only `connect()`
-        // helper refuses to open one. ADR-019 decision three: write access is
-        // a property of this request's mode, not of the stored connection.
+        // helper opens the database with `.read_only(true)`. The control plane
+        // already gated the run-type stamp before dispatch; SQLite supports
+        // writes, so a stamped pass opens a writable connection here.
         let mut database = connect_writable(request.connection, auth).await?;
         let (schema, rows) = read_processed_batch(request.batch_dir)?;
 
@@ -617,13 +618,13 @@ fn bind_param<'q>(
 }
 
 /// Builds the read-only connection a request may use.
+///
+/// The database is opened with `.read_only(true)` (ADR-019 decision three), so
+/// this path is safe for any connection.
 async fn connect(
     connection: &Connection,
     auth: &ResolvedAuth,
 ) -> Result<SqliteConnection, ConnectorError> {
-    if !connection.read_only {
-        return Err(invalid("only read-only connections are supported"));
-    }
     let material = auth.material.trim();
     let dsn = if material.is_empty() {
         connection.endpoint.trim()

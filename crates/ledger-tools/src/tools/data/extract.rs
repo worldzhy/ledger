@@ -82,15 +82,6 @@ impl ExtractInput {
             ]
             .into_iter()
             .chain(
-                // When the connection is not read-only, extract may carry a
-                // write-back plan back to the source; the approval card must
-                // surface this so the user decides with full context (ADR-020
-                // decision four).
-                (!connection.read_only)
-                    .then(|| String::from("写权限已放开：本次抽取可能附带源端回写"))
-                    .into_iter(),
-            )
-            .chain(
                 self.retry_of
                     .iter()
                     .map(|target| format!("重试来源：{}", target.id)),

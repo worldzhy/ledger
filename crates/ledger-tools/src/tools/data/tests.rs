@@ -134,7 +134,6 @@ fn profile() -> Connection {
         connection_id: CONNECTION.to_string(),
         label: String::from("fake"),
         kind: ConnectionKind::Sqlite,
-        read_only: true,
         endpoint: String::from("memory"),
         credential_ref: String::new(),
         transport: Default::default(),
@@ -506,7 +505,6 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
         label: String::from("grant"),
         endpoint: String::from("https://example.com/a"),
         credential_ref: String::from("http-cred"),
-        read_only: true,
         transport: Default::default(),
     };
 

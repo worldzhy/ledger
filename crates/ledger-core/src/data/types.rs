@@ -310,6 +310,12 @@ pub enum ConnectionTransport {
 }
 
 /// A stored connection; secrets live in the keychain, never here.
+///
+/// A connection carries **no read/write capability** (ADR-019 decision
+/// three): the application does not care whether a connection is read-only
+/// or read-write. Read runs open a read-only transaction and write runs open
+/// a writable one; if a connection cannot honor a given run, the failure
+/// surfaces during execution instead of being pre-declared on the connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {
@@ -319,7 +325,6 @@ pub struct Connection {
     /// DSN, bucket or base URL without secrets.
     pub endpoint: String,
     pub credential_ref: String,
-    pub read_only: bool,
     /// Transport chosen at connection level (ADR-020 decision two); older
     /// stored connections default to `Direct`.
     #[serde(default)]
@@ -338,6 +343,30 @@ pub struct Connection {
 pub enum WriteBackOperation {
     Update,
     Insert,
+}
+
+/// Why one connector pass opens a writable connection (ADR-019 decision
+/// three).
+///
+/// Write access is a property of the **run type**, not of the stored
+/// connection: connections carry no read/write capability (the same
+/// connection can be pulled by one agent and written back by another). The
+/// control plane stamps a pass with `WriteBack` only when the task actually
+/// carries a write-back plan; the connector host fail-closeds any pass that
+/// arrives unstamped.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteBackRunType {
+    /// A normal read-only run; the host must never open a writable
+    /// connection. This is the default so a request that forgets the stamp
+    /// fails closed instead of silently gaining write access.
+    #[default]
+    ReadOnly,
+    /// A genuine write-back run; the host may open a writable connection for
+    /// this one pass.
+    WriteBack,
 }
 
 /// Mapping of one processed column onto the target table.

@@ -24,7 +24,6 @@ fn connection(server: &MockServer) -> Connection {
         label: String::from("contract"),
         endpoint: String::new(),
         credential_ref: String::from("contract"),
-        read_only: true,
         transport: ConnectionTransport::Mcp { url: server.uri() },
     }
 }
