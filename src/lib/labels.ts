@@ -37,6 +37,7 @@ const CONNECTION_KIND_LABELS: Record<ConnectionKind, string> = {
   s3: "S3",
   http: "HTTP",
   snowflake: "Snowflake",
+  mcp: "MCP",
 };
 
 export function stepLabel(dict: Dict, id: string): string {

@@ -93,6 +93,12 @@ export const en: AppCopy = {
       busyTest: "Testing connection",
       saveOutcome: "Connection saved; credentials are stored only in the system keychain.",
       credentialPlaceholderSuffix: "(leave empty to keep unchanged)",
+      transportLabel: "Transport",
+      transportDirect: "Direct (ledger driver)",
+      transportDirectHint: "Use ledger's built-in driver to reach the system directly.",
+      transportMcp: "MCP server",
+      transportMcpHint: "Delegate the whole connection to an MCP server; set the URL below.",
+      mcpUrlPlaceholder: "https://mcp.example.com",
     },
     contextPolicy: {
       sampleSectionTitle: "Data samples",

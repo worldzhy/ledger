@@ -85,6 +85,12 @@ export const zh: AppCopy = {
       busyTest: "正在测试连接",
       saveOutcome: "连接已保存，凭证只保存在系统钥匙串。",
       credentialPlaceholderSuffix: "（留空表示不修改）",
+      transportLabel: "接入方式",
+      transportDirect: "直连（ledger 驱动）",
+      transportDirectHint: "使用 ledger 自带的驱动直连外部系统。",
+      transportMcp: "MCP server",
+      transportMcpHint: "把整个连接委托给一个 MCP server，URL 填写在下方。",
+      mcpUrlPlaceholder: "https://mcp.example.com",
     },
     contextPolicy: {
       sampleSectionTitle: "数据样本",

@@ -79,6 +79,12 @@ export interface SettingsCopy {
     busyTest: string;
     saveOutcome: string;
     credentialPlaceholderSuffix: string;
+    transportLabel: string;
+    transportDirect: string;
+    transportDirectHint: string;
+    transportMcp: string;
+    transportMcpHint: string;
+    mcpUrlPlaceholder: string;
   };
   /** ContextPolicyCard detail dict */
   contextPolicy: {

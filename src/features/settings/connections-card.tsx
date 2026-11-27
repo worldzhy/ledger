@@ -18,6 +18,7 @@ const ENDPOINT_PLACEHOLDERS: Record<ConnectionKind, string> = {
   s3: "s3://bucket/prefix",
   http: "https://api.example.com/v1/orders",
   snowflake: "https://<org>-<account>.snowflakecomputing.com",
+  mcp: "",
 };
 
 export function ConnectionsCard({ disabled }: { disabled: boolean }) {
@@ -143,6 +144,53 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                   onChange={(event) => updateConnection(index, { endpoint: event.target.value })}
                 />
               )}
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">{dict.transportLabel}</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-1.5 text-sm">
+                    <input
+                      type="radio"
+                      name={`transport-${index}`}
+                      disabled={locked}
+                      checked={connection.transport.kind === "direct"}
+                      onChange={() =>
+                        updateConnection(index, { transport: { kind: "direct" } })
+                      }
+                    />
+                    <span>{dict.transportDirect}</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-sm">
+                    <input
+                      type="radio"
+                      name={`transport-${index}`}
+                      disabled={locked}
+                      checked={connection.transport.kind === "mcp"}
+                      onChange={() =>
+                        updateConnection(index, {
+                          transport: { kind: "mcp", url: connection.transport.kind === "mcp" ? connection.transport.url : "" },
+                        })
+                      }
+                    />
+                    <span>{dict.transportMcp}</span>
+                  </label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {connection.transport.kind === "direct" ? dict.transportDirectHint : dict.transportMcpHint}
+                </p>
+                {connection.transport.kind === "mcp" && (
+                  <Input
+                    value={connection.transport.kind === "mcp" ? connection.transport.url : ""}
+                    placeholder={dict.mcpUrlPlaceholder}
+                    disabled={locked}
+                    spellCheck={false}
+                    onChange={(event) =>
+                      updateConnection(index, {
+                        transport: { kind: "mcp", url: event.target.value },
+                      })
+                    }
+                  />
+                )}
+              </div>
               <Textarea
                 className="min-h-16 font-mono text-xs"
                 value={credentials[connection.connectionId] ?? ""}
@@ -195,6 +243,7 @@ export function ConnectionsCard({ disabled }: { disabled: boolean }) {
                 readOnly: true,
                 endpoint: "",
                 credentialRef: "",
+                transport: { kind: "direct" },
               },
             ])
           }
@@ -220,5 +269,7 @@ function credentialExample(kind: ConnectionKind): string {
       return '{"bearer":"…","dataPath":"data","pagination":{"tokenParam":"cursor","tokenPath":"next"},"primaryKey":["id"]}';
     case "snowflake":
       return '{"token":"…","database":"ANALYTICS","schema":"PUBLIC","warehouse":"COMPUTE_WH","role":"ANALYST"}';
+    case "mcp":
+      return '{"bearer":"…"}';
   }
 }
