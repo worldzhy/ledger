@@ -3,8 +3,8 @@
 - 状态：已接受
 - 日期：2026-11-27
 - 相关：ADR-007、ADR-011、ADR-012、ADR-015、ADR-019
-- 取代：本 ADR 首稿（Snowflake 专用取行后端拆分思路已废弃）
-- 决策背景：2026-11-27 架构分层讨论。ledger 要对接的外部系统远不止 Snowflake——数据库、本地文件、以及未来大量自带 MCP server 的平台（Slack、GitHub、Notion、Zendesk）。把 MCP 当作 Snowflake connector 的内部分支是错误的层次坍缩；正确的做法是把「接入外部系统」抽象成统一一层，MCP 只是该层的一种通用实现。
+
+决策背景：2026-11-27 架构分层讨论。ledger 要对接的外部系统远不止 Snowflake——数据库、本地文件、以及未来大量自带 MCP server 的平台（Slack、GitHub、Notion、Zendesk）。把 MCP 当作 Snowflake connector 的内部分支是错误的层次坍缩；正确的做法是把「接入外部系统」抽象成统一一层，MCP 只是该层的一种通用实现。
 
 ## 背景
 
