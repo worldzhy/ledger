@@ -148,8 +148,8 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 - `crates/ledger-agent/src/lib.rs`（1027，边界模糊，需设计 session）
 - `crates/ledger-query-worker/src/sql.rs`（942）
 - `crates/ledger-connector-host/src/connectors/postgres/write_back.rs`（885，内聚度高）
-- `crates/ledger-data/src/analysis/tests.rs`（884）
-- `crates/ledger-connector-host/src/server/tests.rs`（830）
+- ~~`crates/ledger-data/src/analysis/tests.rs`（884）~~（已拆分，2026-11-28，commit `7e0255b`：转为 `tests/mod.rs` + `review.rs` / `inputs.rs` / `retention.rs` 子模块）
+- ~~`crates/ledger-connector-host/src/server/tests.rs`（830）~~（已拆分，2026-11-28，commit `1cac61f`：转为 `tests/mod.rs` + `protocol.rs` / `extract_staging.rs` / `query.rs` / `host_resilience.rs` / `concurrency.rs` 子模块，共享 `Harness` fixture 留在 mod.rs）
 - `crates/ledger-engine/src/deps.rs`（817）
 - `crates/ledger-batch/src/lib.rs`（809）
 - `crates/ledger-data/src/extraction.rs`（753）
