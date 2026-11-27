@@ -11,6 +11,7 @@ import { GrantsCard } from "@/features/settings/grants-card";
 import { LanguageCard } from "@/features/settings/language-card";
 import { ModelEndpointsCard } from "@/features/settings/model-endpoints-card";
 import { PromptCapabilitiesCard } from "@/features/settings/prompt-capabilities-card";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AppSnapshot, EngineKind, LanguagePreference, ProjectPolicy } from "@/lib/generated";
 
@@ -18,21 +19,6 @@ export type SettingsTab = "project" | "system";
 
 type ProjectSection = "connections" | "context" | "capabilities" | "grants";
 type SystemSection = "endpoints" | "capabilities" | "environment" | "snapshot" | "language";
-
-const PROJECT_TABS: { id: ProjectSection; label: string }[] = [
-  { id: "connections", label: "数据连接" },
-  { id: "context", label: "上下文" },
-  { id: "capabilities", label: "命令与技能" },
-  { id: "grants", label: "授权" },
-];
-
-const SYSTEM_TABS: { id: SystemSection; label: string }[] = [
-  { id: "endpoints", label: "模型端点" },
-  { id: "capabilities", label: "命令与技能" },
-  { id: "environment", label: "运行环境" },
-  { id: "snapshot", label: "工作区快照" },
-  { id: "language", label: "语言" },
-];
 
 type Props = {
   snapshot: AppSnapshot | null;
@@ -57,12 +43,29 @@ export function SettingsPanel({
   onSelectEngine,
   onPrepareEnvironment,
 }: Props) {
-  const title = tab === "project" ? "项目设置" : "系统设置";
+  const copy = useCopy();
+  const settingsCopy = copy.settings;
+  const title = tab === "project" ? settingsCopy.title.project : settingsCopy.title.system;
   const Icon = tab === "project" ? Database : Server;
   const [projectSection, setProjectSection] = useState<ProjectSection>("connections");
   const [systemSection, setSystemSection] = useState<SystemSection>("endpoints");
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [policyError, setPolicyError] = useState<string | null>(null);
+
+  const projectTabs: { id: ProjectSection; label: string }[] = [
+    { id: "connections", label: settingsCopy.tabs.project.connections },
+    { id: "context", label: settingsCopy.tabs.project.context },
+    { id: "capabilities", label: settingsCopy.tabs.project.capabilities },
+    { id: "grants", label: settingsCopy.tabs.project.grants },
+  ];
+
+  const systemTabs: { id: SystemSection; label: string }[] = [
+    { id: "endpoints", label: settingsCopy.tabs.system.endpoints },
+    { id: "capabilities", label: settingsCopy.tabs.system.capabilities },
+    { id: "environment", label: settingsCopy.tabs.system.environment },
+    { id: "snapshot", label: settingsCopy.tabs.system.snapshot },
+    { id: "language", label: settingsCopy.tabs.system.language },
+  ];
 
   useEffect(() => {
     if (!hasWorkspace) {
@@ -89,7 +92,7 @@ export function SettingsPanel({
   }, [hasWorkspace, snapshot?.workspace]);
 
   const active = tab === "project" ? projectSection : systemSection;
-  const sections = tab === "project" ? PROJECT_TABS : SYSTEM_TABS;
+  const sections = tab === "project" ? projectTabs : systemTabs;
   const select = (id: ProjectSection | SystemSection) => {
     if (tab === "project") {
       setProjectSection(id as ProjectSection);
@@ -110,8 +113,8 @@ export function SettingsPanel({
           size="icon"
           variant="ghost"
           className="h-7 w-7"
-          title="关闭设置"
-          aria-label="关闭设置"
+          title={settingsCopy.close}
+          aria-label={settingsCopy.close}
           disabled={disabled}
           onClick={onClose}
         >
@@ -140,30 +143,30 @@ export function SettingsPanel({
         {tab === "project" ? (
           <div className="space-y-8">
             {projectSection === "connections" && (
-              <Section description="PostgreSQL / Snowflake / S3 / HTTP / SQLite 连接，凭证写入系统钥匙串。">
+              <Section description={settingsCopy.sections.connectionsDescription}>
                 {hasWorkspace ? (
                   <ConnectionsCard disabled={disabled} />
                 ) : (
-                  <Placeholder>请先在左侧项目选择器中选择一个项目目录，然后在这里配置该项目的数据连接。</Placeholder>
+                  <Placeholder>{settingsCopy.sections.connectionsPlaceholder}</Placeholder>
                 )}
               </Section>
             )}
 
             {projectSection === "context" && (
-              <Section description="控制发给模型的文件元数据与结构统计：CSV / Excel / JSON / PDF / Word，加上数据样本与上下文预算。完整文件内容仅在显式调用模型时发送，且仅限本机或私网。">
+              <Section description={settingsCopy.sections.contextDescription}>
                 {hasWorkspace ? (
                   <div className="space-y-4">
                     {policyError && <p className="text-xs text-destructive">{policyError}</p>}
                     <ContextPolicyCard disabled={disabled} policy={policy} onChange={setPolicy} />
                   </div>
                 ) : (
-                  <Placeholder>请先在左侧项目选择器中选择一个项目目录，然后在这里配置上下文策略。</Placeholder>
+                  <Placeholder>{settingsCopy.sections.contextPlaceholder}</Placeholder>
                 )}
               </Section>
             )}
 
             {projectSection === "capabilities" && (
-              <Section description="项目命令与技能保存在 .ledger，仅当前项目使用；与全局同名时在 / 浮窗中覆盖全局定义。">
+              <Section description={settingsCopy.sections.projectCapabilitiesDescription}>
                 {hasWorkspace ? (
                   <PromptCapabilitiesCard
                     source="project"
@@ -171,20 +174,20 @@ export function SettingsPanel({
                     disabled={disabled}
                   />
                 ) : (
-                  <Placeholder>请先选择一个项目目录，然后在这里管理项目命令与技能。</Placeholder>
+                  <Placeholder>{settingsCopy.sections.projectCapabilitiesPlaceholder}</Placeholder>
                 )}
               </Section>
             )}
 
             {projectSection === "grants" && (
-              <Section description="永久允许的工具、工作区文件与连接资源；每条授权都可以单独撤销。">
+              <Section description={settingsCopy.sections.grantsDescription}>
                 {hasWorkspace ? (
                   <div className="space-y-4">
                     {policyError && <p className="text-xs text-destructive">{policyError}</p>}
                     <GrantsCard disabled={disabled} policy={policy} onChange={setPolicy} />
                   </div>
                 ) : (
-                  <Placeholder>请先在左侧项目选择器中选择一个项目目录，然后在这里查看项目授权。</Placeholder>
+                  <Placeholder>{settingsCopy.sections.grantsPlaceholder}</Placeholder>
                 )}
               </Section>
             )}
@@ -192,13 +195,13 @@ export function SettingsPanel({
         ) : (
           <div className="space-y-8">
             {systemSection === "endpoints" && (
-              <Section description="OpenAI 兼容 Chat Completions 接口；凭证写入系统钥匙串。">
+              <Section description={settingsCopy.sections.endpointsDescription}>
                 <ModelEndpointsCard disabled={disabled} />
               </Section>
             )}
 
             {systemSection === "capabilities" && (
-              <Section description="全局命令与技能保存在应用配置目录，所有项目共享。命令填入输入框，技能注入下一次 Agent 请求。">
+              <Section description={settingsCopy.sections.globalCapabilitiesDescription}>
                 <PromptCapabilitiesCard
                   source="global"
                   capabilitiesRevision={capabilitiesRevision}
@@ -208,7 +211,7 @@ export function SettingsPanel({
             )}
 
             {systemSection === "environment" && (
-              <Section description="复用本机已安装的容器引擎；自检通过才会标记就绪。">
+              <Section description={settingsCopy.sections.environmentDescription}>
                 {snapshot ? (
                   <div className="space-y-6">
                     <EngineCard
@@ -221,23 +224,23 @@ export function SettingsPanel({
                     <EnvironmentCard snapshot={snapshot} disabled={disabled} onPrepare={onPrepareEnvironment} />
                   </div>
                 ) : (
-                  <Placeholder>正在读取执行环境状态…</Placeholder>
+                  <Placeholder>{settingsCopy.sections.environmentPlaceholder}</Placeholder>
                 )}
               </Section>
             )}
 
             {systemSection === "snapshot" && (
-              <Section description="运行前完整复制工作区，仅保留最近 20 次，更早的自动清理。">
+              <Section description={settingsCopy.sections.snapshotDescription}>
                 {snapshot ? (
                   <SnapshotUsageCard workspace={snapshot.workspace} />
                 ) : (
-                  <Placeholder>正在读取工作区状态…</Placeholder>
+                  <Placeholder>{settingsCopy.sections.snapshotPlaceholder}</Placeholder>
                 )}
               </Section>
             )}
 
             {systemSection === "language" && (
-              <Section description="选择应用界面的显示语言。">
+              <Section description={settingsCopy.sections.languageDescription}>
                 {snapshot ? (
                   <LanguageCard
                     preference={snapshot.language}
@@ -247,7 +250,7 @@ export function SettingsPanel({
                     }}
                   />
                 ) : (
-                  <Placeholder>正在读取语言偏好…</Placeholder>
+                  <Placeholder>{settingsCopy.sections.languagePlaceholder}</Placeholder>
                 )}
               </Section>
             )}

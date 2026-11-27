@@ -17,13 +17,52 @@ export interface LanguageOptionCopy {
 }
 
 export interface SettingsCopy {
+  /** Section header in system settings */
   language: {
-    /** Section header in system settings */
     title: string;
-    /** Short explanation under the picker */
     description: string;
-    /** The three radio-button labels */
     options: LanguageOptionCopy;
+  };
+  /** Panel title bar */
+  title: {
+    project: string;
+    system: string;
+  };
+  close: string;
+  /** Tab labels */
+  tabs: {
+    project: {
+      connections: string;
+      context: string;
+      capabilities: string;
+      grants: string;
+    };
+    system: {
+      endpoints: string;
+      capabilities: string;
+      environment: string;
+      snapshot: string;
+      language: string;
+    };
+  };
+  /** Section descriptions and empty states */
+  sections: {
+    connectionsDescription: string;
+    connectionsPlaceholder: string;
+    contextDescription: string;
+    contextPlaceholder: string;
+    projectCapabilitiesDescription: string;
+    projectCapabilitiesPlaceholder: string;
+    grantsDescription: string;
+    grantsPlaceholder: string;
+    endpointsDescription: string;
+    globalCapabilitiesDescription: string;
+    environmentDescription: string;
+    environmentPlaceholder: string;
+    snapshotDescription: string;
+    snapshotPlaceholder: string;
+    languageDescription: string;
+    languagePlaceholder: string;
   };
 }
 
