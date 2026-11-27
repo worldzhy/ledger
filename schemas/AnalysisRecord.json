@@ -455,6 +455,7 @@
       ]
     },
     "RecordKind": {
+      "description": "Kind of a persisted record that can be referenced from another record.",
       "type": "string",
       "enum": [
         "extraction",
@@ -463,6 +464,7 @@
       ]
     },
     "RecordRef": {
+      "description": "A typed reference to one persisted record.",
       "type": "object",
       "properties": {
         "id": {

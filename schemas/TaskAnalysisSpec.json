@@ -61,7 +61,7 @@
   ],
   "$defs": {
     "BatchStrategy": {
-      "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\n`SyncToTarget` is the composite: upsert the batch rows and delete rows\nthat exist in the target but not in the batch (the target becomes the\nbatch).",
+      "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\nComposite variants (`...AndDeleteNotListed`) upsert batch rows and delete\ntarget rows not listed in the batch — the target becomes the batch.",
       "oneOf": [
         {
           "description": "Only insert the batch rows into the target; existing rows untouched.",
@@ -163,7 +163,7 @@
           "type": "string"
         },
         "matchKeys": {
-          "description": "Columns joining the processed batch to the target row; required for\n`Update`, used as the natural key for `Insert`.",
+          "description": "Columns joining the processed batch to the target row; required for\n`UpdateListed`, used as the natural key for `InsertListed`.",
           "type": "array",
           "items": {
             "type": "string"

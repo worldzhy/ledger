@@ -256,9 +256,8 @@ export type ArtifactPreview = {
  * 
  *  Each variant tells the connector host what the batch *means*; the host
  *  derives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.
- *  `SyncToTarget` is the composite: upsert the batch rows and delete rows
- *  that exist in the target but not in the batch (the target becomes the
- *  batch).
+ *  Composite variants (`...AndDeleteNotListed`) upsert batch rows and delete
+ *  target rows not listed in the batch — the target becomes the batch.
  */
 export type BatchStrategy = 
 /**  Only insert the batch rows into the target; existing rows untouched. */
@@ -799,8 +798,10 @@ export type QueryRecord = {
 
 export type QueryStatus = "succeeded" | "failed";
 
+/**  Kind of a persisted record that can be referenced from another record. */
 export type RecordKind = "extraction" | "diff" | "analysis";
 
+/**  A typed reference to one persisted record. */
 export type RecordRef = {
 	kind: RecordKind,
 	id: string,
@@ -1208,7 +1209,7 @@ export type WriteBackPlan = {
 	strategy: BatchStrategy,
 	/**
 	 *  Columns joining the processed batch to the target row; required for
-	 *  `Update`, used as the natural key for `Insert`.
+	 *  `UpdateListed`, used as the natural key for `InsertListed`.
 	 */
 	matchKeys: string[],
 	/**  Column mapping from processed batch to target table. */
@@ -1227,7 +1228,7 @@ export type WriteBackPreview = {
 	affectedRows: number,
 	/**
 	 *  Workspace-relative path of the before-image snapshot captured during
-	 *  dry-run; `None` for `Insert` where rollback is batch-level deletion.
+	 *  dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
 	 */
 	beforeImagePath?: string | null,
 	/**  When this preview was taken (ISO 8601). */

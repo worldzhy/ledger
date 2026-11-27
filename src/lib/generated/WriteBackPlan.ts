@@ -27,7 +27,7 @@ targetTable: string,
 strategy: BatchStrategy, 
 /**
  * Columns joining the processed batch to the target row; required for
- * `Update`, used as the natural key for `Insert`.
+ * `UpdateListed`, used as the natural key for `InsertListed`.
  */
 matchKeys: Array<string>, 
 /**

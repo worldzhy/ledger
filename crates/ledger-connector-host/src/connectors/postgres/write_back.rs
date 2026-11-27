@@ -81,7 +81,12 @@ fn placeholders(count: usize, offset: usize) -> String {
         .join(", ")
 }
 
-/// Binds one optional scalar value to a prepared statement.
+/// Binds one optional logical [`ScalarValue`] to a prepared statement.
+///
+/// This is the write-back path: values already carry their ADR-015 logical
+/// type, so no JSON round-trip is needed. For the ad-hoc query path that
+/// receives raw [`serde_json::Value`] parameters, see
+/// [`super::query::bind_param`].
 fn bind_scalar<'q>(
     query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
     value: &'q Option<ScalarValue>,

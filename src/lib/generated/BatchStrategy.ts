@@ -6,8 +6,7 @@
  *
  * Each variant tells the connector host what the batch *means*; the host
  * derives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.
- * `SyncToTarget` is the composite: upsert the batch rows and delete rows
- * that exist in the target but not in the batch (the target becomes the
- * batch).
+ * Composite variants (`...AndDeleteNotListed`) upsert batch rows and delete
+ * target rows not listed in the batch — the target becomes the batch.
  */
 export type BatchStrategy = "insertListed" | "insertAndDeleteNotListed" | "updateListed" | "updateAndDeleteNotListed" | "upsertListed" | "upsertAndDeleteNotListed" | "deleteListed" | "deleteAll";

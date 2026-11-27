@@ -1,0 +1,43 @@
+//! Dataset records shared by the control plane and the query plane
+//! (ADR-011, ADR-013, ADR-014, ADR-015, ADR-016, ADR-019, ADR-020).
+//!
+//! The module is split by domain so a reader looking for write-back types
+//! does not wade through extraction / analysis definitions. The public
+//! surface is unchanged: `data::types::*` re-exports everything.
+
+pub use ledger_codes::ErrorCode;
+
+mod analysis;
+mod connection;
+mod diff;
+mod extraction;
+mod logical;
+mod query;
+mod refs;
+mod write_back;
+
+pub use analysis::{
+    AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ReviewCounts,
+    ReviewEntry, ReviewStatus, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+};
+pub use connection::{
+    Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
+};
+pub use diff::{
+    ChangeType, DiffAttempt, DiffCounts, DiffRecord, DiffStatus, SchemaDelta, SchemaDeltaEntry,
+    CHANGE_TYPE_COLUMN,
+};
+pub use extraction::{
+    BatchFile, ExtractionBatchSummary, ExtractionCursor, ExtractionRecord, ExtractionStatus,
+    TableRef,
+};
+pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
+pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
+pub use refs::{Initiator, RecordKind, RecordRef};
+pub use write_back::{
+    BatchStrategy, RunKind, WriteBackColumnMap, WriteBackPending, WriteBackPlan, WriteBackPreview,
+    WriteBackReconciliation, WriteBackRecord,
+};
+
+#[cfg(test)]
+mod tests;

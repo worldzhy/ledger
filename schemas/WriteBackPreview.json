@@ -11,7 +11,7 @@
       "minimum": 0
     },
     "beforeImagePath": {
-      "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `Insert` where rollback is batch-level deletion.",
+      "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where rollback is batch-level deletion.",
       "type": [
         "string",
         "null"

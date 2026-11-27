@@ -19,8 +19,13 @@ use super::encode::{db_error, decode, invalid, schema_of_definition, schema_of_r
 
 /// Binds one JSON parameter positionally.
 ///
-/// Scalars keep their native type; arrays and objects travel as JSONB and null
-/// as text NULL, which mirrors the previous in-process behavior.
+/// This is the ad-hoc query path: parameters arrive as raw
+/// [`serde_json::Value`] from the conversation layer. Scalars keep their
+/// native type; arrays and objects travel as JSONB and null as text NULL,
+/// which mirrors the previous in-process behavior.
+///
+/// For the write-back path that binds already-typed [`ScalarValue`]s
+/// without a JSON round-trip, see [`super::write_back::bind_scalar`].
 fn bind_param<'q>(
     query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
     param: &'q Value,
