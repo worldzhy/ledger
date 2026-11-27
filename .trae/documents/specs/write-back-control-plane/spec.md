@@ -38,7 +38,7 @@
 
 ## Functional Requirements
 
-- **FR-1（计划生成）**: agent 通过一个新工具（如 `data.plan_write_back`）生成 `WriteBackPlan` 草稿；输入为已处理批次引用 + 目标连接 + 目标表，输出计划草稿（含匹配键、列映射）。计划不冻结，仅作为审批输入。
+- **FR-1（计划生成）**: agent 通过 `data.write_back` 工具（`mode: dryRun`）生成 `WriteBackPlan` 草稿；输入为已处理批次引用 + 目标连接 + 目标表，输出计划草稿（含匹配键、列映射）。计划不冻结，仅作为审批输入。`data.write_back` 与 `data.extract` 对称：extract 拉外部数据进工作区，write_back 推工作区批次回外部。
 - **FR-2（计划冻结）**: 用户在审批卡批准计划草稿后，计划冻结为任务快照 `TaskAnalysisSpec.write_back_plan`（`Some`）；此后执行一律以快照为准，执行时不再重查、不再接受编辑。
 - **FR-3（受约束编辑）**: 审批卡上匹配键/列映射的可选项来自对目标表的 discover 结果（真实列名下拉）；目标表名同样走连接校验。编辑后旧 `WriteBackPreview`（影响行数）立即作废，审批卡显示「待重跑 dry-run」，必须重跑后才能再次批准。
 - **FR-4（第一道闸门：dry-run 预检）**: 批准计划后，控制面向 connector-host 下发 `WriteBackRequest{ mode: DryRun, run_kind: WriteBack }`，拿到 `WriteBackPreview{ affected_rows, before_image_path, taken_at }`，常驻呈现在审批卡（禁止瞬时 toast）。
@@ -117,5 +117,5 @@
 
 ## Open Questions
 
-- [ ] 回写计划生成工具（`data.plan_write_back`）的输入：批次引用是用 `RecordRef` 还是直接给 Parquet 路径？（倾向 `RecordRef`，与 extract/diff 的输入口径一致——待实现时定）
+- [x] 回写工具已定为 `data.write_back`（与 `data.extract` 对称），mode 作为输入参数（dryRun / execute），不再单独设 plan 工具。
 - [ ] 执行前重跑 dry-run 的时机：是用户点「执行」按钮时立即重跑，还是审批通过后由后台自动重跑？（倾向用户点「执行」时重跑，避免审批通过与执行之间又隔一段时间——待实现时定）

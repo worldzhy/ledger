@@ -701,6 +701,7 @@ export const en: AppCopy = {
       "db.query": "Database query",
       "data.fetch": "External data fetch",
       "data.call": "Call external action",
+      "data.write_back": "Write back to external table",
       "model.infer": "Model analysis",
       "model.chat": "Model chat",
       "workspace.read": "Read workspace file",
