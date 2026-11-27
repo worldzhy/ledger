@@ -1,4 +1,6 @@
-//! Command dispatch: health, cancel, discover, extract and query.
+//! Command dispatch: health, cancel, discover, extract, query and write-back.
+
+use ledger_connector_protocol::{WriteBackRequest, WriteBackResponse};
 
 pub(crate) async fn dispatch(
     request: Request,
@@ -35,15 +37,38 @@ pub(crate) async fn dispatch(
                 .await?;
             query(registry, request).await.map(Response::Query)
         }
-        // ADR-019: the wire contract is defined in M1, but the host-side write
-        // execution is not implemented yet. Refuse explicitly rather than
-        // silently ignoring the request — fail-closed until the connector trait
-        // gains a write path.
-        Request::WriteBack(_) => Err(ConnectorError::new(
-            ErrorCode::Internal,
-            "write-back execution is not implemented on this host",
-        )),
+        Request::WriteBack(request) => {
+            let _guard = state
+                .lock_connection(&request.connection.connection_id)
+                .await?;
+            write_back(registry, request).await.map(Response::WriteBack)
+        }
     }
+}
+
+async fn write_back(
+    registry: &Registry,
+    request: WriteBackRequest,
+) -> Result<WriteBackResponse, ConnectorError> {
+    let connector = connector(registry, request.connection.kind)?;
+    let outcome = connector
+        .write_back(
+            &crate::connector::WriteBackRequest {
+                connection: &request.connection,
+                plan: &request.plan,
+                mode: request.mode,
+                batch_dir: &request.batch_dir,
+                snapshot_dir: request.snapshot_dir.as_deref(),
+            },
+            &auth(&request.auth),
+        )
+        .await?;
+    Ok(WriteBackResponse {
+        mode: request.mode,
+        affected_rows: outcome.affected_rows,
+        written_rows: outcome.written_rows,
+        before_image_path: outcome.before_image_path,
+    })
 }
 
 async fn extract(

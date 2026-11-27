@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use ledger_batch::{record_batch, BatchError, BatchSink, BatchSummary, Row};
-use ledger_connector_protocol::{ConnectorError, ErrorCode, QueryMode};
-use ledger_core::{Catalog, ColumnSchema, Connection, ConnectionKind};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, QueryMode, WriteBackMode};
+use ledger_core::{Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan};
 use serde_json::Value;
 
 /// Credentials resolved for one call; never persisted.
@@ -60,6 +60,35 @@ pub struct QueryRequest<'a> {
 pub struct QueryOutcome {
     /// Whether the source held more rows than `max_rows`.
     pub truncated: bool,
+}
+
+/// One write-back pass the host asks a connector to perform (ADR-019).
+///
+/// The processed Parquet batch lives on the host; the connector reads it,
+/// resolves the plan against its target, and reports how many rows it would
+/// touch (dry-run) or actually touched (execute).
+#[derive(Debug)]
+pub struct WriteBackRequest<'a> {
+    pub connection: &'a Connection,
+    pub plan: &'a WriteBackPlan,
+    pub mode: WriteBackMode,
+    /// Absolute directory holding the processed Parquet batch.
+    pub batch_dir: &'a str,
+    /// Absolute directory the connector may write the before-image snapshot
+    /// into; `None` when the caller did not ask for one (e.g. execute of
+    /// `Insert`).
+    pub snapshot_dir: Option<&'a str>,
+}
+
+/// What one write-back pass reported.
+#[derive(Debug, Clone, Default)]
+pub struct WriteBackOutcome {
+    /// Rows the pass touched (or would touch, on dry-run).
+    pub affected_rows: u64,
+    /// Rows actually persisted; `0` on dry-run.
+    pub written_rows: u64,
+    /// Workspace-relative path of the before-image snapshot, when captured.
+    pub before_image_path: Option<String>,
 }
 
 /// Parquet destination of one query; the host owns the file, the connector only
@@ -180,4 +209,23 @@ pub trait Connector: Send + Sync {
         auth: &ResolvedAuth,
         sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError>;
+
+    /// Applies (or previews) a write-back plan against the target (ADR-019).
+    ///
+    /// `DryRun` must never mutate the target: it counts affected rows and,
+    /// for `Update`, captures the before-image into `snapshot_dir`. `Execute`
+    /// applies the plan and reports what actually changed.
+    ///
+    /// The default implementation refuses the pass so connectors that have not
+    /// opted into writes fail closed instead of silently no-oping.
+    async fn write_back(
+        &self,
+        _request: &WriteBackRequest<'_>,
+        _auth: &ResolvedAuth,
+    ) -> Result<WriteBackOutcome, ConnectorError> {
+        Err(ConnectorError::new(
+            ErrorCode::UnsupportedType,
+            "this connector does not support write-back",
+        ))
+    }
 }
