@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { Artifact, RepeatableTask, RunRecord, TaskAnalysisSpec } from "@/lib/generated";
 
@@ -33,6 +34,7 @@ export function SaveTaskForm({
   disabled: boolean;
   onSaved: (tasks: RepeatableTask[]) => void;
 }) {
+  const copy = useCopy().run.saveTask;
   const defaults = useMemo(() => analysisDefaults(run), [run]);
   const [name, setName] = useState("");
   const [declare, setDeclare] = useState(defaults.declare);
@@ -91,13 +93,13 @@ export function SaveTaskForm({
         <Input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="任务名称，例如：Solidcore 身份判定"
+          placeholder={copy.namePlaceholder}
           disabled={disabled || busy}
           className="h-7 max-w-xs text-xs"
         />
         <Button size="sm" disabled={disabled || busy || !ready} onClick={() => void save()}>
           <Save />
-          固化为任务
+          {copy.save}
         </Button>
       </div>
 
@@ -108,7 +110,7 @@ export function SaveTaskForm({
           disabled={disabled || busy}
           onChange={(event) => setDeclare(event.target.checked)}
         />
-        登记为分析流程（保存后即可复核本次结果）
+        {copy.declareLabel}
       </label>
 
       {declare && (
@@ -116,28 +118,28 @@ export function SaveTaskForm({
           <Input
             value={resultPath}
             onChange={(event) => setResultPath(event.target.value)}
-            placeholder="结果文件（必填）"
+            placeholder={copy.resultPlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
           <Input
             value={evidencePath}
             onChange={(event) => setEvidencePath(event.target.value)}
-            placeholder="证据文件（可选）"
+            placeholder={copy.evidencePlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
           <Input
             value={inputsPath}
             onChange={(event) => setInputsPath(event.target.value)}
-            placeholder="输入清单（可选）"
+            placeholder={copy.inputsPlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
           <Input
             value={implementations}
             onChange={(event) => setImplementations(event.target.value)}
-            placeholder="实现文件，逗号分隔"
+            placeholder={copy.implementationPlaceholder}
             disabled={disabled || busy}
             className="text-xs"
           />
@@ -148,12 +150,12 @@ export function SaveTaskForm({
               disabled={disabled || busy}
               onChange={(event) => setRequiresReview(event.target.checked)}
             />
-            结果需要人工复核
+            {copy.requiresReview}
           </label>
           <Textarea
             value={params}
             onChange={(event) => setParams(event.target.value)}
-            placeholder="参数默认值，每行 name=value"
+            placeholder={copy.paramsPlaceholder}
             disabled={disabled || busy}
             className="min-h-14 text-xs"
           />

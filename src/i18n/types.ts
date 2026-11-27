@@ -489,5 +489,28 @@ export interface AppCopy {
       sizeLabel: string;
       warning: string;
     };
+    /** TasksCard */
+    tasks: {
+      notSavable: string;
+      noRecordHint: string;
+      empty: string;
+      savedCount: string;
+      requiresReview: string;
+      auto: string;
+      rerun: string;
+      deleteAria: string;
+    };
+    /** SaveTaskForm */
+    saveTask: {
+      namePlaceholder: string;
+      save: string;
+      declareLabel: string;
+      resultPlaceholder: string;
+      evidencePlaceholder: string;
+      inputsPlaceholder: string;
+      implementationPlaceholder: string;
+      requiresReview: string;
+      paramsPlaceholder: string;
+    };
   };
 }

@@ -4,6 +4,7 @@ import { Play, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { RepeatableTask, RunRecord } from "@/lib/generated";
 import { networkLabel } from "@/lib/labels";
@@ -23,6 +24,7 @@ export function TasksCard({
   refreshKey?: number;
   onRun: (task: RepeatableTask) => void;
 }) {
+  const copy = useCopy().run.tasks;
   const [tasks, setTasks] = useState<RepeatableTask[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,21 +77,23 @@ export function TasksCard({
         savable ? (
           <SaveTaskForm key={record.id} run={record} disabled={disabled || busy} onSaved={setTasks} />
         ) : (
-          <p className="text-[11px] text-muted-foreground">本次运行失败或未通过校验，不能固化；请先修复并重新运行。</p>
+          <p className="text-[11px] text-muted-foreground">{copy.notSavable}</p>
         )
       ) : tasks.length > 0 ? (
-        <p className="text-[11px] text-muted-foreground">在「运行」中选中一次成功运行，可继续固化新任务。</p>
+        <p className="text-[11px] text-muted-foreground">{copy.noRecordHint}</p>
       ) : null}
 
       {error && <ErrorNotice variant="compact" message={error} />}
 
       {tasks.length === 0 ? (
         <p className="rounded-md border border-dashed px-3 py-4 text-center text-[11px] text-muted-foreground">
-          还没有已保存任务。先完成一次成功运行，再固化到这里。
+          {copy.empty}
         </p>
       ) : (
         <div className="space-y-1">
-          <p className="text-[11px] text-muted-foreground">已保存 {tasks.length} 个任务</p>
+          <p className="text-[11px] text-muted-foreground">
+            {copy.savedCount.replace("{count}", String(tasks.length))}
+          </p>
           <ul className="divide-y divide-border/70">
             {tasks.map((task) => (
               <li key={task.id} className="space-y-1.5 py-2 first:pt-1 last:pb-0">
@@ -101,7 +105,7 @@ export function TasksCard({
                       </span>
                       {task.analysis && (
                         <Badge variant="secondary" className="shrink-0 px-1.5 text-[10px]">
-                          {task.analysis.requiresReview ? "需复核" : "自动"}
+                          {task.analysis.requiresReview ? copy.requiresReview : copy.auto}
                         </Badge>
                       )}
                     </div>
@@ -118,14 +122,14 @@ export function TasksCard({
                       onClick={() => onRun(task)}
                     >
                       <Play className="size-3" />
-                      重跑
+                      {copy.rerun}
                     </Button>
                     <Button
                       size="icon"
                       variant="ghost"
                       className="size-6 text-muted-foreground"
-                      title={`删除任务「${task.name}」`}
-                      aria-label={`删除任务「${task.name}」`}
+                      title={`${copy.deleteAria}「${task.name}」`}
+                      aria-label={`${copy.deleteAria}「${task.name}」`}
                       disabled={disabled || busy}
                       onClick={() => void remove(task.id)}
                     >
