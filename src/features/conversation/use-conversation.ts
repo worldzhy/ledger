@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
+import { useDictionary } from "@/i18n/locale";
 import type {
   AgentEvent,
   ApprovalAction,
@@ -42,6 +43,7 @@ export function useConversation({
   const [error, setError] = useState<string | null>(null);
   const activeId = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
+  const dict = useDictionary().conversation.busy;
 
   const stream = useAgentStream();
   const contextData = useContextData({ workspace, active, onError: setError, onBusy: setBusy });
@@ -78,7 +80,7 @@ export function useConversation({
 
   const openSession = useCallback(
     async (sessionId: string) => {
-      setBusy("正在读取会话");
+      setBusy(dict.loadingSession);
       setError(null);
       try {
         const session = await api.loadSession(sessionId);
@@ -117,7 +119,7 @@ export function useConversation({
       onTurnEnd?.();
     },
     onFailed: (message: string | null) => {
-      setError(message ?? "本轮执行失败");
+      setError(message ?? dict.turnFailed);
       setBusy(null);
     },
   };
@@ -185,7 +187,7 @@ export function useConversation({
       if (!text || busy || stream.approvals.length > 0) {
         return;
       }
-      setBusy("等待模型响应");
+      setBusy(dict.waitingModel);
       setError(null);
       setDraft("");
       try {
@@ -223,7 +225,7 @@ export function useConversation({
     if (!inferPath.trim() || !inferInstruction.trim() || busy) {
       return;
     }
-    setBusy("等待审批");
+    setBusy(dict.waitingApproval);
     setError(null);
     try {
       const session = await ensureSession();
@@ -245,20 +247,20 @@ export function useConversation({
     const selected = await open({
       multiple: true,
       directory: false,
-      title: "选择要引用的数据文件",
+      title: dict.importDialogTitle,
     });
     const files = Array.isArray(selected) ? selected : typeof selected === "string" ? [selected] : [];
     if (files.length === 0) {
       return;
     }
-    setBusy(files.length > 1 ? `正在导入 ${files.length} 个文件` : "正在导入文件");
+    setBusy(files.length > 1 ? dict.importFiles.replace("{count}", String(files.length)) : dict.importOneFile);
     setError(null);
     try {
       const imported: string[] = [];
       for (const file of files) {
         imported.push(await api.importWorkspaceFile(file));
       }
-      insertReference(imported.map((relative) => `[引用] ${relative}`).join("\n"));
+      insertReference(imported.map((relative) => `${dict.referencePrefix} ${relative}`).join("\n"));
       await contextData.reload();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -268,7 +270,7 @@ export function useConversation({
   }, [contextData.reload, insertReference]);
 
   const createSession = useCallback(async () => {
-    setBusy("正在新建会话");
+    setBusy(dict.creatingSession);
     setError(null);
     try {
       const created = await api.createSession();

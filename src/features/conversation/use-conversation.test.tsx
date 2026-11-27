@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 
+import { LocaleProvider } from "@/i18n/locale";
 import type { ApprovalRequest, ConversationSession, ConversationSummary } from "@/lib/generated";
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -68,6 +70,10 @@ function mockApi() {
   vi.mocked(api.contextRecords).mockResolvedValue([]);
 }
 
+function wrapWithProvider() {
+  return ({ children }: { children: ReactNode }) => <LocaleProvider locale="chinese">{children}</LocaleProvider>;
+}
+
 describe("useConversation approvals", () => {
   beforeEach(() => {
     vi.mocked(api.listSessions).mockReset();
@@ -80,7 +86,9 @@ describe("useConversation approvals", () => {
 
   it("resolves the approval and removes it from the pending list", async () => {
     vi.mocked(api.resolveApproval).mockResolvedValue(null);
-    const { result } = renderHook(() => useConversation({ workspace: null, disabled: false }));
+    const { result } = renderHook(() => useConversation({ workspace: null, disabled: false }), {
+      wrapper: wrapWithProvider(),
+    });
 
     await waitFor(() => expect(result.current.approvals).toHaveLength(1));
     await act(async () => {
@@ -94,7 +102,9 @@ describe("useConversation approvals", () => {
 
   it("keeps the approval and reports why it was not resolved", async () => {
     vi.mocked(api.resolveApproval).mockRejectedValue(new Error("turn is not running"));
-    const { result } = renderHook(() => useConversation({ workspace: null, disabled: false }));
+    const { result } = renderHook(() => useConversation({ workspace: null, disabled: false }), {
+      wrapper: wrapWithProvider(),
+    });
 
     await waitFor(() => expect(result.current.approvals).toHaveLength(1));
     await act(async () => {

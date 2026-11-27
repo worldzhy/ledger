@@ -4,6 +4,16 @@ import type { AppCopy } from "./types";
  * English dictionary. Every key must match `AppCopy` in `types.ts`.
  */
 export const en: AppCopy = {
+  app: {
+    loadingSession: "Loading session…",
+    switchingProject: "Switching project",
+    creatingProject: "Creating project",
+    probingEnvironment: "Re-probing execution environment",
+    switchingEngine: "Switching container engine",
+    buildingImage: "Building base image and self-checking",
+    rerunningTask: "Rerunning {name}",
+    retryingAnalysis: "Retrying analysis flow",
+  },
   settings: {
     language: {
       title: "Interface language",
@@ -282,6 +292,17 @@ export const en: AppCopy = {
       instructionPlaceholder: "What to analyze, e.g. summarize sales by month and give a trend",
       submit: "Run analysis",
     },
+    busy: {
+      loadingSession: "Loading session",
+      turnFailed: "This turn failed",
+      waitingModel: "Waiting for model response",
+      waitingApproval: "Waiting for approval",
+      importDialogTitle: "Select data files to reference",
+      importFiles: "Importing {count} files",
+      importOneFile: "Importing file",
+      referencePrefix: "[ref]",
+      creatingSession: "Creating session",
+    },
     sidebar: {
       sections: {
         session: "Sessions",
@@ -447,6 +468,21 @@ export const en: AppCopy = {
       rowsSuffix: "rows",
       failedNotice: "This run failed",
       failedNoticeSuffix: "; no reviewable result. Fix and retry.",
+    },
+    workbench: {
+      busyLoadingConnections: "Loading connections",
+      busyRefreshConnections: "Refreshing connections",
+      busyTestConnection: "Testing connection",
+      busyExtractResource: "Extracting {resource}",
+      busyRunQuery: "Running local query",
+      busyRunDiff: "Comparing data",
+      busyPreviewBatch: "Loading batch preview",
+      busyPreviewDiff: "Loading diff result",
+      testOk: "Connection OK",
+      testFailed: "Connection failed",
+      queryFailed: "Query failed: {code}",
+      queryMissingHash: "Succeeded query record is missing its result hash.",
+      diffFailed: "Diff failed: {code}",
     },
   },
   run: {

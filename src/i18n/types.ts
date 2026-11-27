@@ -164,6 +164,17 @@ export interface SettingsCopy {
 
 export interface AppCopy {
   settings: SettingsCopy;
+  /** App-level busy/notice strings */
+  app: {
+    loadingSession: string;
+    switchingProject: string;
+    creatingProject: string;
+    probingEnvironment: string;
+    switchingEngine: string;
+    buildingImage: string;
+    rerunningTask: string;
+    retryingAnalysis: string;
+  };
   shell: {
     /** aria-label for the left side splitter */
     resizeLeft: string;
@@ -309,6 +320,18 @@ export interface AppCopy {
       pathPlaceholder: string;
       instructionPlaceholder: string;
       submit: string;
+    };
+    /** useConversation busy/error status strings */
+    busy: {
+      loadingSession: string;
+      turnFailed: string;
+      waitingModel: string;
+      waitingApproval: string;
+      importDialogTitle: string;
+      importFiles: string;
+      importOneFile: string;
+      referencePrefix: string;
+      creatingSession: string;
     };
     /** Side panel sections */
     sidebar: {
@@ -479,6 +502,22 @@ export interface AppCopy {
       rowsSuffix: string;
       failedNotice: string;
       failedNoticeSuffix: string;
+    };
+    /** useDataWorkbench busy/error status strings */
+    workbench: {
+      busyLoadingConnections: string;
+      busyRefreshConnections: string;
+      busyTestConnection: string;
+      busyExtractResource: string;
+      busyRunQuery: string;
+      busyRunDiff: string;
+      busyPreviewBatch: string;
+      busyPreviewDiff: string;
+      testOk: string;
+      testFailed: string;
+      queryFailed: string;
+      queryMissingHash: string;
+      diffFailed: string;
     };
   };
   run: {

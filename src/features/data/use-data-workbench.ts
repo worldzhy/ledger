@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type {
   ArtifactPreview,
@@ -34,6 +35,7 @@ type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
  * left-side panel can show every connection without forcing a single active one.
  */
 export function useDataWorkbench() {
+  const dict = useDictionary().data.workbench;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections
@@ -60,7 +62,7 @@ export function useDataWorkbench() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      setBusy("正在读取连接");
+      setBusy(dict.busyLoadingConnections);
       try {
         const [connectionList, diffList] = await Promise.all([api.connections(), api.dataDiffs()]);
         if (!cancelled) {
@@ -84,7 +86,7 @@ export function useDataWorkbench() {
   }, []);
 
   const refreshConnections = useCallback(async () => {
-    await run("正在刷新连接", async () => {
+    await run(dict.busyRefreshConnections, async () => {
       const list = await api.connections();
       setConnections(list);
       setCatalogs({});
@@ -122,13 +124,13 @@ export function useDataWorkbench() {
 
   const testConnection = useCallback(
     async (connectionId: string) => {
-      await run("正在测试连接", async () => {
+      await run(dict.busyTestConnection, async () => {
         const outcome: TestOutcome = await api.testConnection(connectionId);
         setTestResults((current) => ({
           ...current,
           [connectionId]: outcome.ok
-            ? { ok: true, detail: outcome.detail ?? "连接正常" }
-            : { ok: false, detail: outcome.detail ?? "连接失败" },
+            ? { ok: true, detail: outcome.detail ?? dict.testOk }
+            : { ok: false, detail: outcome.detail ?? dict.testFailed },
         }));
       });
     },
@@ -137,7 +139,7 @@ export function useDataWorkbench() {
 
   const extractOne = useCallback(
     async (connectionId: string, resource: string) => {
-      await run(`正在抽取 ${resource}`, async () => {
+      await run(dict.busyExtractResource.replace("{resource}", resource), async () => {
         await api.dataExtract(connectionId, resource);
         const updated = await api.dataBatches(connectionId);
         setCatalogs((current) => {
@@ -158,18 +160,18 @@ export function useDataWorkbench() {
 
   const runQuery = useCallback(
     async (sql: string, inputs: QueryInput[]) => {
-      await run("正在运行本地查询", async () => {
+      await run(dict.busyRunQuery, async () => {
         const attempt = await api.dataQuery(sql, inputs);
         setQueryAttempt(attempt);
         if (attempt.record.status === "failed") {
           setPreview(null);
-          setError(attempt.message ?? `查询未成功：${attempt.record.errorCode ?? "UNKNOWN"}`);
+          setError(attempt.message ?? dict.queryFailed.replace("{code}", attempt.record.errorCode ?? "UNKNOWN"));
           return;
         }
         const resultHash = attempt.record.resultHash;
         if (!resultHash) {
           setPreview(null);
-          setError("查询成功记录缺少结果哈希。");
+          setError(dict.queryMissingHash);
           return;
         }
         const table: TableRef = {
@@ -188,11 +190,11 @@ export function useDataWorkbench() {
 
   const runDiff = useCallback(
     async (left: TableRef, right: TableRef, keyColumns: string[]) => {
-      await run("正在对比数据", async () => {
+      await run(dict.busyRunDiff, async () => {
         const attempt = await api.dataDiff(left, right, keyColumns.length > 0 ? keyColumns : undefined);
         setDiffs(await api.dataDiffs());
         if (attempt.record.status === "failed") {
-          setError(attempt.message ?? `对比未成功：${attempt.record.errorCode ?? "UNKNOWN"}`);
+          setError(attempt.message ?? dict.diffFailed.replace("{code}", attempt.record.errorCode ?? "UNKNOWN"));
         }
       });
     },
@@ -201,7 +203,7 @@ export function useDataWorkbench() {
 
   const previewTable = useCallback(
     async (batch: ExtractionBatchSummary) => {
-      await run("正在读取批次预览", async () => {
+      await run(dict.busyPreviewBatch, async () => {
         setPreview({
           key: `batch:${batch.extractionId}`,
           value: await api.dataPreview(batch.table),
@@ -213,7 +215,7 @@ export function useDataWorkbench() {
 
   const previewDiff = useCallback(
     async (diffId: string) => {
-      await run("正在读取对比结果", async () => {
+      await run(dict.busyPreviewDiff, async () => {
         setPreview({ key: `diff:${diffId}`, value: await api.dataPreviewDiff(diffId) });
       });
     },

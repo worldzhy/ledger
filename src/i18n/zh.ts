@@ -4,6 +4,16 @@ import type { AppCopy } from "./types";
  * Chinese dictionary. Every key must match `AppCopy` in `types.ts`.
  */
 export const zh: AppCopy = {
+  app: {
+    loadingSession: "正在读取会话…",
+    switchingProject: "正在切换项目",
+    creatingProject: "正在创建项目",
+    probingEnvironment: "正在重新探测执行环境",
+    switchingEngine: "正在切换容器引擎",
+    buildingImage: "正在构建基础镜像并自检",
+    rerunningTask: "正在重跑 {name}",
+    retryingAnalysis: "正在重试分析流程",
+  },
   settings: {
     language: {
       title: "界面语言",
@@ -266,6 +276,17 @@ export const zh: AppCopy = {
       instructionPlaceholder: "分析要求，例如：按月份汇总销售额并给出趋势判断",
       submit: "发起分析",
     },
+    busy: {
+      loadingSession: "正在读取会话",
+      turnFailed: "本轮执行失败",
+      waitingModel: "等待模型响应",
+      waitingApproval: "等待审批",
+      importDialogTitle: "选择要引用的数据文件",
+      importFiles: "正在导入 {count} 个文件",
+      importOneFile: "正在导入文件",
+      referencePrefix: "[引用]",
+      creatingSession: "正在新建会话",
+    },
     sidebar: {
       sections: {
         session: "会话",
@@ -426,6 +447,21 @@ export const zh: AppCopy = {
       rowsSuffix: "行",
       failedNotice: "本次运行失败",
       failedNoticeSuffix: "，没有可复核的结果。修复后可以重试。",
+    },
+    workbench: {
+      busyLoadingConnections: "正在读取连接",
+      busyRefreshConnections: "正在刷新连接",
+      busyTestConnection: "正在测试连接",
+      busyExtractResource: "正在抽取 {resource}",
+      busyRunQuery: "正在运行本地查询",
+      busyRunDiff: "正在对比数据",
+      busyPreviewBatch: "正在读取批次预览",
+      busyPreviewDiff: "正在读取对比结果",
+      testOk: "连接正常",
+      testFailed: "连接失败",
+      queryFailed: "查询未成功：{code}",
+      queryMissingHash: "查询成功记录缺少结果哈希。",
+      diffFailed: "对比未成功：{code}",
     },
   },
   run: {
