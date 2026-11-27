@@ -259,7 +259,11 @@ mod tests {
         /// tests).
         query_row_count: Option<u64>,
         calls: std::sync::Mutex<u32>,
-        captured: std::sync::Mutex<Option<WriteBackRequest>>,
+        /// Every write_back request captured, in call order. Replaces the
+        /// single-slot `captured` so tests can compare two passes byte-for-byte
+        /// (TR-4.2: the approval snapshot plan must equal the execute-time
+        /// plan).
+        requests: std::sync::Mutex<Vec<WriteBackRequest>>,
     }
 
     #[async_trait]
@@ -295,7 +299,7 @@ mod tests {
             let mut calls = self.calls.lock().unwrap();
             *calls += 1;
             let call_number = *calls;
-            *self.captured.lock().unwrap() = Some(request.clone());
+            self.requests.lock().unwrap().push(request.clone());
             // `second_response` replaces the *first* call's response when set,
             // so a drift test can make the execution-time rerun dry-run (the
             // only call `execute_with_second_gate` makes before blocking)
@@ -332,7 +336,7 @@ mod tests {
             second_response,
             query_row_count: None,
             calls: std::sync::Mutex::new(0),
-            captured: std::sync::Mutex::new(None),
+            requests: std::sync::Mutex::new(Vec::new()),
         };
         let connection = Connection {
             connection_id: String::from("conn"),
@@ -370,7 +374,8 @@ mod tests {
             preview.before_image_path,
             Some(String::from(".ledger/snapshots/wb-1/before.parquet"))
         );
-        let captured = client.captured.lock().unwrap().take().expect("captured");
+        let requests = client.requests.lock().unwrap();
+        let captured = requests.first().expect("captured");
         assert_eq!(captured.run_kind, RunKind::WriteBack);
         assert_eq!(captured.mode, WriteBackMode::DryRun);
     }
@@ -385,7 +390,8 @@ mod tests {
         });
         let written = execute(&client, &params).await.expect("execute");
         assert_eq!(written, 42);
-        let captured = client.captured.lock().unwrap().take().expect("captured");
+        let requests = client.requests.lock().unwrap();
+        let captured = requests.first().expect("captured");
         assert_eq!(captured.run_kind, RunKind::WriteBack);
         assert_eq!(captured.mode, WriteBackMode::Execute);
     }
@@ -404,7 +410,7 @@ mod tests {
         let result = send(&client, RunKind::Analysis, WriteBackMode::DryRun, &params).await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
-        assert!(client.captured.lock().unwrap().is_none());
+        assert!(client.requests.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -459,6 +465,83 @@ mod tests {
                 rerun_m: 50
             }
         );
+    }
+
+    /// TR-4.2 (spec FR-5): the plan that rides the execution pass must be
+    /// byte-identical to the one that was approved. The frozen approval
+    /// snapshot is the source of truth — anything else (a rebuilt plan, a
+    /// silently remapped column list) would let the second gate pass on one
+    /// plan while execute applies another.
+    ///
+    /// We pin this by running the full two-pass sequence (dry-run preview then
+    /// gated execute) and asserting the captured plan on every wire request
+    /// is exactly the `params.plan` the caller handed in.
+    #[tokio::test]
+    async fn execute_pends_then_forwards_the_same_plan_bytes() {
+        // Use a distinctive plan so any drift in match_keys / column_map
+        // would show up immediately instead of hiding behind the trivial
+        // default `plan()` (empty column map, single id key).
+        let distinctive_plan = WriteBackPlan {
+            connection_id: String::from("conn"),
+            target_table: String::from("public.customers"),
+            strategy: ledger_core::BatchStrategy::UpdateListed,
+            match_keys: vec![String::from("customer_id"), String::from("region")],
+            column_map: vec![
+                ledger_core::WriteBackColumnMap {
+                    source: String::from("corrected_value"),
+                    target: String::from("value"),
+                },
+                ledger_core::WriteBackColumnMap {
+                    source: String::from("email_norm"),
+                    target: String::from("email"),
+                },
+            ],
+        };
+        let distinctive_plan = Box::leak(Box::new(distinctive_plan));
+
+        let (client, mut params) = params(WriteBackResponse {
+            mode: WriteBackMode::Execute,
+            affected_rows: 42,
+            written_rows: 42,
+            before_image_path: None,
+        });
+        params.plan = distinctive_plan;
+
+        // First pass: the approval dry-run.
+        let preview = dry_run(&client, &params).await.expect("approval dry run");
+        assert_eq!(preview.affected_rows, 42);
+
+        // Second pass: gated execute (the stub's response already says
+        // affected_rows=42, so N==M and execute runs).
+        let outcome = execute_with_second_gate(&client, &params, preview.affected_rows)
+            .await
+            .expect("second gate");
+        assert_eq!(outcome, SecondGateOutcome::Executed { written_rows: 42 });
+
+        // Every wire request the connector saw must carry exactly the
+        // distinctive plan we started with — no remapping, no default
+        // fallback, no rebuilt-on-the-fly variant. The full sequence is three
+        // passes: approval dry-run, rerun dry-run (second gate), execute.
+        let requests = client.requests.lock().unwrap();
+        assert_eq!(
+            requests.len(),
+            3,
+            "approval dry-run + rerun dry-run (second gate) + gated execute"
+        );
+        for (index, request) in requests.iter().enumerate() {
+            assert_eq!(
+                &request.plan, distinctive_plan,
+                "wire request #{index} plan drifted from the approval snapshot"
+            );
+        }
+        // And the stamps must be consistent: all three passes are WriteBack,
+        // with the two dry-runs stamped DryRun and the gated pass Execute.
+        assert!(requests
+            .iter()
+            .all(|request| request.run_kind == RunKind::WriteBack));
+        assert_eq!(requests[0].mode, WriteBackMode::DryRun);
+        assert_eq!(requests[1].mode, WriteBackMode::DryRun);
+        assert_eq!(requests[2].mode, WriteBackMode::Execute);
     }
 
     #[tokio::test]
