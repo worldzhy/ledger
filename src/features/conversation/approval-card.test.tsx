@@ -19,7 +19,7 @@ import { ApprovalCard } from "./approval-card";
 const plan: WriteBackPlan = {
   connectionId: "conn-1",
   targetTable: "customers",
-  operation: "update",
+  strategy: "updateListed",
   matchKeys: ["customer_id"],
   columnMap: [{ source: "corrected_value", target: "value" }],
 };

@@ -356,7 +356,7 @@ async fn postgres_write_back_update_dry_run_does_not_mutate() {
     let plan = ledger_core::WriteBackPlan {
         connection_id: String::from("contract"),
         target_table: format!("{SCHEMA}.customer"),
-        operation: ledger_core::WriteBackOperation::Update,
+        strategy: ledger_core::BatchStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
         column_map: vec![ledger_core::WriteBackColumnMap {
             source: String::from("corrected_name"),
@@ -441,7 +441,7 @@ async fn postgres_write_back_update_execute_persists() {
     let plan = ledger_core::WriteBackPlan {
         connection_id: String::from("contract"),
         target_table: format!("{SCHEMA}.customer"),
-        operation: ledger_core::WriteBackOperation::Update,
+        strategy: ledger_core::BatchStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
         column_map: vec![ledger_core::WriteBackColumnMap {
             source: String::from("corrected_name"),

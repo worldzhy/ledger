@@ -148,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         DiffRecord => "DiffRecord",
         DiffAttempt => "DiffAttempt",
         ChangeType => "ChangeType",
-        WriteBackOperation => "WriteBackOperation",
+        BatchStrategy => "BatchStrategy",
         RunKind => "RunKind",
         WriteBackColumnMap => "WriteBackColumnMap",
         WriteBackPlan => "WriteBackPlan",

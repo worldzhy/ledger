@@ -313,7 +313,7 @@ mod tests {
         WriteBackPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
-            operation: ledger_core::WriteBackOperation::Update,
+            strategy: ledger_core::BatchStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
             column_map: vec![],
         }

@@ -210,6 +210,51 @@
         "denied"
       ]
     },
+    "BatchStrategy": {
+      "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\n`SyncToTarget` is the composite: upsert the batch rows and delete rows\nthat exist in the target but not in the batch (the target becomes the\nbatch).",
+      "oneOf": [
+        {
+          "description": "Only insert the batch rows into the target; existing rows untouched.",
+          "type": "string",
+          "const": "insertListed"
+        },
+        {
+          "description": "Insert the batch rows, then delete target rows not present in the batch.",
+          "type": "string",
+          "const": "insertAndDeleteNotInBatch"
+        },
+        {
+          "description": "Only update target rows matched by the batch; unmatched rows untouched.",
+          "type": "string",
+          "const": "updateListed"
+        },
+        {
+          "description": "Update matched rows, then delete target rows not present in the batch.",
+          "type": "string",
+          "const": "updateAndDeleteNotInBatch"
+        },
+        {
+          "description": "Batch rows: update if the match key exists, insert if it does not.",
+          "type": "string",
+          "const": "upsertListed"
+        },
+        {
+          "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not present in the batch.",
+          "type": "string",
+          "const": "syncToTarget"
+        },
+        {
+          "description": "Delete target rows matched by the batch's match keys; others untouched.",
+          "type": "string",
+          "const": "deleteListedInBatch"
+        },
+        {
+          "description": "Delete every row in the target table (the batch is not read for values).",
+          "type": "string",
+          "const": "deleteAll"
+        }
+      ]
+    },
     "ChatMessage": {
       "description": "One persisted message of a conversation.",
       "type": "object",
@@ -751,14 +796,6 @@
         "target"
       ]
     },
-    "WriteBackOperation": {
-      "description": "Operation one write-back plan performs against a target (ADR-019).\n\n`Update` repairs existing rows (semantics A); `Insert` appends new rows\n(semantics B). The product-export path (semantics D) is the same plan\nrendered to portable SQL, not a distinct variant.",
-      "type": "string",
-      "enum": [
-        "update",
-        "insert"
-      ]
-    },
     "WriteBackPlan": {
       "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
@@ -781,9 +818,9 @@
             "type": "string"
           }
         },
-        "operation": {
-          "description": "Semantics of the write.",
-          "$ref": "#/$defs/WriteBackOperation"
+        "strategy": {
+          "description": "Strategy interpreting the processed batch against the target.",
+          "$ref": "#/$defs/BatchStrategy"
         },
         "targetTable": {
           "description": "Destination table name on the target connection.",
@@ -793,7 +830,7 @@
       "required": [
         "connectionId",
         "targetTable",
-        "operation",
+        "strategy",
         "matchKeys",
         "columnMap"
       ]

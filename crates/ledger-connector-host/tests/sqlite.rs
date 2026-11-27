@@ -330,7 +330,7 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
     let plan = ledger_core::WriteBackPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
-        operation: ledger_core::WriteBackOperation::Update,
+        strategy: ledger_core::BatchStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
         column_map: vec![ledger_core::WriteBackColumnMap {
             source: String::from("corrected_name"),
@@ -419,7 +419,7 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
     let plan = ledger_core::WriteBackPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
-        operation: ledger_core::WriteBackOperation::Update,
+        strategy: ledger_core::BatchStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
         column_map: vec![ledger_core::WriteBackColumnMap {
             source: String::from("corrected_name"),

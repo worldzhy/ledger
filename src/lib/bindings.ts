@@ -250,6 +250,37 @@ export type ArtifactPreview = {
 	rows: string[][],
 };
 
+/**
+ *  Strategy that interprets one processed batch against the target table
+ *  (ADR-019, extended beyond the original Update/Insert two-variant design).
+ * 
+ *  Each variant tells the connector host what the batch *means*; the host
+ *  derives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.
+ *  `SyncToTarget` is the composite: upsert the batch rows and delete rows
+ *  that exist in the target but not in the batch (the target becomes the
+ *  batch).
+ */
+export type BatchStrategy = 
+/**  Only insert the batch rows into the target; existing rows untouched. */
+"insertListed" | 
+/**  Insert the batch rows, then delete target rows not present in the batch. */
+"insertAndDeleteNotInBatch" | 
+/**  Only update target rows matched by the batch; unmatched rows untouched. */
+"updateListed" | 
+/**  Update matched rows, then delete target rows not present in the batch. */
+"updateAndDeleteNotInBatch" | 
+/**  Batch rows: update if the match key exists, insert if it does not. */
+"upsertListed" | 
+/**
+ *  The batch is the target's final state — upsert batch rows and delete
+ *  every target row not present in the batch.
+ */
+"syncToTarget" | 
+/**  Delete target rows matched by the batch's match keys; others untouched. */
+"deleteListedInBatch" | 
+/**  Delete every row in the target table (the batch is not read for values). */
+"deleteAll";
+
 /**  Output of `discover` (ADR-011). */
 export type Catalog = {
 	connectionId: string,
@@ -1159,15 +1190,6 @@ export type WriteBackColumnMap = {
 };
 
 /**
- *  Operation one write-back plan performs against a target (ADR-019).
- * 
- *  `Update` repairs existing rows (semantics A); `Insert` appends new rows
- *  (semantics B). The product-export path (semantics D) is the same plan
- *  rendered to portable SQL, not a distinct variant.
- */
-export type WriteBackOperation = "update" | "insert";
-
-/**
  *  Dialect-independent logical plan for writing processed results back to a
  *  production connection (ADR-019 decision one).
  * 
@@ -1182,8 +1204,8 @@ export type WriteBackPlan = {
 	connectionId: string,
 	/**  Destination table name on the target connection. */
 	targetTable: string,
-	/**  Semantics of the write. */
-	operation: WriteBackOperation,
+	/**  Strategy interpreting the processed batch against the target. */
+	strategy: BatchStrategy,
 	/**
 	 *  Columns joining the processed batch to the target row; required for
 	 *  `Update`, used as the natural key for `Insert`.

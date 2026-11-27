@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_core::{
-    ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus, WriteBackColumnMap,
-    WriteBackOperation, WriteBackPlan,
+    BatchStrategy, ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus, WriteBackColumnMap,
+    WriteBackPlan,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -194,17 +194,16 @@ fn build_plan(
         access::catalog_resource(workspace, &input.connection_id, &input.target_table)?;
     let target = target_schema(workspace, &input.connection_id, &input.target_table)?;
 
-    // Insert is out of scope this milestone (ADR-019 decision two:
-    // repair write-back first). Fail closed rather than emit a plan the
-    // host cannot honour.
-    let operation = WriteBackOperation::Update;
+    // Default to UpdateListed (repair write-back) until the approval card
+    // lets the user pick from the full BatchStrategy enum.
+    let strategy = BatchStrategy::UpdateListed;
     let column_map = draft_column_map(&source, &target);
     let match_keys = draft_match_keys(&target_resource);
 
     let plan = WriteBackPlan {
         connection_id: input.connection_id.clone(),
         target_table: input.target_table.clone(),
-        operation,
+        strategy,
         match_keys,
         column_map,
     };

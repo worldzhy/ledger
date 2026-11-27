@@ -16,7 +16,7 @@ use ledger_batch::{read_table, record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
-    ResourceKind, ScalarValue, WriteBackOperation, WriteMode,
+    ResourceKind, ScalarValue, BatchStrategy, WriteBackPlan, WriteMode,
 };
 use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteRow};
@@ -234,8 +234,8 @@ impl Connector for Sqlite {
             }
         }
 
-        match request.plan.operation {
-            WriteBackOperation::Update => {
+        match request.plan.strategy {
+            BatchStrategy::UpdateListed | BatchStrategy::UpdateAndDeleteNotInBatch | BatchStrategy::SyncToTarget => {
                 write_back_update(
                     &mut database,
                     request.plan,
@@ -247,7 +247,7 @@ impl Connector for Sqlite {
                 )
                 .await
             }
-            WriteBackOperation::Insert => {
+            BatchStrategy::InsertListed | BatchStrategy::InsertAndDeleteNotInBatch => {
                 write_back_insert(
                     &mut database,
                     request.plan,
@@ -256,6 +256,20 @@ impl Connector for Sqlite {
                     &source_index,
                 )
                 .await
+            }
+            BatchStrategy::UpsertListed => {
+                // SQLite: UPSERT via ON CONFLICT DO UPDATE (syntax supported since 3.24)
+                Err(ConnectorError::new(
+                    ErrorCode::InvalidRequest,
+                    "upsert strategy is not yet implemented for sqlite",
+                ))
+            }
+            BatchStrategy::DeleteListedInBatch | BatchStrategy::DeleteAll => {
+                // SQLite delete paths deferred; postgres is the primary dialect.
+                Err(ConnectorError::new(
+                    ErrorCode::InvalidRequest,
+                    "delete strategy is not yet implemented for sqlite",
+                ))
             }
         }
     }

@@ -18,7 +18,7 @@ use ledger_batch::{read_table, record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
-    ResourceKind, ScalarValue, WriteBackOperation, WriteMode,
+    ResourceKind, ScalarValue, BatchStrategy, WriteBackPlan, WriteMode,
 };
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgRow};
@@ -271,8 +271,8 @@ impl Connector for Postgres {
             }
         }
 
-        match request.plan.operation {
-            WriteBackOperation::Update => {
+        match request.plan.strategy {
+            BatchStrategy::UpdateListed | BatchStrategy::UpdateAndDeleteNotInBatch | BatchStrategy::SyncToTarget => {
                 write_back_update(
                     &mut database,
                     &schema,
@@ -285,13 +285,39 @@ impl Connector for Postgres {
                 )
                 .await
             }
-            WriteBackOperation::Insert => {
+            BatchStrategy::InsertListed | BatchStrategy::InsertAndDeleteNotInBatch => {
                 write_back_insert(
                     &mut database,
                     &schema,
                     &table,
                     request.plan,
                     request.mode,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+            BatchStrategy::UpsertListed => {
+                write_back_upsert(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    request.snapshot_dir,
+                    &rows,
+                    &source_index,
+                )
+                .await
+            }
+            BatchStrategy::DeleteListedInBatch | BatchStrategy::DeleteAll => {
+                write_back_delete(
+                    &mut database,
+                    &schema,
+                    &table,
+                    request.plan,
+                    request.mode,
+                    request.snapshot_dir,
                     &rows,
                     &source_index,
                 )
@@ -600,6 +626,165 @@ fn bind_scalar<'q>(
                 "cannot bind scalar `{other:?}` as a PostgreSQL parameter"
             )))
         }
+    })
+}
+
+/// Upsert: INSERT each batch row; on match-key conflict, UPDATE the mapped
+/// columns. PostgreSQL dialect: `INSERT ... ON CONFLICT (keys) DO UPDATE`.
+async fn write_back_upsert(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    mode: WriteBackMode,
+    snapshot_dir: Option<&str>,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let targets = plan
+        .column_map
+        .iter()
+        .map(|mapping| quote(&mapping.target))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let keys = plan
+        .match_keys
+        .iter()
+        .map(|key| quote(key))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let updates = plan
+        .column_map
+        .iter()
+        .map(|mapping| format!("{} = EXCLUDED.{}", quote(&mapping.target), quote(&mapping.target)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let placeholders = placeholders(plan.column_map.len(), 0);
+    let sql = format!(
+        "INSERT INTO {}.{} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
+        quote(schema),
+        quote(table),
+        targets,
+        placeholders,
+        keys,
+        updates
+    );
+
+    let affected = if mode == WriteBackMode::DryRun {
+        rows.len() as u64
+    } else {
+        0
+    };
+
+    if mode == WriteBackMode::DryRun {
+        return Ok(WriteBackOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            before_image_path: None,
+        });
+    }
+
+    let mut tx = database.begin().await.map_err(db_error)?;
+    let mut written = 0u64;
+    for row in rows {
+        let mut query = sqlx::query(&sql);
+        for mapping in &plan.column_map {
+            let index = source_index[mapping.source.as_str()];
+            query = bind_scalar(query, &row[index])?;
+        }
+        let result = query.execute(&mut *tx).await.map_err(db_error)?;
+        written += result.rows_affected();
+    }
+    tx.commit().await.map_err(db_error)?;
+
+    Ok(WriteBackOutcome {
+        affected_rows: written,
+        written_rows: written,
+        before_image_path: None,
+    })
+}
+
+/// Delete: remove target rows matched by the batch's match keys
+/// (`DeleteListedInBatch`), or every row in the table (`DeleteAll`).
+async fn write_back_delete(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    mode: WriteBackMode,
+    snapshot_dir: Option<&str>,
+    rows: &[Row],
+    source_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let is_delete_all = plan.strategy == BatchStrategy::DeleteAll;
+
+    // Count rows that would be affected.
+    let affected: u64 = if is_delete_all {
+        let count: (i64,) = sqlx::query_as(&format!(
+            "SELECT COUNT(*) FROM {}.{}",
+            quote(schema),
+            quote(table)
+        ))
+        .fetch_one(&mut *database)
+        .await
+        .map_err(db_error)?;
+        count.0 as u64
+    } else {
+        rows.len() as u64
+    };
+
+    if mode == WriteBackMode::DryRun {
+        return Ok(WriteBackOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            before_image_path: None,
+        });
+    }
+
+    let mut tx = database.begin().await.map_err(db_error)?;
+    let mut written = 0u64;
+
+    if is_delete_all {
+        let result = sqlx::query(&format!(
+            "DELETE FROM {}.{}",
+            quote(schema),
+            quote(table)
+        ))
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        written = result.rows_affected();
+    } else {
+        // Delete rows whose match key appears in the batch.
+        let where_clause = plan
+            .match_keys
+            .iter()
+            .map(|key| format!("{} = ?", quote(key)))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let delete_sql = format!(
+            "DELETE FROM {}.{} WHERE {}",
+            quote(schema),
+            quote(table),
+            where_clause
+        );
+        for row in rows {
+            let mut query = sqlx::query(&delete_sql);
+            for key in &plan.match_keys {
+                let index = source_index[key.as_str()];
+                query = bind_scalar(query, &row[index])?;
+            }
+            let result = query.execute(&mut *tx).await.map_err(db_error)?;
+            written += result.rows_affected();
+        }
+    }
+
+    tx.commit().await.map_err(db_error)?;
+
+    Ok(WriteBackOutcome {
+        affected_rows: written,
+        written_rows: written,
+        before_image_path: None,
     })
 }
 

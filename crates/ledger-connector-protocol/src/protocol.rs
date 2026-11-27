@@ -654,7 +654,7 @@ mod tests {
         WriteBackPlan {
             connection_id: String::from("pg-prod"),
             target_table: String::from("customer"),
-            operation: ledger_core::WriteBackOperation::Update,
+            strategy: ledger_core::BatchStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
             column_map: vec![ledger_core::WriteBackColumnMap {
                 source: String::from("corrected_name"),

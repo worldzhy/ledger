@@ -331,18 +331,36 @@ pub struct Connection {
     pub transport: ConnectionTransport,
 }
 
-/// Operation one write-back plan performs against a target (ADR-019).
+/// Strategy that interprets one processed batch against the target table
+/// (ADR-019, extended beyond the original Update/Insert two-variant design).
 ///
-/// `Update` repairs existing rows (semantics A); `Insert` appends new rows
-/// (semantics B). The product-export path (semantics D) is the same plan
-/// rendered to portable SQL, not a distinct variant.
+/// Each variant tells the connector host what the batch *means*; the host
+/// derives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.
+/// `SyncToTarget` is the composite: upsert the batch rows and delete rows
+/// that exist in the target but not in the batch (the target becomes the
+/// batch).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
-pub enum WriteBackOperation {
-    Update,
-    Insert,
+pub enum BatchStrategy {
+    /// Only insert the batch rows into the target; existing rows untouched.
+    InsertListed,
+    /// Insert the batch rows, then delete target rows not present in the batch.
+    InsertAndDeleteNotInBatch,
+    /// Only update target rows matched by the batch; unmatched rows untouched.
+    UpdateListed,
+    /// Update matched rows, then delete target rows not present in the batch.
+    UpdateAndDeleteNotInBatch,
+    /// Batch rows: update if the match key exists, insert if it does not.
+    UpsertListed,
+    /// The batch is the target's final state — upsert batch rows and delete
+    /// every target row not present in the batch.
+    SyncToTarget,
+    /// Delete target rows matched by the batch's match keys; others untouched.
+    DeleteListedInBatch,
+    /// Delete every row in the target table (the batch is not read for values).
+    DeleteAll,
 }
 
 /// The kind of one connector pass (ADR-019 decision three).
@@ -393,8 +411,8 @@ pub struct WriteBackPlan {
     pub connection_id: String,
     /// Destination table name on the target connection.
     pub target_table: String,
-    /// Semantics of the write.
-    pub operation: WriteBackOperation,
+    /// Strategy interpreting the processed batch against the target.
+    pub strategy: BatchStrategy,
     /// Columns joining the processed batch to the target row; required for
     /// `Update`, used as the natural key for `Insert`.
     pub match_keys: Vec<String>,
