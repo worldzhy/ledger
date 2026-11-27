@@ -5,7 +5,7 @@
 // Run through `npm run sidecar:dev` or `npm run sidecar:release`.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -21,10 +21,6 @@ function tool(name) {
 const cargo = tool("cargo");
 const rustc = tool("rustc");
 
-const args = ["build", "-p", "ledger-query-worker", "-p", "ledger-connector-host"];
-if (release) args.push("--release");
-execFileSync(cargo, args, { stdio: "inherit" });
-
 const hostTriple = execFileSync(rustc, ["-vV"], { encoding: "utf8" })
   .split("\n")
   .find((line) => line.startsWith("host: "))
@@ -37,7 +33,32 @@ if (!hostTriple) {
 const suffix = process.platform === "win32" ? ".exe" : "";
 const destinationRoot = join("src-tauri", "binaries");
 mkdirSync(destinationRoot, { recursive: true });
-for (const name of ["ledger-query-worker", "ledger-connector-host"]) {
+
+const sidecarNames = ["ledger-query-worker", "ledger-connector-host"];
+
+// Skip cargo build if all staged binaries exist and are newer than their
+// source artifacts. This avoids re-triggering the expensive duckdb C++ build
+// on every `tauri dev` when nothing has changed.
+const stagedFresh = sidecarNames.every((name) => {
+  const source = join("target", profile, `${name}${suffix}`);
+  const destination = join(destinationRoot, `${name}-${hostTriple}${suffix}`);
+  try {
+    return (
+      existsSync(destination) &&
+      statSync(destination).mtimeMs >= statSync(source).mtimeMs
+    );
+  } catch {
+    return false;
+  }
+});
+
+if (!stagedFresh) {
+  const args = ["build", "-p", "ledger-query-worker", "-p", "ledger-connector-host"];
+  if (release) args.push("--release");
+  execFileSync(cargo, args, { stdio: "inherit" });
+}
+
+for (const name of sidecarNames) {
   const source = join("target", profile, `${name}${suffix}`);
   const destination = join(destinationRoot, `${name}-${hostTriple}${suffix}`);
   // Replace through a rename: overwriting an executable in place leaves macOS
