@@ -512,5 +512,48 @@ export interface AppCopy {
       requiresReview: string;
       paramsPlaceholder: string;
     };
+    /** TraceCard */
+    trace: {
+      title: string;
+      description: string;
+      emptySelect: string;
+      emptyLoading: string;
+      emptyRecords: string;
+      badgeAnalysis: string;
+      badgeRun: string;
+      badgeArtifact: string;
+      badgeToolCall: string;
+      truncatedAnalysis: string;
+      allEdges: string;
+      truncatedEdges: string;
+      declaredArtifact: string;
+      statusFailed: string;
+      statusSucceeded: string;
+      rowCountUnit: string;
+      rowCountFallback: string;
+      stageInputs: string;
+      stageRun: string;
+      stageOutputs: string;
+      stageReview: string;
+      inputsNone: string;
+      runNone: string;
+      triggeredBy: string;
+      outputsNone: string;
+      reviewFailed: string;
+      reviewNoReview: string;
+      reviewCounts: string;
+    };
+    /** ArtifactPreviewPanel */
+    preview: {
+      truncated: string;
+      close: string;
+      noTable: string;
+      binary: string;
+    };
+    /** StreamBlock */
+    stream: {
+      emptyOutput: string;
+      tooLarge: string;
+    };
   };
 }

@@ -1,9 +1,11 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useCopy } from "@/i18n/locale";
 import type { ArtifactPreview } from "@/lib/generated";
 import { formatBytes, previewKindLabel } from "@/lib/labels";
 
 export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
+  const copy = useCopy().run.preview;
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="flex items-start justify-between gap-3">
@@ -11,21 +13,19 @@ export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPr
           <div className="break-all font-mono text-xs">{preview.path}</div>
           <div className="text-xs text-muted-foreground">
             {formatBytes(preview.bytes)}
-            {preview.truncated ? " · 内容较大，仅显示开头部分" : ""}
+            {preview.truncated ? copy.truncated : ""}
           </div>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline">{previewKindLabel(preview.kind)}</Badge>
           <Button size="sm" variant="ghost" onClick={onClose}>
-            关闭
+            {copy.close}
           </Button>
         </div>
       </div>
       {preview.kind === "table" ? (
         preview.headers.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            未能从该文件解析出表格内容。
-          </p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.noTable}</p>
         ) : (
           <div className="max-h-80 overflow-auto rounded-md border">
             <table className="w-full text-left text-xs">
@@ -57,9 +57,7 @@ export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPr
           {preview.text ?? ""}
         </pre>
       ) : (
-        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-          二进制文件不提供预览，可通过容器代码处理。
-        </p>
+        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.binary}</p>
       )}
     </div>
   );

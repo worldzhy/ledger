@@ -1,7 +1,9 @@
+import { useCopy } from "@/i18n/locale";
 import type { OutputStream } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
 export function StreamBlock({ title, stream }: { title: string; stream: OutputStream }) {
+  const copy = useCopy().run.stream;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -10,11 +12,11 @@ export function StreamBlock({ title, stream }: { title: string; stream: OutputSt
       </div>
       {stream.inline !== null ? (
         <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-          {stream.inline.length > 0 ? stream.inline : "（无输出）"}
+          {stream.inline.length > 0 ? stream.inline : copy.emptyOutput}
         </pre>
       ) : (
         <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-          内容超过 1 MiB，未通过进程间通道传输，已写入文件：
+          {copy.tooLarge}
           <span className="ml-1 break-all font-mono">{stream.path}</span>
         </p>
       )}

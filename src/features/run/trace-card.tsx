@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AnalysisRecord, TraceGraph, TraceNode } from "@/lib/generated";
 import { formatTime, traceEdgeLabel } from "@/lib/labels";
@@ -9,7 +10,14 @@ import { formatTime, traceEdgeLabel } from "@/lib/labels";
 const EDGE_LIMIT = 40;
 const ANALYSIS_LIMIT = 20;
 
+type Copy = ReturnType<typeof useCopy>["run"]["trace"];
+
+function interpolate(template: string, vars: Record<string, string | number>): string {
+  return Object.entries(vars).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), template);
+}
+
 export function TraceCard({ workspace, refreshKey }: { workspace: string | null; refreshKey: string | null }) {
+  const copy = useCopy().run.trace;
   const [graph, setGraph] = useState<TraceGraph | null>(null);
   const [analyses, setAnalyses] = useState<AnalysisRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -60,27 +68,33 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
   return (
     <div className="space-y-3">
       <header className="space-y-1">
-        <h2 className="text-sm font-medium">执行追溯</h2>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          按分析结果组织声明输入、运行和产物。容器内未声明的文件读写不可见，不作推断。
-        </p>
+        <h2 className="text-sm font-medium">{copy.title}</h2>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">{copy.description}</p>
       </header>
 
       {error && <ErrorNotice variant="compact" message={error} />}
 
       {!workspace ? (
-        <EmptyTrace text="选择工作区后显示观测到的执行链路。" />
+        <EmptyTrace text={copy.emptySelect} />
       ) : loading && !graph ? (
-        <EmptyTrace text="正在读取工具调用、运行与分析记录…" />
+        <EmptyTrace text={copy.emptyLoading} />
       ) : !graph || graph.nodes.length === 0 ? (
-        <EmptyTrace text="还没有可观测的执行记录。先发起一次会话或运行。" />
+        <EmptyTrace text={copy.emptyRecords} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline">分析 {counts.analysis}</Badge>
-            <Badge variant="outline">运行 {counts.run}</Badge>
-            <Badge variant="outline">文件 {counts.artifact}</Badge>
-            <Badge variant="outline">工具调用 {counts.toolCall}</Badge>
+            <Badge variant="outline">
+              {copy.badgeAnalysis} {counts.analysis}
+            </Badge>
+            <Badge variant="outline">
+              {copy.badgeRun} {counts.run}
+            </Badge>
+            <Badge variant="outline">
+              {copy.badgeArtifact} {counts.artifact}
+            </Badge>
+            <Badge variant="outline">
+              {copy.badgeToolCall} {counts.toolCall}
+            </Badge>
           </div>
 
           {analysisNodes.length > 0 && (
@@ -92,11 +106,12 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
                   record={records.get(analysis.id)}
                   graph={graph}
                   nodes={nodes}
+                  copy={copy}
                 />
               ))}
               {analysisNodes.length > ANALYSIS_LIMIT && (
                 <p className="text-[11px] text-muted-foreground">
-                  仅显示前 {ANALYSIS_LIMIT} 条分析，共 {analysisNodes.length} 条。
+                  {interpolate(copy.truncatedAnalysis, { limit: ANALYSIS_LIMIT, total: analysisNodes.length })}
                 </p>
               )}
             </div>
@@ -104,7 +119,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
 
           <details className="rounded-md border px-3 py-2" open={analysisNodes.length === 0}>
             <summary className="cursor-pointer text-[11px] text-muted-foreground">
-              全部观测记录（{graph.edges.length} 条边）
+              {interpolate(copy.allEdges, { count: graph.edges.length })}
             </summary>
             <ul className="mt-2 divide-y">
               {graph.edges.slice(0, EDGE_LIMIT).map((edge, index) => (
@@ -121,7 +136,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
             </ul>
             {graph.edges.length > EDGE_LIMIT && (
               <p className="pb-1 text-[11px] text-muted-foreground">
-                仅显示前 {EDGE_LIMIT} 条，共 {graph.edges.length} 条。
+                {interpolate(copy.truncatedEdges, { limit: EDGE_LIMIT, total: graph.edges.length })}
               </p>
             )}
           </details>
@@ -136,11 +151,13 @@ function AnalysisTrace({
   record,
   graph,
   nodes,
+  copy,
 }: {
   analysis: TraceNode;
   record?: AnalysisRecord;
   graph: TraceGraph;
   nodes: Map<string, TraceNode>;
+  copy: Copy;
 }) {
   const incoming = graph.edges.filter((edge) => edge.to === analysis.id);
   const inputs = incoming
@@ -161,12 +178,12 @@ function AnalysisTrace({
   const outputPaths = new Set(outputs.map((node) => node.label));
   for (const path of [record?.resultRef, record?.evidenceRef]) {
     if (path && !outputPaths.has(path)) {
-      outputs.push({ id: `declared:${path}`, kind: "artifact", label: path, detail: "分析声明产物" });
+      outputs.push({ id: `declared:${path}`, kind: "artifact", label: path, detail: copy.declaredArtifact });
       outputPaths.add(path);
     }
   }
 
-  const status = record?.status === "failed" ? "失败" : "成功";
+  const status = record?.status === "failed" ? copy.statusFailed : copy.statusSucceeded;
   const startedAt = record ? formatTime(record.startedAt) : null;
 
   return (
@@ -175,37 +192,39 @@ function AnalysisTrace({
         <div className="min-w-0">
           <p className="break-all text-xs font-medium">{analysis.label}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">
-            {record?.rowCount !== null && record?.rowCount !== undefined ? `${record.rowCount} 行` : "分析结果"}
+            {record?.rowCount !== null && record?.rowCount !== undefined
+              ? `${record.rowCount} ${copy.rowCountUnit}`
+              : copy.rowCountFallback}
             {startedAt ? ` · ${startedAt}` : ""}
           </p>
         </div>
-        <Badge variant={status === "成功" ? "secondary" : "destructive"} className="shrink-0">
+        <Badge variant={status === copy.statusSucceeded ? "secondary" : "destructive"} className="shrink-0">
           {status}
         </Badge>
       </header>
 
-      <TraceStage title="声明输入">
-        {inputs.length > 0 ? <NodeList nodes={inputs} /> : <MutedText text="无可展示的文件或上游分析输入" />}
+      <TraceStage title={copy.stageInputs}>
+        {inputs.length > 0 ? <NodeList nodes={inputs} /> : <MutedText text={copy.inputsNone} />}
       </TraceStage>
 
-      <TraceStage title="执行运行">
+      <TraceStage title={copy.stageRun}>
         {producerRun ? (
           <div className="space-y-0.5">
             <p className="break-all font-mono text-[11px]">{producerRun.label}</p>
             <MutedText text={producerRun.detail} />
-            {triggerNode && <MutedText text={`由 ${triggerNode.label} 发起`} />}
+            {triggerNode && <MutedText text={interpolate(copy.triggeredBy, { name: triggerNode.label })} />}
           </div>
         ) : (
-          <MutedText text="产生该结果的运行不在当前记录范围内" />
+          <MutedText text={copy.runNone} />
         )}
       </TraceStage>
 
-      <TraceStage title="输出产物">
-        {outputs.length > 0 ? <NodeList nodes={outputs} /> : <MutedText text="未登记产物" />}
+      <TraceStage title={copy.stageOutputs}>
+        {outputs.length > 0 ? <NodeList nodes={outputs} /> : <MutedText text={copy.outputsNone} />}
       </TraceStage>
 
-      <TraceStage title="复核状态">
-        <MutedText text={reviewText(analysis, record)} />
+      <TraceStage title={copy.stageReview}>
+        <MutedText text={reviewText(analysis, record, copy)} />
       </TraceStage>
     </article>
   );
@@ -241,16 +260,21 @@ function EmptyTrace({ text }: { text: string }) {
   return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{text}</p>;
 }
 
-function reviewText(analysis: TraceNode, record?: AnalysisRecord): string {
+function reviewText(analysis: TraceNode, record: AnalysisRecord | undefined, copy: Copy): string {
   if (!record) {
     return analysis.detail;
   }
   if (record.status === "failed") {
-    return record.errorCode ? `执行失败 · ${record.errorCode}` : "执行失败";
+    return record.errorCode ? `${copy.reviewFailed} · ${record.errorCode}` : copy.reviewFailed;
   }
   if (!record.reviewCounts) {
-    return "该流程无需人工复核";
+    return copy.reviewNoReview;
   }
   const counts = record.reviewCounts;
-  return `待复核 ${counts.pending} · 接受 ${counts.accepted} · 拒绝 ${counts.rejected} · 暂缓 ${counts.deferred}`;
+  return interpolate(copy.reviewCounts, {
+    pending: counts.pending,
+    accepted: counts.accepted,
+    rejected: counts.rejected,
+    deferred: counts.deferred,
+  });
 }
