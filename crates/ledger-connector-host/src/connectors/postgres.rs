@@ -286,7 +286,7 @@ impl Connector for Postgres {
                 .await
             }
             BatchStrategy::UpdateAndDeleteNotInBatch => {
-                write_back_update_then_delete_excess(
+                write_back_update_then_delete_not_in_batch(
                     &mut database,
                     &schema,
                     &table,
@@ -311,7 +311,7 @@ impl Connector for Postgres {
                 .await
             }
             BatchStrategy::InsertAndDeleteNotInBatch => {
-                write_back_insert_then_delete_excess(
+                write_back_insert_then_delete_not_in_batch(
                     &mut database,
                     &schema,
                     &table,
@@ -671,8 +671,8 @@ fn bind_scalar<'q>(
 /// Used by composite strategies (SyncToTarget, *AndDeleteNotInBatch) to
 /// keep the target synchronized to the batch.
 ///
-/// Returns the number of excess rows found (or deleted when executed).
-async fn delete_excess_rows(
+/// Returns the number of rows not in the batch found (or deleted when executed).
+async fn delete_rows_not_in_batch(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -725,7 +725,7 @@ async fn delete_excess_rows(
         return Ok(count.max(0) as u64);
     }
 
-    // Execute mode: delete the excess rows.
+    // Execute mode: delete the rows not in the batch.
     let delete_sql = format!(
         "DELETE FROM {}.{} WHERE ({}) NOT IN ({})",
         quote(schema),
@@ -959,7 +959,7 @@ async fn write_back_delete(
 }
 
 /// Composite: update matched rows, then delete target rows not in the batch.
-async fn write_back_update_then_delete_excess(
+async fn write_back_update_then_delete_not_in_batch(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -970,16 +970,16 @@ async fn write_back_update_then_delete_excess(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
     let base = write_back_update(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
-    let excess = delete_excess_rows(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let deleted_not_in_batch = delete_rows_not_in_batch(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
     Ok(WriteBackOutcome {
-        affected_rows: base.affected_rows + excess,
-        written_rows: base.written_rows + excess,
+        affected_rows: base.affected_rows + deleted_not_in_batch,
+        written_rows: base.written_rows + deleted_not_in_batch,
         before_image_path: base.before_image_path,
     })
 }
 
 /// Composite: insert batch rows, then delete target rows not in the batch.
-async fn write_back_insert_then_delete_excess(
+async fn write_back_insert_then_delete_not_in_batch(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -989,10 +989,10 @@ async fn write_back_insert_then_delete_excess(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
     let base = write_back_insert(database, schema, table, plan, mode, rows, source_index).await?;
-    let excess = delete_excess_rows(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let deleted_not_in_batch = delete_rows_not_in_batch(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
     Ok(WriteBackOutcome {
-        affected_rows: base.affected_rows + excess,
-        written_rows: base.written_rows + excess,
+        affected_rows: base.affected_rows + deleted_not_in_batch,
+        written_rows: base.written_rows + deleted_not_in_batch,
         before_image_path: base.before_image_path,
     })
 }
@@ -1010,10 +1010,10 @@ async fn write_back_sync_to_target(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<WriteBackOutcome, ConnectorError> {
     let base = write_back_upsert(database, schema, table, plan, mode, snapshot_dir, rows, source_index).await?;
-    let excess = delete_excess_rows(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
+    let deleted_not_in_batch = delete_rows_not_in_batch(database, schema, table, plan, mode == WriteBackMode::Execute, rows, source_index).await?;
     Ok(WriteBackOutcome {
-        affected_rows: base.affected_rows + excess,
-        written_rows: base.written_rows + excess,
+        affected_rows: base.affected_rows + deleted_not_in_batch,
+        written_rows: base.written_rows + deleted_not_in_batch,
         before_image_path: base.before_image_path,
     })
 }
