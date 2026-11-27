@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ledger_batch::{record_batch, BatchError, BatchSink, Row};
+use ledger_batch::{compare_rows, record_batch, BatchError, BatchSink, Row};
 use ledger_codes::ErrorCode;
 use ledger_core::{
     encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeType,
@@ -403,22 +403,6 @@ fn map_row(source: &[ColumnSchema], row: &Row, union: &[ColumnSchema]) -> Row {
                 .and_then(|index| row[index].clone())
         })
         .collect()
-}
-
-fn compare_rows(left: &Row, right: &Row, indices: &[usize]) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    for index in indices {
-        let ordering = match (&left[*index], &right[*index]) {
-            (None, None) => Ordering::Equal,
-            (None, Some(_)) => Ordering::Greater,
-            (Some(_), None) => Ordering::Less,
-            (Some(left), Some(right)) => left.canonical_cmp(right),
-        };
-        if ordering != Ordering::Equal {
-            return ordering;
-        }
-    }
-    Ordering::Equal
 }
 
 #[cfg(test)]

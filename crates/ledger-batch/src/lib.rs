@@ -598,7 +598,9 @@ fn key_indices(columns: &[ColumnSchema], key_columns: &[String]) -> Result<Vec<u
         .collect()
 }
 
-fn compare_rows(left: &Row, right: &Row, indices: &[usize]) -> Ordering {
+/// Compares two rows over the given column indices, treating NULL as the
+/// greatest value so that ORDER BY semantics stay consistent across crates.
+pub fn compare_rows(left: &Row, right: &Row, indices: &[usize]) -> Ordering {
     for index in indices {
         let ordering = match (&left[*index], &right[*index]) {
             (None, None) => Ordering::Equal,
