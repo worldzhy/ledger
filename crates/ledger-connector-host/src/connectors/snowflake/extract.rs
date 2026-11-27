@@ -14,7 +14,7 @@ use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, WriteMode,
 };
 
-use crate::connector::{batch_failure, ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
+use crate::connector::{ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
 
 use super::encode::{
     cell, column_type, convert, number, quote, signed, split_resource, text, text_binding,

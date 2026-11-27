@@ -4,7 +4,6 @@ use futures_util::TryStreamExt;
 use serde_json::Value;
 use sqlx::Executor;
 
-use ledger_batch::BatchSink;
 use ledger_connector_protocol::ConnectorError;
 use ledger_core::{ColumnSchema, RunKind};
 

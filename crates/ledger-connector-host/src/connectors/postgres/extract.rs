@@ -14,7 +14,7 @@ use ledger_core::{
 };
 use sqlx::postgres::PgConnection;
 
-use crate::connector::{batch_failure, ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
+use crate::connector::{ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
 
 use super::connect::connect;
 use super::encode::{column_type, db_error, decode, get, invalid, quote, split_resource};

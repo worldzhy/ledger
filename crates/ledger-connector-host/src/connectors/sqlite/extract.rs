@@ -13,7 +13,7 @@ use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, RunKind, WriteMode,
 };
 
-use crate::connector::{batch_failure, ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
+use crate::connector::{ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
 
 use super::connect::connect;
 use super::encode::{column_type, db_error, decode, get, invalid, quote};
