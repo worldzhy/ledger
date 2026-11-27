@@ -40,15 +40,15 @@ impl Connector for FixtureConnector {
         })
     }
 
-    async fn read(
+    async fn extract(
         &self,
         _request: &ExtractionRequest<'_>,
         _auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<crate::connector::ReadOutcome, ConnectorError> {
+    ) -> Result<crate::connector::ExtractOutcome, ConnectorError> {
         sink.write(&record_batch(&schema(), &rows()).map_err(batch_failure)?)
             .map_err(batch_failure)?;
-        Ok(crate::connector::ReadOutcome {
+        Ok(crate::connector::ExtractOutcome {
             cursor_after: Some(json!({ "offset": 2 })),
         })
     }
@@ -91,15 +91,15 @@ impl Connector for GatedConnector {
         unreachable!("gated connector only reads")
     }
 
-    async fn read(
+    async fn extract(
         &self,
         _request: &ExtractionRequest<'_>,
         _auth: &ResolvedAuth,
         _sink: &mut BatchSink,
-    ) -> Result<crate::connector::ReadOutcome, ConnectorError> {
+    ) -> Result<crate::connector::ExtractOutcome, ConnectorError> {
         self.entered.send(()).expect("test listening");
         let _permit = self.permits.acquire().await.expect("permit");
-        Ok(crate::connector::ReadOutcome::default())
+        Ok(crate::connector::ExtractOutcome::default())
     }
 
     async fn query(
@@ -128,12 +128,12 @@ impl Connector for PanickingConnector {
         panic!("boom")
     }
 
-    async fn read(
+    async fn extract(
         &self,
         _request: &ExtractionRequest<'_>,
         _auth: &ResolvedAuth,
         _sink: &mut BatchSink,
-    ) -> Result<crate::connector::ReadOutcome, ConnectorError> {
+    ) -> Result<crate::connector::ExtractOutcome, ConnectorError> {
         panic!("boom")
     }
 
@@ -164,12 +164,12 @@ impl Connector for KindConnector {
         unreachable!()
     }
 
-    async fn read(
+    async fn extract(
         &self,
         _request: &ExtractionRequest<'_>,
         _auth: &ResolvedAuth,
         _sink: &mut BatchSink,
-    ) -> Result<crate::connector::ReadOutcome, ConnectorError> {
+    ) -> Result<crate::connector::ExtractOutcome, ConnectorError> {
         unreachable!()
     }
 
@@ -202,12 +202,12 @@ impl Connector for OutOfCapConnector {
         unreachable!()
     }
 
-    async fn read(
+    async fn extract(
         &self,
         _request: &ExtractionRequest<'_>,
         _auth: &ResolvedAuth,
         _sink: &mut BatchSink,
-    ) -> Result<crate::connector::ReadOutcome, ConnectorError> {
+    ) -> Result<crate::connector::ExtractOutcome, ConnectorError> {
         unreachable!()
     }
 

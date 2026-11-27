@@ -10,17 +10,17 @@
 //!
 //! The module is split by responsibility:
 //!
-//! * [`connect`] — read-only / writable connection builders.
-//! * [`encode`] — ADR-015 logical type mapping, decode, identifier quoting.
-//! * [`read`] — catalog discovery and full-table extraction.
-//! * [`query`] — ad-hoc query execution with truncation.
+//! * [`connect`]  — read-only / writable connection builders.
+//! * [`encode`]   — ADR-015 logical type mapping, decode, identifier quoting.
+//! * [`extract`]  — catalog discovery and full-table extraction (ADR-011).
+//! * [`query`]    — ad-hoc query execution with truncation.
 //! * [`write_back`] — the eight [`BatchStrategy`] implementations.
-//! * [`tests`] — unit tests for the type/quoting helpers.
+//! * [`tests`]    — unit tests for the type/quoting helpers.
 
 mod connect;
 mod encode;
+mod extract;
 mod query;
-mod read;
 mod write_back;
 
 #[cfg(test)]
@@ -32,8 +32,8 @@ use ledger_connector_protocol::ConnectorError;
 use ledger_core::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
-    Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink, ReadOutcome, ResolvedAuth,
-    WriteBackOutcome, WriteBackRequest,
+    Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
+    ResolvedAuth, WriteBackOutcome, WriteBackRequest,
 };
 
 /// Postgres table connector.
@@ -50,16 +50,16 @@ impl Connector for Postgres {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        read::discover(connection, auth).await
+        extract::discover(connection, auth).await
     }
 
-    async fn read(
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError> {
-        read::read(request, auth, sink).await
+    ) -> Result<ExtractOutcome, ConnectorError> {
+        extract::extract(request, auth, sink).await
     }
 
     async fn query(

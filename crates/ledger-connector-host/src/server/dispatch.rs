@@ -144,7 +144,7 @@ async fn extract(
     // The sink rejects a batch that would cross the cap before writing it, so
     // the connector stops early instead of producing the rest of the source.
     let outcome = connector
-        .read(&extraction, &auth(&request.auth), &mut sink)
+        .extract(&extraction, &auth(&request.auth), &mut sink)
         .await?;
     let summary = sink.finish().map_err(batch_failure)?;
 

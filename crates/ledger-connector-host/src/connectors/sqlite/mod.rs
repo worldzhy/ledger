@@ -9,18 +9,21 @@
 //! The connector host for this dialect is split into submodules mirroring the
 //! postgres connector:
 //!
-//! * [`connect`] — connection builder driven by [`ledger_core::RunKind`].
-//! * [`encode`] — ADR-015 type mapping, cell decoding, driver-error mapping.
-//! * [`read`]   — catalog discovery and snapshot extraction.
-//! * [`query`]  — ad-hoc SQL execution.
+//! * [`connect`]  — connection builder driven by [`ledger_core::RunKind`].
+//! * [`encode`]   — ADR-015 type mapping, cell decoding, driver-error mapping.
+//! * [`extract`]  — catalog discovery and snapshot extraction (ADR-011).
+//! * [`query`]    — ad-hoc SQL execution.
 //! * [`write_back`] — write-back strategies (`UpdateListed` / `InsertListed`
 //!   implemented; composite and delete strategies return not-implemented).
 
 mod connect;
 mod encode;
+mod extract;
 mod query;
-mod read;
 mod write_back;
+
+#[cfg(test)]
+mod tests;
 
 use async_trait::async_trait;
 use ledger_batch::BatchSink;
@@ -28,8 +31,8 @@ use ledger_connector_protocol::ConnectorError;
 use ledger_core::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
-    Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink, ReadOutcome, ResolvedAuth,
-    WriteBackOutcome, WriteBackRequest,
+    Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
+    ResolvedAuth, WriteBackOutcome, WriteBackRequest,
 };
 
 /// SQLite table connector.
@@ -46,16 +49,16 @@ impl Connector for Sqlite {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        read::discover(connection, auth).await
+        extract::discover(connection, auth).await
     }
 
-    async fn read(
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError> {
-        read::read(request, auth, sink).await
+    ) -> Result<ExtractOutcome, ConnectorError> {
+        extract::extract(request, auth, sink).await
     }
 
     async fn query(
@@ -75,6 +78,3 @@ impl Connector for Sqlite {
         write_back::dispatch(request, auth).await
     }
 }
-
-#[cfg(test)]
-mod tests;

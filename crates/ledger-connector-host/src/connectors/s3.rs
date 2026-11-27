@@ -23,7 +23,8 @@ use parquet::file::reader::{ChunkReader, Length};
 use serde::Deserialize;
 
 use crate::connector::{
-    Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink, ReadOutcome, ResolvedAuth,
+    Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
+    ResolvedAuth,
 };
 
 /// Objects larger than this are rejected instead of buffered whole.
@@ -110,12 +111,12 @@ impl Connector for S3 {
         })
     }
 
-    async fn read(
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError> {
+    ) -> Result<ExtractOutcome, ConnectorError> {
         let credentials = Credentials::parse(auth)?;
         let location = Location::parse(&request.connection.endpoint)?;
         let key = location.key_of(request.resource)?;
@@ -166,7 +167,7 @@ impl Connector for S3 {
             sink.write(&batch)
                 .map_err(|error| ConnectorError::new(error.code(), error.to_string()))?;
         }
-        Ok(ReadOutcome::default())
+        Ok(ExtractOutcome::default())
     }
 
     async fn query(

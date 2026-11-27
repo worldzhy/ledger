@@ -205,7 +205,7 @@ async fn s3_contract_paginates_discovers_and_extracts() {
         schema: &schema,
         cursor: None,
     };
-    s3.read(&extraction, &auth(&server), &mut sink)
+    s3.extract(&extraction, &auth(&server), &mut sink)
         .await
         .expect("read");
 
@@ -216,7 +216,10 @@ async fn s3_contract_paginates_discovers_and_extracts() {
         schema: &schema,
         cursor: None,
     };
-    assert!(s3.read(&outside, &auth(&server), &mut sink).await.is_err());
+    assert!(s3
+        .extract(&outside, &auth(&server), &mut sink)
+        .await
+        .is_err());
 
     sink.finish().expect("finish");
     let (columns, rows) = read_table(&output).expect("read back");

@@ -165,7 +165,7 @@ async fn extraction_calls_data_tool_and_materializes_rows() {
         cursor: None,
     };
     McpSource
-        .read(&request, &auth(), &mut sink)
+        .extract(&request, &auth(), &mut sink)
         .await
         .expect("read");
     sink.finish().expect("finish");

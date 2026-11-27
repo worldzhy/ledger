@@ -28,8 +28,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::connector::{
-    batch_failure, CallToolOutcome, Connector, ExtractionRequest, QueryOutcome, QueryRequest,
-    QuerySink, ReadOutcome, ResolvedAuth, RowStream,
+    batch_failure, CallToolOutcome, Connector, ExtractOutcome, ExtractionRequest, QueryOutcome,
+    QueryRequest, QuerySink, ResolvedAuth, RowStream,
 };
 
 /// Request budget for one JSON-RPC call; a slow action server must not hold
@@ -92,12 +92,12 @@ impl Connector for McpSource {
         })
     }
 
-    async fn read(
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError> {
+    ) -> Result<ExtractOutcome, ConnectorError> {
         let connection = request.connection;
         let url = backend_url(connection)?;
         let mut transport = Transport::connect(&url, auth).await?;
@@ -147,7 +147,7 @@ impl Connector for McpSource {
             sink.write(&batch).map_err(batch_failure)?;
             Ok(rows.len() as u64)
         })?;
-        Ok(ReadOutcome::default())
+        Ok(ExtractOutcome::default())
     }
 
     async fn query(

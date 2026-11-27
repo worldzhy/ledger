@@ -57,7 +57,7 @@ async fn run_extraction(
         schema,
         cursor: cursor.as_ref(),
     };
-    let outcome = Http.read(&request, &auth(material), &mut sink).await?;
+    let outcome = Http.extract(&request, &auth(material), &mut sink).await?;
     sink.finish().expect("finish");
     let (_, rows) = read_table(&file).expect("read");
     Ok((outcome.cursor_after, rows))

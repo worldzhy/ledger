@@ -14,7 +14,7 @@ use ledger_core::{
     sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, WriteMode,
 };
 
-use crate::connector::{batch_failure, ExtractionRequest, ReadOutcome, ResolvedAuth, RowStream};
+use crate::connector::{batch_failure, ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
 
 use super::encode::{
     cell, column_type, convert, number, quote, signed, split_resource, text, text_binding,
@@ -133,11 +133,11 @@ pub(crate) async fn discover(
 }
 
 /// Extracts a full snapshot of one table into the sink.
-pub(crate) async fn read(
+pub(crate) async fn extract(
     request: &ExtractionRequest<'_>,
     auth: &ResolvedAuth,
     sink: &mut BatchSink,
-) -> Result<ReadOutcome, ConnectorError> {
+) -> Result<ExtractOutcome, ConnectorError> {
     if request.schema.is_empty() {
         return Err(invalid("extraction requires a non-empty schema"));
     }
@@ -189,5 +189,5 @@ pub(crate) async fn read(
         sink.write(&batch).map_err(batch_failure)?;
         Ok(rows.len() as u64)
     })?;
-    Ok(ReadOutcome::default())
+    Ok(ExtractOutcome::default())
 }

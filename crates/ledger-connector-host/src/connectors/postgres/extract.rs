@@ -14,7 +14,7 @@ use ledger_core::{
 };
 use sqlx::postgres::PgConnection;
 
-use crate::connector::{batch_failure, ExtractionRequest, ReadOutcome, ResolvedAuth, RowStream};
+use crate::connector::{batch_failure, ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
 
 use super::connect::connect;
 use super::encode::{column_type, db_error, decode, get, invalid, quote, split_resource};
@@ -122,12 +122,12 @@ pub(crate) async fn discover(
     })
 }
 
-/// Reads a full snapshot of one resource into the extraction sink.
-pub(crate) async fn read(
+/// Extracts a full snapshot of one resource into the extraction sink.
+pub(crate) async fn extract(
     request: &ExtractionRequest<'_>,
     auth: &ResolvedAuth,
     sink: &mut BatchSink,
-) -> Result<ReadOutcome, ConnectorError> {
+) -> Result<ExtractOutcome, ConnectorError> {
     let mut database = connect(request.connection, auth, RunKind::Analysis).await?;
     let (schema, table) = split_resource(request.resource)?;
     if request.schema.is_empty() {
@@ -166,7 +166,7 @@ pub(crate) async fn read(
         sink.write(&batch).map_err(batch_failure)?;
         Ok(rows.len() as u64)
     })?;
-    Ok(ReadOutcome::default())
+    Ok(ExtractOutcome::default())
 }
 
 /// Primary key of one table in key order.

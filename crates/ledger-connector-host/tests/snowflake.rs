@@ -72,7 +72,7 @@ async fn read_rows(
         schema,
         cursor: None,
     };
-    Snowflake.read(&request, &auth(), &mut sink).await?;
+    Snowflake.extract(&request, &auth(), &mut sink).await?;
     sink.finish().expect("finish");
     Ok(read_table(&file).expect("read").1)
 }

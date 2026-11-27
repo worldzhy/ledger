@@ -13,12 +13,15 @@
 //! Submodule map:
 //! * [`session`] — credentials, HTTP session, statement execution, response
 //!   classification.
-//! * [`encode`] — ADR-015 type mapping, API value conversion, cell helpers.
-//! * [`read`]   — catalog discovery and snapshot extraction.
+//! * [`encode`]  — ADR-015 type mapping, API value conversion, cell helpers.
+//! * [`extract`] — catalog discovery and snapshot extraction (ADR-011).
 
 mod encode;
-mod read;
+mod extract;
 mod session;
+
+#[cfg(test)]
+mod tests;
 
 use async_trait::async_trait;
 use ledger_batch::BatchSink;
@@ -26,7 +29,8 @@ use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_core::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
-    Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink, ReadOutcome, ResolvedAuth,
+    Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
+    ResolvedAuth,
 };
 
 // Re-export `decimal_from_text` so the MCP adapter can reach it through the
@@ -48,16 +52,16 @@ impl Connector for Snowflake {
         connection: &Connection,
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError> {
-        read::discover(connection, auth).await
+        extract::discover(connection, auth).await
     }
 
-    async fn read(
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError> {
-        read::read(request, auth, sink).await
+    ) -> Result<ExtractOutcome, ConnectorError> {
+        extract::extract(request, auth, sink).await
     }
 
     async fn query(
@@ -72,6 +76,3 @@ impl Connector for Snowflake {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -198,7 +198,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         cursor: None,
     };
     postgres
-        .read(&extraction, &auth, &mut sink)
+        .extract(&extraction, &auth, &mut sink)
         .await
         .expect("read");
     sink.finish().expect("finish");
@@ -278,7 +278,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         cursor: None,
     };
     postgres
-        .read(&empty_request, &auth, &mut sink)
+        .extract(&empty_request, &auth, &mut sink)
         .await
         .expect("read empty table");
     sink.finish().expect("finish");

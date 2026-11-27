@@ -21,8 +21,8 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::connector::{
-    batch_failure, Connector, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ReadOutcome, ResolvedAuth,
+    batch_failure, Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest,
+    QuerySink, ResolvedAuth,
 };
 
 /// A response body above this is rejected instead of buffered whole.
@@ -90,12 +90,12 @@ impl Connector for Http {
         })
     }
 
-    async fn read(
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError> {
+    ) -> Result<ExtractOutcome, ConnectorError> {
         if request.schema.is_empty() {
             return Err(invalid("the extraction schema has no columns"));
         }
@@ -134,7 +134,7 @@ impl Connector for Http {
         // The token that produced the last page is the persisted position:
         // replaying that page on the next run is the overlap the watermark
         // model permits (implementation spec §6).
-        Ok(ReadOutcome {
+        Ok(ExtractOutcome {
             cursor_after: token.map(|token| json!({ "token": token })),
         })
     }

@@ -39,7 +39,7 @@ pub struct ExtractionRequest<'a> {
 
 /// Where the connector stopped; persisted only after the control plane commits.
 #[derive(Debug, Clone, Default)]
-pub struct ReadOutcome {
+pub struct ExtractOutcome {
     pub cursor_after: Option<Value>,
 }
 
@@ -312,13 +312,18 @@ pub trait Connector: Send + Sync {
         auth: &ResolvedAuth,
     ) -> Result<Catalog, ConnectorError>;
 
-    /// Streams rows into `sink`; the sink is the only writer.
-    async fn read(
+    /// Extracts a batch from the source into `sink` (ADR-011).
+    ///
+    /// "Extract" means: pull rows from the source, decode them into the
+    /// canonical logical type, stream them into parquet via the sink, and
+    /// report the cursor the next extraction should resume from. This is
+    /// the E in ETL — no transform happens here, the sink is the only writer.
+    async fn extract(
         &self,
         request: &ExtractionRequest<'_>,
         auth: &ResolvedAuth,
         sink: &mut BatchSink,
-    ) -> Result<ReadOutcome, ConnectorError>;
+    ) -> Result<ExtractOutcome, ConnectorError>;
 
     /// Streams rows into `sink`. In `Preview` mode the connector writes at most
     /// `request.max_rows` rows and reports whether more existed; in
