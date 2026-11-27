@@ -219,6 +219,12 @@ export type ApprovalRequest = {
 	fields: string[],
 	/**  False for actions that must be confirmed every single time. */
 	permanentAllowed: boolean,
+	/**
+	 *  The logical write-back plan carried by a `data.write_back` dry-run
+	 *  (ADR-019 decision four). The approval card edits it in place and
+	 *  re-runs dry-run before execute. `None` for every other tool.
+	 */
+	writeBackPlan?: WriteBackPlan | null,
 };
 
 /**  A file produced or changed by one run. */
@@ -889,6 +895,8 @@ export type RunRecord = {
 	dependencies?: DependencyInfo | null,
 	/**  Outcome of the project check list; older records have none. */
 	verification?: VerificationResult | null,
+	/**  Outcome of the write-back two-gate chain; analysis-only runs have none. */
+	writeBack?: WriteBackRecord | null,
 };
 
 /**
@@ -1183,6 +1191,63 @@ export type WriteBackPlan = {
 	matchKeys: string[],
 	/**  Column mapping from processed batch to target table. */
 	columnMap: WriteBackColumnMap[],
+};
+
+/**
+ *  Outcome of one dry-run pass against the target (ADR-019 decision four).
+ * 
+ *  Captured twice per write-back execution: once as the user's approval basis,
+ *  and again automatically right before execution. When the row counts diverge
+ *  the execution is blocked — the approval basis is stale.
+ */
+export type WriteBackPreview = {
+	/**  Rows the operation would touch on the target. */
+	affectedRows: number,
+	/**
+	 *  Workspace-relative path of the before-image snapshot captured during
+	 *  dry-run; `None` for `Insert` where rollback is batch-level deletion.
+	 */
+	beforeImagePath?: string | null,
+	/**  When this preview was taken (ISO 8601). */
+	takenAt: string,
+};
+
+/**  Outcome of post-execution target row-count reconciliation. */
+export type WriteBackReconciliation = {
+	/**  Target table whose row count was re-read. */
+	targetTable: string,
+	/**  Rows the host reported writing (the expected count). */
+	expected: number,
+	/**  Rows the target table actually holds after execution. */
+	actual: number,
+	/**  Whether `actual == expected`. */
+	matched: boolean,
+};
+
+/**
+ *  Persisted outcome of a write-back run (ADR-019 decision four).
+ * 
+ *  Carries the whole two-gate chain for the run record: the approved preview
+ *  N, the execution-time rerun M, whether the gate passed, the rows actually
+ *  written, the before-image path for rollback, and the post-execution target
+ *  reconciliation. An analysis-only run (no write-back plan) leaves this `None`.
+ */
+export type WriteBackRecord = {
+	/**  The logical plan that was approved and executed. */
+	plan: WriteBackPlan,
+	/**  The dry-run preview the user approved (first gate). */
+	approvedPreview: WriteBackPreview,
+	/**
+	 *  Rows the execution-time rerun measured (second gate); `None` when the
+	 *  user approved but never clicked execute.
+	 */
+	rerunAffectedRows?: number | null,
+	/**  Whether the second gate passed (N == M). `None` when execute never ran. */
+	secondGatePassed?: boolean | null,
+	/**  Rows the host reported writing; `None` when execute never ran or was blocked. */
+	writtenRows?: number | null,
+	/**  Post-execution target row-count reconciliation. */
+	reconciliation?: WriteBackReconciliation | null,
 };
 
 /**  Whether a resource receives whole snapshots or incremental rows (ADR-011). */

@@ -89,6 +89,7 @@ impl Tool for WorkspaceReadTool {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: None,
+            write_back_plan: None,
         })
     }
 
@@ -210,6 +211,7 @@ impl Tool for WorkspaceWriteTool {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: None,
+            write_back_plan: None,
         })
     }
 

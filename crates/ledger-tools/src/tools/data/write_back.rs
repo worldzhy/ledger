@@ -62,6 +62,14 @@ impl WriteBackInput {
             WriteBackModeInput::DryRun => String::from("预检（dry-run）"),
             WriteBackModeInput::Execute => String::from("执行（execute）"),
         };
+        // The approval card edits the draft plan in place (match keys, column
+        // map) before re-running dry-run. Build it at prepare time so the
+        // structured plan rides on ApprovalRequest; execute passes stay
+        // plan-less because the frozen task snapshot is the source of truth.
+        let write_back_plan = match self.mode {
+            WriteBackModeInput::DryRun => Some(build_plan(&ctx.workspace, self)?.0),
+            WriteBackModeInput::Execute => None,
+        };
         Ok(PreparedCall {
             tool: String::from("data.write_back"),
             target: destination(connection, &resolved.auth),
@@ -102,6 +110,7 @@ impl WriteBackInput {
                 action: ledger_core::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
+            write_back_plan,
         })
     }
 }

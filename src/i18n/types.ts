@@ -253,6 +253,29 @@ export interface AppCopy {
       targetLabel: string;
       impactLabel: string;
       noPermanentAllow: string;
+      /** Write-back plan constrained-editing section */
+      writeBack: {
+        planTitle: string;
+        matchKeysLabel: string;
+        matchKeysEmpty: string;
+        columnMapLabel: string;
+        columnMapEmpty: string;
+        sourceColumnAria: string;
+        targetColumnAria: string;
+        addColumnMap: string;
+        removeColumnMapAria: string;
+        discoveringColumns: string;
+        columnsUnavailable: string;
+        previewTitle: string;
+        previewStale: string;
+        previewOk: string;
+        previewBlocked: string;
+        previewEmpty: string;
+        rerun: string;
+        rerunAria: string;
+        affectedRowsUnit: string;
+        driftSuffix: string;
+      };
     };
     /** Project selector */
     projectSelector: {

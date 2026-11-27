@@ -113,6 +113,7 @@ impl Tool for SkillCreateTool {
             permanent_allowed: false,
             request_hash: String::new(),
             policy: None,
+            write_back_plan: None,
         })
     }
 

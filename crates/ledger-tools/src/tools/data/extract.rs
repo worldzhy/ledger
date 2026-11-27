@@ -95,6 +95,7 @@ impl ExtractInput {
                 action: ledger_core::PolicyAction::Read,
                 fingerprint: destination(connection, &resolved.auth),
             }),
+            write_back_plan: None,
         })
     }
 }

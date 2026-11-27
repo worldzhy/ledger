@@ -68,6 +68,7 @@ impl CallInput {
                 action: ledger_core::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
+            write_back_plan: None,
         })
     }
 }

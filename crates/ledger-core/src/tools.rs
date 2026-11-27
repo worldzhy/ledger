@@ -5,6 +5,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::data::WriteBackPlan;
+
 /// Version of the host-side tool request/response contract (ADR-007).
 pub const TOOL_PROTOCOL: &str = "1";
 
@@ -93,6 +95,11 @@ pub struct ApprovalRequest {
     pub fields: Vec<String>,
     /// False for actions that must be confirmed every single time.
     pub permanent_allowed: bool,
+    /// The logical write-back plan carried by a `data.write_back` dry-run
+    /// (ADR-019 decision four). The approval card edits it in place and
+    /// re-runs dry-run before execute. `None` for every other tool.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_back_plan: Option<WriteBackPlan>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]

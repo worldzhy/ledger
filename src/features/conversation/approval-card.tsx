@@ -1,10 +1,14 @@
 import { ShieldCheck } from "lucide-react";
+import { useCallback, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
-import type { ApprovalAction, ApprovalRequest } from "@/lib/generated";
+import { api } from "@/lib/api";
+import type { ApprovalAction, ApprovalRequest, Catalog } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
+
+import { useTargetColumns, WriteBackApprovalSection } from "./write-back-approval-section";
 
 export function ApprovalCard({
   request,
@@ -17,6 +21,19 @@ export function ApprovalCard({
 }) {
   const dict = useDictionary().conversation.approval;
   const labels = useDictionary().labels;
+
+  const loadCatalog = useCallback(async (): Promise<Catalog | null> => {
+    if (!request.writeBackPlan) return null;
+    return api.dataDiscover(request.writeBackPlan.connectionId);
+  }, [request.writeBackPlan]);
+  const { catalog, loading, error } = useTargetColumns(request.writeBackPlan, loadCatalog);
+
+  // A write-back approval can only be granted while the resident preview is
+  // stable (AC-2): an empty, stale or blocked preview keeps approve disabled.
+  const writeBack = request.writeBackPlan;
+  const [writeBackApproveable, setWriteBackApproveable] = useState(false);
+  const approveDisabled = disabled || (writeBack != null && !writeBackApproveable);
+
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -44,8 +61,19 @@ export function ApprovalCard({
           </li>
         ))}
       </ul>
+
+      {writeBack && (
+        <WriteBackApprovalSection
+          plan={writeBack}
+          catalog={catalog}
+          catalogLoading={loading}
+          catalogError={error}
+          onApproveableChange={setWriteBackApproveable}
+        />
+      )}
+
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" disabled={disabled} onClick={() => onDecide("allowOnce")}>
+        <Button size="sm" disabled={approveDisabled} onClick={() => onDecide("allowOnce")}>
           {actionLabel(labels, "allowOnce")}
         </Button>
         {request.permanentAllowed && (

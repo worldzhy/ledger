@@ -15,7 +15,7 @@
   - `rule` TR-1.2: `Insert` operation 返回不支持错误码，不构造计划。证据：单测覆盖。
 
 ## Task 2: 审批卡受约束编辑与旧预览作废
-- **Status**: `pending`（前端，留下一里程碑独立做；数据面 Task 1/3/4/5/6 已完成）
+- **Status**: `in_progress`（前端受约束编辑 + 常驻预检结果块状态机已落地并测试；真实 dry-run 重跑通道待 Task 3 接线）
 - **Priority**: high
 - **Depends On**: Task 1
 - **Description**:

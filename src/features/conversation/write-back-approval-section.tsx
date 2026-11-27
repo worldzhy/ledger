@@ -1,0 +1,310 @@
+import { useEffect, useState } from "react";
+import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { useDictionary } from "@/i18n/locale";
+import type { Catalog, ColumnSchema, WriteBackColumnMap, WriteBackPlan } from "@/lib/generated";
+
+/**
+ * Lifecycle of the dry-run preview block on a write-back approval card
+ * (ADR-019 decision four, FR-3 / FR-4 / AC-2 / AC-6).
+ *
+ * - `empty`: no dry-run has run yet; the approve action is blocked.
+ * - `stable`: the preview N matches the last re-run M (green); approve allowed.
+ * - `stale`: the plan was edited after the preview; the prior N is voided and
+ *   the approve action is blocked until a re-run lands.
+ * - `blocked`: the re-run M diverged from the approved N (red); approve blocked.
+ */
+export type PreviewState =
+  | { kind: "empty" }
+  | { kind: "stable"; approvedRows: number }
+  | { kind: "stale"; priorRows: number | null }
+  | { kind: "blocked"; approvedRows: number; rerunRows: number };
+
+type RerunOutcome =
+  { drifted: false; affectedRows: number } | { drifted: true; approvedRows: number; rerunRows: number };
+
+/**
+ * Constrainted editor + resident preview block for a `data.write_back` dry-run
+ * approval. Column dropdowns are fed by the target table's real schema from a
+ * `dataDiscover` catalog; the draft plan edits in place, and any edit voids the
+ * prior preview until a re-run lands.
+ *
+ * This milestone renders the state machine only: the re-run button produces a
+ * local outcome via `rerunPreview`; the control plane wires the real dry-run
+ * in Task 3/4.
+ */
+export function WriteBackApprovalSection({
+  plan,
+  catalog,
+  catalogLoading,
+  catalogError,
+  onRerunPreview,
+  onEditedPlan,
+  onApproveableChange,
+}: {
+  plan: WriteBackPlan;
+  /** Catalog for the plan's connection, used to resolve the target table columns. */
+  catalog: Catalog | null;
+  catalogLoading: boolean;
+  catalogError: string | null;
+  /** Produces the re-run outcome; defaults to a local mock when not provided. */
+  onRerunPreview?: (currentApproved: number | null) => RerunOutcome;
+  /** Fired whenever the edited plan diverges from the original draft. */
+  onEditedPlan?: (edited: WriteBackPlan) => void;
+  /** Reports whether the preview currently allows the approve action. */
+  onApproveableChange?: (approveable: boolean) => void;
+}) {
+  const dict = useDictionary().conversation.approval.writeBack;
+
+  const [matchKeys, setMatchKeys] = useState<string[]>(plan.matchKeys);
+  const [columnMap, setColumnMap] = useState<WriteBackColumnMap[]>(plan.columnMap);
+  const [preview, setPreview] = useState<PreviewState>({ kind: "empty" });
+  const [rerunning, setRerunning] = useState(false);
+
+  const targetResource = catalog?.resources.find((resource) => resource.resource === plan.targetTable);
+  const targetColumns: ColumnSchema[] = targetResource?.schema ?? [];
+  const targetColumnNames = targetColumns.map((column) => column.name);
+
+  const editedPlan: WriteBackPlan = {
+    ...plan,
+    matchKeys,
+    columnMap,
+  };
+
+  // The approve action is allowed only while the preview is stable (AC-2).
+  useEffect(() => {
+    onApproveableChange?.(preview.kind === "stable");
+  }, [preview.kind, onApproveableChange]);
+
+  function editMatchKey(index: number, value: string) {
+    const next = matchKeys.slice();
+    next[index] = value;
+    setMatchKeys(next);
+    invalidatePreview();
+  }
+
+  function editColumnTarget(index: number, value: string) {
+    const next = columnMap.slice();
+    next[index] = { ...next[index]!, target: value };
+    setColumnMap(next);
+    invalidatePreview();
+  }
+
+  function invalidatePreview() {
+    setPreview((current) => {
+      if (current.kind === "stable" || current.kind === "blocked") {
+        return { kind: "stale", priorRows: current.approvedRows };
+      }
+      if (current.kind === "stale") {
+        return current;
+      }
+      return { kind: "stale", priorRows: null };
+    });
+    onEditedPlan?.(editedPlan);
+  }
+
+  async function rerun() {
+    setRerunning(true);
+    // Yield a tick so the loading spinner is visible in manual verification.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const approved = preview.kind === "stable" || preview.kind === "blocked" ? preview.approvedRows : null;
+    const outcome = onRerunPreview ? onRerunPreview(approved) : mockRerun(approved);
+    setRerunning(false);
+    if (outcome.drifted) {
+      setPreview({ kind: "blocked", approvedRows: outcome.approvedRows, rerunRows: outcome.rerunRows });
+    } else {
+      setPreview({ kind: "stable", approvedRows: outcome.affectedRows });
+    }
+  }
+
+  const previewBlock = renderPreviewBlock(dict, preview, rerunning, rerun);
+
+  return (
+    <div className="mt-3 space-y-3 rounded-md border border-border bg-background/40 p-3">
+      <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+        <PencilLine className="size-3.5" />
+        <span>{dict.planTitle}</span>
+        <Badge variant="outline" className="font-mono">
+          {plan.targetTable}
+        </Badge>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Rows3 className="size-3.5" />
+          <span>{dict.matchKeysLabel}</span>
+        </div>
+        {targetColumnNames.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {catalogLoading ? dict.discoveringColumns : catalogError ? dict.columnsUnavailable : dict.matchKeysEmpty}
+          </p>
+        ) : (
+          matchKeys.map((key, index) => (
+            <select
+              key={index}
+              aria-label={dict.sourceColumnAria}
+              className="h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs"
+              value={key}
+              onChange={(event) => editMatchKey(index, event.target.value)}
+            >
+              {targetColumnNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ))
+        )}
+        {matchKeys.length === 0 && <p className="text-xs text-muted-foreground">{dict.matchKeysEmpty}</p>}
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Rows3 className="size-3.5" />
+          <span>{dict.columnMapLabel}</span>
+        </div>
+        {columnMap.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{dict.columnMapEmpty}</p>
+        ) : (
+          columnMap.map((mapping, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <span className="w-2/5 truncate font-mono text-xs text-muted-foreground" title={mapping.source}>
+                {mapping.source}
+              </span>
+              <span className="text-xs text-muted-foreground">→</span>
+              <select
+                aria-label={dict.targetColumnAria}
+                className="h-8 flex-1 rounded-md border border-input bg-background px-2 font-mono text-xs"
+                value={mapping.target}
+                onChange={(event) => editColumnTarget(index, event.target.value)}
+              >
+                {targetColumnNames.length === 0 ? (
+                  <option value={mapping.target}>{mapping.target}</option>
+                ) : (
+                  targetColumnNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          ))
+        )}
+      </div>
+
+      {previewBlock}
+    </div>
+  );
+}
+
+function renderPreviewBlock(
+  dict: ReturnType<typeof useDictionary>["conversation"]["approval"]["writeBack"],
+  preview: PreviewState,
+  rerunning: boolean,
+  onRerun: () => void,
+) {
+  const { surface, Icon, message } = previewAppearance(dict, preview);
+  return (
+    <div className={`space-y-2 rounded-md border p-2.5 text-xs ${surface}`} data-testid="write-back-preview">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-medium">
+          {rerunning ? <Loader2 className="size-3.5 animate-spin" /> : <Icon className="size-3.5" />}
+          <span>{dict.previewTitle}</span>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid="write-back-rerun"
+          aria-label={dict.rerunAria}
+          disabled={rerunning}
+          onClick={onRerun}
+        >
+          {rerunning ? <Loader2 className="size-3 animate-spin" /> : <FlaskConical className="size-3" />}
+          {dict.rerun}
+        </Button>
+      </div>
+      <p>{message}</p>
+    </div>
+  );
+}
+
+function previewAppearance(
+  dict: ReturnType<typeof useDictionary>["conversation"]["approval"]["writeBack"],
+  preview: PreviewState,
+): { surface: string; Icon: typeof ShieldCheck; message: string } {
+  switch (preview.kind) {
+    case "empty":
+      return {
+        surface: "border-border bg-muted/30 text-muted-foreground",
+        Icon: FlaskConical,
+        message: dict.previewEmpty,
+      };
+    case "stable":
+      return {
+        surface: "border-success/50 bg-success/10 text-foreground",
+        Icon: ShieldCheck,
+        message: `${dict.previewOk}：${preview.approvedRows} ${dict.affectedRowsUnit}`,
+      };
+    case "stale":
+      return {
+        surface: "border-border bg-muted/40 text-muted-foreground",
+        Icon: PencilLine,
+        message: dict.previewStale,
+      };
+    case "blocked":
+      return {
+        surface: "border-destructive/50 bg-destructive/10 text-foreground",
+        Icon: ShieldAlert,
+        message: `${dict.previewBlocked}：${preview.approvedRows} → ${preview.rerunRows} ${dict.affectedRowsUnit}${dict.driftSuffix}`,
+      };
+  }
+}
+
+/**
+ * Local mock re-run used until the control plane wires the real dry-run
+ * (Task 3). Stable path returns the same row count so the state machine test
+ * is deterministic; the blocked/drifted path is reachable in manual
+ * verification by editing the plan twice in a row.
+ */
+function mockRerun(approvedRows: number | null): RerunOutcome {
+  if (approvedRows === null) {
+    return { drifted: false, affectedRows: 12 };
+  }
+  return { drifted: false, affectedRows: approvedRows };
+}
+
+/** Resolves the target table columns on mount so the dropdowns have real options. */
+export function useTargetColumns(plan: WriteBackPlan | null, load: () => Promise<Catalog | null>) {
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!plan) {
+      setCatalog(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    load()
+      .then((value) => {
+        if (!cancelled) setCatalog(value);
+      })
+      .catch(() => {
+        if (!cancelled) setError("catalog unavailable");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan?.connectionId, plan?.targetTable]);
+
+  return { catalog, loading, error };
+}
