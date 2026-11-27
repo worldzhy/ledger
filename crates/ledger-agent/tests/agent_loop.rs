@@ -12,8 +12,8 @@ use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_core::{
     AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, Catalog,
-    ChatRole, ColumnSchema, Connection, ConnectionKind, LogicalType, ModelEndpoint, ModelSettings,
-    PolicyAction, ScalarValue, ToolStatus,
+    ChatRole, ColumnSchema, Connection, ConnectionKind, Locale, LogicalType, ModelEndpoint,
+    ModelSettings, PolicyAction, ScalarValue, ToolStatus,
 };
 use ledger_data::error::{data_error, DataError};
 use ledger_tools::config::{self, ConnectionsFile};
@@ -143,6 +143,7 @@ async fn conversation_runs_tool_call_and_records_audit() {
         registry: Arc::new(tools::Registry::with_client(Arc::new(FakeConnector))),
         locks: Default::default(),
         max_steps: 4,
+        locale: Locale::Chinese,
     };
 
     let session = session::create(workspace.path()).expect("session");

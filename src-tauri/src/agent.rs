@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
-use ledger_core::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest};
+use ledger_core::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, Locale};
 use ledger_tools::credentials::KeychainStore;
 use ledger_tools::store;
 use ledger_tools::ToolError;
@@ -114,6 +114,7 @@ pub fn runtime(
     locks: ledger_agent::TurnLocks,
     http: reqwest::Client,
     services: ToolServices,
+    locale: Locale,
 ) -> AgentRuntime {
     AgentRuntime {
         workspace: paths.workspace,
@@ -130,5 +131,6 @@ pub fn runtime(
         )),
         locks,
         max_steps: 12,
+        locale,
     }
 }

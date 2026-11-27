@@ -276,6 +276,15 @@ export interface AppCopy {
       sourceProject: string;
       sourceGlobal: string;
       footerHint: string;
+      /** Built-in slash command templates */
+      builtin: {
+        createTaskName: string;
+        createTaskDescription: string;
+        createTaskContent: string;
+        createSkillName: string;
+        createSkillDescription: string;
+        createSkillContent: string;
+      };
     };
     /** Tool call result block */
     toolCall: {

@@ -9,8 +9,8 @@ use std::time::Instant;
 use async_trait::async_trait;
 use ledger_core::{
     AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, AuthorizationSource,
-    ChatMessage, ChatRole, Connection, ProjectPolicy, ToolCallRecord, ToolCategory, ToolResult,
-    ToolStatus,
+    ChatMessage, ChatRole, Connection, Locale, ProjectPolicy, ToolCallRecord, ToolCategory,
+    ToolResult, ToolStatus,
 };
 
 use ledger_tools::audit::{self, ContextManifest};
@@ -52,6 +52,8 @@ pub struct AgentRuntime {
     pub registry: Arc<Registry>,
     pub locks: TurnLocks,
     pub max_steps: usize,
+    /// Effective interface/model locale (ADR-017 decision four).
+    pub locale: Locale,
 }
 
 /// Serializes turns per session so one transcript is never written by two
@@ -205,37 +207,88 @@ impl AgentRuntime {
             .join("\n\n");
         let mut context_text = bundle.text.clone();
         if !skills.is_empty() {
-            context_text.push_str(
-                "\n\n## 用户显式加载的技能\n以下技能仅提供方法与领域规则，不扩展任何工具权限。\n\n",
-            );
+            let skill_header = match self.locale {
+                Locale::Chinese => "\n\n## 用户显式加载的技能\n以下技能仅提供方法与领域规则，不扩展任何工具权限。\n\n",
+                Locale::English => "\n\n## Explicitly loaded skills\nThese skills only provide methods and domain rules; they do not extend any tool permissions.\n\n",
+            };
+            context_text.push_str(skill_header);
             context_text.push_str(&skill_context);
         }
-        let system = system_prompt(&context_text, &tool_context.connections);
+        let system = system_prompt(&context_text, &tool_context.connections, self.locale);
         let session_dir = session::dir(workspace, session_id)?;
 
-        let sample_text = if bundle.sampled_rows > 0 {
-            format!("，以及 {} 行白名单列样本", bundle.sampled_rows)
-        } else {
-            String::new()
+        let (impact, summary, field_labels, trimmed_extra, loaded_skills, denied_notice) = match self.locale {
+            Locale::Chinese => {
+                let sample_text = if bundle.sampled_rows > 0 {
+                    format!("，以及 {} 行白名单列样本", bundle.sampled_rows)
+                } else {
+                    String::new()
+                };
+                let impact = format!(
+                    "本次发送 {} 个文件的元数据{sample_text}，共 {} 字节（约 {} tokens）；不包含完整文件内容，系统提示与历史消息另计",
+                    bundle.details.len(),
+                    bundle.bytes,
+                    bundle.estimated_tokens
+                );
+                (
+                    impact,
+                    format!("向 {} 发送会话与工作区元数据", endpoint.label),
+                    (
+                        String::from("端点"),
+                        String::from("传输"),
+                        String::from("模型"),
+                        String::from("上下文"),
+                        String::from("文件数"),
+                        String::from("样本行数"),
+                        String::from("估算 token"),
+                        String::from("上下文哈希"),
+                    ),
+                    String::from("；另有 {} 个文件因上下文预算未列出"),
+                    String::from("；加载 {} 个技能"),
+                    String::from("用户拒绝了本次模型调用，没有发送任何内容。"),
+                )
+            }
+            Locale::English => {
+                let sample_text = if bundle.sampled_rows > 0 {
+                    format!(", plus {} sampled whitelisted-column rows", bundle.sampled_rows)
+                } else {
+                    String::new()
+                };
+                let impact = format!(
+                    "Sending metadata for {} files{sample_text}: {} bytes (~{} tokens); full file contents are not included; system prompt and history are counted separately",
+                    bundle.details.len(),
+                    bundle.bytes,
+                    bundle.estimated_tokens
+                );
+                (
+                    impact,
+                    format!("Sending session and workspace metadata to {}", endpoint.label),
+                    (
+                        String::from("Endpoint"),
+                        String::from("Transport"),
+                        String::from("Model"),
+                        String::from("Context"),
+                        String::from("File count"),
+                        String::from("Sampled rows"),
+                        String::from("Estimated tokens"),
+                        String::from("Context hash"),
+                    ),
+                    String::from("; {} more files omitted due to context budget"),
+                    String::from("; {} skills loaded"),
+                    String::from("User denied this model call; nothing was sent."),
+                )
+            }
         };
-        let mut impact = format!(
-            "本次发送 {} 个文件的元数据{sample_text}，共 {} 字节（约 {} tokens）；不包含完整文件内容，系统提示与历史消息另计",
-            bundle.details.len(),
-            bundle.bytes,
-            bundle.estimated_tokens
-        );
+        let mut impact = impact;
         if bundle.trimmed_files > 0 {
-            impact.push_str(&format!(
-                "；另有 {} 个文件因上下文预算未列出",
-                bundle.trimmed_files
-            ));
+            impact.push_str(&trimmed_extra.replace("{}", &bundle.trimmed_files.to_string()));
         }
         if let Some(note) = &bundle.sample_note {
             impact.push('；');
             impact.push_str(note);
         }
         if !skills.is_empty() {
-            impact.push_str(&format!("；加载 {} 个技能", skills.len()));
+            impact.push_str(&loaded_skills.replace("{}", &skills.len().to_string()));
         }
         let request_hash = if skills.is_empty() {
             bundle.hash.clone()
@@ -246,31 +299,36 @@ impl AgentRuntime {
             tool: String::from("model.chat"),
             target: policy::destination_key(&endpoint.id, "", &endpoint.base_url),
             category: ToolCategory::OutboundWrite,
-            summary: format!("向 {} 发送会话与工作区元数据", endpoint.label),
+            summary,
             impact,
             reversible: true,
             fields: vec![
-                format!("端点：{}", endpoint.base_url),
-                format!("传输：{}", tools::transport_label(&endpoint.base_url)),
-                format!("模型：{}", endpoint.model),
-                format!("上下文：{}", bundle.layers),
-                format!("文件数：{}", bundle.details.len()),
-                format!("样本行数：{}", bundle.sampled_rows),
-                format!("估算 token：{}", bundle.estimated_tokens),
-                format!("上下文哈希：{}", &bundle.hash[..12.min(bundle.hash.len())]),
+                format!("{}：{}", field_labels.0, endpoint.base_url),
+                format!("{}：{}", field_labels.1, tools::transport_label(&endpoint.base_url)),
+                format!("{}：{}", field_labels.2, endpoint.model),
+                format!("{}：{}", field_labels.3, bundle.layers),
+                format!("{}：{}", field_labels.4, bundle.details.len()),
+                format!("{}：{}", field_labels.5, bundle.sampled_rows),
+                format!("{}：{}", field_labels.6, bundle.estimated_tokens),
+                format!("{}：{}", field_labels.7, &bundle.hash[..12.min(bundle.hash.len())]),
             ],
             permanent_allowed: true,
             request_hash,
             policy: None,
         };
         if !skills.is_empty() {
+            let (skill_field, join_sep) = match self.locale {
+                Locale::Chinese => (String::from("技能"), "、"),
+                Locale::English => (String::from("Skills"), ", "),
+            };
             chat_prepared.fields.push(format!(
-                "技能：{}",
+                "{}：{}",
+                skill_field,
                 skills
                     .iter()
                     .map(|skill| skill.name.as_str())
                     .collect::<Vec<_>>()
-                    .join("、")
+                    .join(join_sep)
             ));
         }
 
@@ -281,10 +339,7 @@ impl AgentRuntime {
             .await?;
 
         if authorized.source == AuthorizationSource::Denied {
-            let notice = session::new_message(
-                ChatRole::System,
-                "用户拒绝了本次模型调用，没有发送任何内容。",
-            );
+            let notice = session::new_message(ChatRole::System, denied_notice);
             session::append(&mut session, notice.clone());
             session::save(workspace, &session)?;
             self.events.emit(AgentEvent::message(session_id, &notice));
@@ -766,34 +821,66 @@ fn tool_message(call: &ledger_core::ModelToolCall, result: ToolResult) -> ChatMe
     }
 }
 
-fn system_prompt(context: &str, connections: &[Connection]) -> String {
+fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> String {
     let mut text = context.to_string();
-    text.push_str("\n\n## 可用数据连接\n");
-    if connections.is_empty() {
-        text.push_str("（未配置；需要外部数据时可提示用户先在会话设置中添加只读连接）\n");
-    } else {
-        for connection in connections {
-            text.push_str(&format!(
-                "- {} | {} | {}\n",
-                connection.connection_id,
-                connection.label,
-                connection.kind.label()
-            ));
+    match locale {
+        Locale::Chinese => {
+            text.push_str("\n\n## 可用数据连接\n");
+            if connections.is_empty() {
+                text.push_str("（未配置；需要外部数据时可提示用户先在会话设置中添加只读连接）\n");
+            } else {
+                for connection in connections {
+                    text.push_str(&format!(
+                        "- {} | {} | {}\n",
+                        connection.connection_id,
+                        connection.label,
+                        connection.kind.label()
+                    ));
+                }
+            }
+            text.push_str(
+                "\n## 可用工具\n\
+                 - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
+                 - skill_create：仅在用户明确要求创建技能时使用；生成名称、slug、描述与完整 Markdown 正文后调用。global 表示全局技能，project 表示项目技能；范围不明确时先询问，不得默认或覆盖同名技能。\n\
+                 - task_create：仅在用户要求把流程固化为可重复任务时使用；必须传入 container_run 返回的 runId，且该运行必须成功并通过校验。任务名称不明确时先询问；不要用失败或未通过校验的运行创建任务。\n\
+                 - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
+                 - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
+                 - data_diff：对比两个工作区文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
+                 - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
+                 \n先用 workspace_read 查看现状，再用 workspace_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
+                 工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
+                 运行记录会执行项目根目录的 ledger.checks.json；若校验未通过，必须明确告知用户结果不可信。",
+            );
+        }
+        Locale::English => {
+            text.push_str("\n\n## Available data connections\n");
+            if connections.is_empty() {
+                text.push_str("(none configured; when external data is needed, ask the user to add a read-only connection in session settings)\n");
+            } else {
+                for connection in connections {
+                    text.push_str(&format!(
+                        "- {} | {} | {}\n",
+                        connection.connection_id,
+                        connection.label,
+                        connection.kind.label()
+                    ));
+                }
+            }
+            text.push_str(
+                "\n## Available tools\n\
+                 - workspace_read / workspace_write: read/write UTF-8 text inside the workspace; paths must be relative to the workspace; .ledger and .git are off-limits.\n\
+                 - skill_create: use only when the user explicitly asks to create a skill; generate a name, slug, description, and full Markdown body before calling. `global` means a global skill, `project` means a project skill; when scope is ambiguous, ask first—never default or overwrite a same-named skill.\n\
+                 - task_create: use only when the user asks to freeze a flow into a repeatable task; you must pass the runId returned by container_run, and that run must have succeeded and passed checks. When the task name is ambiguous, ask first; never create a task from a failed or unchecked run.\n\
+                 - container_run: run commands inside the workspace container; the workspace is writable, .ledger is read-only, and networking is disabled by default.\n\
+                 - db_query / data_fetch: fetch external data and write it into workspace files.\n\
+                 - data_diff: compare two workspace files (CSV / TSV / XLSX / Parquet) or batches; results are written to .ledger/diffs and shown under \"Diff results\". When the user asks to compare two files, prefer this tool—do not write your own diffing script.\n\
+                 - model_infer is not available inside the conversation; when needed, tell the user to start it from the explicit entry point.\n\
+                 \nStart with workspace_read to inspect the current state, then use workspace_write to write code, then container_run to execute and observe the output; on failure, fix based on the output and retry.\n\
+                 Tool results return only paths, row counts, and column metadata—data rows never enter the conversation; when statistics are needed, let SQL or container code produce the target file directly.\n\
+                 Runs execute ledger.checks.json at the project root; when checks fail, you must clearly tell the user the result is not trustworthy.",
+            );
         }
     }
-    text.push_str(
-        "\n## 可用工具\n\
-         - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
-         - skill_create：仅在用户明确要求创建技能时使用；生成名称、slug、描述与完整 Markdown 正文后调用。global 表示全局技能，project 表示项目技能；范围不明确时先询问，不得默认或覆盖同名技能。\n\
-         - task_create：仅在用户要求把流程固化为可重复任务时使用；必须传入 container_run 返回的 runId，且该运行必须成功并通过校验。任务名称不明确时先询问；不要用失败或未通过校验的运行创建任务。\n\
-         - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
-         - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
-         - data_diff：对比两个工作区文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
-         - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-         \n先用 workspace_read 查看现状，再用 workspace_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
-         工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
-         运行记录会执行项目根目录的 ledger.checks.json；若校验未通过，必须明确告知用户结果不可信。",
-    );
     text
 }
 

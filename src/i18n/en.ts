@@ -249,6 +249,16 @@ export const en: AppCopy = {
       sourceProject: "Project",
       sourceGlobal: "Global",
       footerHint: "⌘/Ctrl + Enter to send · referenced files are copied into workspace imports/",
+      builtin: {
+        createTaskName: "Create task",
+        createTaskDescription: "Freeze a successful run into a repeatable task",
+        createTaskContent:
+          "Please freeze the current flow into a repeatable task. If there is no successful, checks-passing run yet, complete and run one first; then call task_create with the runId returned by that run and give a concise task name. If I need a review declaration, confirm it at the same time. Task goal:",
+        createSkillName: "Create skill",
+        createSkillDescription: "Agent generates and saves a global or project skill",
+        createSkillContent:
+          'Please create a skill based on my request. Generate a name, slug, description, and full Markdown body, then call skill_create to save it. If I did not explicitly say whether to save it as a "global skill" or "project skill", ask me first—do not decide on your own. Do not overwrite a skill with the same name. My request:',
+      },
     },
     toolCall: {
       projectGrant: "Project permanent grant",

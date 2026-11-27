@@ -17,24 +17,24 @@ type CommandItem = {
   source: CapabilitySource;
 };
 
-const BUILTIN_COMMANDS: CommandItem[] = [
-  {
-    id: "builtin:create-task",
-    name: "创建任务",
-    description: "把成功运行固化为可重复任务",
-    content:
-      "请把当前流程固化为可重复任务。如果还没有成功且通过校验的运行，先完成并运行一次；然后用该运行返回的 runId 调用 task_create，并给出简洁的任务名称。如我需要复核，请同时确认复核声明。任务目标：",
-    source: "builtin",
-  },
-  {
-    id: "builtin:create-skill",
-    name: "创建技能",
-    description: "由 Agent 生成并保存全局或项目技能",
-    content:
-      "请根据我的需求创建一个技能。请生成名称、slug、描述和完整 Markdown 正文，并调用 skill_create 保存。若我没有明确说明保存为“全局技能”还是“项目技能”，先询问我，不要自行默认。不要覆盖同名技能。我的需求：",
-    source: "builtin",
-  },
-];
+function builtinCommands(dict: ComposerDict["builtin"]): CommandItem[] {
+  return [
+    {
+      id: "builtin:create-task",
+      name: dict.createTaskName,
+      description: dict.createTaskDescription,
+      content: dict.createTaskContent,
+      source: "builtin",
+    },
+    {
+      id: "builtin:create-skill",
+      name: dict.createSkillName,
+      description: dict.createSkillDescription,
+      content: dict.createSkillContent,
+      source: "builtin",
+    },
+  ];
+}
 
 export function Composer({
   workspace,
@@ -90,7 +90,7 @@ export function Composer({
 
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.slice(1) : null;
   const query = slashQuery?.trim().toLowerCase() ?? "";
-  const commands = [...BUILTIN_COMMANDS, ...catalog.commands].filter(
+  const commands = [...builtinCommands(dict.builtin), ...catalog.commands].filter(
     (command) => command.name.toLowerCase().includes(query) || command.id.toLowerCase().includes(query),
   );
   const skills = catalog.skills.filter(
@@ -293,7 +293,7 @@ function CapabilityOption({
   active: boolean;
   onHover: () => void;
   onSelect: () => void;
-  dict: Record<string, string>;
+  dict: ComposerDict;
 }) {
   return (
     <button
@@ -322,7 +322,9 @@ function CapabilityOption({
   );
 }
 
-function sourceLabel(source: CapabilitySource, dict: Record<string, string>): string {
+type ComposerDict = ReturnType<typeof useDictionary>["conversation"]["composer"];
+
+function sourceLabel(source: CapabilitySource, dict: ComposerDict): string {
   if (source === "builtin") {
     return dict.sourceBuiltin;
   }

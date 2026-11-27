@@ -43,6 +43,13 @@ pub(crate) fn runtime_for(
             .map_err(|_| String::from("state lock poisoned"))?
             .clone()
     };
+    let locale = {
+        state
+            .locale
+            .lock()
+            .map_err(|_| String::from("state lock poisoned"))?
+            .clone()
+    };
     let runner = Arc::new(EngineRunner {
         app: app.clone(),
         self_check,
@@ -64,5 +71,6 @@ pub(crate) fn runtime_for(
             connector: state.connector.clone(),
             limits: config_snapshot.limits,
         },
+        locale,
     ))
 }
