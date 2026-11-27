@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useCopy, useLocale } from "@/i18n/locale";
 import type { ExtractionBatchSummary } from "@/lib/generated";
 import { extractionStatusLabel, formatBytes, formatTime, writeModeLabel } from "@/lib/labels";
 
@@ -17,37 +18,39 @@ type Props = {
 };
 
 export function BatchPanel({ batches, selectedResource, locked, disabled, onExtract, onPreview, onDelete }: Props) {
+  const copy = useCopy().data.batch;
+  const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   return (
     <Card>
       <CardHeader className="flex-row items-start justify-between gap-3">
         <div className="space-y-1">
-          <CardTitle>批次</CardTitle>
+          <CardTitle>{copy.title}</CardTitle>
           <CardDescription>
             {selectedResource
-              ? `${selectedResource} · ${batches.length} 个批次`
-              : `全部资源 · ${batches.length} 个批次`}
+              ? `${selectedResource} · ${batches.length} ${copy.forResource}`
+              : `全部资源 · ${batches.length} ${copy.allResources}`}
           </CardDescription>
         </div>
         <Button size="sm" variant="outline" disabled={locked || disabled || !selectedResource} onClick={onExtract}>
-          抽取当前资源
+          {copy.extract}
         </Button>
       </CardHeader>
       <CardContent className="space-y-2">
-        {!selectedResource && <p className="text-xs text-muted-foreground">在目录中选择一个资源后才能抽取。</p>}
+        {!selectedResource && <p className="text-xs text-muted-foreground">{copy.selectResourceFirst}</p>}
         {batches.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">还没有可见的批次。</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.empty}</p>
         ) : (
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">批次</th>
-                  <th className="px-3 py-2 font-medium">状态</th>
-                  <th className="px-3 py-2 font-medium">行数</th>
-                  <th className="px-3 py-2 font-medium">大小</th>
-                  <th className="px-3 py-2 font-medium">写模式</th>
-                  <th className="px-3 py-2 font-medium">开始时间</th>
-                  <th className="px-3 py-2 font-medium">操作</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnBatch}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnStatus}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnRows}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnSize}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnWriteMode}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnStartedAt}</th>
+                  <th className="px-3 py-2 font-medium">{copy.columnActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -59,7 +62,7 @@ export function BatchPanel({ batches, selectedResource, locked, disabled, onExtr
                         {extractionStatusLabel(batch.status)}
                       </Badge>
                     </td>
-                    <td className="px-3 py-2">{batch.rowCount.toLocaleString("zh-CN")}</td>
+                    <td className="px-3 py-2">{batch.rowCount.toLocaleString(localeTag)}</td>
                     <td className="px-3 py-2">{formatBytes(batch.bytes)}</td>
                     <td className="px-3 py-2">{writeModeLabel(batch.writeMode)}</td>
                     <td className="px-3 py-2">{formatTime(batch.startedAt)}</td>
@@ -71,11 +74,11 @@ export function BatchPanel({ batches, selectedResource, locked, disabled, onExtr
                           disabled={locked || batch.status !== "committed"}
                           onClick={() => onPreview(batch)}
                         >
-                          预览
+                          {copy.preview}
                         </Button>
                         <Button size="sm" variant="ghost" disabled={locked || disabled} onClick={() => onDelete(batch)}>
                           <Trash2 />
-                          删除
+                          {copy.delete}
                         </Button>
                       </div>
                     </td>

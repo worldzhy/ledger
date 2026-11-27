@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useCopy, useLocale } from "@/i18n/locale";
 import type { ExtractionBatchSummary, QueryAttempt, QueryInput } from "@/lib/generated";
 import { formatBytes, formatTime } from "@/lib/labels";
 
@@ -17,6 +18,8 @@ type Props = {
 };
 
 export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props) {
+  const copy = useCopy().data.query;
+  const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [sql, setSql] = useState("SELECT * FROM input1\nLIMIT 100");
 
@@ -60,12 +63,12 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
   return (
     <Card>
       <CardHeader>
-        <CardTitle>本地 SQL</CardTitle>
-        <CardDescription>为当前批次设置别名，运行单条只读 SELECT / WITH；结果可直接预览和对比。</CardDescription>
+        <CardTitle>{copy.title}</CardTitle>
+        <CardDescription>{copy.description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {batches.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">没有可用的查询输入。</p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{copy.noInputs}</p>
         ) : (
           <div className="divide-y rounded-md border">
             {batches.map((batch) => {
@@ -86,7 +89,7 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
                       className="h-8 w-36 font-mono text-xs"
                       value={aliases[batch.extractionId]}
                       disabled={locked}
-                      aria-label={`${batch.extractionId} 的查询别名`}
+                      aria-label={`${batch.extractionId} ${copy.aliasAriaSuffix}`}
                       spellCheck={false}
                       onChange={(event) =>
                         setAliases((current) => ({
@@ -106,19 +109,19 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
           className="min-h-32"
           value={sql}
           disabled={locked}
-          aria-label="本地 SQL"
+          aria-label={copy.sqlAria}
           spellCheck={false}
           onChange={(event) => setSql(event.target.value)}
         />
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">默认最多返回 10,000 行，支持 Join、Order By 和聚合。</p>
+          <p className="text-xs text-muted-foreground">{copy.hint}</p>
           <Button
             size="sm"
             variant="outline"
             disabled={locked || disabled || !sql.trim() || inputs.length === 0}
             onClick={() => onRun(sql, inputs)}
           >
-            运行查询
+            {copy.run}
           </Button>
         </div>
 
@@ -126,14 +129,15 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
           <div className="space-y-2 rounded-md border p-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={attempt.record.status === "succeeded" ? "success" : "destructive"}>
-                {attempt.record.status === "succeeded" ? "成功" : "失败"}
+                {attempt.record.status === "succeeded" ? copy.succeeded : copy.failed}
               </Badge>
               <span className="font-mono break-all">{attempt.record.queryId}</span>
               <span className="text-muted-foreground">{formatTime(attempt.record.startedAt)}</span>
             </div>
             {attempt.record.status === "succeeded" ? (
               <p className="text-muted-foreground">
-                {(attempt.record.rowCount ?? 0).toLocaleString("zh-CN")} 行 · {formatBytes(attempt.record.bytes ?? 0)}
+                {(attempt.record.rowCount ?? 0).toLocaleString(localeTag)} {copy.rowsUnit} ·{" "}
+                {formatBytes(attempt.record.bytes ?? 0)}
               </p>
             ) : (
               <p className="font-mono text-destructive">{attempt.record.errorCode ?? "UNKNOWN"}</p>

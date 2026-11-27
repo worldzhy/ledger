@@ -372,5 +372,37 @@ export interface AppCopy {
       noResources: string;
       primaryKey: string;
     };
+    /** QueryPanel */
+    query: {
+      title: string;
+      description: string;
+      noInputs: string;
+      aliasAriaSuffix: string;
+      sqlAria: string;
+      hint: string;
+      run: string;
+      succeeded: string;
+      failed: string;
+      rowsUnit: string;
+    };
+    /** BatchPanel */
+    batch: {
+      title: string;
+      forResource: string;
+      allResources: string;
+      batchesUnit: string;
+      extract: string;
+      selectResourceFirst: string;
+      empty: string;
+      columnBatch: string;
+      columnStatus: string;
+      columnRows: string;
+      columnSize: string;
+      columnWriteMode: string;
+      columnStartedAt: string;
+      columnActions: string;
+      preview: string;
+      delete: string;
+    };
   };
 }
