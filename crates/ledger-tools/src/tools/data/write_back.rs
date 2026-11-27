@@ -280,28 +280,90 @@ impl Tool for DataWriteBackTool {
         &self,
         args: &Value,
         ctx: &ToolContext,
-        _call_id: &str,
+        call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: WriteBackInput = parse_args(args)?;
         let (plan, _source, _target) = build_plan(&ctx.workspace, &input)?;
 
-        // On dryRun the tool returns the plan as the approval basis. The
-        // actual wire pass (host dry-run / execute) is orchestrated by the
-        // control plane downstream — this tool never opens a writable
-        // connection itself.
-        let note = match input.mode {
-            WriteBackModeInput::DryRun => "dry-run: review and correct match keys / column map in the approval card; nothing is written yet",
-            WriteBackModeInput::Execute => "execute: the control plane will re-run dry-run and block if the affected-row count drifted before writing",
-        };
+        // Dry-run is the first gate: actually send the pass to the connector
+        // host, capture the affected-rows preview, and persist it as the
+        // approval snapshot (plan + preview + source batch). The approval
+        // card then reads this N to render its resident preview block.
+        if input.mode == WriteBackModeInput::DryRun {
+            let resolved = access::resolve(
+                &ctx.workspace,
+                &input.connection_id,
+                &ctx.connections,
+                self.client.as_ref(),
+                ctx.credentials.as_ref(),
+            )?;
+            let batch_dir = match &input.source {
+                TableRef::ExtractionBatch {
+                    connection_id,
+                    resource,
+                    extraction_id,
+                } => dataset::extraction_dir(&ctx.workspace, connection_id, resource, extraction_id)?,
+                TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => {
+                    return Err(data_error(
+                        ErrorCode::InvalidRequest,
+                        "only an extraction batch can be the write-back source today",
+                    ));
+                }
+            };
+            let snapshot_dir = format!(".ledger/write-back-snapshots/{call_id}");
+            let preview = crate::write_back::dry_run(
+                self.client.as_ref(),
+                &crate::write_back::WriteBackParams {
+                    connection: &resolved.connection,
+                    auth: &resolved.auth,
+                    plan: &plan,
+                    batch_dir: &batch_dir,
+                    snapshot_dir: Some(snapshot_dir),
+                },
+            )
+            .await?;
+
+            let pending = ledger_core::WriteBackPending {
+                call_id: call_id.to_string(),
+                plan: plan.clone(),
+                approved_preview: preview.clone(),
+                source: input.source.clone(),
+            };
+            crate::write_back::save_pending(&ctx.workspace, &pending)?;
+
+            let (text, truncated) = bounded_text(&json!({
+                "plan": plan,
+                "preview": preview,
+                "mode": "dryRun",
+                "note": "dry-run: review and correct match keys / column map in the approval card; nothing is written yet"
+            }));
+            return Ok(ToolResult {
+                protocol: String::from(ledger_core::TOOL_PROTOCOL),
+                status: ToolStatus::Succeeded,
+                error_code: None,
+                error_message: None,
+                artifact_path: None,
+                bytes_in: 0,
+                bytes_out: 0,
+                content_hash: None,
+                row_count: Some(preview.affected_rows),
+                columns: Vec::new(),
+                truncated,
+                status_code: None,
+                text: Some(text),
+                run: None,
+                duration_ms: 0,
+            });
+        }
+
+        // Execute mode stays plan-less: the second gate (N == M) is re-run
+        // by the control plane at execute time (Task 4); this tool never
+        // opens a writable connection on its own.
         let (text, truncated) = bounded_text(&json!({
             "plan": plan,
-            "mode": match input.mode {
-                WriteBackModeInput::DryRun => "dryRun",
-                WriteBackModeInput::Execute => "execute",
-            },
-            "note": note
+            "mode": "execute",
+            "note": "execute: the control plane will re-run dry-run and block if the affected-row count drifted before writing"
         }));
-
         Ok(ToolResult {
             protocol: String::from(ledger_core::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,

@@ -100,6 +100,18 @@ pub fn query_staging_dir(workspace: &Path, query_id: &str) -> Result<PathBuf, Da
     Ok(queries_root(workspace).join("_staging").join(query_id))
 }
 
+/// Root holding approval snapshots for dry-run passes that have not executed
+/// yet (ADR-019 decision four, first gate).
+pub fn write_back_pending_root(workspace: &Path) -> PathBuf {
+    store::ledger_dir(workspace).join("write-back-pending")
+}
+
+/// One dry-run approval snapshot file, keyed by the approval-card call id.
+pub fn write_back_pending_file(workspace: &Path, call_id: &str) -> Result<PathBuf, DataError> {
+    store::validate_id(call_id)?;
+    Ok(write_back_pending_root(workspace).join(format!("{call_id}.json")))
+}
+
 /// `<UTC timestamp>-<6 hex>`, used for extraction, diff and query identities.
 pub fn new_record_id() -> String {
     use chrono::Utc;

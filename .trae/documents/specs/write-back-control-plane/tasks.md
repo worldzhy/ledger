@@ -29,17 +29,18 @@
   - `rubric` TR-2.2: 结果块常驻性与颜色区分；scale 1-5，锚点 1=toast 一闪、3=卡内可见但关卡丢失、5=常驻且颜色显式；阈值 >=4。证据：组件测试 + 手工验证截图。
 
 ## Task 3: 第一道闸门——dry-run 预检编排
-- **Status**: `pending`
+- **Status**: `done`
 - **Priority**: high
 - **Depends On**: Task 1
 - **Description**:
   - 控制面（ledger-app 或 ledger-tools 编排层）新增 dry-run 编排：批准计划后构造 `WriteBackRequest{ mode: DryRun, run_kind: WriteBack }`，经 `ConnectorClient` 下发，拿到 `WriteBackPreview{ affected_rows, before_image_path, taken_at }`。
   - `run_kind` 判定唯一来源 = 任务携带 `Some(write_back_plan)`（FR-6）。
   - 预览结果持久化为审批快照的一部分。
+  - **落地决策（2026-11-27 用户拍板）**：dry-run 不产生 RunRecord；approved preview + 冻结 plan + source 批次持久化为 `.ledger/write-back-pending/<call-id>.json` 的 `WriteBackPending` 快照，执行时再并入 RunRecord.write_back。
 - **Acceptance Criteria Addressed**: AC-3, AC-4
 - **Test Requirements**:
-  - `rule` TR-3.1: 编排层单测覆盖「携带 write_back_plan 的 run 下发 run_kind=WriteBack」「不携带的 run 无法构造 write_back pass」。证据：编排层单测。
-  - `rule` TR-3.2: dry-run 响应正确映射为 `WriteBackPreview` 并持久化。证据：单测。
+  - `rule` TR-3.1: 编排层单测覆盖「携带 write_back_plan 的 run 下发 run_kind=WriteBack」「不携带的 run 无法构造 write_back pass」。证据：编排层单测（`dry_run_maps_response_into_preview_and_stamps_write_back` + `non_write_back_stamp_is_rejected_before_sending`）。
+  - `rule` TR-3.2: dry-run 响应正确映射为 `WriteBackPreview` 并持久化。证据：单测（`pending_snapshot_survives_save_read_delete_round_trip`）。
 
 ## Task 4: 第二道闸门——执行前重跑 N/M 比对
 - **Status**: `pending`

@@ -11,7 +11,7 @@ mod workspace;
 
 pub use ledger_data::{
     access, analysis, config, connector_client, context, credentials, dataset, diff, extraction,
-    graph, paths, preview, query, scalar, store, tasks, workbench,
+    graph, paths, preview, query, scalar, store, tasks, workbench, write_back,
 };
 pub use workspace::{audit, capabilities, policy, session};
 

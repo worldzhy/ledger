@@ -110,6 +110,7 @@ export type { WorkspaceDataFile } from "./WorkspaceDataFile";
 export type { WorkspaceSummary } from "./WorkspaceSummary";
 export type { WriteBackColumnMap } from "./WriteBackColumnMap";
 export type { WriteBackOperation } from "./WriteBackOperation";
+export type { WriteBackPending } from "./WriteBackPending";
 export type { WriteBackPlan } from "./WriteBackPlan";
 export type { WriteBackPreview } from "./WriteBackPreview";
 export type { WriteBackReconciliation } from "./WriteBackReconciliation";

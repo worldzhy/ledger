@@ -462,6 +462,28 @@ pub struct WriteBackReconciliation {
     pub matched: bool,
 }
 
+/// Approval snapshot for a dry-run pass that has not yet executed
+/// (ADR-019 decision four, first gate pending).
+///
+/// A dry-run is an approval-basis pass, not a run, so it must not produce a
+/// `RunRecord`. Instead the control plane persists the frozen plan plus the
+/// approved `WriteBackPreview` here. When the user later clicks execute, the
+/// second gate reads this snapshot, re-runs dry-run, and — if N == M — folds
+/// the plan and approved preview into the real `RunRecord.write_back`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteBackPending {
+    /// The approval-card call id this snapshot belongs to (one dry-run = one call).
+    pub call_id: String,
+    /// The frozen logical plan the user approved (already edited in the card).
+    pub plan: WriteBackPlan,
+    /// The approved dry-run preview (the first gate / N).
+    pub approved_preview: WriteBackPreview,
+    /// The processed batch the plan writes from (resolved back to a real path
+    /// at execution time, never stored as an absolute path).
+    pub source: TableRef,
+}
+
 /// One file of an extraction batch (ADR-011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

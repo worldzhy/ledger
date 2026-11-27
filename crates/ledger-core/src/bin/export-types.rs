@@ -155,6 +155,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WriteBackPreview => "WriteBackPreview",
         WriteBackRecord => "WriteBackRecord",
         WriteBackReconciliation => "WriteBackReconciliation",
+        WriteBackPending => "WriteBackPending",
     );
 
     // One barrel line per exported type, kept alphabetical so the generated

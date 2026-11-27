@@ -198,14 +198,51 @@ async fn send(
     client.write_back(&request).await
 }
 
+/// Persists the approved dry-run snapshot (plan + preview + source batch) so
+/// a later execute can fold it into the real `RunRecord.write_back` without
+/// re-asking the user (ADR-019 decision four, first gate pending).
+///
+/// Dry-run is an approval-basis pass, not a run, so it never produces a
+/// RunRecord; this file is the only durable record of the approved N until
+/// execute reads it back.
+pub fn save_pending(
+    workspace: &Path,
+    pending: &ledger_core::WriteBackPending,
+) -> Result<(), DataError> {
+    let path = crate::dataset::write_back_pending_file(workspace, &pending.call_id)?;
+    crate::store::write_json(&path, pending)
+}
+
+/// Reads the approval snapshot for one dry-run call; `None` when the snapshot
+/// was never written (or was removed after execute folded it into a run).
+pub fn read_pending(
+    workspace: &Path,
+    call_id: &str,
+) -> Result<Option<ledger_core::WriteBackPending>, DataError> {
+    let path = crate::dataset::write_back_pending_file(workspace, call_id)?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    Ok(Some(crate::store::read_json_required(&path)?))
+}
+
+/// Removes the snapshot after execute has folded it into the run record.
+pub fn delete_pending(workspace: &Path, call_id: &str) -> Result<(), DataError> {
+    let path = crate::dataset::write_back_pending_file(workspace, call_id)?;
+    if path.is_file() {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::connector_client::HostHealth;
     use async_trait::async_trait;
     use ledger_connector_protocol::{
-        CallToolRequest, CallToolResponse, DiscoverRequest, ExtractRequest, ExtractResponse,
-        QueryRequest, QueryResponse,
+        CallToolRequest, CallToolResponse, ExtractRequest, ExtractResponse, QueryRequest,
+        QueryResponse,
     };
     use ledger_core::{Catalog, Connection, ConnectionKind};
 
@@ -476,6 +513,41 @@ mod tests {
                 actual: 41,
             }
         );
+    }
+
+    #[test]
+    fn pending_snapshot_survives_save_read_delete_round_trip() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let pending = ledger_core::WriteBackPending {
+            call_id: String::from("call-2026"),
+            plan: plan(),
+            approved_preview: WriteBackPreview {
+                affected_rows: 42,
+                before_image_path: Some(String::from(".ledger/write-back-snapshots/call-2026/before.parquet")),
+                taken_at: String::from("2026-11-27T00:00:00.000Z"),
+            },
+            source: ledger_core::TableRef::ExtractionBatch {
+                connection_id: String::from("conn"),
+                resource: String::from("public.customers"),
+                extraction_id: String::from("ext-1"),
+            },
+        };
+
+        // Missing snapshot reads as None, never panics.
+        assert!(read_pending(workspace.path(), "call-2026")
+            .expect("read")
+            .is_none());
+
+        save_pending(workspace.path(), &pending).expect("save");
+        let loaded = read_pending(workspace.path(), "call-2026")
+            .expect("read")
+            .expect("present");
+        assert_eq!(loaded, pending);
+
+        delete_pending(workspace.path(), "call-2026").expect("delete");
+        assert!(read_pending(workspace.path(), "call-2026")
+            .expect("read after delete")
+            .is_none());
     }
 }
 
