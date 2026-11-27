@@ -173,4 +173,3 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 - 中间结果留存：抽取批次按「连接 + 资源」保留最近 50 份，查询结果与分析结果按项目各保留最近 50 份；不做时间淘汰。被对比、查询或分析记录引用的批次/结果不删，删除失败不影响已完成的抽取或查询。
 - 依赖缓存回收：装配命中时刷新 `deps.json` mtime，新环境发布后按最近使用时间删除超出 10 GiB 的旧条目；当前运行使用的条目永不删除。
 - 运行面只有 Python：基础镜像只带 Python/uv 与预装数据依赖，Node 运行时及其包管理器已移除；不支持 JS 项目依赖装配。（2026-11-26）
-- ADR-020（统一数据访问层：Source 抽象与 MCP adapter）已完整落地（2026-11-28 取证）：`Connection.transport`（`Direct` / `Mcp { url }`）已实现；`Connector::call_tool` 默认 fail-closed 已就位；`McpSource`（HTTPS JSON-RPC + `list_tools` 语义推断 Data/Action + 数据行集走 `RowStream → BatchSink`、动作型透传）已实现；dispatch 层按 transport 路由（`Mcp` 一律委派 `McpSource`，`Direct` 才走 native connector），Snowflake 取行不在 connector 内分叉而在 dispatch 层收敛；wire 协议 `Request::CallTool` 已定义。本条此前未在 backlog 登记，故被连续误判为"未开工大方向"，现补记为已定。
