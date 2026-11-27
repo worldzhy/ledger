@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { SnapshotUsage } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
@@ -9,6 +10,7 @@ import { formatBytes } from "@/lib/labels";
 const WARNING_BYTES = 5 * 1024 * 1024 * 1024;
 
 export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
+  const copy = useCopy().run.snapshot;
   const [usage, setUsage] = useState<SnapshotUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,22 +45,21 @@ export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
       {error ? (
         <ErrorNotice variant="compact" message={error} />
       ) : usage === null ? (
-        <p className="text-xs text-muted-foreground">{workspace ? "正在统计快照占用…" : "请先选择一个项目。"}</p>
+        <p className="text-xs text-muted-foreground">{workspace ? copy.loading : copy.noWorkspace}</p>
       ) : (
         <div className="space-y-2 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">快照数量</span>
-            <span>{usage.count} 个</span>
+            <span className="text-muted-foreground">{copy.countLabel}</span>
+            <span>
+              {usage.count}
+              {copy.countUnit && ` ${copy.countUnit}`}
+            </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">磁盘占用</span>
+            <span className="text-muted-foreground">{copy.sizeLabel}</span>
             <span className="font-mono text-xs">{formatBytes(usage.bytes)}</span>
           </div>
-          {warned && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              快照占用已超过 5 GiB。快照是完整副本，请清理工作区中的大文件。
-            </p>
-          )}
+          {warned && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{copy.warning}</p>}
         </div>
       )}
     </div>

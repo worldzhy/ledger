@@ -453,4 +453,41 @@ export interface AppCopy {
       failedNoticeSuffix: string;
     };
   };
+  run: {
+    /** EngineCard */
+    engine: {
+      title: string;
+      description: string;
+      refresh: string;
+      unavailable: string;
+      selected: string;
+      noDetail: string;
+      use: string;
+    };
+    /** EnvironmentCard */
+    environment: {
+      title: string;
+      description: string;
+      statusPassed: string;
+      statusFailed: string;
+      statusNotSelfChecked: string;
+      statusNotBuilt: string;
+      actionBuildAndCheck: string;
+      actionRecheck: string;
+      actionRunCheck: string;
+      imageNotBuilt: string;
+      preparing: string;
+      rebuildingNote: string;
+      firstBuildNote: string;
+    };
+    /** SnapshotUsageCard */
+    snapshot: {
+      loading: string;
+      noWorkspace: string;
+      countLabel: string;
+      countUnit: string;
+      sizeLabel: string;
+      warning: string;
+    };
+  };
 }

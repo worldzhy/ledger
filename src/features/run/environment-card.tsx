@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { useCopy } from "@/i18n/locale";
 import type { AppSnapshot } from "@/lib/generated";
 import { formatTime, stepLabel } from "@/lib/labels";
 
@@ -16,6 +17,7 @@ export function EnvironmentCard({
   disabled: boolean;
   onPrepare: () => Promise<string | null>;
 }) {
+  const copy = useCopy().run.environment;
   const report = snapshot.selfCheck;
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,18 +37,18 @@ export function EnvironmentCard({
 
   const status = report
     ? report.passed
-      ? { label: "自检通过", variant: "success" as const }
-      : { label: "自检未通过", variant: "destructive" as const }
+      ? { label: copy.statusPassed, variant: "success" as const }
+      : { label: copy.statusFailed, variant: "destructive" as const }
     : snapshot.imageReady
-      ? { label: "未自检", variant: "outline" as const }
-      : { label: "未构建", variant: "outline" as const };
-  const action = !snapshot.imageReady ? "构建并自检" : report ? "重新自检" : "运行自检";
+      ? { label: copy.statusNotSelfChecked, variant: "outline" as const }
+      : { label: copy.statusNotBuilt, variant: "outline" as const };
+  const action = !snapshot.imageReady ? copy.actionBuildAndCheck : report ? copy.actionRecheck : copy.actionRunCheck;
 
   return (
     <div className="space-y-2">
       <div className="space-y-1">
-        <h4 className="text-xs font-semibold">执行环境</h4>
-        <p className="text-xs text-muted-foreground">构建基础镜像并运行能力自检，通过后才标记就绪。</p>
+        <h4 className="text-xs font-semibold">{copy.title}</h4>
+        <p className="text-xs text-muted-foreground">{copy.description}</p>
       </div>
 
       <div className="space-y-2 rounded-md bg-muted/40 px-3 py-2">
@@ -57,7 +59,7 @@ export function EnvironmentCard({
               <Badge variant={status.variant}>{status.label}</Badge>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              {snapshot.imageDigest ? `镜像 ${snapshot.imageDigest.slice(0, 19)}…` : "尚未构建基础镜像"}
+              {snapshot.imageDigest ? `镜像 ${snapshot.imageDigest.slice(0, 19)}…` : copy.imageNotBuilt}
               {report ? ` · ${formatTime(report.checkedAt)}` : ""}
             </p>
           </div>
@@ -68,7 +70,7 @@ export function EnvironmentCard({
             disabled={disabled || preparing || !snapshot.selectedEngine}
           >
             {preparing && <Loader2 className="size-3.5 animate-spin" />}
-            {preparing ? "正在准备…" : action}
+            {preparing ? copy.preparing : action}
           </Button>
         </div>
 
@@ -90,11 +92,9 @@ export function EnvironmentCard({
           </ul>
         )}
 
-        {preparing && (
-          <p className="text-[11px] text-muted-foreground">正在重建基础镜像并下载工具链，视网络可能需要十几分钟。</p>
-        )}
+        {preparing && <p className="text-[11px] text-muted-foreground">{copy.rebuildingNote}</p>}
         {!snapshot.imageReady && !preparing && (
-          <p className="text-[11px] text-muted-foreground">首次构建会下载工具链，需要可访问包源。</p>
+          <p className="text-[11px] text-muted-foreground">{copy.firstBuildNote}</p>
         )}
         {error && <ErrorNotice variant="compact" message={error} />}
       </div>
