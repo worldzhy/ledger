@@ -17,9 +17,13 @@ use ledger_codes::ErrorCode;
 
 /// Wire protocol version understood by this build.
 ///
-/// Bumped whenever the byte shape changes: a host only answers requests of its
-/// own version and reports `VERSION_UNSUPPORTED` otherwise.
-pub const PROTOCOL_VERSION: u32 = 6;
+/// The connector host and its client ship inside the same application build,
+/// so this constant only ever matches itself during the health handshake.
+/// It is pinned to `1`: a wire-shape change does not need a bump, because
+/// there is no external consumer to negotiate with. The `VERSION_UNSUPPORTED`
+/// check stays only as a handshake guard against a future genuinely external
+/// connector — not as a per-build version churn.
+pub const PROTOCOL_VERSION: u32 = 1;
 
 /// One request line; the command's fields are flattened into the envelope so a
 /// line carries a single object.
