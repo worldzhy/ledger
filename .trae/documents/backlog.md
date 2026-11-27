@@ -101,13 +101,9 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 状态（2026-11-28，命名已落地）：trait 方法 `read` 已改名为 `extract`，`ReadOutcome` 改名 `ExtractOutcome`，postgres / sqlite / snowflake 三模块文件 `read.rs` → `extract.rs`，http / s3 / mcp / server dispatch 与测试调用点同步更新（commit `fc31391`）。剩下未做：共用行流式写入器抽取、BatchSink/QuerySink 合并——仍按原评审方向，跨 connector 逐文件迁移。
 
-## 10. 预存的 protocol test 失败
+## 10. ~~预存的 protocol test 失败~~（已修复，2026-11-28）
 
-`ledger-connector-protocol::tests::write_back_dry_run_never_mutates_and_keeps_the_snapshot_path` 在 2026-11-28 已通过 stash 对比确认：在本次 read→extract 改名之前就已失败，非本次引入。
-
-为什么不能随便补：这是 dry-run 路径上 snapshot_path 未被保留的真实 bug，可能影响所有写回策略的回滚可用性（before-image 丢了，回滚就没有数据源）。不是 flake，不是环境问题。
-
-启用条件：开始任何 rollback 相关工作前必须先修——否则回滚机制建立在一个不保证 before-image 存在的路径上。
+`ledger-connector-protocol::tests::write_back_dry_run_never_mutates_and_keeps_the_snapshot_path` 的真实根因并非 snapshot 丢失——panic 发生在断言 `"operation":"update"`，而 `BatchStrategy` 早已按 ADR-015 序列化为 camelCase `"strategy":"updateListed"`，断言停留在旧契约上（字段曾叫 `operation`、值曾叫 `update`）。snapshot_dir 契约本身从未被证伪。修复：断言改为 `"strategy":"updateListed"`，cargo test 9/9 绿。
 
 ## 11. 前端 N/M 状态机适配 8 个 BatchStrategy
 

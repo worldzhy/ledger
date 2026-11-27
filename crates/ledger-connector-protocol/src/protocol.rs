@@ -681,7 +681,9 @@ mod tests {
         assert!(line.contains("\"command\":\"writeBack\""));
         assert!(line.contains("\"mode\":\"dryRun\""));
         assert!(line.contains("\"runKind\":\"writeBack\""));
-        assert!(line.contains("\"operation\":\"update\""));
+        // BatchStrategy serializes as camelCase (ADR-015); the plan uses
+        // UpdateListed, not a bare "operation":"update".
+        assert!(line.contains("\"strategy\":\"updateListed\""));
         assert!(line.contains("\"snapshotDir\""));
 
         let parsed: RequestEnvelope = serde_json::from_str(&line).expect("parsed");
