@@ -46,6 +46,8 @@ export type { ErrorCode } from "./ErrorCode";
 export type { ExtractionBatchSummary } from "./ExtractionBatchSummary";
 export type { ExtractionStatus } from "./ExtractionStatus";
 export type { Initiator } from "./Initiator";
+export type { LanguagePreference } from "./LanguagePreference";
+export type { Locale } from "./Locale";
 export type { LogicalType } from "./LogicalType";
 export type { ModelEndpoint } from "./ModelEndpoint";
 export type { ModelEndpointView } from "./ModelEndpointView";

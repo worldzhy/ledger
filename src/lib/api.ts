@@ -16,6 +16,7 @@ import type {
   DiffRecord,
   EngineKind,
   ExtractionBatchSummary,
+  LanguagePreference,
   ModelEndpointView,
   ModelSettings,
   PolicyAction,
@@ -171,4 +172,6 @@ export const api = {
 
   runModelInfer: (sessionId: string, inputPath: string, instruction: string, endpointId?: string) =>
     same<ConversationSession>(commands.runModelInfer(sessionId, endpointId ?? null, inputPath, instruction)),
+
+  setLanguage: (preference: LanguagePreference) => same<AppSnapshot>(commands.setLanguage(preference)),
 };

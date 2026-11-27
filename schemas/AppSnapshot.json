@@ -22,8 +22,16 @@
     "imageReady": {
       "type": "boolean"
     },
+    "language": {
+      "description": "User-stored language preference (ADR-017 decision one).",
+      "$ref": "#/$defs/LanguagePreference"
+    },
     "limits": {
       "$ref": "#/$defs/ResourceLimits"
+    },
+    "locale": {
+      "description": "Resolved effective locale (ADR-017 decision two).",
+      "$ref": "#/$defs/Locale"
     },
     "projects": {
       "description": "Known project directories, most recently opened first.",
@@ -81,7 +89,9 @@
     "imageReady",
     "projects",
     "limits",
-    "runs"
+    "runs",
+    "language",
+    "locale"
   ],
   "$defs": {
     "Artifact": {
@@ -272,6 +282,23 @@
       "enum": [
         "docker",
         "podman"
+      ]
+    },
+    "LanguagePreference": {
+      "description": "How the user wants the interface to be localized (ADR-017 decision one).\n\n`System` follows the host locale at startup; `Chinese` / `English` pin the\ninterface. Stored in the application config, never in a project directory.",
+      "type": "string",
+      "enum": [
+        "system",
+        "chinese",
+        "english"
+      ]
+    },
+    "Locale": {
+      "description": "The resolved, effective language the interface renders in (ADR-017\ndecision two).\n\nUnlike `LanguagePreference` this never contains `System`: it is resolved\nonce at startup by the host and re-resolved on an in-app switch.",
+      "type": "string",
+      "enum": [
+        "chinese",
+        "english"
       ]
     },
     "MountSpec": {

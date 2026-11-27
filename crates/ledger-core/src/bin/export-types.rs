@@ -134,6 +134,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         RecordKind => "RecordKind",
         RecordRef => "RecordRef",
         Initiator => "Initiator",
+        LanguagePreference => "LanguagePreference",
+        Locale => "Locale",
         QueryInput => "QueryInput",
         QueryStatus => "QueryStatus",
         QueryRecord => "QueryRecord",

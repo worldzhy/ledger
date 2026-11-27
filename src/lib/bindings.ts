@@ -49,6 +49,7 @@ export const commands = {
 	restoreSnapshot: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("restore_snapshot", { runId }, options),
 	/**  Disk usage of the workspace snapshots kept under `.ledger/snapshots`. */
 	snapshotUsage: (options?: InvokeOptions) => __TAURI_INVOKE<SnapshotUsage>("snapshot_usage", undefined, options),
+	setLanguage: (preference: LanguagePreference, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("set_language", { preference }, options),
 	listSessions: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationSummary[]>("list_sessions", undefined, options),
 	createSession: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("create_session", undefined, options),
 	loadSession: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("load_session", { sessionId }, options),
@@ -191,6 +192,10 @@ export type AppSnapshot = {
 	workspaceSummary: WorkspaceSummary | null,
 	limits: ResourceLimits,
 	runs: RunRecord[],
+	/**  User-stored language preference (ADR-017 decision one). */
+	language: LanguagePreference,
+	/**  Resolved effective locale (ADR-017 decision two). */
+	locale: Locale,
 };
 
 /**  What the user chose on an approval card. */
@@ -550,6 +555,23 @@ export type ExtractionStatus = "committed" | "failed";
 
 /**  Who triggered a data event (ADR-014 decision two). */
 export type Initiator = { kind: "agent"; sessionId: string; toolCallId: string } | { kind: "manual" };
+
+/**
+ *  How the user wants the interface to be localized (ADR-017 decision one).
+ * 
+ *  `System` follows the host locale at startup; `Chinese` / `English` pin the
+ *  interface. Stored in the application config, never in a project directory.
+ */
+export type LanguagePreference = "system" | "chinese" | "english";
+
+/**
+ *  The resolved, effective language the interface renders in (ADR-017
+ *  decision two).
+ * 
+ *  Unlike `LanguagePreference` this never contains `System`: it is resolved
+ *  once at startup by the host and re-resolved on an in-app switch.
+ */
+export type Locale = "chinese" | "english";
 
 /**  Logical type of one column (ADR-015 decision one). */
 export type LogicalType = { kind: "boolean" } | { kind: "int64" } | { kind: "double" } | { kind: "decimal"; precision: number; scale: number } | { kind: "string" } | { kind: "binary" } | { kind: "date" } | { kind: "timestampWithTimezone" } | { kind: "timestampWithoutTimezone" };

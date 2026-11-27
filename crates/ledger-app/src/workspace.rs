@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_core::{AppSnapshot, EngineKind, ResourceLimits, SelfCheckReport, SnapshotUsage};
+use ledger_core::{AppSnapshot, EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport, SnapshotUsage};
 use ledger_engine::{detect, execute as execution, image, snapshot as engine_snapshot, workspace};
 use tokio::sync::Mutex;
 
@@ -20,6 +20,8 @@ pub struct SnapshotRequest {
     pub workspace: Option<String>,
     pub projects: Vec<String>,
     pub limits: ResourceLimits,
+    pub language: LanguagePreference,
+    pub locale: Locale,
 }
 
 /// Workspace mutations that must share the run lock.
@@ -124,5 +126,7 @@ pub fn build_snapshot(
         workspace_summary,
         limits: request.limits,
         runs,
+        language: request.language,
+        locale: request.locale,
     }
 }

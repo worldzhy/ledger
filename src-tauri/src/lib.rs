@@ -15,7 +15,7 @@ mod workspace;
 
 use std::sync::{Arc, Mutex};
 
-use ledger_core::{EngineKind, ResourceLimits, SelfCheckReport};
+use ledger_core::{EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tokio::sync::Mutex as AsyncMutex;
@@ -32,6 +32,9 @@ pub struct AppState {
     /// two sessions share one workspace (ADR-004).
     pub workspace_lock: Arc<AsyncMutex<()>>,
     pub http: reqwest::Client,
+    /// Resolved effective locale, re-computed whenever the user switches
+    /// language in-app (ADR-017 decision three).
+    pub locale: Mutex<Locale>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -42,12 +45,16 @@ pub struct AppConfig {
     /// Project directories, most recently opened first.
     pub projects: Vec<String>,
     pub limits: ResourceLimits,
+    /// Interface language preference (ADR-017 decision one).
+    #[serde(default)]
+    pub language: LanguagePreference,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_os::init())
         .setup(|app| {
             let mut config = storage::load(app.handle()).unwrap_or_default();
             if let Some(workspace) = config.workspace.clone() {
@@ -57,6 +64,10 @@ pub fn run() {
                 }
             }
             let self_check = storage::load_self_check(app.handle());
+            // Resolve the effective locale once at startup: the host owns this
+            // decision so the interface and the model prompt never disagree
+            // (ADR-017 decision three).
+            let locale = resolve_locale(config.language);
             // The connector host is part of the deployment: a missing or
             // unusable component stops startup instead of failing every
             // dataset call later (ADR-012 decision three).
@@ -103,6 +114,7 @@ pub fn run() {
                     .redirect(reqwest::redirect::Policy::none())
                     .build()
                     .expect("failed to build http client"),
+                locale: Mutex::new(locale),
             });
             Ok(())
         })
@@ -167,7 +179,39 @@ pub fn run() {
             data::data_preview_diff,
             data::data_delete_batch,
             data::data_delete_diff,
+            commands::set_language,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ledger");
+}
+
+/// Reads the host locale via `tauri-plugin-os` (ADR-017 decision three).
+///
+/// Returns a BCP-47 tag such as `zh-Hans-CN` or `en-US`; falls back to an
+/// empty string when the OS does not expose one.
+pub fn sys_locale() -> String {
+    tauri_plugin_os::locale()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// Resolves the user's stored preference into the effective locale
+/// (ADR-017 decision two).
+///
+/// Explicit `Chinese` / `English` are adopted as-is. `System` reads the host
+/// locale: any `zh` prefix maps to `Chinese`, everything else maps to
+/// `English` (including unsupported languages such as `ja` or `de`).
+pub fn resolve_locale(preference: LanguagePreference) -> Locale {
+    match preference {
+        LanguagePreference::Chinese => Locale::Chinese,
+        LanguagePreference::English => Locale::English,
+        LanguagePreference::System => {
+            let system = sys_locale();
+            if system.starts_with("zh") {
+                Locale::Chinese
+            } else {
+                Locale::English
+            }
+        }
+    }
 }

@@ -8,15 +8,16 @@ import { SnapshotUsageCard } from "@/features/run/snapshot-usage-card";
 import { ConnectionsCard } from "@/features/settings/connections-card";
 import { ContextPolicyCard } from "@/features/settings/context-policy-card";
 import { GrantsCard } from "@/features/settings/grants-card";
+import { LanguageCard } from "@/features/settings/language-card";
 import { ModelEndpointsCard } from "@/features/settings/model-endpoints-card";
 import { PromptCapabilitiesCard } from "@/features/settings/prompt-capabilities-card";
 import { api, errorMessage } from "@/lib/api";
-import type { AppSnapshot, EngineKind, ProjectPolicy } from "@/lib/generated";
+import type { AppSnapshot, EngineKind, LanguagePreference, ProjectPolicy } from "@/lib/generated";
 
 export type SettingsTab = "project" | "system";
 
 type ProjectSection = "connections" | "context" | "capabilities" | "grants";
-type SystemSection = "endpoints" | "capabilities" | "environment" | "snapshot";
+type SystemSection = "endpoints" | "capabilities" | "environment" | "snapshot" | "language";
 
 const PROJECT_TABS: { id: ProjectSection; label: string }[] = [
   { id: "connections", label: "数据连接" },
@@ -30,6 +31,7 @@ const SYSTEM_TABS: { id: SystemSection; label: string }[] = [
   { id: "capabilities", label: "命令与技能" },
   { id: "environment", label: "运行环境" },
   { id: "snapshot", label: "工作区快照" },
+  { id: "language", label: "语言" },
 ];
 
 type Props = {
@@ -230,6 +232,22 @@ export function SettingsPanel({
                   <SnapshotUsageCard workspace={snapshot.workspace} />
                 ) : (
                   <Placeholder>正在读取工作区状态…</Placeholder>
+                )}
+              </Section>
+            )}
+
+            {systemSection === "language" && (
+              <Section description="选择应用界面的显示语言。">
+                {snapshot ? (
+                  <LanguageCard
+                    preference={snapshot.language}
+                    disabled={disabled}
+                    onSelect={(preference: LanguagePreference) => {
+                      void api.setLanguage(preference).then(onRefresh);
+                    }}
+                  />
+                ) : (
+                  <Placeholder>正在读取语言偏好…</Placeholder>
                 )}
               </Section>
             )}

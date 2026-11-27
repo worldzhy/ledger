@@ -37,6 +37,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::commands::delete_task,
             crate::commands::restore_snapshot,
             crate::commands::snapshot_usage,
+            crate::commands::set_language,
             crate::conversation::list_sessions,
             crate::conversation::create_session,
             crate::conversation::load_session,

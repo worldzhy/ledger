@@ -7,8 +7,9 @@ use ledger_app::{
 };
 use ledger_codes::ErrorCode;
 use ledger_core::{
-    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, RepeatableTask, ReviewEntry,
-    ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome, TraceGraph,
+    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, RepeatableTask,
+    ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome,
+    TraceGraph,
 };
 use ledger_engine::{detect, execute as execution, image, selfcheck};
 use ledger_tools::store;
@@ -485,13 +486,41 @@ pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<Snapsho
 
 impl From<AppConfig> for SnapshotRequest {
     fn from(config: AppConfig) -> Self {
+        let language = config.language;
+        let locale = crate::resolve_locale(language);
         Self {
             engine: config.engine,
             workspace: config.workspace,
             projects: config.projects,
             limits: config.limits,
+            language,
+            locale,
         }
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn set_language(
+    preference: LanguagePreference,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let config = update_config(&state, |config| config.language = preference)?;
+    storage::save(&app, &config)?;
+
+    // Re-resolve the effective locale immediately so the interface and the
+    // next model reply switch together (ADR-017 decision three).
+    {
+        let mut guard = state
+            .locale
+            .lock()
+            .map_err(|_| AppError::internal("state lock poisoned"))?;
+        *guard = crate::resolve_locale(preference);
+    }
+
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config.into(), self_check)).await
 }
 
 fn read_config(state: &State<'_, AppState>) -> CommandResult<AppConfig> {

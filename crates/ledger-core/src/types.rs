@@ -9,6 +9,46 @@ use ts_rs::TS;
 
 use crate::data::AnalysisAttempt;
 
+/// How the user wants the interface to be localized (ADR-017 decision one).
+///
+/// `System` follows the host locale at startup; `Chinese` / `English` pin the
+/// interface. Stored in the application config, never in a project directory.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum LanguagePreference {
+    #[default]
+    System,
+    Chinese,
+    English,
+}
+
+/// The resolved, effective language the interface renders in (ADR-017
+/// decision two).
+///
+/// Unlike `LanguagePreference` this never contains `System`: it is resolved
+/// once at startup by the host and re-resolved on an in-app switch.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum Locale {
+    Chinese,
+    English,
+}
+
+impl Locale {
+    /// `zh-CN` for `Chinese`, `en` for `English` — used to set
+    /// `document.documentElement.lang` (ADR-017 decision six).
+    pub fn html_lang(self) -> &'static str {
+        match self {
+            Locale::Chinese => "zh-CN",
+            Locale::English => "en",
+        }
+    }
+}
+
 /// Container engine that runs generated code.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
@@ -434,6 +474,10 @@ pub struct AppSnapshot {
     pub workspace_summary: Option<WorkspaceSummary>,
     pub limits: ResourceLimits,
     pub runs: Vec<RunRecord>,
+    /// User-stored language preference (ADR-017 decision one).
+    pub language: LanguagePreference,
+    /// Resolved effective locale (ADR-017 decision two).
+    pub locale: Locale,
 }
 
 #[cfg(test)]
