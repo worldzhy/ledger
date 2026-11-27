@@ -524,6 +524,16 @@ mod tests {
                 "fake client does not call tools",
             ))
         }
+
+        async fn write_back(
+            &self,
+            _request: &ledger_connector_protocol::WriteBackRequest,
+        ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
+            Err(data_error(
+                ErrorCode::Internal,
+                "fake client does not write back",
+            ))
+        }
     }
 
     fn schema() -> Vec<ColumnSchema> {

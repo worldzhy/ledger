@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use ledger_connector_protocol::{
     CallToolRequest, CallToolResponse, ConnectorError, DiscoverRequest, ExtractRequest,
     ExtractResponse, QueryRequest, QueryResponse, Request, RequestEnvelope, Response,
-    ResponseEnvelope, PROTOCOL_VERSION,
+    ResponseEnvelope, WriteBackRequest, WriteBackResponse, PROTOCOL_VERSION,
 };
 use ledger_core::{Catalog, Connection, ConnectionKind};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -60,6 +60,14 @@ pub trait ConnectorClient: Send + Sync {
     /// (ADR-020 decision one). The result returns inline; it never lands in
     /// an extraction or query batch.
     async fn call_tool(&self, request: &CallToolRequest) -> Result<CallToolResponse, DataError>;
+
+    /// One pass of a write-back plan against its target connection
+    /// (ADR-019 decision four). The control plane stamps `run_kind`; the
+    /// host fail-closes on anything but `WriteBack`.
+    async fn write_back(
+        &self,
+        request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, DataError>;
 }
 
 /// Client used until the first real connector lands.
@@ -91,6 +99,13 @@ impl ConnectorClient for UnavailableConnectorClient {
     }
 
     async fn call_tool(&self, _request: &CallToolRequest) -> Result<CallToolResponse, DataError> {
+        Err(unavailable())
+    }
+
+    async fn write_back(
+        &self,
+        _request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, DataError> {
         Err(unavailable())
     }
 }
@@ -387,6 +402,19 @@ impl ConnectorClient for StdioConnectorClient {
         match response {
             Response::CallTool(body) => Ok(body),
             _ => Err(unexpected_response("a tool result")),
+        }
+    }
+
+    async fn write_back(
+        &self,
+        request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, DataError> {
+        let response = self
+            .call(Request::WriteBack(request.clone()), Some(QUERY_TIMEOUT_MS))
+            .await?;
+        match response {
+            Response::WriteBack(body) => Ok(body),
+            _ => Err(unexpected_response("a write-back outcome")),
         }
     }
 }

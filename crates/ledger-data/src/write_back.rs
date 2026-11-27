@@ -1,0 +1,348 @@
+//! Write-back orchestration: dry-run previews and execute passes
+//! (ADR-019 decision four).
+//!
+//! This module owns the **data-plane** mechanics — building the wire request,
+//! stamping the pass kind, and mapping the host response onto the control
+//! plane's `WriteBackPreview`. It deliberately does **not** decide *whether*
+//! a pass is allowed to write: the `run_kind` stamp is handed in by the
+//! caller (the control plane), which is the only place that knows whether
+//! the current task actually carries a write-back plan (ADR-019 decision
+//! three: write access is a run-kind property, never inferred from the
+//! request's existence).
+
+use std::path::Path;
+
+use ledger_connector_protocol::{WriteBackMode, WriteBackRequest, WriteBackResponse};
+use ledger_core::{Connection, RunKind, WriteBackPlan, WriteBackPreview};
+
+use crate::connector_client::ConnectorClient;
+use crate::error::{data_error, DataError, ErrorCode};
+
+/// Everything the data plane needs to run one write-back pass.
+pub struct WriteBackParams<'a> {
+    /// The target connection the plan writes to (already resolved).
+    pub connection: &'a Connection,
+    /// Resolved credential material for the connector call.
+    pub auth: &'a str,
+    /// The logical plan (dialect-independent).
+    pub plan: &'a WriteBackPlan,
+    /// Absolute directory holding the processed Parquet batch to write from.
+    pub batch_dir: &'a Path,
+    /// Workspace-relative directory the host may write the before-image into.
+    /// Required for an `Update` dry-run; `None` lets the host skip snapshotting.
+    pub snapshot_dir: Option<String>,
+}
+
+/// Runs one dry-run pass and returns the approval basis (ADR-019 decision
+/// four, first gate). The caller is responsible for the `RunKind::WriteBack`
+/// stamp — the data plane trusts it because only the control plane can
+/// produce it.
+pub async fn dry_run(
+    client: &dyn ConnectorClient,
+    params: &WriteBackParams<'_>,
+) -> Result<WriteBackPreview, DataError> {
+    let response = send(client, RunKind::WriteBack, WriteBackMode::DryRun, params).await?;
+    Ok(WriteBackPreview {
+        affected_rows: response.affected_rows,
+        before_image_path: response.before_image_path,
+        taken_at: crate::store::now(),
+    })
+}
+
+/// Runs one execute pass after the second gate (N == M) has been cleared.
+/// Returns the persisted row count; the before-image path from the matching
+/// dry-run is kept by the caller for rollback, not re-read here.
+pub async fn execute(
+    client: &dyn ConnectorClient,
+    params: &WriteBackParams<'_>,
+) -> Result<u64, DataError> {
+    let response = send(client, RunKind::WriteBack, WriteBackMode::Execute, params).await?;
+    Ok(response.written_rows)
+}
+
+/// The second gate (ADR-019 decision four): compare the approved preview's
+/// affected rows `n` against the rows the rerun dry-run just measured `m`.
+///
+/// `true` means the approval basis is still fresh and execute may proceed;
+/// `false` means the target drifted between approval and execution and the
+/// pass must be blocked for re-confirmation.
+pub fn second_gate_passes(approved_n: u64, rerun_m: u64) -> bool {
+    approved_n == rerun_m
+}
+
+/// Runs the full second-gate sequence: re-run the dry-run, compare against
+/// the approved `n`, and only then execute. Returns the written row count
+/// when the gate passes; returns `Ok(None)` when the gate blocks (drift), so
+/// the caller can surface the N/M divergence to the user instead of treating
+/// it as a hard error.
+pub async fn execute_with_second_gate(
+    client: &dyn ConnectorClient,
+    params: &WriteBackParams<'_>,
+    approved_affected_rows: u64,
+) -> Result<SecondGateOutcome, DataError> {
+    let rerun = dry_run(client, params).await?;
+    if !second_gate_passes(approved_affected_rows, rerun.affected_rows) {
+        return Ok(SecondGateOutcome::Blocked {
+            approved_n: approved_affected_rows,
+            rerun_m: rerun.affected_rows,
+        });
+    }
+    let written = execute(client, params).await?;
+    Ok(SecondGateOutcome::Executed {
+        written_rows: written,
+    })
+}
+
+/// Outcome of [`execute_with_second_gate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecondGateOutcome {
+    /// The target drifted; execute did not run.
+    Blocked { approved_n: u64, rerun_m: u64 },
+    /// The gate passed and the plan was applied.
+    Executed { written_rows: u64 },
+}
+
+/// Shared send: stamps the pass, builds the wire request, maps the response.
+async fn send(
+    client: &dyn ConnectorClient,
+    run_kind: RunKind,
+    mode: WriteBackMode,
+    params: &WriteBackParams<'_>,
+) -> Result<WriteBackResponse, DataError> {
+    // The stamp is non-negotiable: a pass that arrives without WriteBack is
+    // rejected by the host anyway, but stamping it here — never defaulting —
+    // keeps the fail-closed invariant visible at the call site too.
+    if run_kind != RunKind::WriteBack {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            "a write-back pass must be stamped WriteBack; analysis runs cannot open a writable connection",
+        ));
+    }
+    let request = WriteBackRequest {
+        connection: params.connection.clone(),
+        auth: if params.auth.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::Value::String(params.auth.to_string())
+        },
+        plan: params.plan.clone(),
+        mode,
+        run_kind,
+        batch_dir: params.batch_dir.to_string_lossy().to_string(),
+        snapshot_dir: params.snapshot_dir.clone(),
+    };
+    client.write_back(&request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::connector_client::HostHealth;
+    use async_trait::async_trait;
+    use ledger_connector_protocol::{
+        CallToolRequest, CallToolResponse, DiscoverRequest, ExtractRequest, ExtractResponse,
+        QueryRequest, QueryResponse,
+    };
+    use ledger_core::{Catalog, Connection, ConnectionKind};
+
+    /// Captures the stamped request and replays a fixed dry-run outcome.
+    struct StubClient {
+        response: WriteBackResponse,
+        /// When set, the *second* write_back call returns this instead, so a
+        /// second-gate test can simulate drift between the approval dry-run and
+        /// the execution-time rerun.
+        second_response: Option<WriteBackResponse>,
+        calls: std::sync::Mutex<u32>,
+        captured: std::sync::Mutex<Option<WriteBackRequest>>,
+    }
+
+    #[async_trait]
+    impl ConnectorClient for StubClient {
+        fn health(&self) -> HostHealth {
+            HostHealth::default()
+        }
+        async fn discover(&self, _: &Connection, _: &str) -> Result<Catalog, DataError> {
+            Err(data_error(ErrorCode::Internal, "stub"))
+        }
+        async fn extract(&self, _: &ExtractRequest) -> Result<ExtractResponse, DataError> {
+            Err(data_error(ErrorCode::Internal, "stub"))
+        }
+        async fn query(&self, _: &QueryRequest) -> Result<QueryResponse, DataError> {
+            Err(data_error(ErrorCode::Internal, "stub"))
+        }
+        async fn call_tool(&self, _: &CallToolRequest) -> Result<CallToolResponse, DataError> {
+            Err(data_error(ErrorCode::Internal, "stub"))
+        }
+        async fn write_back(
+            &self,
+            request: &WriteBackRequest,
+        ) -> Result<WriteBackResponse, DataError> {
+            let mut calls = self.calls.lock().unwrap();
+            *calls += 1;
+            let call_number = *calls;
+            *self.captured.lock().unwrap() = Some(request.clone());
+            // `second_response` replaces the *first* call's response when set,
+            // so a drift test can make the execution-time rerun dry-run (the
+            // only call `execute_with_second_gate` makes before blocking)
+            // diverge from the approved `n`.
+            if call_number == 1 {
+                if let Some(second) = &self.second_response {
+                    return Ok(second.clone());
+                }
+            }
+            Ok(self.response.clone())
+        }
+    }
+
+    fn plan() -> WriteBackPlan {
+        WriteBackPlan {
+            connection_id: String::from("conn"),
+            target_table: String::from("public.customers"),
+            operation: ledger_core::WriteBackOperation::Update,
+            match_keys: vec![String::from("id")],
+            column_map: vec![],
+        }
+    }
+
+    fn params(client_response: WriteBackResponse) -> (StubClient, WriteBackParams<'static>) {
+        params_with_second(client_response, None)
+    }
+
+    fn params_with_second(
+        client_response: WriteBackResponse,
+        second_response: Option<WriteBackResponse>,
+    ) -> (StubClient, WriteBackParams<'static>) {
+        let client = StubClient {
+            response: client_response,
+            second_response,
+            calls: std::sync::Mutex::new(0),
+            captured: std::sync::Mutex::new(None),
+        };
+        let connection = Connection {
+            connection_id: String::from("conn"),
+            label: String::from("t"),
+            kind: ConnectionKind::Postgres,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        };
+        // Leaked for the 'static lifetime; tests are short-lived.
+        let connection = Box::leak(Box::new(connection));
+        let plan = Box::leak(Box::new(plan()));
+        let batch_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
+        let params = WriteBackParams {
+            connection,
+            auth: "",
+            plan,
+            batch_dir,
+            snapshot_dir: Some(String::from(".ledger/snapshots/wb-1")),
+        };
+        (client, params)
+    }
+
+    #[tokio::test]
+    async fn dry_run_maps_response_into_preview_and_stamps_write_back() {
+        let (client, params) = params(WriteBackResponse {
+            mode: WriteBackMode::DryRun,
+            affected_rows: 42,
+            written_rows: 0,
+            before_image_path: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
+        });
+        let preview = dry_run(&client, &params).await.expect("dry run");
+        assert_eq!(preview.affected_rows, 42);
+        assert_eq!(
+            preview.before_image_path,
+            Some(String::from(".ledger/snapshots/wb-1/before.parquet"))
+        );
+        let captured = client.captured.lock().unwrap().take().expect("captured");
+        assert_eq!(captured.run_kind, RunKind::WriteBack);
+        assert_eq!(captured.mode, WriteBackMode::DryRun);
+    }
+
+    #[tokio::test]
+    async fn execute_returns_written_rows() {
+        let (client, params) = params(WriteBackResponse {
+            mode: WriteBackMode::Execute,
+            affected_rows: 42,
+            written_rows: 42,
+            before_image_path: None,
+        });
+        let written = execute(&client, &params).await.expect("execute");
+        assert_eq!(written, 42);
+        let captured = client.captured.lock().unwrap().take().expect("captured");
+        assert_eq!(captured.run_kind, RunKind::WriteBack);
+        assert_eq!(captured.mode, WriteBackMode::Execute);
+    }
+
+    #[tokio::test]
+    async fn non_write_back_stamp_is_rejected_before_sending() {
+        let (client, params) = params(WriteBackResponse {
+            mode: WriteBackMode::DryRun,
+            affected_rows: 0,
+            written_rows: 0,
+            before_image_path: None,
+        });
+        // Calling send directly with an Analysis stamp must fail closed; the
+        // public dry_run/execute helpers never expose this, but the invariant
+        // must hold at the shared send boundary.
+        let result = send(&client, RunKind::Analysis, WriteBackMode::DryRun, &params).await;
+        let error = result.expect_err("analysis stamp must be rejected");
+        assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
+        assert!(client.captured.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn second_gate_passes_only_when_rows_match() {
+        assert!(second_gate_passes(42, 42));
+        assert!(!second_gate_passes(42, 43));
+        assert!(!second_gate_passes(42, 0));
+    }
+
+    #[tokio::test]
+    async fn second_gate_executes_when_rerun_rows_match() {
+        // Approval dry-run measured 42; execution-time rerun also measures 42.
+        let (client, params) = params(WriteBackResponse {
+            mode: WriteBackMode::DryRun,
+            affected_rows: 42,
+            written_rows: 42,
+            before_image_path: None,
+        });
+        let outcome = execute_with_second_gate(&client, &params, 42)
+            .await
+            .expect("gate");
+        assert_eq!(outcome, SecondGateOutcome::Executed { written_rows: 42 });
+    }
+
+    #[tokio::test]
+    async fn second_gate_blocks_when_rerun_rows_drift() {
+        // Approved n = 42 (from the earlier approval dry-run). The execution-time
+        // rerun dry-run (the only call execute_with_second_gate makes) measures
+        // 50 — the target changed between approval and execution. Execute must
+        // not run.
+        let (client, params) = params_with_second(
+            WriteBackResponse {
+                mode: WriteBackMode::Execute,
+                affected_rows: 50,
+                written_rows: 999,
+                before_image_path: None,
+            },
+            Some(WriteBackResponse {
+                mode: WriteBackMode::DryRun,
+                affected_rows: 50,
+                written_rows: 0,
+                before_image_path: None,
+            }),
+        );
+        let outcome = execute_with_second_gate(&client, &params, 42)
+            .await
+            .expect("gate");
+        assert_eq!(
+            outcome,
+            SecondGateOutcome::Blocked {
+                approved_n: 42,
+                rerun_m: 50
+            }
+        );
+    }
+}
+

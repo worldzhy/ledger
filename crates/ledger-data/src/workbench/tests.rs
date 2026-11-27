@@ -130,6 +130,16 @@ impl ConnectorClient for FakeConnector {
             "fake connector does not call tools",
         ))
     }
+
+    async fn write_back(
+        &self,
+        _request: &ledger_connector_protocol::WriteBackRequest,
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
+        Err(data_error(
+            ErrorCode::Internal,
+            "fake connector does not write back",
+        ))
+    }
 }
 
 /// Locks are global per (connection, resource); every test picks its own id so
