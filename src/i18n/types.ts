@@ -174,6 +174,12 @@ export interface AppCopy {
     buildingImage: string;
     rerunningTask: string;
     retryingAnalysis: string;
+    errorNotice: {
+      title: string;
+      retryableHint: string;
+      retry: string;
+      dismissAria: string;
+    };
   };
   shell: {
     /** aria-label for the left side splitter */
@@ -332,6 +338,8 @@ export interface AppCopy {
       importOneFile: string;
       referencePrefix: string;
       creatingSession: string;
+      loadingDiffResult: string;
+      diffFailed: string;
     };
     /** Side panel sections */
     sidebar: {
@@ -441,6 +449,7 @@ export interface AppCopy {
       title: string;
       forResource: string;
       allResources: string;
+      allResourcesTitle: string;
       batchesUnit: string;
       extract: string;
       selectResourceFirst: string;
@@ -493,6 +502,7 @@ export interface AppCopy {
       retry: string;
       staleNotice: string;
       staleCurrent: string;
+      staleSuffix: string;
       noRows: string;
       loading: string;
       selectAllAria: string;
@@ -543,6 +553,7 @@ export interface AppCopy {
       actionRecheck: string;
       actionRunCheck: string;
       imageNotBuilt: string;
+      imageDigestPrefix: string;
       preparing: string;
       rebuildingNote: string;
       firstBuildNote: string;

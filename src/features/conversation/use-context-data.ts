@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { useDictionary } from "@/i18n/locale";
 import type {
   ArtifactPreview,
   ConversationSession,
@@ -23,6 +24,7 @@ type ContextDataOptions = {
  * one session never shows another session's comparison.
  */
 export function useContextData({ workspace, active, onError, onBusy }: ContextDataOptions) {
+  const dict = useDictionary().conversation.busy;
   const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
@@ -66,7 +68,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
       if (!workspace) {
         return;
       }
-      onBusy("正在读取对比结果");
+      onBusy(dict.loadingDiffResult);
       onError(null);
       try {
         setDiffPreview(await api.dataPreviewDiff(diffId));
@@ -92,7 +94,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
       }
     } else if (record.status !== "succeeded") {
       setDiffPreview(null);
-      setDiffError(record.errorMessage ?? "对比失败");
+      setDiffError(record.errorMessage ?? dict.diffFailed);
     }
   }, []);
 

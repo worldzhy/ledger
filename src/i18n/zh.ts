@@ -13,6 +13,12 @@ export const zh: AppCopy = {
     buildingImage: "正在构建基础镜像并自检",
     rerunningTask: "正在重跑 {name}",
     retryingAnalysis: "正在重试分析流程",
+    errorNotice: {
+      title: "操作失败",
+      retryableHint: "该操作可以重试。",
+      retry: "重试",
+      dismissAria: "关闭错误提示",
+    },
   },
   settings: {
     language: {
@@ -286,6 +292,8 @@ export const zh: AppCopy = {
       importOneFile: "正在导入文件",
       referencePrefix: "[引用]",
       creatingSession: "正在新建会话",
+      loadingDiffResult: "正在读取对比结果",
+      diffFailed: "对比失败",
     },
     sidebar: {
       sections: {
@@ -388,6 +396,7 @@ export const zh: AppCopy = {
       title: "批次",
       forResource: "个批次（当前资源）",
       allResources: "个批次（全部资源）",
+      allResourcesTitle: "全部资源",
       batchesUnit: "个批次",
       extract: "抽取当前资源",
       selectResourceFirst: "在目录中选择一个资源后才能抽取。",
@@ -438,6 +447,7 @@ export const zh: AppCopy = {
       retry: "重试",
       staleNotice: "该结果来自流程旧版本（脚本",
       staleCurrent: "），当前版本为",
+      staleSuffix: "；既有复核判定可能已失效，可重试生成新结果。",
       noRows: "没有符合当前筛选的行。",
       loading: "正在读取结果…",
       selectAllAria: "全选",
@@ -485,6 +495,7 @@ export const zh: AppCopy = {
       actionRecheck: "重新自检",
       actionRunCheck: "运行自检",
       imageNotBuilt: "尚未构建基础镜像",
+      imageDigestPrefix: "镜像",
       preparing: "正在准备…",
       rebuildingNote: "正在重建基础镜像并下载工具链，视网络可能需要十几分钟。",
       firstBuildNote: "首次构建会下载工具链，需要可访问包源。",

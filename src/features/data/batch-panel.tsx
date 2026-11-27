@@ -30,7 +30,7 @@ export function BatchPanel({ batches, selectedResource, locked, disabled, onExtr
           <CardDescription>
             {selectedResource
               ? `${selectedResource} · ${batches.length} ${dict.forResource}`
-              : `全部资源 · ${batches.length} ${dict.allResources}`}
+              : `${dict.allResourcesTitle} · ${batches.length} ${dict.allResources}`}
           </CardDescription>
         </div>
         <Button size="sm" variant="outline" disabled={locked || disabled || !selectedResource} onClick={onExtract}>

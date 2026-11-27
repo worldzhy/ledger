@@ -248,7 +248,7 @@ export function ReviewPanel({
             <p className="rounded-md border border-dashed bg-muted/40 p-2">
               {dict.staleNotice} {active.flow.scriptHash.slice(0, 8)}
               {dict.staleCurrent} {currentVersions.get(active.flow.name)?.slice(0, 8)}
-              ；既有复核判定可能已失效，可重试生成新结果。
+              {dict.staleSuffix}
             </p>
           )}
 

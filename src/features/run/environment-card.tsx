@@ -61,7 +61,9 @@ export function EnvironmentCard({
               <Badge variant={status.variant}>{status.label}</Badge>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              {snapshot.imageDigest ? `镜像 ${snapshot.imageDigest.slice(0, 19)}…` : dict.imageNotBuilt}
+              {snapshot.imageDigest
+                ? `${dict.imageDigestPrefix} ${snapshot.imageDigest.slice(0, 19)}…`
+                : dict.imageNotBuilt}
               {report ? ` · ${formatTime(report.checkedAt)}` : ""}
             </p>
           </div>

@@ -339,7 +339,7 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
         className="flex w-full items-center justify-between gap-2 px-3 py-2 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
         onClick={() => setOpen((current) => !current)}
       >
-        <span>设置</span>
+        <span>{dict.settingsToggle}</span>
         <ChevronUp className={`size-3 transition-transform ${open ? "" : "rotate-180"}`} />
       </button>
     </div>

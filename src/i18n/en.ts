@@ -13,6 +13,12 @@ export const en: AppCopy = {
     buildingImage: "Building base image and self-checking",
     rerunningTask: "Rerunning {name}",
     retryingAnalysis: "Retrying analysis flow",
+    errorNotice: {
+      title: "Operation failed",
+      retryableHint: "This operation can be retried.",
+      retry: "Retry",
+      dismissAria: "Dismiss error notice",
+    },
   },
   settings: {
     language: {
@@ -302,6 +308,8 @@ export const en: AppCopy = {
       importOneFile: "Importing file",
       referencePrefix: "[ref]",
       creatingSession: "Creating session",
+      loadingDiffResult: "Loading diff result",
+      diffFailed: "Diff failed",
     },
     sidebar: {
       sections: {
@@ -407,6 +415,7 @@ export const en: AppCopy = {
       title: "Batches",
       forResource: "batches (current resource)",
       allResources: "batches (all resources)",
+      allResourcesTitle: "All resources",
       batchesUnit: "batches",
       extract: "Extract current resource",
       selectResourceFirst: "Select a resource in the catalog before extracting.",
@@ -459,6 +468,7 @@ export const en: AppCopy = {
       retry: "Retry",
       staleNotice: "This result came from an older flow version (script",
       staleCurrent: "); current version is",
+      staleSuffix: "; prior review decisions may be stale—retry to generate a fresh result.",
       noRows: "No rows match the current filter.",
       loading: "Reading result…",
       selectAllAria: "Select all",
@@ -506,6 +516,7 @@ export const en: AppCopy = {
       actionRecheck: "Re-run self-check",
       actionRunCheck: "Run self-check",
       imageNotBuilt: "Base image not built yet",
+      imageDigestPrefix: "image",
       preparing: "Preparing…",
       rebuildingNote:
         "Rebuilding base image and downloading toolchains; can take over ten minutes depending on network.",
