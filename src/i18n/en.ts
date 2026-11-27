@@ -725,7 +725,12 @@ export const en: AppCopy = {
       localWrite: "Local write",
       execute: "Container execution",
     },
-    resourceKind: { table: "Table", objectPrefix: "Object prefix", httpResource: "HTTP resource", mcpAction: "MCP action" },
+    resourceKind: {
+      table: "Table",
+      objectPrefix: "Object prefix",
+      httpResource: "HTTP resource",
+      mcpAction: "MCP action",
+    },
     writeMode: { replace: "Replace", append: "Append" },
     extractionStatus: { committed: "Committed", failed: "Failed" },
     diffStatus: { succeeded: "Succeeded", failed: "Failed" },
