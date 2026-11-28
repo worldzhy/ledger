@@ -6,9 +6,10 @@
 
 pub mod graph;
 pub mod locks;
-pub mod profile;
 pub mod tasks;
 pub mod watermarks;
+
+pub use ledger_agent_context::{profile, ProfileOptions, TableProfile};
 
 use std::path::Path;
 

@@ -12,6 +12,7 @@ ledger-parquet-catalog = { path = "../ledger-parquet-catalog" }
 ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 ledger-settings = { path = "../ledger-settings" }
 ledger-connector-client = { path = "../ledger-connector-client" }
+ledger-agent-context = { path = "../ledger-agent-context" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

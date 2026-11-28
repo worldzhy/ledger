@@ -3,11 +3,10 @@ use std::path::Path;
 use ledger_types::{cell_text, DocumentSummary};
 use walkdir::DirEntry;
 
-use crate::store;
-use crate::workbench::profile::{profile, ProfileOptions, TableProfile as TableStats};
-
 use super::document::{profile_docx, profile_pdf, MAX_DOCUMENT_PROFILE_BYTES};
+use super::profile::{profile, ProfileOptions, TableProfile as TableStats};
 use super::redact::{content_sensitive, infer_hint};
+use super::relative_path;
 use super::render::{MAX_DISTINCT_TRACK, MAX_SAMPLE_ROWS};
 
 pub(super) const MAX_FILES: usize = 200;
@@ -71,7 +70,7 @@ impl ColumnHint {
 
 pub(super) fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
     let path = entry.path();
-    let relative = store::relative_path(workspace, path);
+    let relative = relative_path(workspace, path);
     let extension = path
         .extension()
         .map(|value| value.to_string_lossy().to_ascii_lowercase())

@@ -13,8 +13,8 @@ use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::audit::{self, ContextManifest};
 use crate::error::ToolError;
 use crate::session;
+use ledger_agent_context as context;
 use ledger_orchestration::config;
-use ledger_orchestration::context;
 use ledger_orchestration::store;
 
 const INFER_MAX_BYTES: u64 = 1024 * 1024;

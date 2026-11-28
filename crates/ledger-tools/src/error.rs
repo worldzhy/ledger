@@ -130,3 +130,16 @@ impl From<ledger_connector_client::ConnectorClientError> for ToolError {
         ToolError::from(ledger_orchestration::DataError::from(error))
     }
 }
+
+impl From<ledger_agent_context::ContextError> for ToolError {
+    fn from(error: ledger_agent_context::ContextError) -> Self {
+        match error {
+            ledger_agent_context::ContextError::InvalidRequest(message) => {
+                ToolError::InvalidRequest(message)
+            }
+            ledger_agent_context::ContextError::TooLarge(message) => ToolError::TooLarge(message),
+            ledger_agent_context::ContextError::Io(error) => ToolError::Io(error),
+            ledger_agent_context::ContextError::Json(error) => ToolError::Json(error),
+        }
+    }
+}

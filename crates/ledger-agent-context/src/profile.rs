@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use ledger_parquet_io::Row;
 use ledger_types::{cell_text, ColumnSchema};
 
-use super::super::context::{is_cn_mobile, is_date, is_email};
+use super::sensitive_format::{is_cn_mobile, is_date, is_email};
 
 /// Limits that shape one profile.
 #[derive(Debug, Clone, Copy)]

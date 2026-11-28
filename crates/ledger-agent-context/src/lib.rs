@@ -1,7 +1,8 @@
 //! Layered context bundle: workspace scanning, profiling, redaction and
-//! rendering.
+//! rendering (ADR-024 decision eleven).
 
 mod document;
+mod profile;
 mod redact;
 mod render;
 mod scan;
@@ -9,19 +10,77 @@ mod sensitive_format;
 #[cfg(test)]
 mod tests;
 
+pub use profile::{profile, ProfileOptions, TableProfile};
 pub use sensitive_format::{is_cn_mobile, is_date, is_email};
 
 use std::collections::HashSet;
 #[cfg(test)]
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ledger_types::{ContextFileDetail, SamplePolicy};
 use walkdir::WalkDir;
 
-use crate::error::DataError;
-use crate::store;
+/// Errors raised by the agent-context plane. Mirrors the previous ContextError
+/// variants the context module used to raise; consumer crates map it into
+/// their own error type.
+#[derive(Debug, thiserror::Error)]
+pub enum ContextError {
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
+    #[error("too large: {0}")]
+    TooLarge(String),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// Joins a workspace-relative path, rejecting absolute paths and parent
+/// traversal.
+fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, ContextError> {
+    let path = Path::new(relative);
+    if path.is_absolute() {
+        return Err(ContextError::InvalidRequest(String::from(
+            "absolute paths are not allowed",
+        )));
+    }
+    let mut resolved = root.to_path_buf();
+    for component in path.components() {
+        use std::path::Component;
+        match component {
+            Component::Normal(part) => resolved.push(part),
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::CurDir => {}
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(ContextError::InvalidRequest(format!(
+                    "path `{relative}` escapes the workspace"
+                )));
+            }
+        }
+    }
+    Ok(resolved)
+}
+
+fn relative_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
+}
 
 #[cfg(test)]
 use document::MAX_DOCUMENT_PROFILE_BYTES;
@@ -65,7 +124,7 @@ pub fn build(
     samples: &SamplePolicy,
     endpoint_allowed: bool,
     token_budget: u32,
-) -> Result<ContextBundle, DataError> {
+) -> Result<ContextBundle, ContextError> {
     let instructions = "\
 你是 ledger 的本机数据助手。规则：
 1. 工作区文件只能通过工具访问；需要外部数据时调用 db.query 或 data.fetch，不要向用户索要密码或密钥。
@@ -336,7 +395,7 @@ pub fn build(
         String::from("L0+L1+L2")
     };
     let bytes = text.len() as u64;
-    let hash = store::sha256_hex(text.as_bytes());
+    let hash = sha256_hex(text.as_bytes());
     let estimated_tokens = estimate_tokens(&text);
     Ok(ContextBundle {
         text,
@@ -376,16 +435,16 @@ pub fn read_explicit_file(
     workspace: &Path,
     relative: &str,
     max_bytes: u64,
-) -> Result<(String, u64), DataError> {
-    let path = store::resolve_within(workspace, relative)?;
+) -> Result<(String, u64), ContextError> {
+    let path = resolve_within(workspace, relative)?;
     let metadata = std::fs::metadata(&path)?;
     if !metadata.is_file() {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(ContextError::InvalidRequest(String::from(
             "input is not a file",
         )));
     }
     if metadata.len() > max_bytes {
-        return Err(DataError::TooLarge(format!(
+        return Err(ContextError::TooLarge(format!(
             "input file exceeds {max_bytes} bytes"
         )));
     }
