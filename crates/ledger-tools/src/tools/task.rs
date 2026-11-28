@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::{parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
 use ledger_orchestration::store;
-use ledger_orchestration::tasks;
+use ledger_orchestration::workbench::tasks;
 
 pub struct TaskCreateTool;
 

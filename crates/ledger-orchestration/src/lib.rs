@@ -16,13 +16,11 @@ pub mod diff;
 pub mod error;
 pub mod extraction;
 pub(crate) mod failure;
-pub mod graph;
 pub mod paths;
 pub mod preview;
 pub mod query;
 pub mod scalar;
 pub mod store;
-pub mod tasks;
 pub mod workbench;
 pub mod write_back;
 
