@@ -8,6 +8,7 @@ ledger-core = { path = "../ledger-core" }
 ledger-error-codes = { path = "../ledger-error-codes" }
 ledger-orchestration = { path = "../ledger-orchestration" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }
+ledger-parquet-catalog = { path = "../ledger-parquet-catalog" }
 ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

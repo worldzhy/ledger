@@ -1,16 +1,15 @@
+//! Listing and retention of parquet artifacts.
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use ledger_core::{Catalog, DiffRecord, ExtractionBatchSummary, TableRef};
+use ledger_core::{DiffRecord, ExtractionBatchSummary, TableRef};
 
-use crate::error::{data_error, DataError, ErrorCode};
-use crate::store;
-
+use super::paths::{diff_dir, diffs_root, extraction_dir, extractions_root, queries_root};
+use super::resolve::{referenced_by_diff, referenced_by_query};
 use super::{
-    catalog_file, diff_dir, diffs_root, ensure_not_referenced, extraction_dir, extractions_root,
-    queries_root, read_diff_manifest, read_extraction_manifest, read_query_manifest,
-    referenced_by_diff, referenced_by_query, MANIFEST_FILE,
+    read_diff_manifest, read_extraction_manifest, read_query_manifest, CatalogError, MANIFEST_FILE,
 };
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
@@ -21,15 +20,6 @@ pub const RETAINED_BATCHES_PER_RESOURCE: usize = 50;
 /// Query results kept for one project before older ones are pruned.
 pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
 
-/// Reads the stored catalog of one connection, if discovery has run.
-pub fn read_catalog(workspace: &Path, connection_id: &str) -> Result<Option<Catalog>, DataError> {
-    let path = catalog_file(workspace, connection_id)?;
-    if !path.is_file() {
-        return Ok(None);
-    }
-    Ok(Some(store::read_json_required(&path)?))
-}
-
 /// Lists committed or failed batches, newest first.
 ///
 /// Filters use the manifest fields, never the encoded directory names.
@@ -38,11 +28,10 @@ pub fn list_extractions(
     connection: Option<&str>,
     resource: Option<&str>,
     limit: usize,
-) -> Result<Vec<ExtractionBatchSummary>, DataError> {
+) -> Result<Vec<ExtractionBatchSummary>, CatalogError> {
     let root = extractions_root(workspace);
     let connection_dirs = match connection {
         Some(connection_id) => {
-            store::validate_id(connection_id)?;
             let directory = root.join(connection_id);
             if directory.is_dir() {
                 vec![directory]
@@ -75,7 +64,7 @@ pub fn list_extractions(
 }
 
 /// Lists diff records, newest first.
-pub fn list_diffs(workspace: &Path, limit: usize) -> Result<Vec<DiffRecord>, DataError> {
+pub fn list_diffs(workspace: &Path, limit: usize) -> Result<Vec<DiffRecord>, CatalogError> {
     let mut diffs = Vec::new();
     for directory in subdirectories(&diffs_root(workspace))? {
         if let Ok(record) = read_diff_manifest(&directory) {
@@ -88,38 +77,30 @@ pub fn list_diffs(workspace: &Path, limit: usize) -> Result<Vec<DiffRecord>, Dat
 }
 
 /// Deletes one extraction batch that no diff record references.
-pub fn delete_extraction(workspace: &Path, table: &TableRef) -> Result<(), DataError> {
+pub fn delete_extraction(workspace: &Path, table: &TableRef) -> Result<(), CatalogError> {
     let TableRef::ExtractionBatch {
         connection_id,
         resource,
         extraction_id,
     } = table
     else {
-        return Err(data_error(
-            ErrorCode::InvalidRequest,
-            "only extraction batches can be deleted here",
+        return Err(CatalogError::Conflict(
+            "only extraction batches can be deleted here".to_string(),
         ));
     };
-    ensure_not_referenced(workspace, table)?;
     let directory = extraction_dir(workspace, connection_id, resource, extraction_id)?;
     if !directory.is_dir() {
-        return Err(data_error(
-            ErrorCode::ResourceNotFound,
-            "extraction batch not found",
-        ));
+        return Err(CatalogError::NotFound);
     }
     fs::remove_dir_all(directory)?;
     Ok(())
 }
 
 /// Deletes one diff directory; its inputs are left untouched.
-pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), DataError> {
+pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), CatalogError> {
     let directory = diff_dir(workspace, diff_id)?;
     if !directory.is_dir() {
-        return Err(data_error(
-            ErrorCode::ResourceNotFound,
-            "diff record not found",
-        ));
+        return Err(CatalogError::NotFound);
     }
     fs::remove_dir_all(directory)?;
     Ok(())
@@ -129,16 +110,26 @@ pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), DataError> {
 ///
 /// Records still referenced by a diff or query are kept so provenance never
 /// dangles. Failures are ignored: retention must not fail a completed run.
-pub fn prune_extractions(workspace: &Path) -> Result<(), DataError> {
+/// The optional `referenced_by_other` hook lets the caller (orchestration)
+/// also keep batches referenced by analysis results without coupling the
+/// catalog to the analysis plane.
+pub fn prune_extractions(
+    workspace: &Path,
+    referenced_by_other: Option<&dyn Fn(&TableRef) -> Result<bool, CatalogError>>,
+) -> Result<(), CatalogError> {
     for connection_dir in subdirectories(&extractions_root(workspace))? {
         for resource_dir in subdirectories(&connection_dir)? {
-            prune_resource(workspace, &resource_dir)?;
+            prune_resource(workspace, &resource_dir, referenced_by_other)?;
         }
     }
     Ok(())
 }
 
-fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), DataError> {
+fn prune_resource(
+    workspace: &Path,
+    resource_dir: &Path,
+    referenced_by_other: Option<&dyn Fn(&TableRef) -> Result<bool, CatalogError>>,
+) -> Result<(), CatalogError> {
     let mut batches = Vec::new();
     for directory in subdirectories(resource_dir)? {
         if let Ok(record) = read_extraction_manifest(&directory) {
@@ -158,7 +149,10 @@ fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), DataError
         };
         if referenced_by_diff(workspace, &target)?
             || referenced_by_query(workspace, &target)?
-            || crate::analysis::referenced_by_analysis(workspace, &target)?
+            || referenced_by_other
+                .map(|hook| hook(&target))
+                .transpose()?
+                .unwrap_or(false)
         {
             continue;
         }
@@ -168,7 +162,10 @@ fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), DataError
 }
 
 /// Removes query results beyond the per-project retention bound.
-pub fn prune_queries(workspace: &Path) -> Result<(), DataError> {
+pub fn prune_queries(
+    workspace: &Path,
+    referenced_by_other: Option<&dyn Fn(&TableRef) -> Result<bool, CatalogError>>,
+) -> Result<(), CatalogError> {
     let mut queries = Vec::new();
     for directory in subdirectories(&queries_root(workspace))? {
         if let Ok(record) = read_query_manifest(&directory) {
@@ -188,7 +185,10 @@ pub fn prune_queries(workspace: &Path) -> Result<(), DataError> {
             };
             if referenced_by_diff(workspace, &target)?
                 || referenced_by_query(workspace, &target)?
-                || crate::analysis::referenced_by_analysis(workspace, &target)?
+                || referenced_by_other
+                    .map(|hook| hook(&target))
+                    .transpose()?
+                    .unwrap_or(false)
             {
                 continue;
             }
@@ -199,7 +199,7 @@ pub fn prune_queries(workspace: &Path) -> Result<(), DataError> {
 }
 
 /// Immediate subdirectories of `root`, excluding the staging area.
-fn subdirectories(root: &Path) -> Result<Vec<PathBuf>, DataError> {
+fn subdirectories(root: &Path) -> Result<Vec<PathBuf>, CatalogError> {
     if !root.is_dir() {
         return Ok(Vec::new());
     }
@@ -214,7 +214,7 @@ fn subdirectories(root: &Path) -> Result<Vec<PathBuf>, DataError> {
 }
 
 /// Removes staging directories older than 24 hours that never committed.
-pub fn cleanup_stale_staging(workspace: &Path) -> Result<(), DataError> {
+pub fn cleanup_stale_staging(workspace: &Path) -> Result<(), CatalogError> {
     let roots = [
         extractions_root(workspace).join("_staging"),
         diffs_root(workspace).join("_staging"),

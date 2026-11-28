@@ -123,12 +123,24 @@ fn attempt(
         started_at: started_at.to_string(),
         finished_at: store::now(),
     };
-    dataset::write_query_manifest(staging, &record).map_err(AttemptError::from_error)?;
-    let target = dataset::query_dir(workspace, query_id).map_err(AttemptError::from_error)?;
-    dataset::commit_staging(staging, &target).map_err(AttemptError::from_error)?;
+    dataset::write_query_manifest(staging, &record)?;
+    let target = dataset::query_dir(workspace, query_id)?;
+    dataset::commit_staging(staging, &target)?;
     // Retention is best effort and must not fail a query that already
-    // committed.
-    let _ = dataset::prune_queries(workspace);
+    // committed. The analysis-reference hook keeps batches that an analysis
+    // result still reads from.
+    let _ = dataset::prune_queries(
+        workspace,
+        Some(&|target: &ledger_core::TableRef| {
+            let referenced =
+                crate::analysis::referenced_by_analysis(workspace, target).map_err(|_| {
+                    ledger_parquet_catalog::CatalogError::Conflict(
+                        "analysis reference check failed".to_string(),
+                    )
+                })?;
+            Ok(referenced)
+        }),
+    );
     Ok(record)
 }
 
@@ -147,8 +159,7 @@ fn resolve_inputs(
                     format!("duplicate input alias `{}`", input.alias),
                 ));
             }
-            let path = dataset::resolve_table_ref(workspace, &input.table)
-                .map_err(AttemptError::from_error)?;
+            let path = dataset::resolve_table_ref(workspace, &input.table)?;
             Ok(WorkerQueryInput {
                 alias: input.alias.clone(),
                 path: path.display().to_string(),

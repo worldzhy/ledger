@@ -3722,6 +3722,7 @@ dependencies = [
  "ledger-core",
  "ledger-error-codes",
  "ledger-file-reader",
+ "ledger-parquet-catalog",
  "ledger-parquet-io",
  "ledger-tabular-protocol",
  "lopdf",
@@ -3736,6 +3737,21 @@ dependencies = [
  "uuid",
  "walkdir",
  "zip",
+]
+
+[[package]]
+name = "ledger-parquet-catalog"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ledger-core",
+ "ledger-error-codes",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -3788,6 +3804,7 @@ dependencies = [
  "ledger-core",
  "ledger-error-codes",
  "ledger-orchestration",
+ "ledger-parquet-catalog",
  "ledger-parquet-io",
  "reqwest 0.12.28",
  "serde",

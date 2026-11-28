@@ -59,6 +59,12 @@ impl DiffAttemptError {
     }
 }
 
+impl From<ledger_parquet_catalog::CatalogError> for DiffAttemptError {
+    fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
+        Self::from_error(DataError::from(error))
+    }
+}
+
 /// One diff attempt: the record is authoritative, the message is for the
 /// caller and is never persisted.
 pub struct DiffOutcome {
@@ -137,10 +143,8 @@ fn attempt(
         }
     }
 
-    let left_path = dataset::resolve_table_ref(workspace, &params.left)
-        .map_err(DiffAttemptError::from_error)?;
-    let right_path = dataset::resolve_table_ref(workspace, &params.right)
-        .map_err(DiffAttemptError::from_error)?;
+    let left_path = dataset::resolve_table_ref(workspace, &params.left)?;
+    let right_path = dataset::resolve_table_ref(workspace, &params.right)?;
     let result_path = staging.join(dataset::RESULT_FILE);
 
     let request = WorkerDiffRequest {
@@ -169,9 +173,9 @@ fn attempt(
         started_at: started_at.to_string(),
         finished_at: store::now(),
     };
-    dataset::write_diff_manifest(staging, &record).map_err(DiffAttemptError::from_error)?;
-    let target = dataset::diff_dir(workspace, diff_id).map_err(DiffAttemptError::from_error)?;
-    dataset::commit_staging(staging, &target).map_err(DiffAttemptError::from_error)?;
+    dataset::write_diff_manifest(staging, &record)?;
+    let target = dataset::diff_dir(workspace, diff_id)?;
+    dataset::commit_staging(staging, &target)?;
     Ok(record)
 }
 

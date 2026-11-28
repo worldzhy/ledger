@@ -37,3 +37,9 @@ impl AttemptFailure {
         }
     }
 }
+
+impl From<ledger_parquet_catalog::CatalogError> for AttemptFailure {
+    fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
+        Self::from_error(DataError::from(error))
+    }
+}

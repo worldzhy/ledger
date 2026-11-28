@@ -102,3 +102,9 @@ impl From<ledger_orchestration::DataError> for ToolError {
         }
     }
 }
+
+impl From<ledger_parquet_catalog::CatalogError> for ToolError {
+    fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
+        ToolError::from(ledger_orchestration::DataError::from(error))
+    }
+}

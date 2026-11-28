@@ -71,3 +71,21 @@ impl From<ledger_parquet_io::BatchError> for DataError {
         }
     }
 }
+
+impl From<ledger_parquet_catalog::CatalogError> for DataError {
+    fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
+        match error {
+            ledger_parquet_catalog::CatalogError::InvalidId(message) => {
+                data_error(ErrorCode::InvalidRequest, format!("invalid id: {message}"))
+            }
+            ledger_parquet_catalog::CatalogError::NotFound => {
+                data_error(ErrorCode::ResourceNotFound, "not found")
+            }
+            ledger_parquet_catalog::CatalogError::Conflict(message) => {
+                data_error(ErrorCode::WriteConflict, message)
+            }
+            ledger_parquet_catalog::CatalogError::Io(error) => DataError::Io(error),
+            ledger_parquet_catalog::CatalogError::Json(error) => DataError::Json(error),
+        }
+    }
+}
