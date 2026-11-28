@@ -155,6 +155,16 @@ pub struct WriteBackRecord {
     /// Post-execution target row-count reconciliation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reconciliation: Option<WriteBackReconciliation>,
+    /// Whether this record is a rollback pass rather than a forward write
+    /// (ADR-027 decision three). Rollbacks reverse-rebuild the target from
+    /// the before-image instead of applying the processed batch.
+    #[serde(default)]
+    pub is_rollback: bool,
+    /// When `is_rollback`, the extraction id of the forward write-back run
+    /// this record reverses (ADR-027 decision three). `None` for a forward
+    /// execute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolls_back_run_id: Option<String>,
 }
 
 /// Outcome of post-execution target row-count reconciliation.

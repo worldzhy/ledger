@@ -435,6 +435,8 @@ impl Tool for DataWriteBackTool {
             second_gate_passed: Some(true),
             written_rows: Some(written_rows),
             reconciliation,
+            is_rollback: false,
+            rolls_back_run_id: None,
         };
 
         // Persist: .ledger/write-back-runs/<extraction_id>/run.json

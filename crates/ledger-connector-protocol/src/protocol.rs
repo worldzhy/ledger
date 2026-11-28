@@ -79,7 +79,8 @@ pub enum Request {
     Cancel(CancelRequest),
 }
 
-/// Whether a write-back pass mutates the target (ADR-019 decision three).
+/// Whether a write-back pass mutates the target (ADR-019 decision three,
+/// extended by ADR-027 for rollback).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WriteBackMode {
@@ -87,6 +88,9 @@ pub enum WriteBackMode {
     DryRun,
     /// Apply the plan to the target.
     Execute,
+    /// Reverse-rebuild the target using the before-image (ADR-027 decision
+    /// one). The host reads `before.parquet`, not the processed batch.
+    Rollback,
 }
 
 /// `writeBack`: one pass of a write-back plan against its target connection.
