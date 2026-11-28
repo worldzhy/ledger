@@ -268,7 +268,7 @@ pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), Dat
 }
 
 /// Everything the control plane needs to persist one finished execute pass
-/// (ADR-023: record construction + persistence live in the orchestration
+/// (ADR-023: record construction + persistence live in the ledger-workspace
 /// layer, not the tool adapter).
 ///
 /// Runs post-execution reconciliation, folds the whole two-gate chain into a

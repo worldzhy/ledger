@@ -362,7 +362,7 @@ impl Tool for DataWriteBackTool {
         };
 
         // Finalize (ADR-023): reconciliation + record construction +
-        // persistence + pending cleanup all live in the orchestration layer;
+        // persistence + pending cleanup all live in ledger-workspace;
         // the tool adapter only renders the result for the model.
         let record = ledger_workspace::write_back::finalize_execute(
             self.client.as_ref(),
