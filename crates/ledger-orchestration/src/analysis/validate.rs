@@ -7,10 +7,12 @@ use ledger_types::{
     AnalysisInput, AnalysisRecord, AnalysisStatus, RecordRef, TableRef, TaskAnalysisSpec,
 };
 
-use super::store::{dir, MANIFEST_FILE};
+use super::dir;
 use super::AnalysisFailure;
 use crate::error::ErrorCode;
 use crate::store;
+
+const MANIFEST_FILE: &str = "manifest.json";
 
 /// Minimal facts needed from a completed run to register its analysis result.
 pub struct RunContext<'a> {

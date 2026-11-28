@@ -9,7 +9,8 @@ use ledger_types::{DiffRecord, ExtractionBatchSummary, TableRef};
 use super::paths::{diff_dir, diffs_root, extraction_dir, extractions_root, queries_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
 use super::{
-    read_diff_manifest, read_extraction_manifest, read_query_manifest, CatalogError, MANIFEST_FILE,
+    analysis::referenced_by_analysis, read_diff_manifest, read_extraction_manifest,
+    read_query_manifest, CatalogError, MANIFEST_FILE,
 };
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
@@ -108,28 +109,19 @@ pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), CatalogError> 
 
 /// Removes extraction batches beyond the per-resource retention bound.
 ///
-/// Records still referenced by a diff or query are kept so provenance never
-/// dangles. Failures are ignored: retention must not fail a completed run.
-/// The optional `referenced_by_other` hook lets the caller (orchestration)
-/// also keep batches referenced by analysis results without coupling the
-/// catalog to the analysis plane.
-pub fn prune_extractions(
-    workspace: &Path,
-    referenced_by_other: Option<&dyn Fn(&TableRef) -> Result<bool, CatalogError>>,
-) -> Result<(), CatalogError> {
+/// Records still referenced by a diff, query or analysis result are kept so
+/// provenance never dangles. Failures are ignored: retention must not fail a
+/// completed run.
+pub fn prune_extractions(workspace: &Path) -> Result<(), CatalogError> {
     for connection_dir in subdirectories(&extractions_root(workspace))? {
         for resource_dir in subdirectories(&connection_dir)? {
-            prune_resource(workspace, &resource_dir, referenced_by_other)?;
+            prune_resource(workspace, &resource_dir)?;
         }
     }
     Ok(())
 }
 
-fn prune_resource(
-    workspace: &Path,
-    resource_dir: &Path,
-    referenced_by_other: Option<&dyn Fn(&TableRef) -> Result<bool, CatalogError>>,
-) -> Result<(), CatalogError> {
+fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), CatalogError> {
     let mut batches = Vec::new();
     for directory in subdirectories(resource_dir)? {
         if let Ok(record) = read_extraction_manifest(&directory) {
@@ -149,10 +141,7 @@ fn prune_resource(
         };
         if referenced_by_diff(workspace, &target)?
             || referenced_by_query(workspace, &target)?
-            || referenced_by_other
-                .map(|hook| hook(&target))
-                .transpose()?
-                .unwrap_or(false)
+            || referenced_by_analysis(workspace, &target)?
         {
             continue;
         }
@@ -162,10 +151,7 @@ fn prune_resource(
 }
 
 /// Removes query results beyond the per-project retention bound.
-pub fn prune_queries(
-    workspace: &Path,
-    referenced_by_other: Option<&dyn Fn(&TableRef) -> Result<bool, CatalogError>>,
-) -> Result<(), CatalogError> {
+pub fn prune_queries(workspace: &Path) -> Result<(), CatalogError> {
     let mut queries = Vec::new();
     for directory in subdirectories(&queries_root(workspace))? {
         if let Ok(record) = read_query_manifest(&directory) {
@@ -185,10 +171,7 @@ pub fn prune_queries(
             };
             if referenced_by_diff(workspace, &target)?
                 || referenced_by_query(workspace, &target)?
-                || referenced_by_other
-                    .map(|hook| hook(&target))
-                    .transpose()?
-                    .unwrap_or(false)
+                || referenced_by_analysis(workspace, &target)?
             {
                 continue;
             }

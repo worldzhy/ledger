@@ -8,9 +8,10 @@ use ledger_types::{
     REVIEW_STATUS_COLUMN,
 };
 
+use super::dir;
+use super::load;
 use super::preview::count_statuses;
 use super::register::{row_id_of, write_table};
-use super::store::{dir, load, MANIFEST_FILE};
 use crate::error::DataError;
 use crate::store;
 
@@ -131,6 +132,7 @@ pub fn set_review_status(
     record.review_counts = Some(count_statuses(&rows, status_index));
     record.row_count = Some(rows.len() as u64);
     record.result_hash = Some(store::hash_file(&result_path)?);
+    const MANIFEST_FILE: &str = "manifest.json";
     store::write_json(&target.join(MANIFEST_FILE), &record)?;
     Ok(record)
 }

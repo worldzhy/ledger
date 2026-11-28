@@ -410,20 +410,8 @@ fn write_and_commit(
     )?;
     dataset::commit_staging(staging, &target)?;
     // Retention is best effort and must not fail an extraction that already
-    // committed. The analysis-reference hook keeps batches that an analysis
-    // result still reads from.
-    let _ = dataset::prune_extractions(
-        workspace,
-        Some(&|target: &ledger_types::TableRef| {
-            let referenced =
-                crate::analysis::referenced_by_analysis(workspace, target).map_err(|_| {
-                    ledger_parquet_catalog::CatalogError::Conflict(
-                        "analysis reference check failed".to_string(),
-                    )
-                })?;
-            Ok(referenced)
-        }),
-    );
+    // committed. The catalog itself checks diff/query/analysis references.
+    let _ = dataset::prune_extractions(workspace);
     Ok(())
 }
 

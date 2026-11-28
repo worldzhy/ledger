@@ -1,7 +1,7 @@
 //! Registration and ingestion of analysis results.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ledger_types::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema,
@@ -10,13 +10,22 @@ use ledger_types::{
 };
 use sha2::{Digest, Sha256};
 
-use super::store::{
-    dir, existing_within, prune_analyses, EVIDENCE_FILE, MANIFEST_FILE, RESULT_FILE,
-};
 use super::validate::{validate_inputs, RunContext};
-use super::AnalysisFailure;
+use super::{dir, prune_analyses, AnalysisFailure, EVIDENCE_FILE};
 use crate::error::{DataError, ErrorCode};
 use crate::store;
+
+const MANIFEST_FILE: &str = "manifest.json";
+const RESULT_FILE: &str = "result.parquet";
+
+fn existing_within(workspace: &Path, relative: &str) -> Result<Option<PathBuf>, DataError> {
+    let resolved = store::resolve_within(workspace, relative)?;
+    if resolved.is_file() {
+        Ok(Some(resolved))
+    } else {
+        Ok(None)
+    }
+}
 
 /// Persists a built record, copying its result and evidence files into the
 /// analysis directory, enforcing the reviewable-result contract and

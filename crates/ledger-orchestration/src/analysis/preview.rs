@@ -6,7 +6,7 @@ use ledger_types::{
     ArtifactPreview, ReviewCounts, ReviewStatus, ScalarValue, REVIEW_STATUS_COLUMN,
 };
 
-use super::store::{dir, load};
+use super::{dir, load};
 use crate::error::DataError;
 
 /// Rows returned by one review preview (ADR-006: bounded reads only).

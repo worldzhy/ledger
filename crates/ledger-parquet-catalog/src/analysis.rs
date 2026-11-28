@@ -1,38 +1,42 @@
-//! Path and record storage for analysis results.
+//! Path and record storage for analysis results (ADR-024 decision five).
+//!
+//! Analysis outputs are the fourth kind of parquet artifact under `.ledger/`,
+//! alongside extraction batches, diff results and query results. The storage
+//! layer (paths, manifest load, listing, reference tracking, retention) lives
+//! here so `referenced_by_analysis` matches the same pattern as
+//! `referenced_by_diff` / `referenced_by_query` and the catalog never calls
+//! back into the workbench.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ledger_types::{AnalysisInput, AnalysisRecord, TableRef};
 
-use crate::error::DataError;
-use crate::store;
+use super::{read_json_required, CatalogError, MANIFEST_FILE};
 
 pub const ANALYSES_DIR: &str = "analyses";
-pub const MANIFEST_FILE: &str = "manifest.json";
-pub const RESULT_FILE: &str = "result.parquet";
 pub const EVIDENCE_FILE: &str = "evidence.parquet";
 /// Analysis records kept per project before older ones are pruned.
 pub const RETAINED_ANALYSES_PER_PROJECT: usize = 50;
 
 fn analyses_root(workspace: &Path) -> PathBuf {
-    store::ledger_dir(workspace).join(ANALYSES_DIR)
+    super::ledger_dir(workspace).join(ANALYSES_DIR)
 }
 
 /// Directory holding one analysis record's manifest and copied artifacts.
-pub fn dir(workspace: &Path, analysis_id: &str) -> PathBuf {
+pub fn analysis_dir(workspace: &Path, analysis_id: &str) -> PathBuf {
     analyses_root(workspace).join(analysis_id)
 }
 
 /// Loads one analysis record by id, rejecting traversal (ADR-014).
-pub fn load(workspace: &Path, analysis_id: &str) -> Result<AnalysisRecord, DataError> {
-    store::validate_id(analysis_id)?;
-    let manifest = dir(workspace, analysis_id).join(MANIFEST_FILE);
-    store::read_json_required(&manifest)
+pub fn load_analysis(workspace: &Path, analysis_id: &str) -> Result<AnalysisRecord, CatalogError> {
+    super::validate_id(analysis_id)?;
+    let manifest = analysis_dir(workspace, analysis_id).join(MANIFEST_FILE);
+    read_json_required(&manifest)
 }
 
 /// Lists analysis records newest first.
-pub fn list(workspace: &Path) -> Result<Vec<AnalysisRecord>, DataError> {
+pub fn list_analyses(workspace: &Path) -> Result<Vec<AnalysisRecord>, CatalogError> {
     let root = analyses_root(workspace);
     if !root.is_dir() {
         return Ok(Vec::new());
@@ -43,7 +47,7 @@ pub fn list(workspace: &Path) -> Result<Vec<AnalysisRecord>, DataError> {
         if !manifest.is_file() {
             continue;
         }
-        if let Ok(record) = store::read_json_required::<AnalysisRecord>(&manifest) {
+        if let Ok(record) = read_json_required::<AnalysisRecord>(&manifest) {
             records.push(record);
         }
     }
@@ -56,8 +60,8 @@ pub fn list(workspace: &Path) -> Result<Vec<AnalysisRecord>, DataError> {
 /// A record still referenced as an input by another analysis is kept so
 /// provenance never dangles. Failures are ignored: retention must not fail a
 /// completed run.
-pub fn prune_analyses(workspace: &Path) -> Result<(), DataError> {
-    let records = list(workspace)?;
+pub fn prune_analyses(workspace: &Path) -> Result<(), CatalogError> {
+    let records = list_analyses(workspace)?;
     if records.len() <= RETAINED_ANALYSES_PER_PROJECT {
         return Ok(());
     }
@@ -73,7 +77,7 @@ pub fn prune_analyses(workspace: &Path) -> Result<(), DataError> {
         if referenced.contains(record.analysis_id.as_str()) {
             continue;
         }
-        let _ = std::fs::remove_dir_all(dir(workspace, &record.analysis_id));
+        let _ = std::fs::remove_dir_all(analysis_dir(workspace, &record.analysis_id));
     }
     Ok(())
 }
@@ -81,8 +85,8 @@ pub fn prune_analyses(workspace: &Path) -> Result<(), DataError> {
 /// Whether any analysis record declares this table as an input. Retention and
 /// deletion use it so a batch or query an analysis consumed is never removed
 /// underneath its record (ADR-016 decision six).
-pub fn referenced_by_analysis(workspace: &Path, table: &TableRef) -> Result<bool, DataError> {
-    for record in list(workspace)? {
+pub fn referenced_by_analysis(workspace: &Path, table: &TableRef) -> Result<bool, CatalogError> {
+    for record in list_analyses(workspace)? {
         if record.inputs.iter().any(|input| {
             matches!(input, AnalysisInput::Table { table: referenced } if referenced == table)
         }) {
@@ -90,16 +94,4 @@ pub fn referenced_by_analysis(workspace: &Path, table: &TableRef) -> Result<bool
         }
     }
     Ok(false)
-}
-
-pub(super) fn existing_within(
-    workspace: &Path,
-    relative: &str,
-) -> Result<Option<PathBuf>, DataError> {
-    let resolved = store::resolve_within(workspace, relative)?;
-    if resolved.is_file() {
-        Ok(Some(resolved))
-    } else {
-        Ok(None)
-    }
 }

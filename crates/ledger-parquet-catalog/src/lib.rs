@@ -18,11 +18,16 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+pub mod analysis;
 pub mod listing;
 pub mod paths;
 pub mod records;
 pub mod resolve;
 
+pub use analysis::{
+    analysis_dir, list_analyses, load_analysis, prune_analyses, referenced_by_analysis,
+    EVIDENCE_FILE, RETAINED_ANALYSES_PER_PROJECT,
+};
 pub use listing::{
     cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_extractions,
     prune_extractions, prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,

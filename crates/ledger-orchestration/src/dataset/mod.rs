@@ -63,27 +63,10 @@ pub fn read_catalog(
 }
 
 /// Refuses to clean an input that a diff, query or analysis still references.
-/// The parquet-catalog covers diff/query references; analysis references
-/// stay here because the catalog is independent of the analysis plane.
+/// The catalog itself covers all three reference kinds (ADR-024 decision five).
 pub fn ensure_not_referenced(
     workspace: &Path,
     target: &ledger_types::TableRef,
 ) -> Result<(), DataError> {
-    let referenced = |t: &ledger_types::TableRef| -> Result<bool, DataError> {
-        Ok(catalog::referenced_by_diff(workspace, t)?
-            || catalog::referenced_by_query(workspace, t)?)
-    };
-    if referenced(target)? {
-        return Err(data_error(
-            ErrorCode::ReadBusy,
-            "input is referenced by a diff or query record and cannot be cleaned",
-        ));
-    }
-    if crate::analysis::referenced_by_analysis(workspace, target)? {
-        return Err(data_error(
-            ErrorCode::ReadBusy,
-            "input is referenced by an analysis result and cannot be cleaned",
-        ));
-    }
-    Ok(())
+    catalog::ensure_not_referenced(workspace, target).map_err(DataError::from)
 }

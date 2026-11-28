@@ -163,9 +163,7 @@ pub fn referenced_by_query(workspace: &Path, target: &TableRef) -> Result<bool, 
     Ok(false)
 }
 
-/// Refuses to clean an input that a diff or query still references.
-/// Analysis references are checked by the caller (orchestration), so the
-/// catalog stays independent of the analysis plane.
+/// Refuses to clean an input that a diff, query or analysis still references.
 pub fn ensure_not_referenced(workspace: &Path, target: &TableRef) -> Result<(), CatalogError> {
     if referenced_by_diff(workspace, target)? {
         return Err(CatalogError::Conflict(
@@ -175,6 +173,11 @@ pub fn ensure_not_referenced(workspace: &Path, target: &TableRef) -> Result<(), 
     if referenced_by_query(workspace, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by a query record and cannot be cleaned".to_string(),
+        ));
+    }
+    if super::analysis::referenced_by_analysis(workspace, target)? {
+        return Err(CatalogError::Conflict(
+            "input is referenced by an analysis result and cannot be cleaned".to_string(),
         ));
     }
     Ok(())
