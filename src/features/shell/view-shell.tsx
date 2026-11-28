@@ -39,7 +39,7 @@ export function ViewShell({
           />
         </>
       )}
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm">
         {main}
       </section>
       {inspector && (

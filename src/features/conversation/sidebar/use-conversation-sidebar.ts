@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { api, errorMessage } from "@/lib/api";
@@ -47,6 +47,8 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  // Monotonic request id so a stale fetch can never overwrite a newer one.
+  const previewRequest = useRef(0);
 
   useEffect(() => {
     setPreview(null);
@@ -54,6 +56,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   }, [options.activeSessionId]);
 
   function clearPreview() {
+    previewRequest.current += 1;
     setPreview(null);
     setPreviewError(null);
   }
@@ -66,17 +69,28 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     if (!options.projectDir) {
       return;
     }
+    const requestId = ++previewRequest.current;
     // Opening a file also brings the inspector forward on the preview tab.
     options.onInspectorTab("preview");
     setPreviewError(null);
     setPreviewLoading(true);
     try {
-      setPreview(await api.readArtifact(path));
+      const result = await api.readArtifact(path);
+      // Drop a response that lost the race to a newer request or a clear.
+      if (requestId !== previewRequest.current) {
+        return;
+      }
+      setPreview(result);
     } catch (error) {
+      if (requestId !== previewRequest.current) {
+        return;
+      }
       setPreview(null);
       setPreviewError(errorMessage(error));
     } finally {
-      setPreviewLoading(false);
+      if (requestId === previewRequest.current) {
+        setPreviewLoading(false);
+      }
     }
   }
 

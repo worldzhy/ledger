@@ -112,6 +112,10 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
       })();
       if (!ok && message) {
         setError({ code: undefined, message, retryable: false });
+      } else if (ok && message) {
+        // A successful run that carries an analysis message (e.g. "results
+        // need human review") is an informational result, not an error.
+        setNotice(message);
       }
     }).then((dispose) => {
       unlisten = dispose;
