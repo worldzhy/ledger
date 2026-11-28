@@ -1,4 +1,4 @@
-//! Layered context bundle: workspace scanning, profiling, redaction and
+//! Layered context bundle: project_dir scanning, profiling, redaction and
 //! rendering (ADR-024 decision eleven).
 
 mod document;
@@ -47,7 +47,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Joins a workspace-relative path, rejecting absolute paths and parent
+/// Joins a project_dir-relative path, rejecting absolute paths and parent
 /// traversal.
 fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, ContextError> {
     let path = Path::new(relative);
@@ -67,7 +67,7 @@ fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, ContextError> 
             Component::CurDir => {}
             Component::RootDir | Component::Prefix(_) => {
                 return Err(ContextError::InvalidRequest(format!(
-                    "path `{relative}` escapes the workspace"
+                    "path `{relative}` escapes the project_dir"
                 )));
             }
         }
@@ -120,7 +120,7 @@ pub struct ContextBundle {
 }
 
 pub fn build(
-    workspace: &Path,
+    project_dir: &Path,
     samples: &SamplePolicy,
     endpoint_allowed: bool,
     token_budget: u32,
@@ -137,7 +137,7 @@ pub fn build(
     let mut files = Vec::new();
     let mut file_count = 0usize;
 
-    for item in WalkDir::new(workspace)
+    for item in WalkDir::new(project_dir)
         .min_depth(1)
         .into_iter()
         .filter_entry(|entry| !is_excluded(entry))
@@ -153,7 +153,7 @@ pub fn build(
         if files.len() >= MAX_FILES {
             continue;
         }
-        files.push(inspect(workspace, &entry));
+        files.push(inspect(project_dir, &entry));
     }
 
     files.sort_by(|left, right| left.relative.cmp(&right.relative));
@@ -430,13 +430,13 @@ pub fn estimate_tokens(text: &str) -> u64 {
     tokens + ascii.div_ceil(4)
 }
 
-/// Reads a workspace file for explicit `model.infer` calls, capped in size.
+/// Reads a project_dir file for explicit `model.infer` calls, capped in size.
 pub fn read_explicit_file(
-    workspace: &Path,
+    project_dir: &Path,
     relative: &str,
     max_bytes: u64,
 ) -> Result<(String, u64), ContextError> {
-    let path = resolve_within(workspace, relative)?;
+    let path = resolve_within(project_dir, relative)?;
     let metadata = std::fs::metadata(&path)?;
     if !metadata.is_file() {
         return Err(ContextError::InvalidRequest(String::from(

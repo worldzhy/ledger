@@ -33,6 +33,22 @@
       "description": "Resolved effective locale (ADR-017 decision two).",
       "$ref": "#/$defs/Locale"
     },
+    "projectDir": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "projectDirSummary": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectDirSummary"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "projects": {
       "description": "Known project directories, most recently opened first.",
       "type": "array",
@@ -60,22 +76,6 @@
       "anyOf": [
         {
           "$ref": "#/$defs/SelfCheckReport"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "workspace": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "workspaceSummary": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/WorkspaceSummary"
         },
         {
           "type": "null"
@@ -398,6 +398,30 @@
       "required": [
         "path",
         "bytes"
+      ]
+    },
+    "ProjectDirSummary": {
+      "description": "Summary of the selected project directory.",
+      "type": "object",
+      "properties": {
+        "fileCount": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        },
+        "totalBytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "fileCount",
+        "totalBytes"
       ]
     },
     "ResourceLimits": {
@@ -734,30 +758,6 @@
         "rules"
       ]
     },
-    "WorkspaceSummary": {
-      "description": "Summary of the selected workspace.",
-      "type": "object",
-      "properties": {
-        "fileCount": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "path": {
-          "type": "string"
-        },
-        "totalBytes": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "path",
-        "fileCount",
-        "totalBytes"
-      ]
-    },
     "WriteBackColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
@@ -924,17 +924,19 @@
             }
           ]
         },
-        "rerunAffectedRows": {
-          "description": "Rows the execution-time rerun measured (second gate); `None` when the\nuser approved but never clicked execute.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+        "rerunPreview": {
+          "description": "The dry-run preview the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteBackPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "secondGatePassed": {
-          "description": "Whether the second gate passed (N == M). `None` when execute never ran.",
+          "description": "Whether the second gate passed (breakdown fields all match). `None`\nwhen execute never ran.",
           "type": [
             "boolean",
             "null"

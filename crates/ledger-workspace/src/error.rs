@@ -11,7 +11,7 @@ pub fn data_error(code: ErrorCode, message: impl Into<String>) -> DataError {
     }
 }
 
-/// Failure of the data plane: workspace storage, extraction, query, diff and
+/// Failure of the data plane: project_dir storage, extraction, query, diff and
 /// context assembly.
 ///
 /// The data plane does not know about approvals, audit or the conversation

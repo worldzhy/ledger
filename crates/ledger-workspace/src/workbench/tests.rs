@@ -159,7 +159,7 @@ impl ConnectorClient for FakeConnector {
 
 /// Locks are global per (connection, resource); every test picks its own id so
 /// parallel runs cannot collide.
-fn save_profile(workspace: &Path, id: &str) {
+fn save_profile(project_dir: &Path, id: &str) {
     let mut file = config::ConnectionsFile::default();
     file.connections.push(Connection {
         connection_id: id.to_string(),
@@ -169,7 +169,7 @@ fn save_profile(workspace: &Path, id: &str) {
         credential_ref: String::new(),
         transport: Default::default(),
     });
-    config::save_connections(workspace, &file).expect("connections");
+    config::save_connections(project_dir, &file).expect("connections");
 }
 
 /// The test binary lives under `target/debug/build/...`, so the worker is not
@@ -193,17 +193,17 @@ fn prepare_worker() -> bool {
 async fn discover_records_the_catalog() {
     let id = "fake-wbdiscover";
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    save_profile(workspace, id);
+    let project_dir = directory.path();
+    save_profile(project_dir, id);
     let credentials = MemoryStore::default();
 
-    let catalog = discover(workspace, id, &FakeConnector::new(), &credentials)
+    let catalog = discover(project_dir, id, &FakeConnector::new(), &credentials)
         .await
         .expect("discover");
     assert_eq!(catalog.resources.len(), 1);
     assert_eq!(catalog.fingerprint, "fake-fingerprint");
 
-    let stored = dataset::read_catalog(workspace, id)
+    let stored = dataset::read_catalog(project_dir, id)
         .expect("read")
         .expect("catalog");
     assert_eq!(stored, catalog);
@@ -213,15 +213,15 @@ async fn discover_records_the_catalog() {
 async fn extract_returns_a_summary_and_advances_the_watermark() {
     let id = "fake-wbextract";
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    save_profile(workspace, id);
+    let project_dir = directory.path();
+    save_profile(project_dir, id);
     let credentials = MemoryStore::default();
     let client = FakeConnector::new();
-    discover(workspace, id, &client, &credentials)
+    discover(project_dir, id, &client, &credentials)
         .await
         .expect("discover");
 
-    let first = extract(workspace, id, "orders", &client, &credentials)
+    let first = extract(project_dir, id, "orders", &client, &credentials)
         .await
         .expect("first");
     assert_eq!(first.connection_id, id);
@@ -232,17 +232,18 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
     assert!(first.bytes > 0);
 
     let manifest = dataset::read_extraction_manifest(
-        &dataset::extraction_dir(workspace, id, "orders", &first.extraction_id).expect("batch dir"),
+        &dataset::extraction_dir(project_dir, id, "orders", &first.extraction_id)
+            .expect("batch dir"),
     )
     .expect("manifest");
     assert_eq!(manifest.initiated_by, Initiator::Manual);
 
-    let second = extract(workspace, id, "orders", &client, &credentials)
+    let second = extract(project_dir, id, "orders", &client, &credentials)
         .await
         .expect("second");
     assert_ne!(first.extraction_id, second.extraction_id);
 
-    let watermarks = dataset::read_connection_watermarks(workspace, id).expect("watermarks");
+    let watermarks = dataset::read_connection_watermarks(project_dir, id).expect("watermarks");
     assert_eq!(watermarks.watermarks.len(), 1);
     assert_eq!(watermarks.watermarks[0].watermark, json!({ "offset": 2 }));
     assert_eq!(
@@ -254,7 +255,7 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
         prepare_worker(),
         "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
     );
-    let preview = preview_table(workspace, &first.table).expect("preview");
+    let preview = preview_table(project_dir, &first.table).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
     assert_eq!(preview.headers, vec!["id", "name"]);
     assert_eq!(preview.rows[0], vec!["1", "a"]);
@@ -265,10 +266,10 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
 async fn extract_without_a_catalog_reports_resource_not_found() {
     let id = "fake-wbnocatalog";
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    save_profile(workspace, id);
+    let project_dir = directory.path();
+    save_profile(project_dir, id);
     let error = extract(
-        workspace,
+        project_dir,
         id,
         "orders",
         &FakeConnector::new(),
@@ -283,17 +284,17 @@ async fn extract_without_a_catalog_reports_resource_not_found() {
 async fn two_batches_diff_with_the_expected_counts() {
     let id = "fake-wbdiff";
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    save_profile(workspace, id);
+    let project_dir = directory.path();
+    save_profile(project_dir, id);
     let credentials = MemoryStore::default();
     let client = FakeConnector::new();
-    discover(workspace, id, &client, &credentials)
+    discover(project_dir, id, &client, &credentials)
         .await
         .expect("discover");
-    let left = extract(workspace, id, "orders", &client, &credentials)
+    let left = extract(project_dir, id, "orders", &client, &credentials)
         .await
         .expect("left");
-    let right = extract(workspace, id, "orders", &client, &credentials)
+    let right = extract(project_dir, id, "orders", &client, &credentials)
         .await
         .expect("right");
 
@@ -303,7 +304,7 @@ async fn two_batches_diff_with_the_expected_counts() {
     );
 
     let outcome = diff(
-        workspace,
+        project_dir,
         left.table,
         right.table,
         Some(vec![String::from("id")]),
@@ -326,7 +327,7 @@ async fn two_batches_diff_with_the_expected_counts() {
         (1, 1, 1, 0)
     );
 
-    let preview = preview_diff(workspace, &outcome.record.diff_id).expect("preview");
+    let preview = preview_diff(project_dir, &outcome.record.diff_id).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
     assert!(preview.headers.contains(&String::from("_change_type")));
 }
@@ -335,19 +336,19 @@ async fn two_batches_diff_with_the_expected_counts() {
 async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     let id = "fake-wbquery";
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    save_profile(workspace, id);
+    let project_dir = directory.path();
+    save_profile(project_dir, id);
     let credentials = MemoryStore::default();
     let client = FakeConnector::new();
-    discover(workspace, id, &client, &credentials)
+    discover(project_dir, id, &client, &credentials)
         .await
         .expect("discover");
-    let batch = extract(workspace, id, "orders", &client, &credentials)
+    let batch = extract(project_dir, id, "orders", &client, &credentials)
         .await
         .expect("extract");
-    let csv = workspace.join("categories.csv");
+    let csv = project_dir.join("categories.csv");
     std::fs::write(&csv, "id,label\n1,one\n2,two\n3,three\n").expect("csv");
-    let categories = TableRef::WorkspaceFile {
+    let categories = TableRef::ProjectFile {
         path: String::from("categories.csv"),
         sha256: store::hash_file(&csv).expect("hash"),
     };
@@ -357,7 +358,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
     );
     let outcome = query(
-        workspace,
+        project_dir,
         String::from(
             "SELECT o.id, c.label FROM orders o \
              JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
@@ -389,12 +390,12 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         query_id: outcome.record.query_id.clone(),
         sha256: outcome.record.result_hash.clone().expect("result hash"),
     };
-    let preview = preview_table(workspace, &query_ref).expect("query preview");
+    let preview = preview_table(project_dir, &query_ref).expect("query preview");
     assert_eq!(preview.headers, vec!["id", "label"]);
     assert_eq!(preview.rows, vec![vec!["2", "two"], vec!["1", "one"]]);
 
     let diff = diff(
-        workspace,
+        project_dir,
         query_ref.clone(),
         query_ref.clone(),
         Some(vec![String::from("id")]),
@@ -408,15 +409,15 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     );
     assert_eq!(diff.record.counts.expect("counts").unchanged, 2);
 
-    let result = dataset::query_dir(workspace, &outcome.record.query_id)
+    let result = dataset::query_dir(project_dir, &outcome.record.query_id)
         .expect("query dir")
         .join(dataset::RESULT_FILE);
     std::fs::write(&result, b"tampered").expect("tamper");
-    let error = preview_table(workspace, &query_ref).expect_err("tampered query");
+    let error = preview_table(project_dir, &query_ref).expect_err("tampered query");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
     let failed = query(
-        workspace,
+        project_dir,
         String::from("SELECT * FROM not_declared"),
         Vec::new(),
         None,
@@ -425,7 +426,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert_eq!(failed.record.status, QueryStatus::Failed);
     assert!(failed.message.is_some());
     assert!(failed.record.result_hash.is_none());
-    let failed_dir = dataset::query_dir(workspace, &failed.record.query_id).expect("failed dir");
+    let failed_dir = dataset::query_dir(project_dir, &failed.record.query_id).expect("failed dir");
     assert!(failed_dir.join(dataset::MANIFEST_FILE).is_file());
     assert!(!failed_dir.join(dataset::RESULT_FILE).exists());
     assert_eq!(

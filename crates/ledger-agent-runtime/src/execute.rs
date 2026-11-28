@@ -14,8 +14,8 @@ use crate::command::tail;
 use crate::container::{read_stream, run as run_container};
 use crate::deps;
 use crate::error::EngineError;
+use crate::project_dir_summary;
 use crate::snapshot;
-use crate::workspace;
 
 const LOCK_FILE_NAMES: [&str; 9] = [
     "uv.lock",
@@ -39,9 +39,9 @@ pub fn execute(
     deps_root: &Path,
     request: &RunRequest,
 ) -> Result<RunRecord, EngineError> {
-    let root = PathBuf::from(&request.workspace);
+    let root = PathBuf::from(&request.project_dir);
     if !root.is_dir() {
-        return Err(EngineError::InvalidWorkspace(request.workspace.clone()));
+        return Err(EngineError::InvalidWorkspace(request.project_dir.clone()));
     }
 
     let run_id = build_run_id();
@@ -68,7 +68,7 @@ pub fn execute(
         request.limits,
     )?;
 
-    let before = workspace::scan(&root)?;
+    let before = project_dir_summary::scan(&root)?;
     let dependency_lock_hash = match &dependencies {
         Some(info) => Some(info.lock_hash.clone()),
         None => dependency_lock_hash(&root)?,
@@ -158,12 +158,12 @@ pub fn execute(
     let exit_code = outcome.exit_code;
     let finished_at = Utc::now();
 
-    let after = workspace::scan(&root)?;
+    let after = project_dir_summary::scan(&root)?;
     let mut artifacts = Vec::new();
-    for (path, change) in workspace::changes(&before, &after) {
+    for (path, change) in project_dir_summary::changes(&before, &after) {
         let full_path = root.join(&path);
         let size_bytes = fs::metadata(&full_path).map(|meta| meta.len()).unwrap_or(0);
-        let content_hash = workspace::hash_file(&full_path)?;
+        let content_hash = project_dir_summary::hash_file(&full_path)?;
         artifacts.push(Artifact {
             path,
             size_bytes,
@@ -294,7 +294,7 @@ fn dependency_lock_hash(root: &Path) -> Result<Option<String>, EngineError> {
     for name in LOCK_FILE_NAMES {
         let candidate = root.join(name);
         if candidate.is_file() {
-            return Ok(Some(workspace::hash_file(&candidate)?));
+            return Ok(Some(project_dir_summary::hash_file(&candidate)?));
         }
     }
     Ok(None)

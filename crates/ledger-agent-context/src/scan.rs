@@ -68,9 +68,9 @@ impl ColumnHint {
     }
 }
 
-pub(super) fn inspect(workspace: &Path, entry: &DirEntry) -> FileInfo {
+pub(super) fn inspect(project_dir: &Path, entry: &DirEntry) -> FileInfo {
     let path = entry.path();
-    let relative = relative_path(workspace, path);
+    let relative = relative_path(project_dir, path);
     let extension = path
         .extension()
         .map(|value| value.to_string_lossy().to_ascii_lowercase())

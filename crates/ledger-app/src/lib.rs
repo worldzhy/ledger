@@ -7,9 +7,9 @@
 
 mod blocking;
 mod error;
+mod project;
 mod run;
-mod workspace;
 
 pub use error::Error;
+pub use project::{build_snapshot, cleanup_stale_staging, ProjectService, SnapshotRequest};
 pub use run::{report_covers, RunEnvironment, RunService, RunTrigger};
-pub use workspace::{build_snapshot, cleanup_stale_staging, SnapshotRequest, WorkspaceService};

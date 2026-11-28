@@ -25,7 +25,10 @@ ledger-error-codes = { path = "../crates/ledger-error-codes" }
 ledger-app = { path = "../crates/ledger-app" }
 ledger-agent-runtime = { path = "../crates/ledger-agent-runtime" }
 ledger-agent-tools = { path = "../crates/ledger-agent-tools" }
+ledger-settings = { path = "../crates/ledger-settings" }
 ledger-workspace = { path = "../crates/ledger-workspace" }
+ledger-connector-client = { path = "../crates/ledger-connector-client" }
+ledger-parquet-catalog = { path = "../crates/ledger-parquet-catalog" }
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
 tokio = { version = "1", features = ["sync", "time"] }

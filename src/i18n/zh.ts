@@ -553,7 +553,7 @@ export const zh: AppCopy = {
     },
     snapshot: {
       loading: "正在统计快照占用…",
-      noWorkspace: "请先选择一个项目。",
+      noProject: "请先选择一个项目。",
       countLabel: "快照数量",
       countUnit: "个",
       sizeLabel: "磁盘占用",
@@ -705,8 +705,8 @@ export const zh: AppCopy = {
       "data.write_back": "回写外部表",
       "model.infer": "模型分析",
       "model.chat": "模型对话",
-      "workspace.read": "读取工作区文件",
-      "workspace.write": "写入工作区文件",
+      "project.read": "读取项目目录文件",
+      "project.write": "写入项目目录文件",
       "container.run": "容器执行",
     },
     toolStatus: {

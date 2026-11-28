@@ -95,14 +95,14 @@ pub fn denied() -> ApprovalDecision {
 /// Companion processes and resource limits the tool registry needs.
 pub struct ToolServices {
     pub runner: Arc<dyn ledger_agent_tools::tools::run::CommandRunner>,
-    pub connector: Arc<dyn ledger_agent_tools::connector_client::ConnectorClient>,
+    pub connector: Arc<dyn ledger_connector_client::ConnectorClient>,
     pub limits: ledger_types::ResourceLimits,
 }
 
-/// Location of the active workspace and the two global directories a runtime
-/// reads before it can start a turn.
+/// Location of the active project directory and the two global directories a
+/// runtime reads before it can start a turn.
 pub struct RuntimePaths {
-    pub workspace: PathBuf,
+    pub project_dir: PathBuf,
     pub global_root: PathBuf,
     pub model_path: PathBuf,
 }
@@ -117,7 +117,7 @@ pub fn runtime(
     locale: Locale,
 ) -> AgentRuntime {
     AgentRuntime {
-        workspace: paths.workspace,
+        project_dir: paths.project_dir,
         global_root: paths.global_root,
         model_path: paths.model_path,
         credentials: Arc::new(KeychainStore::new()),

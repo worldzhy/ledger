@@ -9,7 +9,7 @@ pub fn validate_relative(raw: &str) -> Result<PathBuf, DataError> {
     validate_relative_with(raw, false)
 }
 
-/// Validates a workspace-relative path.
+/// Validates a project_dir-relative path.
 ///
 /// `allow_ledger` exists for host-only previews of internal artifacts such as
 /// diff results; tools never set it and `.git` stays blocked either way.

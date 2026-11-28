@@ -29,7 +29,7 @@ import { useConversationSidebar } from "./sidebar/use-conversation-sidebar";
 
 export function ConversationView({
   snapshot,
-  workspace,
+  projectDir,
   projects,
   disabled,
   runs,
@@ -48,7 +48,7 @@ export function ConversationView({
   onRetryAnalysis,
 }: {
   snapshot: AppSnapshot | null;
-  workspace: string | null;
+  projectDir: string | null;
   projects: string[];
   disabled: boolean;
   runs: RunRecord[];
@@ -98,7 +98,7 @@ export function ConversationView({
     refreshContext,
     refresh: refreshSessions,
   } = useConversation({
-    workspace,
+    projectDir,
     disabled,
     onTurnEnd: onReloadSnapshot,
     onTasksChanged: () => setTasksRevision((current) => current + 1),
@@ -114,7 +114,7 @@ export function ConversationView({
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
 
   const sidebar = useConversationSidebar({
-    workspace,
+    projectDir,
     locked,
     loading,
     sessions,
@@ -147,7 +147,7 @@ export function ConversationView({
     { key: "runs", label: dict.tabs.runs, icon: <ClipboardList className="size-4" />, count: runs.length },
   ];
 
-  /** Roll the workspace back to the snapshot recorded for a run. */
+  /** Roll the projectDir back to the snapshot recorded for a run. */
   async function restoreSnapshot(runId: string) {
     await api.restoreSnapshot(runId);
     sidebar.clearPreview();
@@ -164,7 +164,7 @@ export function ConversationView({
             <div className="min-w-0 flex-1">
               <ProjectSelector
                 projects={projects}
-                value={workspace}
+                value={projectDir}
                 disabled={disabled || locked}
                 onCreate={async (path) => {
                   await onCreateProject(path);
@@ -198,7 +198,7 @@ export function ConversationView({
             tab={settingsTab}
             onClose={() => onSettingsTabChange(null)}
             disabled={disabled}
-            hasWorkspace={!!workspace}
+            hasProject={!!projectDir}
             capabilitiesRevision={capabilitiesRevision}
             onRefresh={onRefreshSnapshot}
             onSelectEngine={onSelectEngine}
@@ -206,10 +206,10 @@ export function ConversationView({
           />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* Top: workspace hint + inspector toggle */}
+            {/* Top: projectDir hint + inspector toggle */}
             <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b px-3">
               <p className="truncate text-[11px] text-muted-foreground">
-                {workspace
+                {projectDir
                   ? !snapshot?.selectedEngine
                     ? dict.engineNotSelected
                     : !snapshot.selfCheck?.passed
@@ -247,7 +247,7 @@ export function ConversationView({
             <div className="shrink-0 border-t bg-background/40 px-6 py-2">
               {error && <ErrorNotice className="mb-2" message={error} onDismiss={clearError} />}
               <Composer
-                workspace={workspace}
+                projectDir={projectDir}
                 capabilitiesRevision={capabilitiesRevision}
                 draft={draft}
                 locked={locked}
@@ -269,7 +269,7 @@ export function ConversationView({
             approvals={approvals}
             onDecide={decide}
             lineage={{
-              workspace,
+              projectDir,
               refreshKey: `${active?.id ?? ""}:${runs[0]?.id ?? ""}`,
             }}
             runs={{

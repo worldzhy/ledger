@@ -131,9 +131,9 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
             <p className="p-6 text-sm text-muted-foreground">{dict.loadingSession}</p>
           ) : (
             <ConversationView
-              key={snapshot?.workspace ?? "no-workspace"}
+              key={snapshot?.projectDir ?? "no-projectDir"}
               snapshot={snapshot}
-              workspace={snapshot?.workspace ?? null}
+              projectDir={snapshot?.projectDir ?? null}
               projects={snapshot?.projects ?? []}
               disabled={disabled}
               runs={snapshot?.runs ?? []}
@@ -143,7 +143,7 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
               onSettingsTabChange={setSettingsTab}
               onOpenRun={() => setInspectorTab("runs")}
               onSwitchProject={(path) => {
-                void perform(dict.switchingProject, () => api.setWorkspace(path));
+                void perform(dict.switchingProject, () => api.openProject(path));
               }}
               onCreateProject={(path) => perform(dict.creatingProject, () => api.createProject(path))}
               onReloadSnapshot={() => {

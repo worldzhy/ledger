@@ -5,27 +5,27 @@ import type {
   ArtifactPreview,
   ConversationSession,
   DiffRecord,
+  ProjectFile,
   ProjectPolicy,
   ToolCallRecord,
-  WorkspaceDataFile,
 } from "@/lib/generated";
 import { api, errorMessage } from "@/lib/api";
 
 type ContextDataOptions = {
-  workspace: string | null;
+  projectDir: string | null;
   active: ConversationSession | null;
   onError: (message: string | null) => void;
   onBusy: (label: string | null) => void;
 };
 
 /**
- * Everything the context panel shows for the active session: workspace files,
+ * Everything the context panel shows for the active session: project files,
  * policy, tasks and diff results. A session change clears the diff preview so
  * one session never shows another session's comparison.
  */
-export function useContextData({ workspace, active, onError, onBusy }: ContextDataOptions) {
+export function useContextData({ projectDir, active, onError, onBusy }: ContextDataOptions) {
   const dict = useDictionary().conversation.busy;
-  const [dataFiles, setDataFiles] = useState<WorkspaceDataFile[] | null>(null);
+  const [dataFiles, setDataFiles] = useState<ProjectFile[] | null>(null);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
   const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
@@ -39,7 +39,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
   }, [activeSessionId]);
 
   const reload = useCallback(async () => {
-    if (!workspace) {
+    if (!projectDir) {
       setDataFiles([]);
       setPolicy(null);
       setDiffs([]);
@@ -47,7 +47,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
     }
     try {
       const [files, nextPolicy, nextDiffs] = await Promise.all([
-        api.workspaceDataFiles(),
+        api.listProjectFiles(),
         api.projectPolicy(),
         api.dataDiffs(),
       ]);
@@ -57,7 +57,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
     } catch (caught) {
       onError(errorMessage(caught));
     }
-  }, [onError, workspace]);
+  }, [onError, projectDir]);
 
   useEffect(() => {
     void reload();
@@ -65,7 +65,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
 
   const previewDiff = useCallback(
     async (diffId: string) => {
-      if (!workspace) {
+      if (!projectDir) {
         return;
       }
       onBusy(dict.loadingDiffResult);
@@ -80,7 +80,7 @@ export function useContextData({ workspace, active, onError, onBusy }: ContextDa
         onBusy(null);
       }
     },
-    [onBusy, onError, workspace],
+    [onBusy, onError, projectDir],
   );
 
   /** Auto-preview for a finished `data.diff` tool call. */

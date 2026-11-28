@@ -114,7 +114,7 @@ impl Tool for DataDiscoverTool {
         let input: DiscoverInput = parse_args(args)?;
         let resolved = resolve(ctx, self.client.as_ref(), &input.connection_id)?;
         let catalog = extraction::discover(
-            &ctx.workspace,
+            &ctx.project_dir,
             &resolved.connection,
             self.client.as_ref(),
             &resolved.auth,

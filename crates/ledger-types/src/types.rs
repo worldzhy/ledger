@@ -440,10 +440,10 @@ pub struct RepeatableTask {
     pub analysis: Option<TaskAnalysisSpec>,
 }
 
-/// One data file the conversation may reference, as listed from the workspace.
+/// One data file the conversation may reference, as listed from the project directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceDataFile {
+pub struct ProjectFile {
     pub path: String,
     pub bytes: u64,
     pub modified_at: String,
@@ -453,7 +453,7 @@ pub struct WorkspaceDataFile {
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
-    pub workspace: String,
+    pub project_dir: String,
     pub command: String,
     pub network: NetworkPolicy,
     pub limits: ResourceLimits,
@@ -462,10 +462,10 @@ pub struct RunRequest {
     pub task_id: Option<String>,
 }
 
-/// Summary of the selected workspace.
+/// Summary of the selected project directory.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceSummary {
+pub struct ProjectDirSummary {
     pub path: String,
     pub file_count: u64,
     pub total_bytes: u64,
@@ -481,10 +481,10 @@ pub struct AppSnapshot {
     pub image_ready: bool,
     pub image_digest: Option<String>,
     pub self_check: Option<SelfCheckReport>,
-    pub workspace: Option<String>,
+    pub project_dir: Option<String>,
     /// Known project directories, most recently opened first.
     pub projects: Vec<String>,
-    pub workspace_summary: Option<WorkspaceSummary>,
+    pub project_dir_summary: Option<ProjectDirSummary>,
     pub limits: ResourceLimits,
     pub runs: Vec<RunRecord>,
     /// User-stored language preference (ADR-017 decision one).

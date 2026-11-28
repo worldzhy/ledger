@@ -29,43 +29,49 @@ use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth}
 
 /// Runs discovery and records the catalog next to the connection.
 pub async fn discover(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<Catalog, DataError> {
     let resolved = ledger_connector_client::access::resolve(
-        workspace,
+        project_dir,
         connection_id,
         &[],
         client,
         credentials,
     )?;
-    extraction::discover(workspace, &resolved.connection, client, &resolved.auth).await
+    extraction::discover(project_dir, &resolved.connection, client, &resolved.auth).await
 }
 
 /// Extracts one catalog resource without an incremental watermark override.
 pub async fn extract(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     resource_name: &str,
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ExtractionBatchSummary, DataError> {
     let resolved = ledger_connector_client::access::resolve(
-        workspace,
+        project_dir,
         connection_id,
         &[],
         client,
         credentials,
     )?;
-    let resource =
-        ledger_connector_client::access::catalog_resource(workspace, connection_id, resource_name)?;
-    let watermark =
-        crate::workbench::watermarks::get_watermark(workspace, connection_id, &resource.resource)?;
+    let resource = ledger_connector_client::access::catalog_resource(
+        project_dir,
+        connection_id,
+        resource_name,
+    )?;
+    let watermark = crate::workbench::watermarks::get_watermark(
+        project_dir,
+        connection_id,
+        &resource.resource,
+    )?;
 
     let record = extraction::extract(
-        workspace,
+        project_dir,
         client,
         &resolved.auth,
         &ExtractParams {
@@ -83,13 +89,13 @@ pub async fn extract(
 
 /// Runs one local SQL query and always returns a record, succeeded or failed.
 pub fn query(
-    workspace: &Path,
+    project_dir: &Path,
     sql: String,
     inputs: Vec<QueryInput>,
     max_rows: Option<u64>,
 ) -> Result<QueryOutcome, DataError> {
     query::query(
-        workspace,
+        project_dir,
         query::QueryParams {
             sql,
             inputs,
@@ -101,13 +107,13 @@ pub fn query(
 
 /// Runs one diff and always returns a record, succeeded or failed.
 pub fn diff(
-    workspace: &Path,
+    project_dir: &Path,
     left: TableRef,
     right: TableRef,
     key_columns: Option<Vec<String>>,
 ) -> Result<DiffOutcome, DataError> {
     diff::diff(
-        workspace,
+        project_dir,
         diff::DiffParams {
             left,
             right,
@@ -119,16 +125,16 @@ pub fn diff(
 }
 
 /// Resolves a batch through its manifest and previews the file it names.
-pub fn preview_table(workspace: &Path, table: &TableRef) -> Result<ArtifactPreview, DataError> {
-    let path = dataset::resolve_table_ref(workspace, table)?;
-    let display = store::relative_path(workspace, &path);
+pub fn preview_table(project_dir: &Path, table: &TableRef) -> Result<ArtifactPreview, DataError> {
+    let path = dataset::resolve_table_ref(project_dir, table)?;
+    let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }
 
 /// Previews the verified result file of one diff.
-pub fn preview_diff(workspace: &Path, diff_id: &str) -> Result<ArtifactPreview, DataError> {
-    let path = dataset::resolve_diff_result(workspace, diff_id)?;
-    let display = store::relative_path(workspace, &path);
+pub fn preview_diff(project_dir: &Path, diff_id: &str) -> Result<ArtifactPreview, DataError> {
+    let path = dataset::resolve_diff_result(project_dir, diff_id)?;
+    let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }
 

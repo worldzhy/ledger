@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use ledger_types::{ArtifactChange, WorkspaceSummary};
+use ledger_types::{ArtifactChange, ProjectDirSummary};
 use sha2::{Digest, Sha256};
 use walkdir::{DirEntry, WalkDir};
 
@@ -83,10 +83,10 @@ pub fn changes(
         .collect()
 }
 
-pub fn summarize(root: &Path) -> Result<WorkspaceSummary, EngineError> {
+pub fn summarize(root: &Path) -> Result<ProjectDirSummary, EngineError> {
     let entries = scan(root)?;
     let total_bytes = entries.values().map(|entry| entry.size).sum();
-    Ok(WorkspaceSummary {
+    Ok(ProjectDirSummary {
         path: root.to_string_lossy().to_string(),
         file_count: entries.len() as u64,
         total_bytes,

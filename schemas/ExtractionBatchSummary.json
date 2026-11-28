@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ExtractionBatchSummary",
-  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops cursors and file details and\ncarries the [`TableRef`] that preview and diff commands accept.",
+  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops watermarks and file details and\ncarries the [`TableRef`] that preview and diff commands accept.",
   "type": "object",
   "properties": {
     "bytes": {
@@ -108,7 +108,7 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "workspaceFile"
+              "const": "projectFile"
             },
             "path": {
               "type": "string"

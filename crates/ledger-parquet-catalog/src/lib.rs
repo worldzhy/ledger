@@ -51,8 +51,8 @@ pub const RESULT_FILE: &str = "result.parquet";
 
 const LEDGER_DIR: &str = ".ledger";
 
-fn ledger_dir(workspace: &Path) -> PathBuf {
-    workspace.join(LEDGER_DIR)
+fn ledger_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join(LEDGER_DIR)
 }
 
 fn validate_id(id: &str) -> Result<(), CatalogError> {

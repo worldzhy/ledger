@@ -91,8 +91,8 @@ impl ConnectorClient for FakeConnector {
     }
 }
 
-fn context(workspace: &std::path::Path, kind: ConnectionKind) -> ToolContext {
-    let artifact_dir = workspace
+fn context(project_dir: &std::path::Path, kind: ConnectionKind) -> ToolContext {
+    let artifact_dir = project_dir
         .join(".ledger")
         .join("sessions")
         .join("test-session")
@@ -103,8 +103,8 @@ fn context(workspace: &std::path::Path, kind: ConnectionKind) -> ToolContext {
         .set("db-ref", "postgres://localhost/ledger")
         .expect("store dsn");
     ToolContext {
-        workspace: workspace.to_path_buf(),
-        global_root: workspace.join("global"),
+        project_dir: project_dir.to_path_buf(),
+        global_root: project_dir.join("global"),
         session_id: String::from("test-session"),
         artifact_dir,
         credentials,

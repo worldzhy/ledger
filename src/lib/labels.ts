@@ -148,7 +148,7 @@ export function tableRefLabel(dict: Dict, table: TableRef): string {
   switch (table.kind) {
     case "extractionBatch":
       return `${table.resource} · ${table.extractionId}`;
-    case "workspaceFile":
+    case "projectFile":
       return table.path;
     case "queryResult":
       return `${dict.tableRefQueryResult} ${table.queryId}`;

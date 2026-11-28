@@ -2,7 +2,7 @@
 //! the real connector host process against a real SQLite database.
 //!
 //! The companion binaries must already be built next to the test binary
-//! (`cargo build --workspace`), or be pointed at with
+//! (`cargo build --project_dir`), or be pointed at with
 //! `LEDGER_CONNECTOR_HOST_BIN` and `LEDGER_QUERY_BIN`.
 
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ use sqlx::Connection as SqlConnection;
 const CONNECTION: &str = "sqlite-e2e";
 
 /// Resolves a companion binary from the override variable, next to the test
-/// executable, or from the workspace `target/debug` directory (the test binary
+/// executable, or from the project_dir `target/debug` directory (the test binary
 /// lives under `target/debug/build/...`, so the last fallback matters).
 fn binary(variable: &str, name: &str) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(variable) {
@@ -67,16 +67,16 @@ async fn seed_database(path: &Path) {
     admin.close().await.expect("close admin");
 }
 
-fn context(workspace: &Path, dsn: &str) -> ToolContext {
-    let artifact_dir = workspace
+fn context(project_dir: &Path, dsn: &str) -> ToolContext {
+    let artifact_dir = project_dir
         .join(".ledger")
         .join("sessions")
         .join("e2e")
         .join("artifacts");
     store::ensure_dir(&artifact_dir).expect("artifact dir");
     ToolContext {
-        workspace: workspace.to_path_buf(),
-        global_root: workspace.join("global"),
+        project_dir: project_dir.to_path_buf(),
+        global_root: project_dir.join("global"),
         session_id: String::from("e2e"),
         artifact_dir,
         credentials: Arc::new(MemoryStore::default()),
@@ -110,8 +110,8 @@ fn text_of(result: &ToolResult) -> Value {
     serde_json::from_str(result.text.as_deref().expect("text")).expect("json text")
 }
 
-fn manifest(workspace: &Path, extraction_id: &str) -> ledger_types::ExtractionRecord {
-    let directory = dataset::extraction_dir(workspace, CONNECTION, "items", extraction_id)
+fn manifest(project_dir: &Path, extraction_id: &str) -> ledger_types::ExtractionRecord {
+    let directory = dataset::extraction_dir(project_dir, CONNECTION, "items", extraction_id)
         .expect("extraction dir");
     dataset::read_extraction_manifest(&directory).expect("manifest")
 }
@@ -146,7 +146,7 @@ fn batch_ref(extraction_id: &str) -> Value {
     })
 }
 
-fn write_profile(workspace: &Path, connection_id: &str, dsn: &str) {
+fn write_profile(project_dir: &Path, connection_id: &str, dsn: &str) {
     let mut file = config::ConnectionsFile::default();
     file.connections.push(Connection {
         connection_id: connection_id.to_string(),
@@ -156,7 +156,7 @@ fn write_profile(workspace: &Path, connection_id: &str, dsn: &str) {
         credential_ref: String::new(),
         transport: Default::default(),
     });
-    config::save_connections(workspace, &file).expect("connections");
+    config::save_connections(project_dir, &file).expect("connections");
 }
 
 /// The workbench path the desktop UI uses: profile → discovery → extraction →
@@ -181,22 +181,22 @@ async fn the_workbench_previews_real_extracted_batches() {
     std::env::set_var("LEDGER_QUERY_BIN", &worker);
 
     let client = StdioConnectorClient::spawn().await.expect("connector host");
-    let directory = tempfile::tempdir().expect("workspace");
-    let workspace = directory.path();
-    let database = workspace.join("source.db");
+    let directory = tempfile::tempdir().expect("project_dir");
+    let project_dir = directory.path();
+    let database = project_dir.join("source.db");
     seed_database(&database).await;
     // Locks are global per connection; keep this id apart from the tool test.
     let connection = "sqlite-workbench";
-    write_profile(workspace, connection, &database.to_string_lossy());
+    write_profile(project_dir, connection, &database.to_string_lossy());
 
     let credentials = MemoryStore::default();
-    let catalog = workbench::discover(workspace, connection, &client, &credentials)
+    let catalog = workbench::discover(project_dir, connection, &client, &credentials)
         .await
         .expect("discover");
     assert_eq!(catalog.resources.len(), 1);
     assert_eq!(catalog.resources[0].resource, "items");
 
-    let summary = workbench::extract(workspace, connection, "items", &client, &credentials)
+    let summary = workbench::extract(project_dir, connection, "items", &client, &credentials)
         .await
         .expect("extract");
     assert_eq!(summary.status, ExtractionStatus::Committed);
@@ -204,11 +204,11 @@ async fn the_workbench_previews_real_extracted_batches() {
     assert_eq!(summary.files, 1);
 
     let batches =
-        dataset::list_extractions(workspace, Some(connection), Some("items"), 50).expect("list");
+        dataset::list_extractions(project_dir, Some(connection), Some("items"), 50).expect("list");
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].extraction_id, summary.extraction_id);
 
-    let preview = workbench::preview_table(workspace, &summary.table).expect("preview");
+    let preview = workbench::preview_table(project_dir, &summary.table).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
     assert_eq!(preview.headers, vec!["id", "name", "score"]);
     assert_eq!(preview.rows.len(), 3);
@@ -229,12 +229,12 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let client = StdioConnectorClient::spawn().await.expect("connector host");
     assert!(client.health().serves(ConnectionKind::Sqlite));
 
-    let directory = tempfile::tempdir().expect("workspace");
-    let workspace = directory.path();
-    let database = workspace.join("source.db");
+    let directory = tempfile::tempdir().expect("project_dir");
+    let project_dir = directory.path();
+    let database = project_dir.join("source.db");
     seed_database(&database).await;
 
-    let ctx = context(workspace, &database.to_string_lossy());
+    let ctx = context(project_dir, &database.to_string_lossy());
     let registry = Registry::with_client(Arc::new(client));
 
     let discovered = call(
@@ -255,14 +255,14 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     assert_eq!(catalog["resourceCount"], 1);
     assert_eq!(catalog["resources"][0]["resource"], "items");
     assert_eq!(catalog["resources"][0]["primaryKey"][0], "id");
-    assert!(dataset::catalog_file(workspace, CONNECTION)
+    assert!(dataset::catalog_file(project_dir, CONNECTION)
         .expect("catalog path")
         .is_file());
 
     let first = extract(&registry, &ctx, "call-extract-1").await;
     let second = extract(&registry, &ctx, "call-extract-2").await;
-    let first_manifest = manifest(workspace, &first);
-    let second_manifest = manifest(workspace, &second);
+    let first_manifest = manifest(project_dir, &first);
+    let second_manifest = manifest(project_dir, &second);
     assert!(matches!(first_manifest.status, ExtractionStatus::Committed));
     assert_eq!(first_manifest.row_count, 3);
     assert_eq!(first_manifest.primary_key, vec![String::from("id")]);
@@ -272,7 +272,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
         first_manifest.content_hash, second_manifest.content_hash,
         "the same source data must hash the same on a rerun"
     );
-    assert!(dataset::cleanup_stale_staging(workspace).is_ok());
+    assert!(dataset::cleanup_stale_staging(project_dir).is_ok());
 
     let worker = match binary("LEDGER_QUERY_BIN", "ledger-tabular-engine") {
         Some(path) => path,
@@ -307,7 +307,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     assert_eq!(summary["counts"]["changed"], 0);
     assert_eq!(summary["counts"]["unchanged"], 3);
     let first_diff = summary["diffId"].as_str().expect("diff id").to_string();
-    assert!(workspace
+    assert!(project_dir
         .join(diff.artifact_path.as_deref().expect("artifact path"))
         .is_file());
 
@@ -328,12 +328,14 @@ async fn the_data_tools_run_against_the_real_connector_host() {
         .as_str()
         .expect("diff id")
         .to_string();
-    let first_record =
-        dataset::read_diff_manifest(&dataset::diff_dir(workspace, &first_diff).expect("diff dir"))
-            .expect("first manifest");
-    let second_record =
-        dataset::read_diff_manifest(&dataset::diff_dir(workspace, &second_diff).expect("diff dir"))
-            .expect("second manifest");
+    let first_record = dataset::read_diff_manifest(
+        &dataset::diff_dir(project_dir, &first_diff).expect("diff dir"),
+    )
+    .expect("first manifest");
+    let second_record = dataset::read_diff_manifest(
+        &dataset::diff_dir(project_dir, &second_diff).expect("diff dir"),
+    )
+    .expect("second manifest");
     assert!(first_record.output_hash.is_some());
     assert_eq!(
         first_record.output_hash, second_record.output_hash,

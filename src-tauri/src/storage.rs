@@ -26,7 +26,7 @@ fn self_check_path(app: &AppHandle) -> Result<PathBuf, String> {
 /// Model endpoints live with the application, shared by every project and
 /// temporary session.
 pub fn model_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(config_dir(app)?.join(ledger_agent_tools::config::MODEL_FILE))
+    Ok(config_dir(app)?.join(ledger_settings::config::MODEL_FILE))
 }
 
 pub fn load(app: &AppHandle) -> Result<AppConfig, String> {

@@ -39,8 +39,8 @@ pub fn params_from_spec(spec: &TaskAnalysisSpec) -> BTreeMap<String, String> {
 }
 
 /// Validates a task-declared analysis flow before it is saved: every path must
-/// stay inside the workspace, and a flow must name a result file.
-pub fn validate_spec(workspace: &Path, spec: &TaskAnalysisSpec) -> Result<(), String> {
+/// stay inside the project_dir, and a flow must name a result file.
+pub fn validate_spec(project_dir: &Path, spec: &TaskAnalysisSpec) -> Result<(), String> {
     if spec.name.trim().is_empty() {
         return Err(String::from("analysis flow name must not be empty"));
     }
@@ -52,7 +52,7 @@ pub fn validate_spec(workspace: &Path, spec: &TaskAnalysisSpec) -> Result<(), St
         .chain(spec.inputs_path.iter())
         .chain(spec.implementation_paths.iter())
     {
-        store::resolve_within(workspace, path).map_err(|error| error.to_string())?;
+        store::resolve_within(project_dir, path).map_err(|error| error.to_string())?;
     }
     let mut names = HashSet::new();
     for param in &spec.params {
@@ -70,12 +70,12 @@ pub fn validate_spec(workspace: &Path, spec: &TaskAnalysisSpec) -> Result<(), St
 /// Validates that every declared input resolves to the artifact it names.
 /// Violations are reported together; the first one's code names the failure.
 pub(super) fn validate_inputs(
-    workspace: &Path,
+    project_dir: &Path,
     inputs: &[AnalysisInput],
 ) -> Result<(), AnalysisFailure> {
     let mut failures = Vec::new();
     for input in inputs {
-        if let Err(failure) = validate_input(workspace, input) {
+        if let Err(failure) = validate_input(project_dir, input) {
             failures.push(failure);
         }
     }
@@ -95,41 +95,41 @@ pub(super) fn validate_inputs(
     })
 }
 
-fn validate_input(workspace: &Path, input: &AnalysisInput) -> Result<(), AnalysisFailure> {
+fn validate_input(project_dir: &Path, input: &AnalysisInput) -> Result<(), AnalysisFailure> {
     match input {
-        AnalysisInput::Table { table } => validate_table(workspace, table),
+        AnalysisInput::Table { table } => validate_table(project_dir, table),
         AnalysisInput::AnalysisResult {
             analysis_id,
             semantic_hash,
-        } => validate_analysis_input(workspace, analysis_id, semantic_hash),
+        } => validate_analysis_input(project_dir, analysis_id, semantic_hash),
     }
 }
 
-fn validate_table(workspace: &Path, table: &TableRef) -> Result<(), AnalysisFailure> {
+fn validate_table(project_dir: &Path, table: &TableRef) -> Result<(), AnalysisFailure> {
     match table {
-        TableRef::WorkspaceFile { path, sha256 } => {
-            let resolved = store::resolve_within(workspace, path).map_err(|error| {
+        TableRef::ProjectFile { path, sha256 } => {
+            let resolved = store::resolve_within(project_dir, path).map_err(|error| {
                 AnalysisFailure::new(
                     ErrorCode::InvalidRequest,
-                    format!("workspace file {path}: {error}"),
+                    format!("project_dir file {path}: {error}"),
                 )
             })?;
             if !resolved.is_file() {
                 return Err(AnalysisFailure::new(
                     ErrorCode::ResourceNotFound,
-                    format!("workspace file not found: {path}"),
+                    format!("project_dir file not found: {path}"),
                 ));
             }
             let actual = store::hash_file(&resolved).map_err(|error| {
                 AnalysisFailure::new(
                     ErrorCode::Internal,
-                    format!("workspace file {path}: {error}"),
+                    format!("project_dir file {path}: {error}"),
                 )
             })?;
             if actual != *sha256 {
                 return Err(AnalysisFailure::new(
                     ErrorCode::InputChanged,
-                    format!("workspace file hash mismatch: {path}"),
+                    format!("project_dir file hash mismatch: {path}"),
                 ));
             }
             Ok(())
@@ -140,10 +140,10 @@ fn validate_table(workspace: &Path, table: &TableRef) -> Result<(), AnalysisFail
             extraction_id,
         } => {
             let directory =
-                crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)
+                crate::dataset::extraction_dir(project_dir, connection_id, resource, extraction_id)
                     .map_err(|error| {
-                    AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
-                })?;
+                        AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
+                    })?;
             if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
                 return Err(AnalysisFailure::new(
                     ErrorCode::ResourceNotFound,
@@ -155,7 +155,7 @@ fn validate_table(workspace: &Path, table: &TableRef) -> Result<(), AnalysisFail
             Ok(())
         }
         TableRef::QueryResult { query_id, sha256 } => {
-            let directory = crate::dataset::query_dir(workspace, query_id).map_err(|error| {
+            let directory = crate::dataset::query_dir(project_dir, query_id).map_err(|error| {
                 AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
             })?;
             let manifest_path = directory.join(crate::dataset::MANIFEST_FILE);
@@ -185,13 +185,13 @@ fn validate_table(workspace: &Path, table: &TableRef) -> Result<(), AnalysisFail
 /// A prior analysis result must still be the successful record with the
 /// semantic hash the consumer fixed (ADR-016 decision six).
 fn validate_analysis_input(
-    workspace: &Path,
+    project_dir: &Path,
     analysis_id: &str,
     expected: &str,
 ) -> Result<(), AnalysisFailure> {
     store::validate_id(analysis_id)
         .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
-    let manifest = dir(workspace, analysis_id).join(MANIFEST_FILE);
+    let manifest = dir(project_dir, analysis_id).join(MANIFEST_FILE);
     let record: AnalysisRecord = match store::read_json_required(&manifest) {
         Ok(record) => record,
         Err(_) if !manifest.is_file() => {

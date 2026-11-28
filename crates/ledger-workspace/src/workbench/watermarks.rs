@@ -27,28 +27,28 @@ impl Default for WatermarksFile {
 
 /// Reads the watermarks file of one connection.
 pub fn read_connection_watermarks(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
 ) -> Result<WatermarksFile, DataError> {
-    store::read_json(&watermarks_file(workspace, connection_id)?)
+    store::read_json(&watermarks_file(project_dir, connection_id)?)
 }
 
 /// Writes the whole watermarks file of one connection.
 pub fn write_connection_watermarks(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     file: &WatermarksFile,
 ) -> Result<(), DataError> {
-    store::write_json(&watermarks_file(workspace, connection_id)?, &file)
+    store::write_json(&watermarks_file(project_dir, connection_id)?, &file)
 }
 
 /// Reads the stored watermark of one `(connection, resource)` pair.
 pub fn get_watermark(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     resource: &str,
 ) -> Result<Option<serde_json::Value>, DataError> {
-    let file = read_connection_watermarks(workspace, connection_id)?;
+    let file = read_connection_watermarks(project_dir, connection_id)?;
     Ok(file
         .watermarks
         .into_iter()
@@ -57,8 +57,11 @@ pub fn get_watermark(
 }
 
 /// Replaces the watermark of one `(connection, resource)` pair.
-pub fn upsert_watermark(workspace: &Path, watermark: ExtractionWatermark) -> Result<(), DataError> {
-    let path = watermarks_file(workspace, &watermark.connection_id)?;
+pub fn upsert_watermark(
+    project_dir: &Path,
+    watermark: ExtractionWatermark,
+) -> Result<(), DataError> {
+    let path = watermarks_file(project_dir, &watermark.connection_id)?;
     let mut file: WatermarksFile = store::read_json(&path)?;
     match file
         .watermarks

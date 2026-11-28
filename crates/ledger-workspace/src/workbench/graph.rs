@@ -41,7 +41,7 @@ pub fn build(
         });
 
         match call.tool.as_str() {
-            "workspace.read" => {
+            "project_dir.read" => {
                 if !call.target.is_empty() {
                     let file = file_node(&mut nodes, &call.target, "工作区文件");
                     push(
@@ -53,7 +53,7 @@ pub fn build(
                     );
                 }
             }
-            "workspace.write" => {
+            "project_dir.write" => {
                 if !call.target.is_empty() {
                     let file = file_node(&mut nodes, &call.target, "工作区文件");
                     push(
@@ -151,7 +151,7 @@ pub fn build(
         for input in &analysis.inputs {
             match input {
                 AnalysisInput::Table {
-                    table: TableRef::WorkspaceFile { path, .. },
+                    table: TableRef::ProjectFile { path, .. },
                 } => {
                     let file = file_node(&mut nodes, path, "工作区文件");
                     push(
@@ -316,7 +316,7 @@ mod tests {
             limits: ResourceLimits::default(),
             command: String::from("python3 build.py"),
             task_id: None,
-            working_directory: String::from("/workspace"),
+            working_directory: String::from("/project_dir"),
             exit_code: Some(0),
             timed_out: false,
             stdout: stream(),
@@ -343,9 +343,9 @@ mod tests {
 
     #[test]
     fn read_and_write_calls_touch_files() {
-        let mut read = call("c1", "workspace.read", "data/in.csv");
+        let mut read = call("c1", "project_dir.read", "data/in.csv");
         read.category = ToolCategory::InboundRead;
-        let mut write = call("c2", "workspace.write", "scripts/build.py");
+        let mut write = call("c2", "project_dir.write", "scripts/build.py");
         write.category = ToolCategory::OutboundWrite;
         let graph = build(&[read, write], &[], &[]);
 
@@ -365,10 +365,10 @@ mod tests {
 
     #[test]
     fn run_calls_link_to_runs_and_artifacts() {
-        let mut run_call = call("c1", "container.run", "workspace");
+        let mut run_call = call("c1", "container.run", "project_dir");
         run_call.category = ToolCategory::Execute;
         run_call.run_id = Some(String::from("r1"));
-        let mut orphan = call("c2", "container.run", "workspace");
+        let mut orphan = call("c2", "container.run", "project_dir");
         orphan.run_id = Some(String::from("missing"));
 
         let record = run(
@@ -441,7 +441,7 @@ mod tests {
             "a1",
             Some("r1"),
             vec![AnalysisInput::Table {
-                table: TableRef::WorkspaceFile {
+                table: TableRef::ProjectFile {
                     path: String::from("data/in.csv"),
                     sha256: String::from("x"),
                 },
@@ -492,8 +492,8 @@ mod tests {
 
     #[test]
     fn repeated_reads_share_one_file_node() {
-        let first = call("c1", "workspace.read", "data/in.csv");
-        let second = call("c2", "workspace.read", "data/in.csv");
+        let first = call("c1", "project_dir.read", "data/in.csv");
+        let second = call("c2", "project_dir.read", "data/in.csv");
         let graph = build(&[first, second], &[], &[]);
 
         assert_eq!(graph.nodes.len(), 3);

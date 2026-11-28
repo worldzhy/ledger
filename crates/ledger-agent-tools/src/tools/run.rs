@@ -94,7 +94,7 @@ impl Tool for RunCommandTool {
         };
         Ok(PreparedCall {
             tool: String::from("container.run"),
-            target: String::from("workspace"),
+            target: String::from("project"),
             category: ToolCategory::Execute,
             summary: format!(
                 "在工作区容器内执行命令：{}",
@@ -134,7 +134,7 @@ impl Tool for RunCommandTool {
     ) -> Result<ToolResult, ToolError> {
         let input: RunInput = parse_args(args)?;
         let request = RunRequest {
-            workspace: ctx.workspace.to_string_lossy().to_string(),
+            project_dir: ctx.project_dir.to_string_lossy().to_string(),
             command: input.command.clone(),
             network: if input.network {
                 NetworkPolicy::Enabled

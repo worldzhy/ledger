@@ -8,12 +8,12 @@ export const commands = {
 	appSnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_snapshot", undefined, options),
 	selectEngine: (kind: EngineKind, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("select_engine", { kind }, options),
 	prepareEnvironment: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("prepare_environment", undefined, options),
-	setWorkspace: (workspace: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("set_workspace", { workspace }, options),
-	createProject: (workspace: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("create_project", { workspace }, options),
-	clearWorkspace: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("clear_workspace", undefined, options),
+	openProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("open_project", { projectDir }, options),
+	createProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("create_project", { projectDir }, options),
+	clearProject: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("clear_project", undefined, options),
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("remove_project", { path }, options),
-	importWorkspaceFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("import_workspace_file", { source }, options),
-	workspaceDataFiles: (options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceDataFile[]>("workspace_data_files", undefined, options),
+	importProjectFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("import_project_file", { source }, options),
+	listProjectFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("list_project_files", undefined, options),
 	/**  Re-runs a saved task through the engine, producing a fresh run record. */
 	runTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunOutcome>("run_task", { id }, options),
 	/**
@@ -186,10 +186,10 @@ export type AppSnapshot = {
 	imageReady: boolean,
 	imageDigest: string | null,
 	selfCheck: SelfCheckReport | null,
-	workspace: string | null,
+	projectDir: string | null,
 	/**  Known project directories, most recently opened first. */
 	projects: string[],
-	workspaceSummary: WorkspaceSummary | null,
+	projectDirSummary: ProjectDirSummary | null,
 	limits: ResourceLimits,
 	runs: RunRecord[],
 	/**  User-stored language preference (ADR-017 decision one). */
@@ -998,7 +998,7 @@ export type SnapshotUsage = {
 };
 
 /**  What a diff reads (ADR-013 decision one). */
-export type TableRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "workspaceFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string };
+export type TableRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string };
 
 /**
  *  Declares that running a task produces a reviewable analysis result
@@ -1168,15 +1168,15 @@ export type VerificationResult = {
 	rules: CheckRuleResult[],
 };
 
-/**  One data file the conversation may reference, as listed from the workspace. */
-export type WorkspaceDataFile = {
+/**  One data file the conversation may reference, as listed from the project directory. */
+export type ProjectFile = {
 	path: string,
 	bytes: number,
 	modifiedAt: string,
 };
 
-/**  Summary of the selected workspace. */
-export type WorkspaceSummary = {
+/**  Summary of the selected project directory. */
+export type ProjectDirSummary = {
 	path: string,
 	fileCount: number,
 	totalBytes: number,

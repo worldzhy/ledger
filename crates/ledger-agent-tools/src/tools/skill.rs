@@ -60,7 +60,7 @@ impl Tool for SkillCreateTool {
                         "source": {
                             "type": "string",
                             "enum": ["global", "project"],
-                            "description": "global saves a user-level skill; project saves a skill in the current workspace."
+                            "description": "global saves a user-level skill; project saves a skill in the current project_dir."
                         },
                         "slug": {
                             "type": "string",
@@ -153,7 +153,7 @@ impl Tool for SkillCreateTool {
 fn skill_root(ctx: &ToolContext, source: PromptCapabilitySource) -> PathBuf {
     match source {
         PromptCapabilitySource::Global => ctx.global_root.clone(),
-        PromptCapabilitySource::Project => ctx.workspace.join(".ledger"),
+        PromptCapabilitySource::Project => ctx.project_dir.join(".ledger"),
     }
 }
 
@@ -180,11 +180,11 @@ mod tests {
 
     use super::*;
 
-    fn context(workspace: &Path, global: &Path) -> ToolContext {
+    fn context(project_dir: &Path, global: &Path) -> ToolContext {
         ToolContext::load(
-            workspace,
+            project_dir,
             global,
-            &workspace.join("models.json"),
+            &project_dir.join("models.json"),
             "skill-test",
             Arc::new(MemoryStore::default()),
             reqwest::Client::new(),
@@ -206,9 +206,9 @@ mod tests {
     #[tokio::test]
     async fn creates_global_and_project_skills_with_one_time_approval() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path().join("workspace");
+        let project_dir = directory.path().join("project_dir");
         let global = directory.path().join("global");
-        let ctx = context(&workspace, &global);
+        let ctx = context(&project_dir, &global);
         let registry = crate::tools::Registry::builtin();
 
         for (source, root, slug) in [
@@ -219,7 +219,7 @@ mod tests {
             ),
             (
                 PromptCapabilitySource::Project,
-                workspace.join(".ledger"),
+                project_dir.join(".ledger"),
                 "project-review",
             ),
         ] {
@@ -254,9 +254,9 @@ mod tests {
     #[tokio::test]
     async fn rejects_invalid_or_duplicate_skills_without_overwriting() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path().join("workspace");
+        let project_dir = directory.path().join("project_dir");
         let global = directory.path().join("global");
-        let ctx = context(&workspace, &global);
+        let ctx = context(&project_dir, &global);
         let registry = crate::tools::Registry::builtin();
 
         for arguments in [

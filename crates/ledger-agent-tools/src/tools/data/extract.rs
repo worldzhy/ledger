@@ -32,7 +32,7 @@ impl ExtractInput {
         let resolved = resolve(ctx, client, &self.connection_id)?;
         let connection = &resolved.connection;
         let resource =
-            access::catalog_resource(&ctx.workspace, &self.connection_id, &self.resource)?;
+            access::catalog_resource(&ctx.project_dir, &self.connection_id, &self.resource)?;
         validate_extraction_retry(
             ctx,
             &self.connection_id,
@@ -42,7 +42,7 @@ impl ExtractInput {
         let watermark = match &self.watermark {
             Some(watermark) => serde_json::to_string(watermark).unwrap_or_default(),
             None => ledger_workspace::workbench::watermarks::get_watermark(
-                &ctx.workspace,
+                &ctx.project_dir,
                 &self.connection_id,
                 &self.resource,
             )?
@@ -172,7 +172,7 @@ impl Tool for DataExtractTool {
         let input: ExtractInput = parse_args(args)?;
         let resolved = resolve(ctx, self.client.as_ref(), &input.connection_id)?;
         let resource =
-            access::catalog_resource(&ctx.workspace, &input.connection_id, &input.resource)?;
+            access::catalog_resource(&ctx.project_dir, &input.connection_id, &input.resource)?;
         validate_extraction_retry(
             ctx,
             &input.connection_id,
@@ -182,7 +182,7 @@ impl Tool for DataExtractTool {
         let watermark = match &input.watermark {
             Some(watermark) => Some(watermark.clone()),
             None => ledger_workspace::workbench::watermarks::get_watermark(
-                &ctx.workspace,
+                &ctx.project_dir,
                 &input.connection_id,
                 &input.resource,
             )?,
@@ -196,7 +196,7 @@ impl Tool for DataExtractTool {
             run_id: None,
         };
         let record = extraction::extract(
-            &ctx.workspace,
+            &ctx.project_dir,
             self.client.as_ref(),
             &resolved.auth,
             &params,
@@ -204,7 +204,7 @@ impl Tool for DataExtractTool {
         .await?;
 
         let directory = dataset::extraction_dir(
-            &ctx.workspace,
+            &ctx.project_dir,
             &record.connection_id,
             &record.resource,
             &record.extraction_id,

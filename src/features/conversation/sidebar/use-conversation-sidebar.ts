@@ -9,19 +9,19 @@ import type {
   ProjectPolicy,
   RepeatableTask,
   RunRecord,
-  WorkspaceDataFile,
+  ProjectFile,
 } from "@/lib/generated";
 
 import type { ConversationSidePanelProps } from "./index";
 
 export type ConversationSidebarOptions = {
-  workspace: string | null;
+  projectDir: string | null;
   /** True while the conversation turn holds the session lock. */
   locked: boolean;
   loading: boolean;
   sessions: ConversationSummary[];
   activeSessionId: string | null;
-  dataFiles: WorkspaceDataFile[] | null;
+  dataFiles: ProjectFile[] | null;
   diffs: DiffRecord[];
   policy: ProjectPolicy | null;
   activeRun: RunRecord | null;
@@ -62,7 +62,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
       clearPreview();
       return;
     }
-    if (!options.workspace) {
+    if (!options.projectDir) {
       return;
     }
     // Opening a file also brings the inspector forward on the preview tab.
@@ -87,7 +87,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   }
 
   const panel: ConversationSidePanelProps = {
-    workspace: options.workspace,
+    projectDir: options.projectDir,
     policy: options.policy,
     busy: options.locked || workbench.busy !== null,
     loading: options.loading,

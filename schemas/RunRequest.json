@@ -13,6 +13,9 @@
     "network": {
       "$ref": "#/$defs/NetworkPolicy"
     },
+    "projectDir": {
+      "type": "string"
+    },
     "taskId": {
       "description": "Task that triggered this run, when re-running a saved task.",
       "type": [
@@ -20,13 +23,10 @@
         "null"
       ],
       "default": null
-    },
-    "workspace": {
-      "type": "string"
     }
   },
   "required": [
-    "workspace",
+    "projectDir",
     "command",
     "network",
     "limits"

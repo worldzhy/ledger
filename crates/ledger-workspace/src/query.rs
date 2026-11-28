@@ -34,15 +34,15 @@ pub struct QueryOutcome {
 }
 
 /// Runs one local query and always leaves a `QueryRecord`, succeeded or failed.
-pub fn query(workspace: &Path, params: QueryParams) -> Result<QueryOutcome, DataError> {
+pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, DataError> {
     let query_id = dataset::new_record_id();
     let started_at = store::now();
     let max_rows = params.max_rows.clamp(1, HARD_MAX_ROWS);
-    let staging = dataset::query_staging_dir(workspace, &query_id)?;
+    let staging = dataset::query_staging_dir(project_dir, &query_id)?;
     store::ensure_dir(&staging)?;
 
     match attempt(
-        workspace,
+        project_dir,
         &params,
         &query_id,
         &staging,
@@ -77,7 +77,7 @@ pub fn query(workspace: &Path, params: QueryParams) -> Result<QueryOutcome, Data
                 finished_at: store::now(),
             };
             dataset::write_query_manifest(&staging, &record)?;
-            let target = dataset::query_dir(workspace, &query_id)?;
+            let target = dataset::query_dir(project_dir, &query_id)?;
             dataset::commit_staging(&staging, &target)?;
             Ok(QueryOutcome {
                 record,
@@ -88,14 +88,14 @@ pub fn query(workspace: &Path, params: QueryParams) -> Result<QueryOutcome, Data
 }
 
 fn attempt(
-    workspace: &Path,
+    project_dir: &Path,
     params: &QueryParams,
     query_id: &str,
     staging: &Path,
     started_at: &str,
     max_rows: u64,
 ) -> Result<QueryRecord, AttemptError> {
-    let inputs = resolve_inputs(workspace, &params.inputs)?;
+    let inputs = resolve_inputs(project_dir, &params.inputs)?;
     let result_path = staging.join(dataset::RESULT_FILE);
     let request = WorkerQueryRequest {
         sql: params.sql.clone(),
@@ -123,16 +123,16 @@ fn attempt(
         finished_at: store::now(),
     };
     dataset::write_query_manifest(staging, &record)?;
-    let target = dataset::query_dir(workspace, query_id)?;
+    let target = dataset::query_dir(project_dir, query_id)?;
     dataset::commit_staging(staging, &target)?;
     // Retention is best effort and must not fail a query that already
     // committed. The catalog itself checks diff/query/analysis references.
-    let _ = dataset::prune_queries(workspace);
+    let _ = dataset::prune_queries(project_dir);
     Ok(record)
 }
 
 fn resolve_inputs(
-    workspace: &Path,
+    project_dir: &Path,
     inputs: &[QueryInput],
 ) -> Result<Vec<WorkerQueryInput>, AttemptError> {
     let mut aliases = HashSet::new();
@@ -146,7 +146,7 @@ fn resolve_inputs(
                     format!("duplicate input alias `{}`", input.alias),
                 ));
             }
-            let path = dataset::resolve_table_ref(workspace, &input.table)?;
+            let path = dataset::resolve_table_ref(project_dir, &input.table)?;
             Ok(WorkerQueryInput {
                 alias: input.alias.clone(),
                 path: path.display().to_string(),
@@ -243,7 +243,7 @@ mod tests {
                 sql: String::from("SELECT * FROM input"),
                 inputs: vec![QueryInput {
                     alias: String::from("not valid"),
-                    table: TableRef::WorkspaceFile {
+                    table: TableRef::ProjectFile {
                         path: String::from("missing.csv"),
                         sha256: String::from("00"),
                     },

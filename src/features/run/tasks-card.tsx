@@ -13,13 +13,13 @@ import { SaveTaskForm } from "./save-task-form";
 
 export function TasksCard({
   record,
-  workspace,
+  projectDir,
   disabled,
   refreshKey,
   onRun,
 }: {
   record: RunRecord | null;
-  workspace: string | null;
+  projectDir: string | null;
   disabled: boolean;
   refreshKey?: number;
   onRun: (task: RepeatableTask) => void;
@@ -33,7 +33,7 @@ export function TasksCard({
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    if (!workspace) {
+    if (!projectDir) {
       setTasks([]);
       return;
     }
@@ -52,7 +52,7 @@ export function TasksCard({
     return () => {
       cancelled = true;
     };
-  }, [workspace, refreshKey]);
+  }, [projectDir, refreshKey]);
 
   const savable =
     record !== null &&

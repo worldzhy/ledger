@@ -26,7 +26,7 @@ pub const REVIEW_ACTOR: &str = "local";
 /// Rows keep `pending` until the action succeeds in full; the audit log is
 /// append-only and never rewritten.
 pub fn set_review_status(
-    workspace: &Path,
+    project_dir: &Path,
     analysis_id: &str,
     row_ids: &[String],
     action: ReviewStatus,
@@ -42,7 +42,7 @@ pub fn set_review_status(
             "select at least one row",
         )));
     }
-    let mut record = load(workspace, analysis_id)?;
+    let mut record = load(project_dir, analysis_id)?;
     if record.status != AnalysisStatus::Succeeded || !record.flow.requires_review {
         return Err(DataError::InvalidRequest(format!(
             "analysis `{analysis_id}` has no reviewable result"
@@ -54,7 +54,7 @@ pub fn set_review_status(
     let evidence_ref = record.evidence_ref.clone().ok_or_else(|| {
         DataError::InvalidRequest(format!("analysis `{analysis_id}` has no evidence"))
     })?;
-    let target = dir(workspace, analysis_id);
+    let target = dir(project_dir, analysis_id);
     if !target.join(&evidence_ref).is_file() {
         return Err(DataError::InvalidRequest(format!(
             "evidence for analysis `{analysis_id}` is missing"
@@ -138,7 +138,10 @@ pub fn set_review_status(
 }
 
 /// Audit log of review actions on one analysis, oldest first.
-pub fn review_entries(workspace: &Path, analysis_id: &str) -> Result<Vec<ReviewEntry>, DataError> {
+pub fn review_entries(
+    project_dir: &Path,
+    analysis_id: &str,
+) -> Result<Vec<ReviewEntry>, DataError> {
     store::validate_id(analysis_id)?;
-    store::read_jsonl(&dir(workspace, analysis_id).join(REVIEWS_FILE))
+    store::read_jsonl(&dir(project_dir, analysis_id).join(REVIEWS_FILE))
 }

@@ -3,4 +3,4 @@
 /**
  * What a diff reads (ADR-013 decision one).
  */
-export type TableRef = { "kind": "extractionBatch", connectionId: string, resource: string, extractionId: string, } | { "kind": "workspaceFile", path: string, sha256: string, } | { "kind": "queryResult", queryId: string, sha256: string, };
+export type TableRef = { "kind": "extractionBatch", connectionId: string, resource: string, extractionId: string, } | { "kind": "projectFile", path: string, sha256: string, } | { "kind": "queryResult", queryId: string, sha256: string, };

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_app::{
-    build_snapshot, cleanup_stale_staging, RunEnvironment, RunService, RunTrigger, SnapshotRequest,
-    WorkspaceService,
+    build_snapshot, cleanup_stale_staging, ProjectService, RunEnvironment, RunService, RunTrigger,
+    SnapshotRequest,
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
@@ -86,24 +86,24 @@ pub async fn prepare_environment(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn set_workspace(
-    workspace: String,
+pub async fn open_project(
+    project_dir: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let root = Path::new(&workspace);
+    let root = Path::new(&project_dir);
     if !root.is_dir() {
         return Err(AppError::invalid_input(format!(
-            "workspace `{workspace}` is not a directory"
+            "project directory `{project_dir}` is not a directory"
         )));
     }
     ensure_no_active_turn(&state)?;
     let cleanup_root = root.to_path_buf();
 
     let config = update_config(&state, |config| {
-        config.projects.retain(|path| path != &workspace);
-        config.projects.insert(0, workspace.clone());
-        config.workspace = Some(workspace);
+        config.projects.retain(|path| path != &project_dir);
+        config.projects.insert(0, project_dir.clone());
+        config.project_dir = Some(project_dir);
     })?;
     storage::save(&app, &config)?;
     let _ = cleanup_stale_staging(cleanup_root).await;
@@ -114,24 +114,24 @@ pub async fn set_workspace(
 #[tauri::command]
 #[specta::specta]
 pub async fn create_project(
-    workspace: String,
+    project_dir: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let root = expand_home(&workspace);
+    let root = expand_home(&project_dir);
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     if !root.is_dir() {
         return Err(AppError::invalid_input(format!(
-            "could not create workspace `{workspace}`"
+            "could not create project directory `{project_dir}`"
         )));
     }
-    let workspace = root.to_string_lossy().into_owned();
+    let project_dir = root.to_string_lossy().into_owned();
     ensure_no_active_turn(&state)?;
 
     let config = update_config(&state, |config| {
-        config.projects.retain(|path| path != &workspace);
-        config.projects.insert(0, workspace.clone());
-        config.workspace = Some(workspace);
+        config.projects.retain(|path| path != &project_dir);
+        config.projects.insert(0, project_dir.clone());
+        config.project_dir = Some(project_dir);
     })?;
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
@@ -165,11 +165,11 @@ fn expand_home(path: &str) -> PathBuf {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn clear_workspace(
+pub async fn clear_project(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let config = update_config(&state, |config| config.workspace = None)?;
+    let config = update_config(&state, |config| config.project_dir = None)?;
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
@@ -184,8 +184,8 @@ pub async fn remove_project(
 ) -> CommandResult<AppSnapshot> {
     let config = update_config(&state, |config| {
         config.projects.retain(|item| item != &path);
-        if config.workspace.as_deref() == Some(path.as_str()) {
-            config.workspace = None;
+        if config.project_dir.as_deref() == Some(path.as_str()) {
+            config.project_dir = None;
         }
     })?;
     storage::save(&app, &config)?;
@@ -195,24 +195,24 @@ pub async fn remove_project(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn import_workspace_file(
+pub async fn import_project_file(
     source: String,
     state: State<'_, AppState>,
 ) -> CommandResult<String> {
-    let workspace = crate::workspace::resolve(&state)?;
+    let project_dir = crate::project::resolve(&state)?;
     let source = PathBuf::from(source);
-    blocking(move || store::import_file(&workspace, &source))
+    blocking(move || store::import_file(&project_dir, &source))
         .await?
         .map_err(AppError::from)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn workspace_data_files(
+pub async fn list_project_files(
     state: State<'_, AppState>,
-) -> CommandResult<Vec<ledger_types::WorkspaceDataFile>> {
-    let workspace = crate::workspace::resolve(&state)?;
-    let files = blocking(move || store::list_data_files(&workspace)).await?;
+) -> CommandResult<Vec<ledger_types::ProjectFile>> {
+    let project_dir = crate::project::resolve(&state)?;
+    let files = blocking(move || store::list_project_files(&project_dir)).await?;
     files.map_err(AppError::from)
 }
 
@@ -257,8 +257,8 @@ pub(crate) fn run_service(
 ) -> CommandResult<RunService> {
     let config = read_config(state)?;
     Ok(RunService::new(
-        config.workspace.map(PathBuf::from),
-        state.workspace_lock.clone(),
+        config.project_dir.map(PathBuf::from),
+        state.project_dir_lock.clone(),
         RunEnvironment {
             engine: config.engine,
             self_check,
@@ -289,9 +289,9 @@ pub async fn read_artifact(
     path: String,
     state: State<'_, AppState>,
 ) -> CommandResult<ArtifactPreview> {
-    let workspace = crate::workspace::resolve(&state)?;
+    let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_agent_tools::preview::read_internal(Path::new(&workspace), &path)
+        ledger_workspace::preview::read_internal(Path::new(&project_dir), &path)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -303,11 +303,11 @@ pub async fn read_artifact(
 #[specta::specta]
 pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph> {
     let config = read_config(&state)?;
-    let workspace = config
-        .workspace
+    let project_dir = config
+        .project_dir
         .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     blocking(move || {
-        let root = Path::new(&workspace);
+        let root = Path::new(&project_dir);
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
             ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
@@ -323,9 +323,9 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 #[tauri::command]
 #[specta::specta]
 pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
-    let workspace = crate::workspace::resolve(&state)?;
+    let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::workbench::tasks::load(Path::new(&workspace))
+        ledger_workspace::workbench::tasks::load(Path::new(&project_dir))
             .map(|file| file.tasks)
             .map_err(|error| error.to_string())
     })
@@ -337,9 +337,9 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<Repeata
 #[tauri::command]
 #[specta::specta]
 pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<AnalysisRecord>> {
-    let workspace = crate::workspace::resolve(&state)?;
+    let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::list(Path::new(&workspace)).map_err(|error| error.to_string())
+        ledger_workspace::analysis::list(Path::new(&project_dir)).map_err(|error| error.to_string())
     })
     .await?
     .map_err(AppError::from)
@@ -355,9 +355,9 @@ pub async fn preview_analysis(
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> CommandResult<ArtifactPreview> {
-    let workspace = crate::workspace::resolve(&state)?;
+    let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::preview(Path::new(&workspace), &analysis_id, status, limit)
+        ledger_workspace::analysis::preview(Path::new(&project_dir), &analysis_id, status, limit)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -374,12 +374,12 @@ pub async fn review_analysis_rows(
     note: Option<String>,
     state: State<'_, AppState>,
 ) -> CommandResult<AnalysisRecord> {
-    let workspace = crate::workspace::resolve(&state)?;
-    let workspace_lock = state.workspace_lock.clone();
-    let _workspace = workspace_lock.lock().await;
+    let project_dir = crate::project::resolve(&state)?;
+    let project_dir_lock = state.project_dir_lock.clone();
+    let _project_dir = project_dir_lock.lock().await;
     blocking(move || {
         ledger_workspace::analysis::set_review_status(
-            Path::new(&workspace),
+            Path::new(&project_dir),
             &analysis_id,
             &row_ids,
             action,
@@ -398,9 +398,9 @@ pub async fn list_review_entries(
     analysis_id: String,
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<ReviewEntry>> {
-    let workspace = crate::workspace::resolve(&state)?;
+    let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::review_entries(Path::new(&workspace), &analysis_id)
+        ledger_workspace::analysis::review_entries(Path::new(&project_dir), &analysis_id)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -421,14 +421,14 @@ pub async fn save_task(
         return Err(AppError::invalid_input("task name must not be empty"));
     }
     let config = read_config(&state)?;
-    let workspace = config
-        .workspace
+    let project_dir = config
+        .project_dir
         .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
-    let workspace_lock = state.workspace_lock.clone();
-    let _workspace = workspace_lock.lock().await;
+    let project_dir_lock = state.project_dir_lock.clone();
+    let _project_dir = project_dir_lock.lock().await;
     blocking(move || {
         ledger_workspace::workbench::tasks::create_from_run(
-            Path::new(&workspace),
+            Path::new(&project_dir),
             &run_id,
             &name,
             analysis,
@@ -446,11 +446,11 @@ pub async fn delete_task(
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<RepeatableTask>> {
     let config = read_config(&state)?;
-    let workspace = config
-        .workspace
+    let project_dir = config
+        .project_dir
         .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     blocking(move || {
-        ledger_workspace::workbench::tasks::remove(Path::new(&workspace), &id)
+        ledger_workspace::workbench::tasks::remove(Path::new(&project_dir), &id)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -467,9 +467,9 @@ pub async fn restore_snapshot(
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
-    WorkspaceService::new(
-        config.workspace.as_deref().map(PathBuf::from),
-        state.workspace_lock.clone(),
+    ProjectService::new(
+        config.project_dir.as_deref().map(PathBuf::from),
+        state.project_dir_lock.clone(),
     )
     .restore_snapshot(&run_id)
     .await?;
@@ -483,9 +483,9 @@ pub async fn restore_snapshot(
 #[specta::specta]
 pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
     let config = read_config(&state)?;
-    WorkspaceService::new(
-        config.workspace.as_deref().map(PathBuf::from),
-        state.workspace_lock.clone(),
+    ProjectService::new(
+        config.project_dir.as_deref().map(PathBuf::from),
+        state.project_dir_lock.clone(),
     )
     .snapshot_usage()
     .await
@@ -498,7 +498,7 @@ impl From<AppConfig> for SnapshotRequest {
         let locale = crate::resolve_locale(language);
         Self {
             engine: config.engine,
-            workspace: config.workspace,
+            project_dir: config.project_dir,
             projects: config.projects,
             limits: config.limits,
             language,

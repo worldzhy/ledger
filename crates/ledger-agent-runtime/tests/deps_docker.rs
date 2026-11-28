@@ -100,7 +100,7 @@ fn run(
     deps_root: &std::path::Path,
 ) -> RunRecord {
     let request = RunRequest {
-        workspace: workspace.to_string_lossy().to_string(),
+        project_dir: workspace.to_string_lossy().to_string(),
         command: String::from("python3 -c \"import six; print(six.__version__)\""),
         network: NetworkPolicy::Disabled,
         limits: ResourceLimits::default(),

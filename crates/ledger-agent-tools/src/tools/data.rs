@@ -34,7 +34,7 @@ fn resolve(
     connection_id: &str,
 ) -> Result<access::ResolvedConnection, ToolError> {
     Ok(access::resolve(
-        &ctx.workspace,
+        &ctx.project_dir,
         connection_id,
         &ctx.connections,
         client,
@@ -72,7 +72,7 @@ fn validate_extraction_retry(
     }
     let extraction_id = target.id.as_str();
     let directory =
-        dataset::extraction_dir(&ctx.workspace, connection_id, resource, extraction_id)?;
+        dataset::extraction_dir(&ctx.project_dir, connection_id, resource, extraction_id)?;
     if !directory.join(dataset::MANIFEST_FILE).is_file() {
         return Err(data_error(
             ErrorCode::ResourceNotFound,
@@ -101,7 +101,7 @@ fn validate_diff_retry(ctx: &ToolContext, retry_of: Option<&RecordRef>) -> Resul
     }
     let diff_id = target.id.as_str();
     store::validate_id(diff_id)?;
-    let directory = dataset::diff_dir(&ctx.workspace, diff_id)?;
+    let directory = dataset::diff_dir(&ctx.project_dir, diff_id)?;
     if !directory.join(dataset::MANIFEST_FILE).is_file() {
         return Err(data_error(
             ErrorCode::ResourceNotFound,
@@ -126,7 +126,7 @@ fn explain(table: &TableRef) -> String {
             resource,
             extraction_id,
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
-        TableRef::WorkspaceFile { path, .. } => format!("工作区文件 {path}"),
+        TableRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
         TableRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
     }
 }
@@ -138,7 +138,7 @@ fn table_ref_schema() -> Value {
         "properties": {
             "kind": {
                 "type": "string",
-                "enum": ["extractionBatch", "workspaceFile", "queryResult"]
+                "enum": ["extractionBatch", "projectFile", "queryResult"]
             },
             "connectionId": { "type": "string" },
             "resource": { "type": "string" },

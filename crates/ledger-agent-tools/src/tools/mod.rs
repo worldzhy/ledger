@@ -23,7 +23,7 @@ use ledger_workspace::store;
 
 /// Everything a tool needs at execution time. Built per conversation turn.
 pub struct ToolContext {
-    pub workspace: PathBuf,
+    pub project_dir: PathBuf,
     pub global_root: PathBuf,
     pub session_id: String,
     pub artifact_dir: PathBuf,
@@ -35,19 +35,19 @@ pub struct ToolContext {
 
 impl ToolContext {
     pub fn load(
-        workspace: &Path,
+        project_dir: &Path,
         global_root: &Path,
         model_path: &Path,
         session_id: &str,
         credentials: Arc<dyn CredentialStore>,
         http: reqwest::Client,
     ) -> Result<Self, ToolError> {
-        let artifact_dir = session::dir(workspace, session_id)?.join("artifacts");
+        let artifact_dir = session::dir(project_dir, session_id)?.join("artifacts");
         store::ensure_dir(&artifact_dir)?;
-        let connections = config::load_connections(workspace)?.connections;
+        let connections = config::load_connections(project_dir)?.connections;
         let model_settings = config::load_model_file(model_path)?;
         Ok(Self {
-            workspace: workspace.to_path_buf(),
+            project_dir: project_dir.to_path_buf(),
             global_root: global_root.to_path_buf(),
             session_id: session_id.to_string(),
             artifact_dir,
@@ -66,7 +66,7 @@ impl ToolContext {
     }
 
     pub fn relative(&self, path: &Path) -> String {
-        store::relative_path(&self.workspace, path)
+        store::relative_path(&self.project_dir, path)
     }
 }
 
@@ -179,8 +179,8 @@ impl Registry {
 
     fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
         vec![
-            Arc::new(file::WorkspaceReadTool),
-            Arc::new(file::WorkspaceWriteTool),
+            Arc::new(file::ProjectReadTool),
+            Arc::new(file::ProjectWriteTool),
             Arc::new(skill::SkillCreateTool),
             Arc::new(task::TaskCreateTool),
             Arc::new(db::DbQueryTool::new(client.clone())),

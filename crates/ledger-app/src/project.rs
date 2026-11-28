@@ -1,4 +1,4 @@
-//! Workspace-level operations shared by the IPC layer: snapshot restore,
+//! Project-level operations shared by the IPC layer: snapshot restore,
 //! snapshot usage, project-switch cleanup and the first-screen snapshot.
 //!
 //! Every mutating operation takes the same workspace lock as a run (ADR-004),
@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledger_agent_runtime::{
-    detect, execute as execution, image, snapshot as engine_snapshot, workspace,
+    detect, execute as execution, image, project_dir_summary as project_summary,
+    snapshot as engine_snapshot,
 };
 use ledger_types::{
     AppSnapshot, EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport,
@@ -22,34 +23,34 @@ use crate::{report_covers, Error};
 /// The persisted settings the first screen renders.
 pub struct SnapshotRequest {
     pub engine: Option<EngineKind>,
-    pub workspace: Option<String>,
+    pub project_dir: Option<String>,
     pub projects: Vec<String>,
     pub limits: ResourceLimits,
     pub language: LanguagePreference,
     pub locale: Locale,
 }
 
-/// Workspace mutations that must share the run lock.
-pub struct WorkspaceService {
-    workspace: Option<PathBuf>,
+/// Project mutations that must share the run lock.
+pub struct ProjectService {
+    project_dir: Option<PathBuf>,
     lock: Arc<Mutex<()>>,
 }
 
-impl WorkspaceService {
-    pub fn new(workspace: Option<PathBuf>, lock: Arc<Mutex<()>>) -> Self {
-        Self { workspace, lock }
+impl ProjectService {
+    pub fn new(project_dir: Option<PathBuf>, lock: Arc<Mutex<()>>) -> Self {
+        Self { project_dir, lock }
     }
 
-    /// Rolls the workspace back to the snapshot taken before `run_id`.
+    /// Rolls the project directory back to the snapshot taken before `run_id`.
     pub async fn restore_snapshot(&self, run_id: &str) -> Result<(), Error> {
-        let workspace = self
-            .workspace
+        let project_dir = self
+            .project_dir
             .clone()
             .ok_or_else(|| Error::invalid_request("select a workspace first"))?;
         let run_id = run_id.to_string();
-        let _workspace = self.lock.lock().await;
+        let _project_dir = self.lock.lock().await;
         blocking(move || {
-            let root = Path::new(&workspace);
+            let root = Path::new(&project_dir);
             let record = execution::find_run(root, &run_id)?;
             let info = record.snapshot.ok_or_else(|| {
                 ledger_agent_runtime::EngineError::InvalidSnapshot(format!(
@@ -64,10 +65,10 @@ impl WorkspaceService {
 
     /// Disk usage of the snapshots kept under `.ledger/snapshots`.
     pub async fn snapshot_usage(&self) -> Result<SnapshotUsage, Error> {
-        let Some(workspace) = self.workspace.clone() else {
+        let Some(project_dir) = self.project_dir.clone() else {
             return Ok(SnapshotUsage { count: 0, bytes: 0 });
         };
-        blocking(move || engine_snapshot::usage(&workspace))
+        blocking(move || engine_snapshot::usage(&project_dir))
             .await?
             .map_err(Error::from)
     }
@@ -104,17 +105,17 @@ pub fn build_snapshot(
         _ => None,
     };
 
-    let workspace_summary = request.workspace.as_deref().and_then(|path| {
+    let project_dir_summary = request.project_dir.as_deref().and_then(|path| {
         let root = Path::new(path);
         if root.is_dir() {
-            workspace::summarize(root).ok()
+            project_summary::summarize(root).ok()
         } else {
             None
         }
     });
 
     let runs = request
-        .workspace
+        .project_dir
         .as_deref()
         .map(|path| execution::list_runs(Path::new(path), 10).unwrap_or_default())
         .unwrap_or_default();
@@ -126,9 +127,9 @@ pub fn build_snapshot(
         image_ready,
         image_digest,
         self_check,
-        workspace: request.workspace,
+        project_dir: request.project_dir,
         projects: request.projects,
-        workspace_summary,
+        project_dir_summary,
         limits: request.limits,
         runs,
         language: request.language,

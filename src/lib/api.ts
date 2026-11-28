@@ -37,7 +37,7 @@ import type {
   TestOutcome,
   ToolCategory,
   TraceGraph,
-  WorkspaceDataFile,
+  ProjectFile,
 } from "@/lib/generated";
 
 /** Structured error returned by every Tauri command. */
@@ -91,12 +91,12 @@ export const api = {
   snapshot: () => same<AppSnapshot>(commands.appSnapshot()),
   selectEngine: (kind: EngineKind) => same<AppSnapshot>(commands.selectEngine(kind)),
   prepareEnvironment: () => same<AppSnapshot>(commands.prepareEnvironment()),
-  setWorkspace: (workspace: string) => same<AppSnapshot>(commands.setWorkspace(workspace)),
-  createProject: (workspace: string) => same<AppSnapshot>(commands.createProject(workspace)),
-  clearWorkspace: () => same<AppSnapshot>(commands.clearWorkspace()),
+  openProject: (projectDir: string) => same<AppSnapshot>(commands.openProject(projectDir)),
+  createProject: (projectDir: string) => same<AppSnapshot>(commands.createProject(projectDir)),
+  clearProject: () => same<AppSnapshot>(commands.clearProject()),
   removeProject: (path: string) => same<AppSnapshot>(commands.removeProject(path)),
-  importWorkspaceFile: (source: string) => commands.importWorkspaceFile(source),
-  workspaceDataFiles: () => same<WorkspaceDataFile[]>(commands.workspaceDataFiles()),
+  importProjectFile: (source: string) => commands.importProjectFile(source),
+  listProjectFiles: () => same<ProjectFile[]>(commands.listProjectFiles()),
   runTask: (id: string) => same<TaskRunOutcome>(commands.runTask(id)),
   retryAnalysis: (analysisId: string) => same<TaskRunOutcome>(commands.retryAnalysis(analysisId)),
   readArtifact: (path: string) => same<ArtifactPreview>(commands.readArtifact(path)),

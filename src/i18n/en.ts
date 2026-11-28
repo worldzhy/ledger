@@ -576,7 +576,7 @@ export const en: AppCopy = {
     },
     snapshot: {
       loading: "Measuring snapshot usage…",
-      noWorkspace: "Select a project first.",
+      noProject: "Select a project first.",
       countLabel: "Snapshot count",
       countUnit: "",
       sizeLabel: "Disk usage",
@@ -731,8 +731,8 @@ export const en: AppCopy = {
       "data.write_back": "Write back to external table",
       "model.infer": "Model analysis",
       "model.chat": "Model chat",
-      "workspace.read": "Read workspace file",
-      "workspace.write": "Write workspace file",
+      "project.read": "Read project file",
+      "project.write": "Write project file",
       "container.run": "Container execution",
     },
     toolStatus: {

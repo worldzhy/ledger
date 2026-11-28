@@ -21,12 +21,12 @@ import { useSessionList } from "./use-session-list";
 const AGENT_EVENT = "agent://event";
 
 export function useConversation({
-  workspace,
+  projectDir,
   disabled,
   onTurnEnd,
   onTasksChanged,
 }: {
-  workspace: string | null;
+  projectDir: string | null;
   disabled: boolean;
   onTurnEnd?: () => void;
   onTasksChanged?: () => void;
@@ -46,7 +46,7 @@ export function useConversation({
   const dict = useDictionary().conversation.busy;
 
   const stream = useAgentStream();
-  const contextData = useContextData({ workspace, active, onError: setError, onBusy: setBusy });
+  const contextData = useContextData({ projectDir, active, onError: setError, onBusy: setBusy });
 
   const activate = useCallback(
     (session: ConversationSession, pending: ApprovalRequest[]) => {
@@ -68,6 +68,7 @@ export function useConversation({
     loading,
     refresh: refreshSessions,
   } = useSessionList({
+    projectDir,
     activeId,
     onOpen: activate,
     onEmpty: clearActive,
@@ -114,7 +115,7 @@ export function useConversation({
     onTurnFinished: () => {
       setBusy(null);
       void contextData.reload();
-      // Runs and workspace output change during a turn; refresh the snapshot so
+      // Runs and projectDir output change during a turn; refresh the snapshot so
       // the run list and lineage see them without a restart.
       onTurnEnd?.();
     },
@@ -171,7 +172,7 @@ export function useConversation({
     if (active) {
       return active;
     }
-    if (!workspace) {
+    if (!projectDir) {
       throw new Error("select a project first");
     }
     const created = await api.createSession();
@@ -179,7 +180,7 @@ export function useConversation({
     setActive(created);
     await refreshSessions();
     return created;
-  }, [active, refreshSessions, workspace]);
+  }, [active, refreshSessions, projectDir]);
 
   const send = useCallback(
     async (skillIds: string[] = []) => {
@@ -258,7 +259,7 @@ export function useConversation({
     try {
       const imported: string[] = [];
       for (const file of files) {
-        imported.push(await api.importWorkspaceFile(file));
+        imported.push(await api.importProjectFile(file));
       }
       insertReference(imported.map((relative) => `${dict.referencePrefix} ${relative}`).join("\n"));
       await contextData.reload();

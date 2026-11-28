@@ -37,7 +37,7 @@ impl DiffInput {
         }
         Ok(PreparedCall {
             tool: String::from("data.diff"),
-            target: String::from("workspace"),
+            target: String::from("project"),
             category: ToolCategory::InboundRead,
             summary: format!("比较{}与{}", explain(&self.left), explain(&self.right)),
             impact: String::from(
@@ -118,7 +118,7 @@ impl Tool for DataDiffTool {
             initiator: agent(ctx, call_id),
             retry_of: input.retry_of,
         };
-        let workspace = ctx.workspace.clone();
+        let workspace = ctx.project_dir.clone();
         let outcome = tokio::task::spawn_blocking(move || diff::diff(&workspace, params))
             .await
             .map_err(|error| {
@@ -136,7 +136,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 .result_ref
                 .clone()
                 .map(|name| {
-                    dataset::diff_dir(&ctx.workspace, &record.diff_id)
+                    dataset::diff_dir(&ctx.project_dir, &record.diff_id)
                         .map(|directory| ctx.relative(&directory.join(name)))
                 })
                 .transpose()
@@ -148,7 +148,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 .saturating_add(counts.changed.saturating_mul(2));
             let bytes_out = path
                 .as_ref()
-                .and_then(|relative| std::fs::metadata(ctx.workspace.join(relative)).ok())
+                .and_then(|relative| std::fs::metadata(ctx.project_dir.join(relative)).ok())
                 .map(|metadata| metadata.len())
                 .unwrap_or(0);
             let (text, truncated) = bounded_text(&json!({

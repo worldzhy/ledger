@@ -1076,7 +1076,7 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "workspaceFile"
+              "const": "projectFile"
             },
             "path": {
               "type": "string"
@@ -1323,17 +1323,19 @@
             }
           ]
         },
-        "rerunAffectedRows": {
-          "description": "Rows the execution-time rerun measured (second gate); `None` when the\nuser approved but never clicked execute.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+        "rerunPreview": {
+          "description": "The dry-run preview the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteBackPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "secondGatePassed": {
-          "description": "Whether the second gate passed (N == M). `None` when execute never ran.",
+          "description": "Whether the second gate passed (breakdown fields all match). `None`\nwhen execute never ran.",
           "type": [
             "boolean",
             "null"

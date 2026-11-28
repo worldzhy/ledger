@@ -25,12 +25,12 @@ pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
 ///
 /// Filters use the manifest fields, never the encoded directory names.
 pub fn list_extractions(
-    workspace: &Path,
+    project_dir: &Path,
     connection: Option<&str>,
     resource: Option<&str>,
     limit: usize,
 ) -> Result<Vec<ExtractionBatchSummary>, CatalogError> {
-    let root = extractions_root(workspace);
+    let root = extractions_root(project_dir);
     let connection_dirs = match connection {
         Some(connection_id) => {
             let directory = root.join(connection_id);
@@ -65,9 +65,9 @@ pub fn list_extractions(
 }
 
 /// Lists diff records, newest first.
-pub fn list_diffs(workspace: &Path, limit: usize) -> Result<Vec<DiffRecord>, CatalogError> {
+pub fn list_diffs(project_dir: &Path, limit: usize) -> Result<Vec<DiffRecord>, CatalogError> {
     let mut diffs = Vec::new();
-    for directory in subdirectories(&diffs_root(workspace))? {
+    for directory in subdirectories(&diffs_root(project_dir))? {
         if let Ok(record) = read_diff_manifest(&directory) {
             diffs.push(record);
         }
@@ -78,7 +78,7 @@ pub fn list_diffs(workspace: &Path, limit: usize) -> Result<Vec<DiffRecord>, Cat
 }
 
 /// Deletes one extraction batch that no diff record references.
-pub fn delete_extraction(workspace: &Path, table: &TableRef) -> Result<(), CatalogError> {
+pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), CatalogError> {
     let TableRef::ExtractionBatch {
         connection_id,
         resource,
@@ -89,7 +89,7 @@ pub fn delete_extraction(workspace: &Path, table: &TableRef) -> Result<(), Catal
             "only extraction batches can be deleted here".to_string(),
         ));
     };
-    let directory = extraction_dir(workspace, connection_id, resource, extraction_id)?;
+    let directory = extraction_dir(project_dir, connection_id, resource, extraction_id)?;
     if !directory.is_dir() {
         return Err(CatalogError::NotFound);
     }
@@ -98,8 +98,8 @@ pub fn delete_extraction(workspace: &Path, table: &TableRef) -> Result<(), Catal
 }
 
 /// Deletes one diff directory; its inputs are left untouched.
-pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), CatalogError> {
-    let directory = diff_dir(workspace, diff_id)?;
+pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError> {
+    let directory = diff_dir(project_dir, diff_id)?;
     if !directory.is_dir() {
         return Err(CatalogError::NotFound);
     }
@@ -112,16 +112,16 @@ pub fn delete_diff(workspace: &Path, diff_id: &str) -> Result<(), CatalogError> 
 /// Records still referenced by a diff, query or analysis result are kept so
 /// provenance never dangles. Failures are ignored: retention must not fail a
 /// completed run.
-pub fn prune_extractions(workspace: &Path) -> Result<(), CatalogError> {
-    for connection_dir in subdirectories(&extractions_root(workspace))? {
+pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
+    for connection_dir in subdirectories(&extractions_root(project_dir))? {
         for resource_dir in subdirectories(&connection_dir)? {
-            prune_resource(workspace, &resource_dir)?;
+            prune_resource(project_dir, &resource_dir)?;
         }
     }
     Ok(())
 }
 
-fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), CatalogError> {
+fn prune_resource(project_dir: &Path, resource_dir: &Path) -> Result<(), CatalogError> {
     let mut batches = Vec::new();
     for directory in subdirectories(resource_dir)? {
         if let Ok(record) = read_extraction_manifest(&directory) {
@@ -139,9 +139,9 @@ fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), CatalogEr
             resource: record.resource,
             extraction_id: record.extraction_id,
         };
-        if referenced_by_diff(workspace, &target)?
-            || referenced_by_query(workspace, &target)?
-            || referenced_by_analysis(workspace, &target)?
+        if referenced_by_diff(project_dir, &target)?
+            || referenced_by_query(project_dir, &target)?
+            || referenced_by_analysis(project_dir, &target)?
         {
             continue;
         }
@@ -151,9 +151,9 @@ fn prune_resource(workspace: &Path, resource_dir: &Path) -> Result<(), CatalogEr
 }
 
 /// Removes query results beyond the per-project retention bound.
-pub fn prune_queries(workspace: &Path) -> Result<(), CatalogError> {
+pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
     let mut queries = Vec::new();
-    for directory in subdirectories(&queries_root(workspace))? {
+    for directory in subdirectories(&queries_root(project_dir))? {
         if let Ok(record) = read_query_manifest(&directory) {
             queries.push((directory, record));
         }
@@ -169,9 +169,9 @@ pub fn prune_queries(workspace: &Path) -> Result<(), CatalogError> {
                 query_id: record.query_id,
                 sha256: hash,
             };
-            if referenced_by_diff(workspace, &target)?
-                || referenced_by_query(workspace, &target)?
-                || referenced_by_analysis(workspace, &target)?
+            if referenced_by_diff(project_dir, &target)?
+                || referenced_by_query(project_dir, &target)?
+                || referenced_by_analysis(project_dir, &target)?
             {
                 continue;
             }
@@ -197,11 +197,11 @@ fn subdirectories(root: &Path) -> Result<Vec<PathBuf>, CatalogError> {
 }
 
 /// Removes staging directories older than 24 hours that never committed.
-pub fn cleanup_stale_staging(workspace: &Path) -> Result<(), CatalogError> {
+pub fn cleanup_stale_staging(project_dir: &Path) -> Result<(), CatalogError> {
     let roots = [
-        extractions_root(workspace).join("_staging"),
-        diffs_root(workspace).join("_staging"),
-        queries_root(workspace).join("_staging"),
+        extractions_root(project_dir).join("_staging"),
+        diffs_root(project_dir).join("_staging"),
+        queries_root(project_dir).join("_staging"),
     ];
     let now = SystemTime::now();
     for root in roots {

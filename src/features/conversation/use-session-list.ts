@@ -4,6 +4,8 @@ import type { ApprovalRequest, ConversationSession, ConversationSummary } from "
 import { api, errorMessage } from "@/lib/api";
 
 type SessionListOptions = {
+  /** The active workspace; sessions only exist per workspace. */
+  projectDir: string | null;
   /** Last opened session id, kept across workspace switches. */
   activeId: RefObject<string | null>;
   onOpen: (session: ConversationSession, pending: ApprovalRequest[]) => void;
@@ -13,9 +15,11 @@ type SessionListOptions = {
 
 /**
  * Session list for the active project plus the initial load: restores the last
- * session when it still exists, otherwise opens the first one.
+ * session when it still exists, otherwise opens the first one. With no workspace
+ * selected the backend has no session store, so the list stays empty instead of
+ * letting the initial fetch surface a "select a workspace first" error.
  */
-export function useSessionList({ activeId, onOpen, onEmpty, onError }: SessionListOptions) {
+export function useSessionList({ projectDir, activeId, onOpen, onEmpty, onError }: SessionListOptions) {
   const [sessions, setSessions] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -33,6 +37,16 @@ export function useSessionList({ activeId, onOpen, onEmpty, onError }: SessionLi
     let cancelled = false;
     void (async () => {
       setLoading(true);
+      if (!projectDir) {
+        setSessions([]);
+        if (!cancelled) {
+          onEmpty();
+        }
+        if (!cancelled) {
+          setLoading(false);
+        }
+        return;
+      }
       try {
         const list = await listSessions();
         if (cancelled) {
@@ -62,7 +76,7 @@ export function useSessionList({ activeId, onOpen, onEmpty, onError }: SessionLi
     return () => {
       cancelled = true;
     };
-  }, [listSessions, onOpen, onEmpty, onError, activeId]);
+  }, [projectDir, listSessions, onOpen, onEmpty, onError, activeId]);
 
   return { sessions, loading, refresh };
 }

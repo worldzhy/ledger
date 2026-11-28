@@ -1,9 +1,9 @@
 use super::*;
 use std::fs;
 
-fn write_sales(workspace: &Path) {
+fn write_sales(project_dir: &Path) {
     fs::write(
-        workspace.join("sales.csv"),
+        project_dir.join("sales.csv"),
         "id,amount,phone,note\n1,10,13800000000,alpha\n2,,13800000001,beta\n3,30,13800000002,gamma\n",
     )
     .expect("write csv");
@@ -73,16 +73,16 @@ fn write_docx(path: &Path) {
 #[test]
 fn context_profiles_pdf_and_docx_structure_only() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_pdf(&workspace.join("report.pdf"));
-    write_docx(&workspace.join("notes.docx"));
+    let project_dir = directory.path();
+    write_pdf(&project_dir.join("report.pdf"));
+    write_docx(&project_dir.join("notes.docx"));
     let policy = SamplePolicy {
         rows: 5,
         columns: vec![String::from("content")],
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2");
     assert!(bundle.text.contains("report.pdf"));
     assert!(bundle.text.contains("1 页"));
@@ -116,15 +116,15 @@ fn context_profiles_pdf_and_docx_structure_only() {
 #[test]
 fn broken_and_oversized_documents_fall_back_to_l1() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    fs::write(workspace.join("broken.pdf"), b"not a pdf").expect("bad pdf");
-    fs::write(workspace.join("broken.docx"), b"not a zip").expect("bad docx");
-    let large = File::create(workspace.join("large.pdf")).expect("large pdf");
+    let project_dir = directory.path();
+    fs::write(project_dir.join("broken.pdf"), b"not a pdf").expect("bad pdf");
+    fs::write(project_dir.join("broken.docx"), b"not a zip").expect("bad docx");
+    let large = File::create(project_dir.join("large.pdf")).expect("large pdf");
     large
         .set_len(MAX_DOCUMENT_PROFILE_BYTES + 1)
         .expect("large size");
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("PDF 无法解析"));
     assert!(bundle.text.contains("DOCX 无法解析"));
     assert!(bundle.text.contains("文档较大，未解析结构"));
@@ -137,12 +137,12 @@ fn broken_and_oversized_documents_fall_back_to_l1() {
 #[test]
 fn context_lists_workspace_metadata_and_profiles_csv() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    fs::write(workspace.join("sales.csv"), "id,amount\n1,10\n2,\n3,30\n").expect("write csv");
-    fs::create_dir_all(workspace.join(".ledger")).expect("ledger dir");
-    fs::write(workspace.join(".ledger").join("secret.txt"), "hidden").expect("write");
+    let project_dir = directory.path();
+    fs::write(project_dir.join("sales.csv"), "id,amount\n1,10\n2,\n3,30\n").expect("write csv");
+    fs::create_dir_all(project_dir.join(".ledger")).expect("ledger dir");
+    fs::write(project_dir.join(".ledger").join("secret.txt"), "hidden").expect("write");
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("sales.csv"));
     assert!(bundle.text.contains("行数 3"));
     assert!(bundle.text.contains("amount"));
@@ -160,7 +160,7 @@ fn context_lists_workspace_metadata_and_profiles_csv() {
 #[test]
 fn context_profiles_excel_headers_and_rows() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let mut book = rust_xlsxwriter::Workbook::new();
     let sheet = book.add_worksheet();
     for (column, value) in ["id", "amount"].iter().enumerate() {
@@ -171,17 +171,17 @@ fn context_profiles_excel_headers_and_rows() {
     sheet.write_string(1, 0, "1").expect("cell");
     sheet.write_string(1, 1, "10").expect("cell");
     sheet.write_string(2, 0, "2").expect("cell");
-    book.save(workspace.join("sales.xlsx")).expect("xlsx");
+    book.save(project_dir.join("sales.xlsx")).expect("xlsx");
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("sales.xlsx"));
     assert!(bundle.text.contains("行数 2"));
     assert!(bundle.text.contains("amount"));
 }
 
-fn write_records_json(workspace: &Path) {
+fn write_records_json(project_dir: &Path) {
     fs::write(
-        workspace.join("records.json"),
+        project_dir.join("records.json"),
         r#"[{"id":1,"amount":10,"phone":"13800000000","meta":{"k":"v"}},
             {"id":2,"amount":null,"phone":"13800000001","meta":{"k":"w"}}]"#,
     )
@@ -191,10 +191,10 @@ fn write_records_json(workspace: &Path) {
 #[test]
 fn context_profiles_json_records() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_records_json(workspace);
+    let project_dir = directory.path();
+    write_records_json(project_dir);
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("records.json"));
     assert!(bundle.text.contains("行数 2"));
     assert!(bundle.text.contains("id (number"));
@@ -208,8 +208,8 @@ fn context_profiles_json_records() {
 #[test]
 fn json_samples_follow_the_whitelist_and_skip_sensitive_keys() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_records_json(workspace);
+    let project_dir = directory.path();
+    write_records_json(project_dir);
     let policy = SamplePolicy {
         rows: 2,
         columns: vec![
@@ -220,7 +220,7 @@ fn json_samples_follow_the_whitelist_and_skip_sensitive_keys() {
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2+L3");
     assert!(bundle.text.contains("列：id，meta"));
     assert!(!bundle.text.contains("13800000000"));
@@ -230,19 +230,19 @@ fn json_samples_follow_the_whitelist_and_skip_sensitive_keys() {
 #[test]
 fn context_profiles_json_lines_and_a_single_object() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     fs::write(
-        workspace.join("events.jsonl"),
+        project_dir.join("events.jsonl"),
         "{\"id\":1,\"kind\":\"a\"}\n\n{\"id\":2,\"kind\":\"b\",\"extra\":true}\n",
     )
     .expect("write jsonl");
     fs::write(
-        workspace.join("summary.json"),
+        project_dir.join("summary.json"),
         "{\"region\":\"cn\",\"total\":3}",
     )
     .expect("write json");
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("events.jsonl"));
     assert!(bundle.text.contains("行数 2"));
     assert!(bundle.text.contains("extra (bool"));
@@ -254,12 +254,12 @@ fn context_profiles_json_lines_and_a_single_object() {
 #[test]
 fn malformed_and_oversized_json_are_not_profiled() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    fs::write(workspace.join("broken.json"), "{not json").expect("write json");
-    let file = fs::File::create(workspace.join("big.json")).expect("create");
+    let project_dir = directory.path();
+    fs::write(project_dir.join("broken.json"), "{not json").expect("write json");
+    let file = fs::File::create(project_dir.join("big.json")).expect("create");
     file.set_len(MAX_JSON_PROFILE_BYTES + 1).expect("size");
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("JSON 无法读取"));
     assert!(bundle.text.contains("JSON 文件较大"));
     assert_eq!(bundle.details.len(), 2);
@@ -269,8 +269,8 @@ fn malformed_and_oversized_json_are_not_profiled() {
 #[test]
 fn samples_include_only_whitelisted_columns_and_drop_sensitive_names() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_sales(workspace);
+    let project_dir = directory.path();
+    write_sales(project_dir);
     let policy = SamplePolicy {
         rows: 2,
         columns: vec![
@@ -282,7 +282,7 @@ fn samples_include_only_whitelisted_columns_and_drop_sensitive_names() {
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2+L3");
     assert_eq!(bundle.sampled_rows, 2);
     assert!(bundle.text.contains("id,amount,note"));
@@ -297,15 +297,15 @@ fn samples_include_only_whitelisted_columns_and_drop_sensitive_names() {
 #[test]
 fn samples_are_withheld_for_endpoints_outside_the_allowlist() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_sales(workspace);
+    let project_dir = directory.path();
+    write_sales(project_dir);
     let policy = SamplePolicy {
         rows: 3,
         columns: vec![String::from("id"), String::from("note")],
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let bundle = build(workspace, &policy, false, 0).expect("context");
+    let bundle = build(project_dir, &policy, false, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2");
     assert_eq!(bundle.sampled_rows, 0);
     assert!(bundle
@@ -316,21 +316,21 @@ fn samples_are_withheld_for_endpoints_outside_the_allowlist() {
 
     let mut allowed = policy;
     allowed.allowed_endpoints.push(String::from("public"));
-    let bundle = build(workspace, &allowed, true, 0).expect("context");
+    let bundle = build(project_dir, &allowed, true, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2+L3");
 }
 
 #[test]
 fn no_allowed_endpoints_sends_no_samples_without_a_note() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_sales(workspace);
+    let project_dir = directory.path();
+    write_sales(project_dir);
     let policy = SamplePolicy {
         columns: vec![String::from("id"), String::from("note")],
         ..SamplePolicy::default()
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2");
     assert_eq!(bundle.sampled_rows, 0);
     assert!(bundle.sample_note.is_none());
@@ -339,14 +339,14 @@ fn no_allowed_endpoints_sends_no_samples_without_a_note() {
 #[test]
 fn an_empty_whitelist_sends_no_samples_even_when_allowed() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
-    write_sales(workspace);
+    let project_dir = directory.path();
+    write_sales(project_dir);
     let policy = SamplePolicy {
         allowed_endpoints: vec![String::from("local")],
         ..SamplePolicy::default()
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.layers, "L0+L1+L2");
     assert!(bundle
         .sample_note
@@ -358,9 +358,9 @@ fn an_empty_whitelist_sends_no_samples_even_when_allowed() {
 #[test]
 fn content_sensitive_columns_are_withheld_from_samples() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     fs::write(
-        workspace.join("clients.csv"),
+        project_dir.join("clients.csv"),
         "id,contact,birthday\n1,alice@example.com,1990-01-01\n2,bob@example.com,1991-02-02\n3,carol@example.com,1992-03-03\n",
     )
     .expect("write csv");
@@ -374,7 +374,7 @@ fn content_sensitive_columns_are_withheld_from_samples() {
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.details[0].sensitive_columns, vec!["contact"]);
     assert_eq!(bundle.details[0].sampled_columns, vec!["id"]);
     assert!(bundle.text.contains("id\n1\n2\n3"));
@@ -389,14 +389,14 @@ fn content_sensitive_columns_are_withheld_from_samples() {
 #[test]
 fn l2_reports_cardinality_and_format_rates() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     fs::write(
-        workspace.join("clients.csv"),
+        project_dir.join("clients.csv"),
         "email,birthday\na@example.com,1990-01-01\na@example.com,1991-02-02\nb@example.com,not-a-date\nc@example.com,1992-03-03\n",
     )
     .expect("write csv");
 
-    let bundle = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert!(bundle.text.contains("唯一 3"));
     assert!(bundle.text.contains("email 格式 100.0%"));
     assert!(bundle.text.contains("date 格式 75.0%"));
@@ -405,19 +405,19 @@ fn l2_reports_cardinality_and_format_rates() {
 #[test]
 fn sample_rows_are_clamped_to_five() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let mut text = String::from("id\n");
     for row in 1..=10 {
         text.push_str(&format!("{row}\n"));
     }
-    fs::write(workspace.join("rows.csv"), text).expect("write csv");
+    fs::write(project_dir.join("rows.csv"), text).expect("write csv");
     let policy = SamplePolicy {
         rows: 99,
         columns: vec![String::from("id")],
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let bundle = build(workspace, &policy, true, 0).expect("context");
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(bundle.sampled_rows, 5);
     assert_eq!(bundle.details[0].sampled_rows, 5);
 }
@@ -440,11 +440,11 @@ fn token_estimate_counts_cjk_per_character_and_ascii_per_four() {
 #[test]
 fn budget_keeps_column_names_before_paths() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let headers: Vec<String> = (0..60).map(|index| format!("column{index}")).collect();
     for index in 0..6 {
         fs::write(
-            workspace.join(format!("table{index}.csv")),
+            project_dir.join(format!("table{index}.csv")),
             format!("{}\n1,2\n", headers.join(",")),
         )
         .expect("write csv");
@@ -454,13 +454,13 @@ fn budget_keeps_column_names_before_paths() {
     let header_tokens = build(blank.path(), &SamplePolicy::default(), true, 0)
         .expect("context")
         .estimated_tokens;
-    let unlimited = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let unlimited = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert_eq!(unlimited.details.len(), 6);
 
     // Enough for roughly two full entries; the rest must degrade, not vanish.
     let per_file = (unlimited.estimated_tokens - header_tokens) / 6;
     let budget = (header_tokens + per_file * 2) as u32;
-    let compressed = build(workspace, &SamplePolicy::default(), true, budget).expect("context");
+    let compressed = build(project_dir, &SamplePolicy::default(), true, budget).expect("context");
     assert_eq!(compressed.details.len(), 6);
     assert_eq!(compressed.trimmed_files, 0);
     assert!(compressed.compressed_files >= 1);
@@ -500,10 +500,10 @@ fn shared_columns_only_reports_reused_names() {
 #[test]
 fn budget_aggregates_unlisted_directories_before_dropping() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     for index in 0..20 {
         fs::write(
-            workspace.join(format!("data{index}.csv")),
+            project_dir.join(format!("data{index}.csv")),
             "id,amount\n1,10\n",
         )
         .expect("write csv");
@@ -516,7 +516,7 @@ fn budget_aggregates_unlisted_directories_before_dropping() {
     // The water lines fit only a few full entries, so the rest must be
     // summarized instead of silently omitted.
     let budget = (header_tokens + 40) as u32;
-    let bundle = build(workspace, &SamplePolicy::default(), true, budget).expect("context");
+    let bundle = build(project_dir, &SamplePolicy::default(), true, budget).expect("context");
     assert!(bundle.compressed_files > 0);
     assert!(
         bundle.text.contains("未展开") || bundle.trimmed_files > 0,
@@ -550,21 +550,21 @@ fn prepared_file(path: &str, kind: &str, size: u64) -> PreparedFile {
 #[test]
 fn token_budget_trims_files_and_reports_the_remainder() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     for index in 0..6 {
         fs::write(
-            workspace.join(format!("data{index}.csv")),
+            project_dir.join(format!("data{index}.csv")),
             "id,amount,region\n1,10,east\n2,20,west\n",
         )
         .expect("write csv");
     }
 
-    let unlimited = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let unlimited = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     assert_eq!(unlimited.trimmed_files, 0);
     assert_eq!(unlimited.details.len(), 6);
 
     let budget = (unlimited.estimated_tokens / 2).max(1) as u32;
-    let trimmed = build(workspace, &SamplePolicy::default(), true, budget).expect("context");
+    let trimmed = build(project_dir, &SamplePolicy::default(), true, budget).expect("context");
     assert_eq!(trimmed.token_budget, Some(budget as u64));
     assert!(trimmed.details.len() < trimmed.file_count);
     assert!(trimmed.trimmed_files > 0);
@@ -574,7 +574,7 @@ fn token_budget_trims_files_and_reports_the_remainder() {
 #[test]
 fn token_budget_drops_samples_before_metadata() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let headers: Vec<String> = (0..20).map(|index| format!("c{index}")).collect();
     let value = "x".repeat(100);
     let mut csv = headers.join(",");
@@ -583,21 +583,21 @@ fn token_budget_drops_samples_before_metadata() {
         let row: Vec<&str> = headers.iter().map(|_| value.as_str()).collect();
         csv.push_str(&row.join(","));
     }
-    fs::write(workspace.join("wide.csv"), csv).expect("write csv");
+    fs::write(project_dir.join("wide.csv"), csv).expect("write csv");
     let policy = SamplePolicy {
         rows: 5,
         columns: headers.clone(),
         allowed_endpoints: vec![String::from("local")],
     };
 
-    let unlimited = build(workspace, &policy, true, 0).expect("context");
+    let unlimited = build(project_dir, &policy, true, 0).expect("context");
     assert_eq!(unlimited.sampled_rows, 5);
 
     // Twice the metadata cost lets every full entry fit, while the long
     // sample still cannot.
-    let metadata_only = build(workspace, &SamplePolicy::default(), true, 0).expect("context");
+    let metadata_only = build(project_dir, &SamplePolicy::default(), true, 0).expect("context");
     let budget = (metadata_only.estimated_tokens * 2 + 10) as u32;
-    let trimmed = build(workspace, &policy, true, budget).expect("context");
+    let trimmed = build(project_dir, &policy, true, budget).expect("context");
     assert_eq!(trimmed.sampled_rows, 0);
     assert!(trimmed
         .sample_note

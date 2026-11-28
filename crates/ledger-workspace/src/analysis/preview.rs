@@ -18,16 +18,16 @@ const PREVIEW_SCAN_ROWS: usize = 2_000;
 /// review state. Filtering scans a bounded window and reports truncation
 /// instead of materializing the whole result (ADR-006).
 pub fn preview(
-    workspace: &Path,
+    project_dir: &Path,
     analysis_id: &str,
     status: Option<ReviewStatus>,
     limit: Option<usize>,
 ) -> Result<ArtifactPreview, DataError> {
-    let record = load(workspace, analysis_id)?;
+    let record = load(project_dir, analysis_id)?;
     let result_ref = record.result_ref.clone().ok_or_else(|| {
         DataError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
     })?;
-    let path = dir(workspace, analysis_id).join(&result_ref);
+    let path = dir(project_dir, analysis_id).join(&result_ref);
     let limit = limit.unwrap_or(PREVIEW_ROWS).clamp(1, PREVIEW_ROWS);
     let scan = if status.is_some() {
         PREVIEW_SCAN_ROWS.max(limit)

@@ -33,7 +33,7 @@ pub struct ExtractParams<'a> {
 
 /// Runs `discover` and records the catalog next to the connection.
 pub async fn discover(
-    workspace: &Path,
+    project_dir: &Path,
     connection: &Connection,
     client: &dyn ConnectorClient,
     auth: &str,
@@ -42,7 +42,7 @@ pub async fn discover(
         dataset::ResourceLocks::global().try_acquire_discover(&connection.connection_id)?;
     let catalog = client.discover(connection, auth).await?;
     store::write_json(
-        &dataset::catalog_file(workspace, &connection.connection_id)?,
+        &dataset::catalog_file(project_dir, &connection.connection_id)?,
         &catalog,
     )?;
     Ok(catalog)
@@ -54,7 +54,7 @@ pub async fn discover(
 /// Failures after staging still leave a `failed` manifest so the attempt is
 /// traceable (ADR-011, ADR-013 decision five).
 pub async fn extract(
-    workspace: &Path,
+    project_dir: &Path,
     client: &dyn ConnectorClient,
     auth: &str,
     params: &ExtractParams<'_>,
@@ -78,7 +78,7 @@ pub async fn extract(
         .try_acquire(&connection.connection_id, &resource.resource)?;
 
     let extraction_id = dataset::new_record_id();
-    let staging = dataset::extraction_staging_dir(workspace, &extraction_id)?;
+    let staging = dataset::extraction_staging_dir(project_dir, &extraction_id)?;
     store::ensure_dir(&staging)?;
     let started_at = store::now();
     let watermark_before = params.watermark.clone();
@@ -99,7 +99,7 @@ pub async fn extract(
         Err(error) => {
             let error: DataError = error.into();
             return failed(
-                workspace,
+                project_dir,
                 params,
                 &staging,
                 &extraction_id,
@@ -116,7 +116,7 @@ pub async fn extract(
         Ok(rows) => rows,
         Err(error) => {
             return failed(
-                workspace,
+                project_dir,
                 params,
                 &staging,
                 &extraction_id,
@@ -132,7 +132,7 @@ pub async fn extract(
         Ok(hash) => hash,
         Err(error) => {
             return failed(
-                workspace,
+                project_dir,
                 params,
                 &staging,
                 &extraction_id,
@@ -160,11 +160,11 @@ pub async fn extract(
         outcome.watermark_after.clone(),
         started_at,
     );
-    write_and_commit(workspace, &staging, &extraction_id, &record)?;
+    write_and_commit(project_dir, &staging, &extraction_id, &record)?;
 
     if let Some(watermark_after) = outcome.watermark_after {
         dataset::upsert_watermark(
-            workspace,
+            project_dir,
             ExtractionWatermark {
                 connection_id: connection.connection_id.clone(),
                 resource: resource.resource.clone(),
@@ -313,7 +313,7 @@ fn auth_value(auth: &str) -> serde_json::Value {
 
 #[allow(clippy::too_many_arguments)]
 fn failed(
-    workspace: &Path,
+    project_dir: &Path,
     params: &ExtractParams<'_>,
     staging: &Path,
     extraction_id: &str,
@@ -338,7 +338,7 @@ fn failed(
         None,
         started_at,
     );
-    write_and_commit(workspace, staging, extraction_id, &record)?;
+    write_and_commit(project_dir, staging, extraction_id, &record)?;
     Err(error)
 }
 
@@ -397,14 +397,14 @@ fn build_record(
 }
 
 fn write_and_commit(
-    workspace: &Path,
+    project_dir: &Path,
     staging: &Path,
     extraction_id: &str,
     record: &ExtractionRecord,
 ) -> Result<(), DataError> {
     dataset::write_extraction_manifest(staging, record)?;
     let target = dataset::extraction_dir(
-        workspace,
+        project_dir,
         &record.connection_id,
         &record.resource,
         extraction_id,
@@ -412,7 +412,7 @@ fn write_and_commit(
     dataset::commit_staging(staging, &target)?;
     // Retention is best effort and must not fail an extraction that already
     // committed. The catalog itself checks diff/query/analysis references.
-    let _ = dataset::prune_extractions(workspace);
+    let _ = dataset::prune_extractions(project_dir);
     Ok(())
 }
 

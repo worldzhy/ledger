@@ -1,19 +1,21 @@
-//! Data connections belong to the project workspace.
+//! Data connections belong to the project project_dir.
 
-use ledger_agent_tools::{config, store, tools};
+use ledger_agent_tools::tools;
+use ledger_settings::config;
 use ledger_types::{Connection, ConnectionKind, TestOutcome};
 use ledger_workspace::credentials::{CredentialStore, KeychainStore};
+use ledger_workspace::store;
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};
-use crate::workspace;
+use crate::project;
 use crate::AppState;
 
 #[tauri::command]
 #[specta::specta]
 pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connection>> {
-    let workspace = workspace::resolve(&state)?;
-    Ok(config::load_connections(&workspace)
+    let project_dir = project::resolve(&state)?;
+    Ok(config::load_connections(&project_dir)
         .map_err(|error| error.to_string())?
         .connections)
 }
@@ -25,8 +27,8 @@ pub async fn save_connection(
     mut connection: Connection,
     credential: Option<String>,
 ) -> CommandResult<Vec<Connection>> {
-    let workspace = workspace::resolve(&state)?;
-    let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
+    let project_dir = project::resolve(&state)?;
+    let mut file = config::load_connections(&project_dir).map_err(|error| error.to_string())?;
 
     connection.label = connection.label.trim().to_string();
     connection.endpoint = connection.endpoint.trim().to_string();
@@ -96,7 +98,7 @@ pub async fn save_connection(
     } else {
         file.connections.push(connection.clone());
     }
-    config::save_connections(&workspace, &file).map_err(|error| error.to_string())?;
+    config::save_connections(&project_dir, &file).map_err(|error| error.to_string())?;
 
     if let Some(credential) = credential {
         KeychainStore::new()
@@ -112,8 +114,8 @@ pub async fn delete_connection(
     state: State<'_, AppState>,
     id: String,
 ) -> CommandResult<Vec<Connection>> {
-    let workspace = workspace::resolve(&state)?;
-    let mut file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
+    let project_dir = project::resolve(&state)?;
+    let mut file = config::load_connections(&project_dir).map_err(|error| error.to_string())?;
     let credential_ref = file
         .connections
         .iter()
@@ -121,7 +123,7 @@ pub async fn delete_connection(
         .map(|connection| connection.credential_ref.clone());
     file.connections
         .retain(|connection| connection.connection_id != id);
-    config::save_connections(&workspace, &file).map_err(|error| error.to_string())?;
+    config::save_connections(&project_dir, &file).map_err(|error| error.to_string())?;
     if let Some(reference) = credential_ref.filter(|reference| !reference.trim().is_empty()) {
         let _ = KeychainStore::new().delete(&reference);
     }
@@ -131,8 +133,8 @@ pub async fn delete_connection(
 #[tauri::command]
 #[specta::specta]
 pub async fn test_connection(state: State<'_, AppState>, id: String) -> CommandResult<TestOutcome> {
-    let workspace = workspace::resolve(&state)?;
-    let file = config::load_connections(&workspace).map_err(|error| error.to_string())?;
+    let project_dir = project::resolve(&state)?;
+    let file = config::load_connections(&project_dir).map_err(|error| error.to_string())?;
     let connection = file
         .connections
         .iter()

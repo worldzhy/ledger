@@ -613,7 +613,7 @@ export interface AppCopy {
     /** SnapshotUsageCard */
     snapshot: {
       loading: string;
-      noWorkspace: string;
+      noProject: string;
       countLabel: string;
       countUnit: string;
       sizeLabel: string;

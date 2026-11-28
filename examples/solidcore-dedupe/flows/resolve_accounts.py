@@ -213,7 +213,7 @@ def write_outputs(rows: list[dict[str, object]], data_dir: Path, output_dir: Pat
             {
                 "kind": "table",
                 "table": {
-                    "kind": "workspaceFile",
+                    "kind": "projectFile",
                     "path": relative,
                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 },

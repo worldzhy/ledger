@@ -111,11 +111,11 @@ pub(super) fn prepare_worker() {
     std::env::set_var("LEDGER_QUERY_BIN", candidate);
 }
 
-pub(super) fn register_reviewable(workspace: &Path) -> AnalysisRecord {
-    write_reviewable_result(&workspace.join("outputs/result.parquet"));
-    write_evidence(&workspace.join("outputs/evidence.parquet"), &["r1", "r2"]);
+pub(super) fn register_reviewable(project_dir: &Path) -> AnalysisRecord {
+    write_reviewable_result(&project_dir.join("outputs/result.parquet"));
+    write_evidence(&project_dir.join("outputs/evidence.parquet"), &["r1", "r2"]);
     register_from_run(
-        workspace,
+        project_dir,
         &task_with_analysis(true),
         run_context(Some(0)),
         &BTreeMap::new(),
@@ -150,10 +150,10 @@ pub(super) fn write_inputs_manifest(path: &Path, inputs: &[AnalysisInput]) {
 #[test]
 fn failed_run_records_without_result() {
     let root = tempfile::tempdir().expect("temp dir");
-    let workspace = root.path();
+    let project_dir = root.path();
 
     let attempt = register_from_run(
-        workspace,
+        project_dir,
         &task_with_analysis(true),
         run_context(Some(1)),
         &BTreeMap::new(),
@@ -184,8 +184,8 @@ fn tasks_without_analysis_cannot_register() {
 #[test]
 fn different_params_change_param_hash_and_semantic_hash() {
     let root = tempfile::tempdir().expect("temp dir");
-    let workspace = root.path();
-    write_parquet(&workspace.join("outputs/result.parquet"));
+    let project_dir = root.path();
+    write_parquet(&project_dir.join("outputs/result.parquet"));
 
     let mut params_a = BTreeMap::new();
     params_a.insert("threshold".to_string(), "0.8".to_string());
@@ -193,7 +193,7 @@ fn different_params_change_param_hash_and_semantic_hash() {
     params_b.insert("threshold".to_string(), "0.9".to_string());
 
     let a = register_from_run(
-        workspace,
+        project_dir,
         &task_with_analysis(false),
         run_context(Some(0)),
         &params_a,
@@ -201,7 +201,7 @@ fn different_params_change_param_hash_and_semantic_hash() {
     .expect("a")
     .record;
     let b = register_from_run(
-        workspace,
+        project_dir,
         &task_with_analysis(false),
         run_context(Some(0)),
         &params_b,
@@ -216,10 +216,10 @@ fn different_params_change_param_hash_and_semantic_hash() {
 #[test]
 fn implementation_files_participate_in_the_script_hash() {
     let root = tempfile::tempdir().expect("temp dir");
-    let workspace = root.path();
-    write_parquet(&workspace.join("outputs/result.parquet"));
-    fs::create_dir_all(workspace.join("scripts")).expect("dirs");
-    fs::write(workspace.join("scripts/dedupe.py"), b"print('a')").expect("script");
+    let project_dir = root.path();
+    write_parquet(&project_dir.join("outputs/result.parquet"));
+    fs::create_dir_all(project_dir.join("scripts")).expect("dirs");
+    fs::write(project_dir.join("scripts/dedupe.py"), b"print('a')").expect("script");
 
     let task = || {
         let mut task = task_with_analysis(false);
@@ -230,12 +230,12 @@ fn implementation_files_participate_in_the_script_hash() {
         task
     };
 
-    let before = register_from_run(workspace, &task(), run_context(Some(0)), &BTreeMap::new())
+    let before = register_from_run(project_dir, &task(), run_context(Some(0)), &BTreeMap::new())
         .expect("before")
         .record;
 
-    fs::write(workspace.join("scripts/dedupe.py"), b"print('b')").expect("script");
-    let after = register_from_run(workspace, &task(), run_context(Some(0)), &BTreeMap::new())
+    fs::write(project_dir.join("scripts/dedupe.py"), b"print('b')").expect("script");
+    let after = register_from_run(project_dir, &task(), run_context(Some(0)), &BTreeMap::new())
         .expect("after")
         .record;
 
@@ -243,8 +243,8 @@ fn implementation_files_participate_in_the_script_hash() {
     assert_ne!(before.semantic_hash, after.semantic_hash);
 
     // A declared implementation file that is missing fails the record.
-    fs::remove_file(workspace.join("scripts/dedupe.py")).expect("remove");
-    let missing = register_from_run(workspace, &task(), run_context(Some(0)), &BTreeMap::new())
+    fs::remove_file(project_dir.join("scripts/dedupe.py")).expect("remove");
+    let missing = register_from_run(project_dir, &task(), run_context(Some(0)), &BTreeMap::new())
         .expect("missing")
         .record;
     assert_eq!(missing.status, AnalysisStatus::Failed);
@@ -254,11 +254,11 @@ fn implementation_files_participate_in_the_script_hash() {
 #[test]
 fn retry_records_point_at_the_previous_analysis() {
     let root = tempfile::tempdir().expect("temp dir");
-    let workspace = root.path();
-    write_parquet(&workspace.join("outputs/result.parquet"));
+    let project_dir = root.path();
+    write_parquet(&project_dir.join("outputs/result.parquet"));
 
     let first = register_from_run(
-        workspace,
+        project_dir,
         &task_with_analysis(false),
         run_context(Some(0)),
         &BTreeMap::new(),
@@ -274,7 +274,7 @@ fn retry_records_point_at_the_previous_analysis() {
     retry_run.id = "run-2";
     retry_run.retry_of = Some(expected.clone());
     let retry = register_from_run(
-        workspace,
+        project_dir,
         &task_with_analysis(false),
         retry_run,
         &BTreeMap::new(),
@@ -318,13 +318,13 @@ fn declared_parameter_defaults_become_run_params() {
 #[test]
 fn validate_spec_rejects_escaping_paths_and_duplicate_params() {
     let root = tempfile::tempdir().expect("temp dir");
-    let workspace = root.path();
+    let project_dir = root.path();
     let valid = task_with_analysis(false).analysis.expect("analysis");
-    assert!(validate_spec(workspace, &valid).is_ok());
+    assert!(validate_spec(project_dir, &valid).is_ok());
 
     let mut absolute = valid.clone();
     absolute.result_path = String::from("/tmp/result.parquet");
-    assert!(validate_spec(workspace, &absolute).is_err());
+    assert!(validate_spec(project_dir, &absolute).is_err());
 
     let mut duplicate = valid.clone();
     duplicate.params = vec![
@@ -339,7 +339,7 @@ fn validate_spec_rejects_escaping_paths_and_duplicate_params() {
             default: None,
         },
     ];
-    assert!(validate_spec(workspace, &duplicate).is_err());
+    assert!(validate_spec(project_dir, &duplicate).is_err());
 }
 
 pub(super) fn stored_record(

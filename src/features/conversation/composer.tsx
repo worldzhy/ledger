@@ -37,7 +37,7 @@ function builtinCommands(dict: ComposerDict["builtin"]): CommandItem[] {
 }
 
 export function Composer({
-  workspace,
+  projectDir,
   capabilitiesRevision,
   draft,
   locked,
@@ -46,7 +46,7 @@ export function Composer({
   onSend,
   onImportFile,
 }: {
-  workspace: string | null;
+  projectDir: string | null;
   capabilitiesRevision: number;
   draft: string;
   locked: boolean;
@@ -68,7 +68,7 @@ export function Composer({
     setCatalog({ commands: [], skills: [] });
     setSelectedSkillIds([]);
     setCapabilityError(null);
-    if (!workspace) {
+    if (!projectDir) {
       return;
     }
     void (async () => {
@@ -86,7 +86,7 @@ export function Composer({
     return () => {
       cancelled = true;
     };
-  }, [workspace, capabilitiesRevision]);
+  }, [projectDir, capabilitiesRevision]);
 
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.slice(1) : null;
   const query = slashQuery?.trim().toLowerCase() ?? "";

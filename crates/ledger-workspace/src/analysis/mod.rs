@@ -1,7 +1,7 @@
 //! Analysis result records produced by project-defined flows (ADR-016).
 //!
 //! A run that is part of a task declaring `analysis` writes its result and
-//! evidence Parquet to workspace-relative paths. After the run, the control
+//! evidence Parquet to project_dir-relative paths. After the run, the control
 //! plane ingests those files into `.ledger/analyses/<id>/` and persists an
 //! authority manifest. The container never writes into `.ledger` directly
 //! (it is mounted read-only, see `ledger-engine::execute`).

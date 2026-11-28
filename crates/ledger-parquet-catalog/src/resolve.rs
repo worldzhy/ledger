@@ -40,14 +40,14 @@ fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, CatalogError> 
 
 /// Resolves an input to a concrete file, checking that its content still
 /// matches the recorded hash (ADR-013 decision one).
-pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, CatalogError> {
+pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf, CatalogError> {
     let path = match table {
         TableRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
         } => {
-            let directory = extraction_dir(workspace, connection_id, resource, extraction_id)?;
+            let directory = extraction_dir(project_dir, connection_id, resource, extraction_id)?;
             let record = read_extraction_manifest(&directory)?;
             if record.status != ExtractionStatus::Committed {
                 return Err(CatalogError::Conflict(
@@ -66,7 +66,7 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
             }
             path
         }
-        TableRef::WorkspaceFile { path, sha256 } => {
+        TableRef::ProjectFile { path, sha256 } => {
             let relative = Path::new(path);
             if relative.components().any(|component| {
                 matches!(
@@ -75,22 +75,22 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
                 )
             }) {
                 return Err(CatalogError::Conflict(
-                    "workspace file must not live under .ledger or .git".to_string(),
+                    "project_dir file must not live under .ledger or .git".to_string(),
                 ));
             }
-            let path = resolve_within(workspace, path)?;
+            let path = resolve_within(project_dir, path)?;
             if !path.is_file() || path.symlink_metadata()?.file_type().is_symlink() {
                 return Err(CatalogError::NotFound);
             }
             if hash_file(&path)? != *sha256 {
                 return Err(CatalogError::InputChanged(
-                    "workspace file hash does not match".to_string(),
+                    "project_dir file hash does not match".to_string(),
                 ));
             }
             path
         }
         TableRef::QueryResult { query_id, sha256 } => {
-            let directory = query_dir(workspace, query_id)?;
+            let directory = query_dir(project_dir, query_id)?;
             let record = read_query_manifest(&directory)?;
             if record.status != QueryStatus::Succeeded {
                 return Err(CatalogError::Conflict(
@@ -120,8 +120,8 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
 }
 
 /// Whether any diff record references this input.
-pub fn referenced_by_diff(workspace: &Path, target: &TableRef) -> Result<bool, CatalogError> {
-    let root = diffs_root(workspace);
+pub fn referenced_by_diff(project_dir: &Path, target: &TableRef) -> Result<bool, CatalogError> {
+    let root = diffs_root(project_dir);
     if !root.is_dir() {
         return Ok(false);
     }
@@ -142,8 +142,8 @@ pub fn referenced_by_diff(workspace: &Path, target: &TableRef) -> Result<bool, C
 }
 
 /// Whether a query record still uses the table as an input.
-pub fn referenced_by_query(workspace: &Path, target: &TableRef) -> Result<bool, CatalogError> {
-    let root = queries_root(workspace);
+pub fn referenced_by_query(project_dir: &Path, target: &TableRef) -> Result<bool, CatalogError> {
+    let root = queries_root(project_dir);
     if !root.is_dir() {
         return Ok(false);
     }
@@ -164,18 +164,18 @@ pub fn referenced_by_query(workspace: &Path, target: &TableRef) -> Result<bool, 
 }
 
 /// Refuses to clean an input that a diff, query or analysis still references.
-pub fn ensure_not_referenced(workspace: &Path, target: &TableRef) -> Result<(), CatalogError> {
-    if referenced_by_diff(workspace, target)? {
+pub fn ensure_not_referenced(project_dir: &Path, target: &TableRef) -> Result<(), CatalogError> {
+    if referenced_by_diff(project_dir, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by a diff record and cannot be cleaned".to_string(),
         ));
     }
-    if referenced_by_query(workspace, target)? {
+    if referenced_by_query(project_dir, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by a query record and cannot be cleaned".to_string(),
         ));
     }
-    if super::analysis::referenced_by_analysis(workspace, target)? {
+    if super::analysis::referenced_by_analysis(project_dir, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by an analysis result and cannot be cleaned".to_string(),
         ));
@@ -184,8 +184,8 @@ pub fn ensure_not_referenced(workspace: &Path, target: &TableRef) -> Result<(), 
 }
 
 /// Resolves the `result.parquet` of a succeeded diff and checks its hash.
-pub fn resolve_diff_result(workspace: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
-    let directory = diff_dir(workspace, diff_id)?;
+pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
+    let directory = diff_dir(project_dir, diff_id)?;
     let record = read_diff_manifest(&directory)?;
     if record.status != DiffStatus::Succeeded {
         return Err(CatalogError::Conflict(

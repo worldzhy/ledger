@@ -17,8 +17,8 @@ pub mod policy;
 
 pub const LEDGER_DIR: &str = ".ledger";
 
-pub fn ledger_dir(workspace: &Path) -> PathBuf {
-    workspace.join(LEDGER_DIR)
+pub fn ledger_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join(LEDGER_DIR)
 }
 
 pub fn now() -> String {

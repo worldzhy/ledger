@@ -23,7 +23,7 @@ pub struct ResolvedConnection {
 /// Resolves the connection id from the caller's snapshot, falling back to the
 /// saved connections on disk.
 pub fn connection(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     known: &[Connection],
 ) -> Result<Connection, ConnectorClientError> {
@@ -33,7 +33,7 @@ pub fn connection(
     {
         return Ok(connection.clone());
     }
-    ledger_settings::config::resolve_connection(workspace, connection_id).map_err(|error| {
+    ledger_settings::config::resolve_connection(project_dir, connection_id).map_err(|error| {
         ConnectorClientError::Coded {
             code: ErrorCode::ResourceNotFound,
             message: error.to_string(),
@@ -72,13 +72,13 @@ pub fn require_client(
 
 /// Full prologue: connection, connector availability and credential.
 pub fn resolve(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     known: &[Connection],
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ResolvedConnection, ConnectorClientError> {
-    let connection = connection(workspace, connection_id, known)?;
+    let connection = connection(project_dir, connection_id, known)?;
     require_client(client, connection.kind)?;
     Ok(ResolvedConnection {
         auth: auth(&connection, credentials)?,
@@ -103,11 +103,11 @@ fn auth(
 
 /// One catalogued resource, or the same failure for every caller.
 pub fn catalog_resource(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     resource: &str,
 ) -> Result<Resource, ConnectorClientError> {
-    let catalog = super::read_catalog(workspace, connection_id)?.ok_or_else(|| {
+    let catalog = super::read_catalog(project_dir, connection_id)?.ok_or_else(|| {
         client_error(
             ErrorCode::ResourceNotFound,
             "catalog is missing; run data.discover first",

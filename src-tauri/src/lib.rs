@@ -8,10 +8,10 @@ mod data;
 mod error;
 mod model;
 mod policy;
+mod project;
 mod runner;
 mod runtime;
 mod storage;
-mod workspace;
 
 use std::sync::{Arc, Mutex};
 
@@ -26,11 +26,11 @@ pub struct AppState {
     pub approvals: agent::PendingApprovals,
     pub turn_locks: ledger_agent_runtime::agent::TurnLocks,
     /// Companion connector host, spawned once at startup (ADR-012).
-    pub connector: Arc<dyn ledger_agent_tools::connector_client::ConnectorClient>,
+    pub connector: Arc<dyn ledger_connector_client::ConnectorClient>,
     /// Serializes operations that mutate workspace files: runs, snapshot
     /// restore and task freezing. Session locks alone are not enough because
     /// two sessions share one workspace (ADR-004).
-    pub workspace_lock: Arc<AsyncMutex<()>>,
+    pub project_dir_lock: Arc<AsyncMutex<()>>,
     pub http: reqwest::Client,
     /// Resolved effective locale, re-computed whenever the user switches
     /// language in-app (ADR-017 decision three).
@@ -41,7 +41,7 @@ pub struct AppState {
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
     pub engine: Option<EngineKind>,
-    pub workspace: Option<String>,
+    pub project_dir: Option<String>,
     /// Project directories, most recently opened first.
     pub projects: Vec<String>,
     pub limits: ResourceLimits,
@@ -57,9 +57,9 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .setup(|app| {
             let mut config = storage::load(app.handle()).unwrap_or_default();
-            if let Some(workspace) = config.workspace.clone() {
-                if !config.projects.contains(&workspace) {
-                    config.projects.insert(0, workspace);
+            if let Some(project_dir) = config.project_dir.clone() {
+                if !config.projects.contains(&project_dir) {
+                    config.projects.insert(0, project_dir);
                     let _ = storage::save(app.handle(), &config);
                 }
             }
@@ -72,15 +72,15 @@ pub fn run() {
             // unusable component stops startup instead of failing every
             // dataset call later (ADR-012 decision three).
             let connector = tauri::async_runtime::block_on(
-                ledger_agent_tools::connector_client::StdioConnectorClient::spawn(),
+                ledger_connector_client::StdioConnectorClient::spawn(),
             )
             .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
             // Staging directories older than 24 hours without a manifest are
             // invisible leftovers; clean them off the startup path.
-            if let Some(workspace) = config.workspace.clone() {
+            if let Some(project_dir) = config.project_dir.clone() {
                 std::thread::spawn(move || {
                     if let Err(error) = ledger_workspace::dataset::cleanup_stale_staging(
-                        std::path::Path::new(&workspace),
+                        std::path::Path::new(&project_dir),
                     ) {
                         eprintln!("staging cleanup failed: {error}");
                     }
@@ -91,15 +91,13 @@ pub fn run() {
             // once so an existing setup keeps working.
             if let Ok(path) = storage::model_path(app.handle()) {
                 if !path.is_file() {
-                    if let Some(workspace) = config.workspace.as_deref() {
+                    if let Some(project_dir) = config.project_dir.as_deref() {
                         let legacy =
-                            ledger_agent_tools::config::model_path(std::path::Path::new(workspace));
+                            ledger_settings::config::model_path(std::path::Path::new(project_dir));
                         if legacy.is_file() {
-                            if let Ok(settings) =
-                                ledger_agent_tools::config::load_model_file(&legacy)
+                            if let Ok(settings) = ledger_settings::config::load_model_file(&legacy)
                             {
-                                let _ =
-                                    ledger_agent_tools::config::save_model_file(&path, &settings);
+                                let _ = ledger_settings::config::save_model_file(&path, &settings);
                             }
                         }
                     }
@@ -111,7 +109,7 @@ pub fn run() {
                 approvals: agent::PendingApprovals::default(),
                 turn_locks: ledger_agent_runtime::agent::TurnLocks::default(),
                 connector: Arc::new(connector),
-                workspace_lock: Arc::new(AsyncMutex::new(())),
+                project_dir_lock: Arc::new(AsyncMutex::new(())),
                 http: reqwest::Client::builder()
                     .user_agent("ledger/0.1")
                     .redirect(reqwest::redirect::Policy::none())
@@ -125,12 +123,12 @@ pub fn run() {
             commands::app_snapshot,
             commands::select_engine,
             commands::prepare_environment,
-            commands::set_workspace,
+            commands::open_project,
             commands::create_project,
-            commands::clear_workspace,
+            commands::clear_project,
             commands::remove_project,
-            commands::import_workspace_file,
-            commands::workspace_data_files,
+            commands::import_project_file,
+            commands::list_project_files,
             commands::run_task,
             commands::retry_analysis,
             commands::read_artifact,
@@ -202,7 +200,7 @@ pub fn sys_locale() -> String {
 /// (ADR-017 decision two).
 ///
 /// Explicit `Chinese` / `English` are adopted as-is. `System` reads the host
-/// locale: any `zh` prefix maps to `Chinese`, everything else maps to
+/// locale: any zh prefix maps to `Chinese`, everything else maps to
 /// `English` (including unsupported languages such as `ja` or `de`).
 pub fn resolve_locale(preference: LanguagePreference) -> Locale {
     match preference {

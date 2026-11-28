@@ -1,4 +1,4 @@
-//! Builds the agent runtime over one resolved workspace.
+//! Builds the agent runtime over one resolved project_dir.
 //!
 //! Every entry point that drives the shared conversation loop (send a message,
 //! run an explicit tool, resume a run) goes through [`runtime_for`] so the
@@ -27,7 +27,7 @@ pub(crate) fn model_key(endpoint: &ledger_types::ModelEndpoint) -> Result<String
 pub(crate) fn runtime_for(
     app: AppHandle,
     state: &State<'_, AppState>,
-    workspace: PathBuf,
+    project_dir: PathBuf,
 ) -> Result<ledger_agent_runtime::agent::AgentRuntime, String> {
     let config_snapshot = {
         state
@@ -58,7 +58,7 @@ pub(crate) fn runtime_for(
     let model_path = crate::storage::model_path(&app)?;
     Ok(agent::runtime(
         agent::RuntimePaths {
-            workspace,
+            project_dir,
             global_root,
             model_path,
         },

@@ -76,4 +76,22 @@ impl From<ledger_agent_runtime::EngineError> for AppError {
     }
 }
 
+impl From<ledger_settings::SettingsError> for AppError {
+    fn from(error: ledger_settings::SettingsError) -> Self {
+        AppError::from(ledger_workspace::DataError::from(error))
+    }
+}
+
+impl From<ledger_connector_client::ConnectorClientError> for AppError {
+    fn from(error: ledger_connector_client::ConnectorClientError) -> Self {
+        AppError::from(ledger_workspace::DataError::from(error))
+    }
+}
+
+impl From<ledger_parquet_catalog::CatalogError> for AppError {
+    fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
+        AppError::from(ledger_workspace::DataError::from(error))
+    }
+}
+
 pub type CommandResult<T> = Result<T, AppError>;

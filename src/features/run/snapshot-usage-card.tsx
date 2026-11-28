@@ -6,10 +6,10 @@ import { api, errorMessage } from "@/lib/api";
 import type { SnapshotUsage } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
-/** Snapshots are full copies; warn once the workspace crosses 5 GiB. */
+/** Snapshots are full copies; warn once the projectDir crosses 5 GiB. */
 const WARNING_BYTES = 5 * 1024 * 1024 * 1024;
 
-export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
+export function SnapshotUsageCard({ projectDir }: { projectDir: string | null }) {
   const dict = useDictionary().run.snapshot;
   const [usage, setUsage] = useState<SnapshotUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    if (!workspace) {
+    if (!projectDir) {
       setUsage(null);
       return;
     }
@@ -36,7 +36,7 @@ export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
     return () => {
       cancelled = true;
     };
-  }, [workspace]);
+  }, [projectDir]);
 
   const warned = usage !== null && usage.bytes > WARNING_BYTES;
 
@@ -45,7 +45,7 @@ export function SnapshotUsageCard({ workspace }: { workspace: string | null }) {
       {error ? (
         <ErrorNotice variant="compact" message={error} />
       ) : usage === null ? (
-        <p className="text-xs text-muted-foreground">{workspace ? dict.loading : dict.noWorkspace}</p>
+        <p className="text-xs text-muted-foreground">{projectDir ? dict.loading : dict.noProject}</p>
       ) : (
         <div className="space-y-2 text-sm">
           <div className="flex items-center justify-between">

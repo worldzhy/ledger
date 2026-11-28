@@ -35,15 +35,15 @@ pub use watermarks::{
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const RESULT_FILE: &str = "result.parquet";
 
-pub fn watermarks_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
-    Ok(connection_dir(workspace, connection_id)?.join("watermarks.json"))
+pub fn watermarks_file(project_dir: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
+    Ok(connection_dir(project_dir, connection_id)?.join("watermarks.json"))
 }
 
 /// Refuses to clean an input that a diff, query or analysis still references.
 /// The catalog itself covers all three reference kinds (ADR-024 decision five).
 pub fn ensure_not_referenced(
-    workspace: &Path,
+    project_dir: &Path,
     target: &ledger_types::TableRef,
 ) -> Result<(), DataError> {
-    catalog::ensure_not_referenced(workspace, target).map_err(DataError::from)
+    catalog::ensure_not_referenced(project_dir, target).map_err(DataError::from)
 }

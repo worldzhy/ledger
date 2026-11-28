@@ -1,9 +1,11 @@
 //! Model endpoint settings. Endpoints are application-level: every project and
 //! session shares one `model.json` under the app config directory.
 
-use ledger_agent_tools::{config, store, tools};
+use ledger_agent_tools::tools;
+use ledger_settings::config;
 use ledger_types::{ModelEndpointView, ModelSettings, TestOutcome};
 use ledger_workspace::credentials::{CredentialStore, KeychainStore};
+use ledger_workspace::store;
 use tauri::{AppHandle, State};
 
 use crate::error::{AppError, CommandResult};

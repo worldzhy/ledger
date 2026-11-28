@@ -3,25 +3,26 @@
 
 use std::path::PathBuf;
 
-use ledger_agent_tools::{audit, capabilities, session, store};
+use ledger_agent_tools::{audit, capabilities, session};
 use ledger_types::{ConversationSession, ConversationSummary, PromptCapabilitySource};
+use ledger_workspace::store;
 use tauri::{AppHandle, State};
 
 use crate::error::{AppError, CommandResult};
+use crate::project;
 use crate::runtime::runtime_for;
-use crate::workspace;
 use crate::AppState;
 
 #[tauri::command]
 #[specta::specta]
 pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<ConversationSummary>> {
-    session::list(&workspace::project(&state)?, 50).map_err(AppError::from)
+    session::list(&project::project(&state)?, 50).map_err(AppError::from)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn create_session(state: State<'_, AppState>) -> CommandResult<ConversationSession> {
-    session::create(&workspace::project(&state)?).map_err(AppError::from)
+    session::create(&project::project(&state)?).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -30,8 +31,8 @@ pub async fn load_session(
     state: State<'_, AppState>,
     session_id: String,
 ) -> CommandResult<ConversationSession> {
-    let workspace = workspace::resolve(&state)?;
-    session::load(&workspace, &session_id).map_err(AppError::from)
+    let project_dir = project::resolve(&state)?;
+    session::load(&project_dir, &session_id).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -40,8 +41,8 @@ pub async fn context_records(
     state: State<'_, AppState>,
     session_id: String,
 ) -> CommandResult<Vec<ledger_types::ContextRecord>> {
-    let workspace = workspace::resolve(&state)?;
-    let dir = session::dir(&workspace, &session_id).map_err(AppError::from)?;
+    let project_dir = project::resolve(&state)?;
+    let dir = session::dir(&project_dir, &session_id).map_err(AppError::from)?;
     store::read_jsonl(&dir.join(audit::CONTEXT_FILE)).map_err(AppError::from)
 }
 
@@ -52,7 +53,7 @@ fn capability_root(
 ) -> CommandResult<PathBuf> {
     match source {
         PromptCapabilitySource::Global => crate::storage::config_dir(app).map_err(AppError::from),
-        PromptCapabilitySource::Project => Ok(workspace::project(state)
+        PromptCapabilitySource::Project => Ok(project::project(state)
             .map_err(AppError::from)?
             .join(".ledger")),
     }
@@ -70,8 +71,8 @@ pub fn prompt_capabilities(
         return capabilities::load_scope(&root, source).map_err(AppError::from);
     }
     let personal = crate::storage::config_dir(&app).map_err(AppError::from)?;
-    let workspace = workspace::project(&state).ok();
-    capabilities::load(&personal, workspace.as_deref()).map_err(AppError::from)
+    let project_dir = project::project(&state).ok();
+    capabilities::load(&personal, project_dir.as_deref()).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -110,11 +111,11 @@ pub async fn send_message(
     text: String,
     skill_ids: Vec<String>,
 ) -> CommandResult<ConversationSession> {
-    let workspace = workspace::resolve(&state)?;
+    let project_dir = project::resolve(&state)?;
     let personal = crate::storage::config_dir(&app).map_err(AppError::from)?;
-    let catalog = capabilities::load(&personal, Some(&workspace)).map_err(AppError::from)?;
+    let catalog = capabilities::load(&personal, Some(&project_dir)).map_err(AppError::from)?;
     let skills = capabilities::resolve_skills(&catalog, &skill_ids).map_err(AppError::from)?;
-    let runtime = runtime_for(app, &state, workspace)?;
+    let runtime = runtime_for(app, &state, project_dir)?;
     runtime
         .send_turn(&session_id, &text, &skills)
         .await
@@ -181,8 +182,8 @@ pub async fn run_model_infer(
         "instruction": instruction,
     })
     .to_string();
-    let workspace = workspace::resolve(&state)?;
-    let runtime = runtime_for(app, &state, workspace)?;
+    let project_dir = project::resolve(&state)?;
+    let runtime = runtime_for(app, &state, project_dir)?;
     runtime
         .run_explicit_tool(&session_id, "model.infer", &arguments)
         .await
@@ -196,8 +197,8 @@ pub async fn rename_session(
     session_id: String,
     title: String,
 ) -> CommandResult<ConversationSession> {
-    let workspace = workspace::project(&state)?;
-    session::rename(&workspace, &session_id, title).map_err(AppError::from)
+    let project_dir = project::project(&state)?;
+    session::rename(&project_dir, &session_id, title).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -206,6 +207,6 @@ pub async fn toggle_session_pinned(
     state: State<'_, AppState>,
     session_id: String,
 ) -> CommandResult<ConversationSession> {
-    let workspace = workspace::project(&state)?;
-    session::toggle_pinned(&workspace, &session_id).map_err(AppError::from)
+    let project_dir = project::project(&state)?;
+    session::toggle_pinned(&project_dir, &session_id).map_err(AppError::from)
 }

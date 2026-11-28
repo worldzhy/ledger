@@ -20,9 +20,9 @@ vi.mock("@/lib/api", () => ({
     createSession: vi.fn(),
     sendMessage: vi.fn(),
     runModelInfer: vi.fn(),
-    importWorkspaceFile: vi.fn(),
+    importProjectFile: vi.fn(),
     contextRecords: vi.fn(),
-    workspaceDataFiles: vi.fn(),
+    listProjectFiles: vi.fn(),
     projectPolicy: vi.fn(),
     dataDiffs: vi.fn(),
     readArtifact: vi.fn(),
@@ -87,7 +87,7 @@ describe("useConversation approvals", () => {
 
   it("resolves the approval and removes it from the pending list", async () => {
     vi.mocked(api.resolveApproval).mockResolvedValue(null);
-    const { result } = renderHook(() => useConversation({ workspace: null, disabled: false }), {
+    const { result } = renderHook(() => useConversation({ projectDir: "/workspace", disabled: false }), {
       wrapper: wrapWithProvider(),
     });
 
@@ -103,7 +103,7 @@ describe("useConversation approvals", () => {
 
   it("keeps the approval and reports why it was not resolved", async () => {
     vi.mocked(api.resolveApproval).mockRejectedValue(new Error("turn is not running"));
-    const { result } = renderHook(() => useConversation({ workspace: null, disabled: false }), {
+    const { result } = renderHook(() => useConversation({ projectDir: "/workspace", disabled: false }), {
       wrapper: wrapWithProvider(),
     });
 
@@ -114,5 +114,27 @@ describe("useConversation approvals", () => {
 
     expect(result.current.approvals).toHaveLength(1);
     expect(result.current.error).toBe("turn is not running");
+  });
+});
+
+describe("useConversation boot without a workspace", () => {
+  beforeEach(() => {
+    vi.mocked(api.listSessions).mockReset();
+    vi.mocked(api.loadSession).mockReset();
+    vi.mocked(api.pendingApprovals).mockReset();
+  });
+
+  it("does not fetch sessions or report an error when no workspace is selected", async () => {
+    const { result } = renderHook(() => useConversation({ projectDir: null, disabled: false }), {
+      wrapper: wrapWithProvider(),
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(api.listSessions).not.toHaveBeenCalled();
+    expect(api.loadSession).not.toHaveBeenCalled();
+    expect(api.pendingApprovals).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+    expect(result.current.sessions).toEqual([]);
   });
 });

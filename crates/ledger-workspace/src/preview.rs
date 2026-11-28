@@ -79,7 +79,7 @@ fn table_preview(
 /// Reads a bounded preview of one Parquet file by absolute path.
 ///
 /// Callers resolve and verify the file first: batches and diff results live
-/// under `.ledger`, so [`read`] and its workspace rules do not apply.
+/// under `.ledger`, so [`read`] and its project_dir rules do not apply.
 pub fn read_parquet(
     path: &Path,
     display: String,
@@ -218,7 +218,7 @@ fn cell(raw: &str) -> String {
 mod tests {
     use super::*;
 
-    fn workspace() -> tempfile::TempDir {
+    fn project_dir() -> tempfile::TempDir {
         tempfile::tempdir().expect("temp dir")
     }
 
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn csv_becomes_a_bounded_table() {
         prepare_worker();
-        let root = workspace();
+        let root = project_dir();
         let contents = "month,amount\n2026-01,10\n2026-02,20\n";
         fs::write(root.path().join("out.csv"), contents).expect("write");
 
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn xlsx_becomes_a_bounded_table() {
         prepare_worker();
-        let root = workspace();
+        let root = project_dir();
         let mut book = rust_xlsxwriter::Workbook::new();
         let sheet = book.add_worksheet();
         sheet.write_string(0, 0, "month").expect("header");
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn json_arrays_of_objects_become_tables() {
-        let root = workspace();
+        let root = project_dir();
         let contents = r#"[{"a":1,"b":"x"},{"a":2,"c":true}]"#;
         fs::write(root.path().join("rows.json"), contents).expect("write");
 
@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn non_tabular_json_falls_back_to_text() {
-        let root = workspace();
+        let root = project_dir();
         fs::write(root.path().join("notes.json"), r#"{"a":1}"#).expect("write");
 
         let preview = read(root.path(), "notes.json").expect("preview");
@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn internal_artifacts_preview_only_through_internal_reads() {
         prepare_worker();
-        let directory = workspace();
+        let directory = project_dir();
         let relative = ".ledger/diffs/demo/result.parquet";
         let path = directory.path().join(relative);
         fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn parquet_files_preview_as_bounded_tables() {
         prepare_worker();
-        let directory = workspace();
+        let directory = project_dir();
         let path = directory.path().join("result.parquet");
         let columns = vec![
             ledger_types::ColumnSchema {
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn binary_and_paths_outside_the_workspace_are_rejected() {
-        let root = workspace();
+        let root = project_dir();
         fs::write(root.path().join("blob.bin"), [0xff, 0xfe, 0x00]).expect("write");
 
         let preview = read(root.path(), "blob.bin").expect("preview");

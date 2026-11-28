@@ -25,12 +25,12 @@ impl Default for ConnectionsFile {
 }
 
 /// Workspace-local model settings path, used by tests and one-off tooling.
-pub fn model_path(workspace: &Path) -> PathBuf {
-    crate::ledger_dir(workspace).join(MODEL_FILE)
+pub fn model_path(project_dir: &Path) -> PathBuf {
+    crate::ledger_dir(project_dir).join(MODEL_FILE)
 }
 
-pub fn connections_path(workspace: &Path) -> PathBuf {
-    crate::ledger_dir(workspace).join(CONNECTIONS_FILE)
+pub fn connections_path(project_dir: &Path) -> PathBuf {
+    crate::ledger_dir(project_dir).join(CONNECTIONS_FILE)
 }
 
 /// Loads model endpoints from an explicit file. Model endpoints are
@@ -65,16 +65,16 @@ pub fn resolve_endpoint(
         .ok_or_else(|| SettingsError::InvalidRequest(format!("model endpoint `{id}` not found")))
 }
 
-pub fn load_connections(workspace: &Path) -> Result<ConnectionsFile, SettingsError> {
-    let path = connections_path(workspace);
+pub fn load_connections(project_dir: &Path) -> Result<ConnectionsFile, SettingsError> {
+    let path = connections_path(project_dir);
     if !path.exists() {
         return Ok(ConnectionsFile::default());
     }
     read_json(&path)
 }
 
-pub fn save_connections(workspace: &Path, file: &ConnectionsFile) -> Result<(), SettingsError> {
-    write_json(&connections_path(workspace), file)
+pub fn save_connections(project_dir: &Path, file: &ConnectionsFile) -> Result<(), SettingsError> {
+    write_json(&connections_path(project_dir), file)
 }
 
 pub fn find_connection<'a>(
@@ -92,10 +92,10 @@ pub fn find_connection<'a>(
 /// Both the model tools and the workbench go through here so a connection id
 /// can never resolve to two different endpoints.
 pub fn resolve_connection(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
 ) -> Result<Connection, SettingsError> {
     validate_id(connection_id)?;
-    let file = load_connections(workspace)?;
+    let file = load_connections(project_dir)?;
     find_connection(&file, connection_id).cloned()
 }

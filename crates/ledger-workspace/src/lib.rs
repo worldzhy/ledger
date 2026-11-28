@@ -1,6 +1,6 @@
-//! Data plane: workspace storage, extraction, query, diff and context.
+//! Data plane: project_dir storage, extraction, query, diff and context.
 //!
-//! This crate owns everything that turns a workspace into immutable datasets
+//! This crate owns everything that turns a project_dir into immutable datasets
 //! and back. It never knows about approvals, audit or the conversation
 //! runtime; `ledger-agent-tools` builds those on top.
 

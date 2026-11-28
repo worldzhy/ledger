@@ -18,8 +18,8 @@ use crate::store;
 const MANIFEST_FILE: &str = "manifest.json";
 const RESULT_FILE: &str = "result.parquet";
 
-fn existing_within(workspace: &Path, relative: &str) -> Result<Option<PathBuf>, DataError> {
-    let resolved = store::resolve_within(workspace, relative)?;
+fn existing_within(project_dir: &Path, relative: &str) -> Result<Option<PathBuf>, DataError> {
+    let resolved = store::resolve_within(project_dir, relative)?;
     if resolved.is_file() {
         Ok(Some(resolved))
     } else {
@@ -34,13 +34,13 @@ fn existing_within(workspace: &Path, relative: &str) -> Result<Option<PathBuf>, 
 /// Returns the attempt so a caller can surface the human-readable failure
 /// detail that the manifest does not store.
 fn register(
-    workspace: &Path,
+    project_dir: &Path,
     mut record: AnalysisRecord,
     result_source: Option<&Path>,
     evidence_source: Option<&Path>,
 ) -> Result<AnalysisAttempt, DataError> {
     store::validate_id(&record.analysis_id)?;
-    let target = dir(workspace, &record.analysis_id);
+    let target = dir(project_dir, &record.analysis_id);
     store::ensure_dir(&target)?;
 
     if let Some(source) = result_source {
@@ -200,7 +200,7 @@ pub(super) fn row_id_of(row: &[Option<ScalarValue>], index: usize) -> Option<&st
 /// Builds and persists an analysis attempt from a task-declared flow and a
 /// completed run (ADR-016 decisions two and three).
 pub fn register_from_run(
-    workspace: &Path,
+    project_dir: &Path,
     task: &RepeatableTask,
     run: RunContext<'_>,
     params: &BTreeMap<String, String>,
@@ -213,7 +213,7 @@ pub fn register_from_run(
     // The run outcome is checked first: an unclean run leaves no trustworthy
     // outputs to validate.
     let mut failure = run_failure(&run);
-    let script_hash = match script_hash(workspace, task, spec) {
+    let script_hash = match script_hash(project_dir, task, spec) {
         Ok(hash) => hash,
         Err(error) => {
             if failure.is_none() {
@@ -229,14 +229,14 @@ pub fn register_from_run(
         requires_review: spec.requires_review,
     };
 
-    // A run may declare the inputs it consumed via a workspace-relative JSON
+    // A run may declare the inputs it consumed via a project_dir-relative JSON
     // manifest. The control plane validates every ref (existence + hash where
     // the variant carries one); any failure voids the result's integrity
     // (ADR-016 stage 3, decision six).
     let inputs = if failure.is_none() {
         match &spec.inputs_path {
-            Some(relative) => match read_input_manifest(workspace, relative) {
-                Ok(parsed) => match validate_inputs(workspace, &parsed) {
+            Some(relative) => match read_input_manifest(project_dir, relative) {
+                Ok(parsed) => match validate_inputs(project_dir, &parsed) {
                     Ok(()) => parsed,
                     Err(error) => {
                         failure = Some(error);
@@ -260,13 +260,13 @@ pub fn register_from_run(
         AnalysisStatus::Failed
     };
     let result_source = if status == AnalysisStatus::Succeeded {
-        existing_within(workspace, &spec.result_path)?
+        existing_within(project_dir, &spec.result_path)?
     } else {
         None
     };
     let evidence_source = if status == AnalysisStatus::Succeeded {
         match &spec.evidence_path {
-            Some(relative) => existing_within(workspace, relative)?,
+            Some(relative) => existing_within(project_dir, relative)?,
             None => None,
         }
     } else {
@@ -305,13 +305,13 @@ pub fn register_from_run(
     }
 
     let attempt = register(
-        workspace,
+        project_dir,
         record,
         result_source.as_deref(),
         evidence_source.as_deref(),
     )?;
     // Retention must never fail the run that just registered (ADR-016).
-    let _ = prune_analyses(workspace);
+    let _ = prune_analyses(project_dir);
     Ok(AnalysisAttempt {
         message: attempt
             .message
@@ -341,7 +341,7 @@ fn run_failure(run: &RunContext<'_>) -> Option<AnalysisFailure> {
 /// Hashes the flow version: the command plus each declared implementation file.
 /// Paths are sorted and deduplicated so declaration order does not matter.
 fn script_hash(
-    workspace: &Path,
+    project_dir: &Path,
     task: &RepeatableTask,
     spec: &TaskAnalysisSpec,
 ) -> Result<String, AnalysisFailure> {
@@ -356,7 +356,7 @@ fn script_hash(
     paths.sort_unstable();
     paths.dedup();
     for path in paths {
-        let resolved = store::resolve_within(workspace, path).map_err(|error| {
+        let resolved = store::resolve_within(project_dir, path).map_err(|error| {
             AnalysisFailure::new(
                 ErrorCode::InvalidRequest,
                 format!("implementation path {path}: {error}"),
@@ -377,12 +377,12 @@ fn script_hash(
 }
 
 /// Reads a run-declared manifest of `AnalysisInput` refs from a
-/// workspace-relative path.
+/// project_dir-relative path.
 fn read_input_manifest(
-    workspace: &Path,
+    project_dir: &Path,
     relative: &str,
 ) -> Result<Vec<AnalysisInput>, AnalysisFailure> {
-    let path = store::resolve_within(workspace, relative).map_err(|error| {
+    let path = store::resolve_within(project_dir, relative).map_err(|error| {
         AnalysisFailure::new(
             ErrorCode::InvalidRequest,
             format!("inputs manifest {relative}: {error}"),

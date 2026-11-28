@@ -25,7 +25,7 @@ type Props = {
   tab: SettingsTab;
   onClose: () => void;
   disabled: boolean;
-  hasWorkspace: boolean;
+  hasProject: boolean;
   capabilitiesRevision: number;
   onRefresh: () => void;
   onSelectEngine: (kind: EngineKind) => void;
@@ -37,7 +37,7 @@ export function SettingsPanel({
   tab,
   onClose,
   disabled,
-  hasWorkspace,
+  hasProject,
   capabilitiesRevision,
   onRefresh,
   onSelectEngine,
@@ -68,7 +68,7 @@ export function SettingsPanel({
   ];
 
   useEffect(() => {
-    if (!hasWorkspace) {
+    if (!hasProject) {
       setPolicy(null);
       return;
     }
@@ -89,7 +89,7 @@ export function SettingsPanel({
     return () => {
       cancelled = true;
     };
-  }, [hasWorkspace, snapshot?.workspace]);
+  }, [hasProject, snapshot?.projectDir]);
 
   const active = tab === "project" ? projectSection : systemSection;
   const sections = tab === "project" ? projectTabs : systemTabs;
@@ -144,7 +144,7 @@ export function SettingsPanel({
           <div className="space-y-8">
             {projectSection === "connections" && (
               <Section description={settingsCopy.sections.connectionsDescription}>
-                {hasWorkspace ? (
+                {hasProject ? (
                   <ConnectionsCard disabled={disabled} />
                 ) : (
                   <Placeholder>{settingsCopy.sections.connectionsPlaceholder}</Placeholder>
@@ -154,7 +154,7 @@ export function SettingsPanel({
 
             {projectSection === "context" && (
               <Section description={settingsCopy.sections.contextDescription}>
-                {hasWorkspace ? (
+                {hasProject ? (
                   <div className="space-y-4">
                     {policyError && <p className="text-xs text-destructive">{policyError}</p>}
                     <ContextPolicyCard disabled={disabled} policy={policy} onChange={setPolicy} />
@@ -167,7 +167,7 @@ export function SettingsPanel({
 
             {projectSection === "capabilities" && (
               <Section description={settingsCopy.sections.projectCapabilitiesDescription}>
-                {hasWorkspace ? (
+                {hasProject ? (
                   <PromptCapabilitiesCard
                     source="project"
                     capabilitiesRevision={capabilitiesRevision}
@@ -181,7 +181,7 @@ export function SettingsPanel({
 
             {projectSection === "grants" && (
               <Section description={settingsCopy.sections.grantsDescription}>
-                {hasWorkspace ? (
+                {hasProject ? (
                   <div className="space-y-4">
                     {policyError && <p className="text-xs text-destructive">{policyError}</p>}
                     <GrantsCard disabled={disabled} policy={policy} onChange={setPolicy} />
@@ -232,7 +232,7 @@ export function SettingsPanel({
             {systemSection === "snapshot" && (
               <Section description={settingsCopy.sections.snapshotDescription}>
                 {snapshot ? (
-                  <SnapshotUsageCard workspace={snapshot.workspace} />
+                  <SnapshotUsageCard projectDir={snapshot.projectDir} />
                 ) : (
                   <Placeholder>{settingsCopy.sections.snapshotPlaceholder}</Placeholder>
                 )}

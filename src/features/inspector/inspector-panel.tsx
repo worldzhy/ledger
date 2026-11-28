@@ -24,7 +24,7 @@ export type InspectorPanelProps = {
   onSelect: (tab: InspectorTabKey) => void;
   approvals: { id: string; tool: string; summary: string }[];
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
-  lineage: { workspace: string | null; refreshKey: string };
+  lineage: { projectDir: string | null; refreshKey: string };
   runs: {
     list: RunRecord[];
     activeRunId: string | null;
@@ -117,7 +117,7 @@ export function InspectorPanel({
             </div>
           )
         ) : tab === "lineage" ? (
-          <TraceCard workspace={lineage.workspace} refreshKey={lineage.refreshKey} />
+          <TraceCard projectDir={lineage.projectDir} refreshKey={lineage.refreshKey} />
         ) : tab === "review" ? (
           <ReviewPanel
             disabled={runs.actionsDisabled}

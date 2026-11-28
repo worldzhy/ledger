@@ -69,7 +69,7 @@ impl WriteBackInput {
         let write_back_plan = match self.mode {
             WriteBackModeInput::DryRun => Some(
                 ledger_workspace::write_back::build_plan(
-                    &ctx.workspace,
+                    &ctx.project_dir,
                     &self.source,
                     &self.connection_id,
                     &self.target_table,
@@ -196,7 +196,7 @@ impl Tool for DataWriteBackTool {
     ) -> Result<ToolResult, ToolError> {
         let input: WriteBackInput = parse_args(args)?;
         let (plan, _source, _target) = ledger_workspace::write_back::build_plan(
-            &ctx.workspace,
+            &ctx.project_dir,
             &input.source,
             &input.connection_id,
             &input.target_table,
@@ -219,14 +219,14 @@ impl Tool for DataWriteBackTool {
                 ));
             };
             let resolved = access::resolve(
-                &ctx.workspace,
+                &ctx.project_dir,
                 &input.connection_id,
                 &ctx.connections,
                 self.client.as_ref(),
                 ctx.credentials.as_ref(),
             )?;
             let batch_dir =
-                dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
+                dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
             let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
             let preview = ledger_workspace::write_back::dry_run(
                 self.client.as_ref(),
@@ -245,7 +245,7 @@ impl Tool for DataWriteBackTool {
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
             };
-            ledger_workspace::write_back::save_pending(&ctx.workspace, extraction_id, &pending)?;
+            ledger_workspace::write_back::save_pending(&ctx.project_dir, extraction_id, &pending)?;
 
             let (text, truncated) = bounded_text(&json!({
                 "plan": plan,
@@ -289,7 +289,7 @@ impl Tool for DataWriteBackTool {
         };
 
         // Read the approval snapshot (the frozen plan + approved N).
-        let pending = ledger_workspace::write_back::read_pending(&ctx.workspace, extraction_id)?
+        let pending = ledger_workspace::write_back::read_pending(&ctx.project_dir, extraction_id)?
             .ok_or_else(|| {
                 data_error(
                     ErrorCode::InvalidRequest,
@@ -299,13 +299,14 @@ impl Tool for DataWriteBackTool {
 
         // Resolve connection and credentials for the execute pass.
         let resolved = access::resolve(
-            &ctx.workspace,
+            &ctx.project_dir,
             &input.connection_id,
             &ctx.connections,
             self.client.as_ref(),
             ctx.credentials.as_ref(),
         )?;
-        let batch_dir = dataset::extraction_dir(&ctx.workspace, src_conn, src_res, extraction_id)?;
+        let batch_dir =
+            dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
         let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
@@ -378,14 +379,14 @@ impl Tool for DataWriteBackTool {
         };
 
         // Persist: .ledger/write-back-runs/<extraction_id>/run.json
-        let run_dir = ledger_workspace::store::ledger_dir(&ctx.workspace)
+        let run_dir = ledger_workspace::store::ledger_dir(&ctx.project_dir)
             .join("write-back-runs")
             .join(extraction_id);
         std::fs::create_dir_all(&run_dir)?;
         ledger_workspace::store::write_json(&run_dir.join("run.json"), &write_back_record)?;
 
         // Remove the pending snapshot — it has been folded into the run record.
-        ledger_workspace::write_back::delete_pending(&ctx.workspace, extraction_id)?;
+        ledger_workspace::write_back::delete_pending(&ctx.project_dir, extraction_id)?;
 
         let (text, truncated) = bounded_text(&json!({
             "mode": "execute",

@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::{ledger_dir, validate_id, CatalogError};
 
-pub fn extractions_root(workspace: &Path) -> PathBuf {
-    ledger_dir(workspace).join("extractions")
+pub fn extractions_root(project_dir: &Path) -> PathBuf {
+    ledger_dir(project_dir).join("extractions")
 }
 
 /// Encodes a resource name into one path segment.
@@ -38,70 +38,70 @@ pub fn encode_resource(resource: &str) -> Result<String, CatalogError> {
 }
 
 pub fn extraction_dir(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     resource: &str,
     extraction_id: &str,
 ) -> Result<PathBuf, CatalogError> {
     validate_id(connection_id)?;
     validate_id(extraction_id)?;
-    Ok(extractions_root(workspace)
+    Ok(extractions_root(project_dir)
         .join(connection_id)
         .join(encode_resource(resource)?)
         .join(extraction_id))
 }
 
 pub fn extraction_staging_dir(
-    workspace: &Path,
+    project_dir: &Path,
     extraction_id: &str,
 ) -> Result<PathBuf, CatalogError> {
     validate_id(extraction_id)?;
-    Ok(extractions_root(workspace)
+    Ok(extractions_root(project_dir)
         .join("_staging")
         .join(extraction_id))
 }
 
-pub fn diffs_root(workspace: &Path) -> PathBuf {
-    ledger_dir(workspace).join("diffs")
+pub fn diffs_root(project_dir: &Path) -> PathBuf {
+    ledger_dir(project_dir).join("diffs")
 }
 
-pub fn diff_dir(workspace: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
+pub fn diff_dir(project_dir: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
     validate_id(diff_id)?;
-    Ok(diffs_root(workspace).join(diff_id))
+    Ok(diffs_root(project_dir).join(diff_id))
 }
 
-pub fn diff_staging_dir(workspace: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
+pub fn diff_staging_dir(project_dir: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
     validate_id(diff_id)?;
-    Ok(diffs_root(workspace).join("_staging").join(diff_id))
+    Ok(diffs_root(project_dir).join("_staging").join(diff_id))
 }
 
-pub fn queries_root(workspace: &Path) -> PathBuf {
-    ledger_dir(workspace).join("queries")
+pub fn queries_root(project_dir: &Path) -> PathBuf {
+    ledger_dir(project_dir).join("queries")
 }
 
-pub fn query_dir(workspace: &Path, query_id: &str) -> Result<PathBuf, CatalogError> {
+pub fn query_dir(project_dir: &Path, query_id: &str) -> Result<PathBuf, CatalogError> {
     validate_id(query_id)?;
-    Ok(queries_root(workspace).join(query_id))
+    Ok(queries_root(project_dir).join(query_id))
 }
 
-pub fn query_staging_dir(workspace: &Path, query_id: &str) -> Result<PathBuf, CatalogError> {
+pub fn query_staging_dir(project_dir: &Path, query_id: &str) -> Result<PathBuf, CatalogError> {
     validate_id(query_id)?;
-    Ok(queries_root(workspace).join("_staging").join(query_id))
+    Ok(queries_root(project_dir).join("_staging").join(query_id))
 }
 
 /// Root holding approval snapshots for dry-run passes that have not executed
 /// yet (ADR-019 decision four, first gate).
-pub fn write_back_pending_root(workspace: &Path) -> PathBuf {
-    ledger_dir(workspace).join("write-back-pending")
+pub fn write_back_pending_root(project_dir: &Path) -> PathBuf {
+    ledger_dir(project_dir).join("write-back-pending")
 }
 
 /// One dry-run approval snapshot file, keyed by the extraction batch id.
 pub fn write_back_pending_file(
-    workspace: &Path,
+    project_dir: &Path,
     extraction_id: &str,
 ) -> Result<PathBuf, CatalogError> {
     validate_id(extraction_id)?;
-    Ok(write_back_pending_root(workspace).join(format!("{extraction_id}.json")))
+    Ok(write_back_pending_root(project_dir).join(format!("{extraction_id}.json")))
 }
 
 /// `<UTC timestamp>-<6 hex>`, used for extraction, diff and query identities.

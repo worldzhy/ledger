@@ -16,7 +16,10 @@ const MAX_CONTENT_BYTES: usize = 64 * 1024;
 
 /// Loads global definitions first, then lets project definitions replace
 /// matching IDs. Only explicitly selected skills are later sent to the model.
-pub fn load(global_root: &Path, workspace: Option<&Path>) -> Result<PromptCapabilities, ToolError> {
+pub fn load(
+    global_root: &Path,
+    project_dir: Option<&Path>,
+) -> Result<PromptCapabilities, ToolError> {
     let mut commands = BTreeMap::new();
     let mut skills = BTreeMap::new();
     collect(
@@ -31,15 +34,15 @@ pub fn load(global_root: &Path, workspace: Option<&Path>) -> Result<PromptCapabi
         true,
         &mut skills,
     )?;
-    if let Some(workspace) = workspace {
+    if let Some(project_dir) = project_dir {
         collect(
-            &workspace.join(".ledger").join("commands"),
+            &project_dir.join(".ledger").join("commands"),
             PromptCapabilitySource::Project,
             false,
             &mut commands,
         )?;
         collect(
-            &workspace.join(".ledger").join("skills"),
+            &project_dir.join(".ledger").join("skills"),
             PromptCapabilitySource::Project,
             true,
             &mut skills,
@@ -331,18 +334,18 @@ mod tests {
     #[test]
     fn project_definitions_override_global_ones() {
         let global = tempfile::tempdir().unwrap();
-        let workspace = tempfile::tempdir().unwrap();
+        let project_dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(global.path().join("commands")).unwrap();
-        fs::create_dir_all(workspace.path().join(".ledger/commands")).unwrap();
+        fs::create_dir_all(project_dir.path().join(".ledger/commands")).unwrap();
         fs::write(global.path().join("commands/shared.md"), "global").unwrap();
         fs::write(global.path().join("commands/global.md"), "global only").unwrap();
         fs::write(
-            workspace.path().join(".ledger/commands/shared.md"),
+            project_dir.path().join(".ledger/commands/shared.md"),
             "---\nname: 项目命令\ndescription: 项目说明\n---\nproject",
         )
         .unwrap();
 
-        let catalog = load(global.path(), Some(workspace.path())).unwrap();
+        let catalog = load(global.path(), Some(project_dir.path())).unwrap();
         assert_eq!(catalog.commands.len(), 2);
         let shared = catalog
             .commands
@@ -361,12 +364,12 @@ mod tests {
     #[test]
     fn loads_skills_and_rejects_stale_ids() {
         let global = tempfile::tempdir().unwrap();
-        let workspace = tempfile::tempdir().unwrap();
+        let project_dir = tempfile::tempdir().unwrap();
         let skill = global.path().join("skills/quality");
         fs::create_dir_all(&skill).unwrap();
         fs::write(skill.join("SKILL.md"), "Use the project quality rules.").unwrap();
 
-        let catalog = load(global.path(), Some(workspace.path())).unwrap();
+        let catalog = load(global.path(), Some(project_dir.path())).unwrap();
         let selected = resolve_skills(&catalog, &[String::from("global:quality")]).unwrap();
         assert_eq!(selected[0].name, "quality");
         assert!(resolve_skills(&catalog, &[String::from("project:missing")]).is_err());

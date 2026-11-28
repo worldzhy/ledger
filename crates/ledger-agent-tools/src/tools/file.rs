@@ -1,5 +1,5 @@
-//! Workspace inspection and editing tools. Paths are always relative to the
-//! workspace root and may never escape it.
+//! Project directory inspection and editing tools. Paths are always relative
+//! to the project directory root and may never escape it.
 
 use std::fs;
 use std::path::Path;
@@ -17,8 +17,8 @@ use ledger_workspace::store;
 const MAX_READ_BYTES: u64 = 256 * 1024;
 const MAX_WRITE_BYTES: usize = 1024 * 1024;
 
-pub struct WorkspaceReadTool;
-pub struct WorkspaceWriteTool;
+pub struct ProjectReadTool;
+pub struct ProjectWriteTool;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,23 +36,23 @@ pub struct WriteInput {
 }
 
 #[async_trait]
-impl Tool for WorkspaceReadTool {
+impl Tool for ProjectReadTool {
     fn name(&self) -> &'static str {
-        "workspace.read"
+        "project.read"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "workspace.read",
-                "description": "Read a UTF-8 text file from the workspace. At most 256 KiB; larger files must be processed by code inside the container.",
+                "name": "project.read",
+                "description": "Read a UTF-8 text file from the project directory. At most 256 KiB; larger files must be processed by code inside the container.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Workspace-relative file path."
+                            "description": "Project-relative file path."
                         }
                     },
                     "required": ["path"]
@@ -67,7 +67,7 @@ impl Tool for WorkspaceReadTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: ReadInput = parse_args(args)?;
-        let (path, relative) = resolve_existing(&ctx.workspace, &input.path)?;
+        let (path, relative) = resolve_existing(&ctx.project_dir, &input.path)?;
         let size = fs::metadata(&path)?.len();
         if size > MAX_READ_BYTES {
             return Err(ToolError::TooLarge(format!(
@@ -75,16 +75,16 @@ impl Tool for WorkspaceReadTool {
             )));
         }
         Ok(PreparedCall {
-            tool: String::from("workspace.read"),
+            tool: String::from("project.read"),
             target: relative.clone(),
             category: ToolCategory::LocalRead,
-            summary: format!("读取工作区文件 {relative}"),
+            summary: format!("读取项目目录文件 {relative}"),
             impact: format!("{size} 字节内容进入会话上下文；不会修改文件"),
             reversible: true,
             fields: vec![
                 format!("文件：{relative}"),
                 format!("大小：{size} 字节"),
-                String::from("范围：仅限工作区，不可读 .ledger 与 .git"),
+                String::from("范围：仅限项目目录，不可读 .ledger 与 .git"),
             ],
             permanent_allowed: true,
             request_hash: String::new(),
@@ -100,7 +100,7 @@ impl Tool for WorkspaceReadTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: ReadInput = parse_args(args)?;
-        let (path, relative) = resolve_existing(&ctx.workspace, &input.path)?;
+        let (path, relative) = resolve_existing(&ctx.project_dir, &input.path)?;
         let bytes = fs::read(&path)?;
         if bytes.len() as u64 > MAX_READ_BYTES {
             return Err(ToolError::TooLarge(format!(
@@ -131,23 +131,23 @@ impl Tool for WorkspaceReadTool {
 }
 
 #[async_trait]
-impl Tool for WorkspaceWriteTool {
+impl Tool for ProjectWriteTool {
     fn name(&self) -> &'static str {
-        "workspace.write"
+        "project.write"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "workspace.write",
-                "description": "Write a text file inside the workspace. Parent directories are created. Limited to 1 MiB; .ledger and .git are off limits.",
+                "name": "project.write",
+                "description": "Write a text file inside the project directory. Parent directories are created. Limited to 1 MiB; .ledger and .git are off limits.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Workspace-relative destination path."
+                            "description": "Project-relative destination path."
                         },
                         "content": {
                             "type": "string",
@@ -177,7 +177,7 @@ impl Tool for WorkspaceWriteTool {
                 input.content.len()
             )));
         }
-        let exists = ctx.workspace.join(&relative).exists();
+        let exists = ctx.project_dir.join(&relative).exists();
         if exists && !input.overwrite {
             return Err(ToolError::InvalidRequest(format!(
                 "{} 已存在；如需覆盖请设置 overwrite=true",
@@ -185,10 +185,10 @@ impl Tool for WorkspaceWriteTool {
             )));
         }
         Ok(PreparedCall {
-            tool: String::from("workspace.write"),
+            tool: String::from("project.write"),
             target: relative.to_string_lossy().to_string(),
             category: ToolCategory::LocalWrite,
-            summary: format!("写入工作区文件 {}", relative.display()),
+            summary: format!("写入项目目录文件 {}", relative.display()),
             impact: if exists {
                 format!(
                     "覆盖现有文件，写入 {} 字节；原内容不会自动备份",
@@ -206,7 +206,7 @@ impl Tool for WorkspaceWriteTool {
                 } else {
                     "动作：新建"
                 }),
-                String::from("范围：仅限工作区，不可写 .ledger 与 .git"),
+                String::from("范围：仅限项目目录，不可写 .ledger 与 .git"),
             ],
             permanent_allowed: true,
             request_hash: String::new(),
@@ -230,7 +230,7 @@ impl Tool for WorkspaceWriteTool {
         }
 
         write_within(
-            &ctx.workspace,
+            &ctx.project_dir,
             &relative,
             input.content.as_bytes(),
             input.overwrite,
@@ -256,7 +256,7 @@ impl Tool for WorkspaceWriteTool {
     }
 }
 
-/// Writes a file inside the workspace without following symlinks. The parent
+/// Writes a file inside the project directory without following symlinks. The parent
 /// directory is canonicalized and must stay inside the root, the final
 /// component must not be a link, and on Unix the payload is written through a
 /// sibling temporary file so a concurrent swap cannot redirect the write.
@@ -275,7 +275,7 @@ fn write_within(
     let parent = parent.canonicalize()?;
     if !parent.starts_with(&root) {
         return Err(ToolError::Denied(format!(
-            "{} 越出工作区",
+            "{} 越出项目目录",
             relative.display()
         )));
     }
@@ -362,8 +362,8 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let directory = tempfile::tempdir().expect("temp dir");
-        let root = directory.path().join("workspace");
-        fs::create_dir(&root).expect("workspace");
+        let root = directory.path().join("project");
+        fs::create_dir(&root).expect("project");
 
         let outside_file = directory.path().join("outside.txt");
         fs::write(&outside_file, "keep").expect("outside file");

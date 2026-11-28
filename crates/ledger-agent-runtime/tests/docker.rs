@@ -31,7 +31,7 @@ fn docker_end_to_end() {
     let workspace = tempfile::tempdir().expect("workspace");
     let deps = tempfile::tempdir().expect("deps");
     let request = RunRequest {
-        workspace: workspace.path().to_string_lossy().to_string(),
+        project_dir: workspace.path().to_string_lossy().to_string(),
         // The second statement tries to erase the ledger directory, which is
         // mounted read-only and must survive.
         command: String::from(

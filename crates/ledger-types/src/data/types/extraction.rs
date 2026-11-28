@@ -88,7 +88,7 @@ pub enum TableRef {
         resource: String,
         extraction_id: String,
     },
-    WorkspaceFile {
+    ProjectFile {
         path: String,
         sha256: String,
     },

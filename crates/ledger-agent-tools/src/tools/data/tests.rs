@@ -166,8 +166,8 @@ fn profile() -> Connection {
     }
 }
 
-fn context(workspace: &Path) -> ToolContext {
-    let artifact_dir = workspace
+fn context(project_dir: &Path) -> ToolContext {
+    let artifact_dir = project_dir
         .join(".ledger")
         .join("sessions")
         .join("test")
@@ -175,8 +175,8 @@ fn context(workspace: &Path) -> ToolContext {
     store::ensure_dir(&artifact_dir).expect("artifacts");
     let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryStore::default());
     ToolContext {
-        workspace: workspace.to_path_buf(),
-        global_root: workspace.join("global"),
+        project_dir: project_dir.to_path_buf(),
+        global_root: project_dir.join("global"),
         session_id: String::from("test-session"),
         artifact_dir,
         credentials,
@@ -278,8 +278,8 @@ fn dataset_tools_are_always_registered() {
 #[test]
 fn discover_without_a_connector_is_rejected() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    let ctx = context(workspace);
+    let project_dir = directory.path();
+    let ctx = context(project_dir);
     let registry = Registry::builtin();
     let error = registry
         .plan(
@@ -297,15 +297,15 @@ fn discover_without_a_connector_is_rejected() {
 #[tokio::test]
 async fn manual_and_agent_share_the_missing_catalog_error() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    let ctx = context(workspace);
+    let project_dir = directory.path();
+    let ctx = context(project_dir);
     let mut file = config::ConnectionsFile::default();
     file.connections.push(profile());
-    config::save_connections(workspace, &file).expect("connections");
+    config::save_connections(project_dir, &file).expect("connections");
     let client = fake();
 
     let manual = ledger_workspace::workbench::extract(
-        workspace,
+        project_dir,
         CONNECTION,
         "orders",
         client.as_ref(),
@@ -351,8 +351,8 @@ fn table_refs_serialize_with_camel_case_fields() {
 #[tokio::test]
 async fn discover_extract_and_diff_run_through_the_tools() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
-    let ctx = context(workspace);
+    let project_dir = directory.path();
+    let ctx = context(project_dir);
     let registry = Registry::with_client(fake());
 
     let discovered = call(
@@ -390,7 +390,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .expect("retried id")
         .to_string();
     let retried_record = dataset::read_extraction_manifest(
-        &dataset::extraction_dir(workspace, CONNECTION, "orders", &retried_id)
+        &dataset::extraction_dir(project_dir, CONNECTION, "orders", &retried_id)
             .expect("retried dir"),
     )
     .expect("retried manifest");
@@ -419,7 +419,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .expect("diff id")
         .to_string();
     let record =
-        dataset::read_diff_manifest(&dataset::diff_dir(workspace, &diff_id).expect("diff dir"))
+        dataset::read_diff_manifest(&dataset::diff_dir(project_dir, &diff_id).expect("diff dir"))
             .expect("manifest");
     assert_eq!(record.status, DiffStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::KeyMismatch));
@@ -450,7 +450,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     assert_eq!(summary["counts"]["unchanged"], 0);
     assert_eq!(diff.row_count, Some(4));
 
-    let artifact = workspace.join(diff.artifact_path.as_deref().expect("artifact path"));
+    let artifact = project_dir.join(diff.artifact_path.as_deref().expect("artifact path"));
     assert!(artifact.is_file());
     assert!(diff
         .content_hash
@@ -477,7 +477,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .expect("retried diff id")
         .to_string();
     let retried_record =
-        dataset::read_diff_manifest(&dataset::diff_dir(workspace, &retried_id).expect("dir"))
+        dataset::read_diff_manifest(&dataset::diff_dir(project_dir, &retried_id).expect("dir"))
             .expect("retried manifest");
     assert_eq!(
         retried_record.retry_of,
@@ -494,8 +494,8 @@ fn a_local_diff_is_never_granted_permanently() {
     let ctx = context(directory.path());
     let sha = "0".repeat(64);
     let input: DiffInput = parse_args(&json!({
-        "left": { "kind": "workspaceFile", "path": "a.csv", "sha256": sha },
-        "right": { "kind": "workspaceFile", "path": "b.csv", "sha256": sha },
+        "left": { "kind": "projectFile", "path": "a.csv", "sha256": sha },
+        "right": { "kind": "projectFile", "path": "b.csv", "sha256": sha },
     }))
     .expect("args");
     let prepared = input.prepare(&ctx).expect("prepare");
@@ -580,7 +580,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
 // host. These tests pin the three entry guards so a future refactor cannot
 // silently widen the accepted input set.
 
-/// A non-extractionBatch source (workspaceFile / queryResult) is rejected
+/// A non-extractionBatch source (projectFile / queryResult) is rejected
 /// before any connector call. The rejection happens at different layers per
 /// pass — pinning both so a refactor cannot silently reorder them:
 ///
@@ -596,7 +596,7 @@ async fn write_back_rejects_non_extraction_batch_source() {
     let ctx = context(directory.path());
     let registry = Registry::with_client(fake());
 
-    let source = json!({ "kind": "workspaceFile", "path": "outputs/result.parquet", "sha256": "0".repeat(64) });
+    let source = json!({ "kind": "projectFile", "path": "outputs/result.parquet", "sha256": "0".repeat(64) });
     let base = json!({
         "source": source,
         "connectionId": CONNECTION,
@@ -646,7 +646,7 @@ async fn write_back_rejects_extraction_batch_without_manifest() {
     // the source-schema guard to fire.
     let mut file = config::ConnectionsFile::default();
     file.connections.push(profile());
-    config::save_connections(ctx.workspace.as_path(), &file).expect("connections");
+    config::save_connections(ctx.project_dir.as_path(), &file).expect("connections");
 
     let registry = Registry::with_client(fake());
     let outcome = call_or_plan_error(
@@ -737,7 +737,7 @@ async fn write_back_rejects_target_table_without_schema() {
     // catalog_resource() reads from this file, not from a live connector
     // call.
     let catalog_path = ctx
-        .workspace
+        .project_dir
         .join(".ledger")
         .join("connections")
         .join(WB_CONNECTION)

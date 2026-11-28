@@ -42,7 +42,7 @@ pub trait EventSink: Send + Sync {
 }
 
 pub struct AgentRuntime {
-    pub workspace: PathBuf,
+    pub project_dir: PathBuf,
     /// Application-level files shared across projects and sessions.
     pub global_root: PathBuf,
     /// Application-level model settings, shared across projects and sessions.
@@ -151,14 +151,14 @@ impl AgentRuntime {
         user_text: &str,
         skills: &[ledger_types::PromptCapability],
     ) -> Result<ledger_types::ConversationSession, ToolError> {
-        let workspace = self.workspace.as_path();
+        let project_dir = self.project_dir.as_path();
         let _turn = self.locks.acquire(session_id).await;
-        let mut session = session::load(workspace, session_id)?;
+        let mut session = session::load(project_dir, session_id)?;
         // An interrupted turn (app restart, closed approval) can leave an
         // assistant message whose tool calls never got responses. Model APIs
         // reject such history, so close the gaps before sending again.
         if repair_dangling_tool_calls(&mut session) {
-            session::save(workspace, &session)?;
+            session::save(project_dir, &session)?;
         }
 
         let is_first_user_message = !session
@@ -170,7 +170,7 @@ impl AgentRuntime {
             session.title = session::make_title(user_text);
         }
         session::append(&mut session, user_message.clone());
-        session::save(workspace, &session)?;
+        session::save(project_dir, &session)?;
         self.events
             .emit(AgentEvent::message(session_id, &user_message));
 
@@ -182,9 +182,9 @@ impl AgentRuntime {
             self.credentials.get(&endpoint.credential_ref)?
         };
 
-        let mut chat_policy = policy::load(workspace)?;
+        let mut chat_policy = policy::load(project_dir)?;
         let bundle = context::build(
-            workspace,
+            project_dir,
             &chat_policy.context.samples,
             chat_policy
                 .context
@@ -195,7 +195,7 @@ impl AgentRuntime {
             chat_policy.context.token_budget,
         )?;
         let tool_context = ToolContext::load(
-            workspace,
+            project_dir,
             &self.global_root,
             &self.model_path,
             session_id,
@@ -217,7 +217,7 @@ impl AgentRuntime {
             context_text.push_str(&skill_context);
         }
         let system = system_prompt(&context_text, &tool_context.connections, self.locale);
-        let session_dir = session::dir(workspace, session_id)?;
+        let session_dir = session::dir(project_dir, session_id)?;
 
         let (impact, summary, field_labels, trimmed_extra, loaded_skills, denied_notice) =
             match self.locale {
@@ -353,13 +353,13 @@ impl AgentRuntime {
         let chat_call_id = store::new_id();
         let chat_started_at = store::now();
         let authorized = self
-            .authorize(session_id, &mut chat_policy, workspace, &chat_prepared)
+            .authorize(session_id, &mut chat_policy, project_dir, &chat_prepared)
             .await?;
 
         if authorized.source == AuthorizationSource::Denied {
             let notice = session::new_message(ChatRole::System, denied_notice);
             session::append(&mut session, notice.clone());
-            session::save(workspace, &session)?;
+            session::save(project_dir, &session)?;
             self.events.emit(AgentEvent::message(session_id, &notice));
             self.audit_model_chat(
                 &session_dir,
@@ -467,7 +467,7 @@ impl AgentRuntime {
                     let notice =
                         session::new_message(ChatRole::System, format!("模型调用失败：{error}"));
                     session::append(&mut session, notice.clone());
-                    session::save(workspace, &session)?;
+                    session::save(project_dir, &session)?;
                     self.events.emit(AgentEvent::message(session_id, &notice));
                     self.events
                         .emit(AgentEvent::failed(session_id, error.to_string()));
@@ -489,7 +489,7 @@ impl AgentRuntime {
             assistant.id = assistant_id.clone();
             assistant.tool_calls = outcome.tool_calls.clone();
             session::append(&mut session, assistant.clone());
-            session::save(workspace, &session)?;
+            session::save(project_dir, &session)?;
             self.events
                 .emit(AgentEvent::message(session_id, &assistant));
 
@@ -499,11 +499,11 @@ impl AgentRuntime {
             }
 
             for call in &outcome.tool_calls {
-                let mut tool_policy = policy::load(workspace)?;
+                let mut tool_policy = policy::load(project_dir)?;
                 let (result, record) = self
                     .run_tool_call(
                         session_id,
-                        workspace,
+                        project_dir,
                         &mut tool_policy,
                         &tool_context,
                         &session_dir,
@@ -512,7 +512,7 @@ impl AgentRuntime {
                     .await?;
                 let message = tool_message(call, result);
                 session::append(&mut session, message.clone());
-                session::save(workspace, &session)?;
+                session::save(project_dir, &session)?;
                 self.events.emit(AgentEvent::message(session_id, &message));
                 if let Some(record) = record {
                     self.events
@@ -532,12 +532,12 @@ impl AgentRuntime {
         tool: &str,
         arguments: &str,
     ) -> Result<ledger_types::ConversationSession, ToolError> {
-        let workspace = self.workspace.as_path();
+        let project_dir = self.project_dir.as_path();
         let _turn = self.locks.acquire(session_id).await;
-        let mut session = session::load(workspace, session_id)?;
-        let session_dir = session::dir(workspace, session_id)?;
+        let mut session = session::load(project_dir, session_id)?;
+        let session_dir = session::dir(project_dir, session_id)?;
         let tool_context = ToolContext::load(
-            workspace,
+            project_dir,
             &self.global_root,
             &self.model_path,
             session_id,
@@ -582,7 +582,7 @@ impl AgentRuntime {
                 "用户拒绝了本次工具调用，没有发送任何内容。",
             );
             session::append(&mut session, notice.clone());
-            session::save(workspace, &session)?;
+            session::save(project_dir, &session)?;
             self.events.emit(AgentEvent::message(session_id, &notice));
             self.events
                 .emit(AgentEvent::tool_finished(session_id, &record));
@@ -622,7 +622,7 @@ impl AgentRuntime {
         message.tool_name = Some(prepared.tool.clone());
         message.tool_result = Some(result);
         session::append(&mut session, message.clone());
-        session::save(workspace, &session)?;
+        session::save(project_dir, &session)?;
         self.events.emit(AgentEvent::message(session_id, &message));
         self.events
             .emit(AgentEvent::tool_finished(session_id, &record));
@@ -632,7 +632,7 @@ impl AgentRuntime {
     async fn run_tool_call(
         &self,
         session_id: &str,
-        workspace: &Path,
+        project_dir: &Path,
         project_policy: &mut ProjectPolicy,
         tool_context: &ToolContext,
         session_dir: &Path,
@@ -701,7 +701,7 @@ impl AgentRuntime {
 
         let prepared = plan.prepared().clone();
         let authorized = self
-            .authorize(session_id, project_policy, workspace, &prepared)
+            .authorize(session_id, project_policy, project_dir, &prepared)
             .await?;
 
         if authorized.source == AuthorizationSource::Denied {
@@ -745,7 +745,7 @@ impl AgentRuntime {
         &self,
         session_id: &str,
         policy: &mut ProjectPolicy,
-        workspace: &Path,
+        project_dir: &Path,
         prepared: &PreparedCall,
     ) -> Result<Authorized, ToolError> {
         let connection_key = connection_key(prepared);
@@ -784,7 +784,7 @@ impl AgentRuntime {
             && prepared.permanent_allowed
             && remember(policy, prepared, connection_key.as_ref())
         {
-            policy::save(workspace, policy)?;
+            policy::save(project_dir, policy)?;
         }
 
         let source =
@@ -860,14 +860,14 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
             }
             text.push_str(
                 "\n## 可用工具\n\
-                 - workspace_read / workspace_write：读写工作区内 UTF-8 文本，路径必须相对工作区；不可访问 .ledger 与 .git。\n\
+                 - project_read / project_write：读写项目目录内 UTF-8 文本，路径必须相对项目目录；不可访问 .ledger 与 .git。\n\
                  - skill_create：仅在用户明确要求创建技能时使用；生成名称、slug、描述与完整 Markdown 正文后调用。global 表示全局技能，project 表示项目技能；范围不明确时先询问，不得默认或覆盖同名技能。\n\
                  - task_create：仅在用户要求把流程固化为可重复任务时使用；必须传入 container_run 返回的 runId，且该运行必须成功并通过校验。任务名称不明确时先询问；不要用失败或未通过校验的运行创建任务。\n\
-                 - container_run：在工作区容器内执行命令；工作区可写、.ledger 只读，默认无网络。\n\
-                 - db_query / data_fetch：获取外部数据并写成工作区文件。\n\
-                 - data_diff：对比两个工作区文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
+                 - container_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
+                 - db_query / data_fetch：获取外部数据并写入项目目录文件。\n\
+                 - data_diff：对比两个项目目录文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n先用 workspace_read 查看现状，再用 workspace_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
+                 \n先用 project_read 查看现状，再用 project_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
                  工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
                  运行记录会执行项目根目录的 ledger.checks.json；若校验未通过，必须明确告知用户结果不可信。",
             );
@@ -888,14 +888,14 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
             }
             text.push_str(
                 "\n## Available tools\n\
-                 - workspace_read / workspace_write: read/write UTF-8 text inside the workspace; paths must be relative to the workspace; .ledger and .git are off-limits.\n\
+                 - project_read / project_write: read/write UTF-8 text inside the project directory; paths must be relative to the project directory; .ledger and .git are off-limits.\n\
                  - skill_create: use only when the user explicitly asks to create a skill; generate a name, slug, description, and full Markdown body before calling. `global` means a global skill, `project` means a project skill; when scope is ambiguous, ask first—never default or overwrite a same-named skill.\n\
                  - task_create: use only when the user asks to freeze a flow into a repeatable task; you must pass the runId returned by container_run, and that run must have succeeded and passed checks. When the task name is ambiguous, ask first; never create a task from a failed or unchecked run.\n\
-                 - container_run: run commands inside the workspace container; the workspace is writable, .ledger is read-only, and networking is disabled by default.\n\
-                 - db_query / data_fetch: fetch external data and write it into workspace files.\n\
-                 - data_diff: compare two workspace files (CSV / TSV / XLSX / Parquet) or batches; results are written to .ledger/diffs and shown under \"Diff results\". When the user asks to compare two files, prefer this tool—do not write your own diffing script.\n\
+                 - container_run: run commands inside the project container; the project directory is writable, .ledger is read-only, and networking is disabled by default.\n\
+                 - db_query / data_fetch: fetch external data and write it into project files.\n\
+                 - data_diff: compare two project files (CSV / TSV / XLSX / Parquet) or batches; results are written to .ledger/diffs and shown under \"Diff results\". When the user asks to compare two files, prefer this tool—do not write your own diffing script.\n\
                  - model_infer is not available inside the conversation; when needed, tell the user to start it from the explicit entry point.\n\
-                 \nStart with workspace_read to inspect the current state, then use workspace_write to write code, then container_run to execute and observe the output; on failure, fix based on the output and retry.\n\
+                 \nStart with project_read to inspect the current state, then use project_write to write code, then container_run to execute and observe the output; on failure, fix based on the output and retry.\n\
                  Tool results return only paths, row counts, and column metadata—data rows never enter the conversation; when statistics are needed, let SQL or container code produce the target file directly.\n\
                  Runs execute ledger.checks.json at the project root; when checks fail, you must clearly tell the user the result is not trustworthy.",
             );
@@ -952,7 +952,7 @@ mod tests {
         assistant.tool_calls = vec![
             ModelToolCall {
                 id: String::from("c1"),
-                tool: String::from("workspace.read"),
+                tool: String::from("project.read"),
                 arguments: String::from("{}"),
             },
             ModelToolCall {

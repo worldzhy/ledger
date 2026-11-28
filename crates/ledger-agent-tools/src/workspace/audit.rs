@@ -18,10 +18,10 @@ pub fn append_tool_call(session_dir: &Path, record: &ToolCallRecord) -> Result<(
     )?)
 }
 
-/// Loads every recorded tool call of the workspace, oldest first. Used by the
+/// Loads every recorded tool call of the project_dir, oldest first. Used by the
 /// read-only trace graph (ADR-005).
-pub fn load_tool_calls(workspace: &Path) -> Result<Vec<ToolCallRecord>, ToolError> {
-    let directory = store::sessions_dir(workspace);
+pub fn load_tool_calls(project_dir: &Path) -> Result<Vec<ToolCallRecord>, ToolError> {
+    let directory = store::sessions_dir(project_dir);
     if !directory.is_dir() {
         return Ok(Vec::new());
     }
@@ -69,16 +69,16 @@ mod tests {
     #[test]
     fn load_tool_calls_reads_every_session_in_time_order() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path();
+        let project_dir = directory.path();
         for (session, id, started_at) in [
             ("a", "call-a", "2026-11-23T00:00:02Z"),
             ("b", "call-b", "2026-11-23T00:00:01Z"),
         ] {
-            let session_dir = crate::session::dir(workspace, session).expect("session dir");
+            let session_dir = crate::session::dir(project_dir, session).expect("session dir");
             append_tool_call(&session_dir, &sample(id, session, started_at)).expect("append");
         }
 
-        let calls = load_tool_calls(workspace).expect("load");
+        let calls = load_tool_calls(project_dir).expect("load");
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].id, "call-b");
         assert_eq!(calls[1].session_id, "a");

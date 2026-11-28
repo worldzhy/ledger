@@ -4,14 +4,14 @@ use ledger_types::{ContextPolicy, PolicyAction, ProjectPolicy, ToolCategory};
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};
-use crate::workspace;
+use crate::project;
 use crate::AppState;
 
 #[tauri::command]
 #[specta::specta]
 pub async fn project_policy(state: State<'_, AppState>) -> CommandResult<ProjectPolicy> {
-    let workspace = workspace::resolve(&state)?;
-    ledger_agent_tools::policy::load(&workspace).map_err(AppError::from)
+    let project_dir = project::resolve(&state)?;
+    ledger_agent_tools::policy::load(&project_dir).map_err(AppError::from)
 }
 
 /// Replaces the context section while keeping every existing grant, so
@@ -22,11 +22,11 @@ pub async fn save_context_policy(
     state: State<'_, AppState>,
     context: ContextPolicy,
 ) -> CommandResult<ProjectPolicy> {
-    let workspace = workspace::resolve(&state)?;
+    let project_dir = project::resolve(&state)?;
     let mut project_policy =
-        ledger_agent_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
+        ledger_agent_tools::policy::load(&project_dir).map_err(|error| error.to_string())?;
     project_policy.context = context;
-    ledger_agent_tools::policy::save(&workspace, &project_policy)
+    ledger_agent_tools::policy::save(&project_dir, &project_policy)
         .map_err(|error| error.to_string())?;
     Ok(project_policy)
 }
@@ -39,11 +39,11 @@ pub async fn revoke_grant(
     target: String,
     category: ToolCategory,
 ) -> CommandResult<ProjectPolicy> {
-    let workspace = workspace::resolve(&state)?;
+    let project_dir = project::resolve(&state)?;
     let mut project_policy =
-        ledger_agent_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
+        ledger_agent_tools::policy::load(&project_dir).map_err(|error| error.to_string())?;
     ledger_agent_tools::policy::revoke(&mut project_policy, &tool, &target, category);
-    ledger_agent_tools::policy::save(&workspace, &project_policy)
+    ledger_agent_tools::policy::save(&project_dir, &project_policy)
         .map_err(|error| error.to_string())?;
     Ok(project_policy)
 }
@@ -56,16 +56,16 @@ pub async fn revoke_connection_grant(
     resource: String,
     action: PolicyAction,
 ) -> CommandResult<ProjectPolicy> {
-    let workspace = workspace::resolve(&state)?;
+    let project_dir = project::resolve(&state)?;
     let mut project_policy =
-        ledger_agent_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
+        ledger_agent_tools::policy::load(&project_dir).map_err(|error| error.to_string())?;
     ledger_agent_tools::policy::revoke_connection(
         &mut project_policy,
         &connection_id,
         &resource,
         action,
     );
-    ledger_agent_tools::policy::save(&workspace, &project_policy)
+    ledger_agent_tools::policy::save(&project_dir, &project_policy)
         .map_err(|error| error.to_string())?;
     Ok(project_policy)
 }

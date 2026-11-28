@@ -72,13 +72,13 @@ pub struct DiffOutcome {
 }
 
 /// Runs one diff and always leaves a `DiffRecord`, succeeded or failed.
-pub fn diff(workspace: &Path, params: DiffParams) -> Result<DiffOutcome, DataError> {
+pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, DataError> {
     let diff_id = dataset::new_record_id();
     let started_at = store::now();
-    let staging = dataset::diff_staging_dir(workspace, &diff_id)?;
+    let staging = dataset::diff_staging_dir(project_dir, &diff_id)?;
     store::ensure_dir(&staging)?;
 
-    match attempt(workspace, &params, &diff_id, &staging, &started_at) {
+    match attempt(project_dir, &params, &diff_id, &staging, &started_at) {
         Ok(record) => Ok(DiffOutcome {
             record,
             message: None,
@@ -108,7 +108,7 @@ pub fn diff(workspace: &Path, params: DiffParams) -> Result<DiffOutcome, DataErr
                 finished_at: store::now(),
             };
             dataset::write_diff_manifest(&staging, &record)?;
-            let target = dataset::diff_dir(workspace, &diff_id)?;
+            let target = dataset::diff_dir(project_dir, &diff_id)?;
             let _ = dataset::commit_staging(&staging, &target);
             Ok(DiffOutcome {
                 record,
@@ -119,16 +119,16 @@ pub fn diff(workspace: &Path, params: DiffParams) -> Result<DiffOutcome, DataErr
 }
 
 fn attempt(
-    workspace: &Path,
+    project_dir: &Path,
     params: &DiffParams,
     diff_id: &str,
     staging: &Path,
     started_at: &str,
 ) -> Result<DiffRecord, DiffAttemptError> {
     let left_manifest =
-        batch_manifest(workspace, &params.left).map_err(DiffAttemptError::from_error)?;
+        batch_manifest(project_dir, &params.left).map_err(DiffAttemptError::from_error)?;
     let right_manifest =
-        batch_manifest(workspace, &params.right).map_err(DiffAttemptError::from_error)?;
+        batch_manifest(project_dir, &params.right).map_err(DiffAttemptError::from_error)?;
 
     let keys = resolve_keys(params, left_manifest.as_ref(), right_manifest.as_ref())?;
 
@@ -142,8 +142,8 @@ fn attempt(
         }
     }
 
-    let left_path = dataset::resolve_table_ref(workspace, &params.left)?;
-    let right_path = dataset::resolve_table_ref(workspace, &params.right)?;
+    let left_path = dataset::resolve_table_ref(project_dir, &params.left)?;
+    let right_path = dataset::resolve_table_ref(project_dir, &params.right)?;
     let result_path = staging.join(dataset::RESULT_FILE);
 
     let request = WorkerDiffRequest {
@@ -173,13 +173,13 @@ fn attempt(
         finished_at: store::now(),
     };
     dataset::write_diff_manifest(staging, &record)?;
-    let target = dataset::diff_dir(workspace, diff_id)?;
+    let target = dataset::diff_dir(project_dir, diff_id)?;
     dataset::commit_staging(staging, &target)?;
     Ok(record)
 }
 
 fn batch_manifest(
-    workspace: &Path,
+    project_dir: &Path,
     table: &TableRef,
 ) -> Result<Option<ExtractionRecord>, DataError> {
     match table {
@@ -189,7 +189,7 @@ fn batch_manifest(
             extraction_id,
         } => {
             let directory =
-                dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
+                dataset::extraction_dir(project_dir, connection_id, resource, extraction_id)?;
             Ok(Some(dataset::read_extraction_manifest(&directory)?))
         }
         _ => Ok(None),
@@ -210,61 +210,60 @@ fn resolve_keys(
         })
         .transpose()?;
 
-    let declared =
-        match (left, right) {
-            (Some(left), Some(right)) => {
-                let left_keys = normalize_key_columns(&left.primary_key).map_err(|_| {
-                    DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
-                })?;
-                let right_keys = normalize_key_columns(&right.primary_key).map_err(|_| {
-                    DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
-                })?;
-                if left_keys != right_keys {
+    let declared = match (left, right) {
+        (Some(left), Some(right)) => {
+            let left_keys = normalize_key_columns(&left.primary_key).map_err(|_| {
+                DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
+            })?;
+            let right_keys = normalize_key_columns(&right.primary_key).map_err(|_| {
+                DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
+            })?;
+            if left_keys != right_keys {
+                return Err(DiffAttemptError::new(
+                    ErrorCode::KeyMismatch,
+                    "the two batches declare different primary keys",
+                ));
+            }
+            if let Some(explicit) = &explicit {
+                if explicit != &left_keys {
                     return Err(DiffAttemptError::new(
                         ErrorCode::KeyMismatch,
-                        "the two batches declare different primary keys",
-                    ));
-                }
-                if let Some(explicit) = &explicit {
-                    if explicit != &left_keys {
-                        return Err(DiffAttemptError::new(
-                            ErrorCode::KeyMismatch,
-                            "keyColumns must equal the declared primary key",
-                        )
-                        .with_keys(left_keys));
-                    }
-                }
-                Some(left_keys)
-            }
-            (Some(batch), None) | (None, Some(batch)) => {
-                let batch_keys = normalize_key_columns(&batch.primary_key).map_err(|_| {
-                    DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
-                })?;
-                match &explicit {
-                    Some(explicit) if explicit == &batch_keys => Some(batch_keys),
-                    Some(_) => {
-                        return Err(DiffAttemptError::new(
-                            ErrorCode::KeyMismatch,
-                            "keyColumns must equal the declared primary key",
-                        )
-                        .with_keys(batch_keys))
-                    }
-                    None => return Err(DiffAttemptError::new(
-                        ErrorCode::InvalidRequest,
-                        "keyColumns is required when a workspace file or query result is compared",
-                    )),
+                        "keyColumns must equal the declared primary key",
+                    )
+                    .with_keys(left_keys));
                 }
             }
-            (None, None) => match explicit {
-                Some(explicit) => Some(explicit),
-                None => {
+            Some(left_keys)
+        }
+        (Some(batch), None) | (None, Some(batch)) => {
+            let batch_keys = normalize_key_columns(&batch.primary_key).map_err(|_| {
+                DiffAttemptError::new(ErrorCode::DuplicateKey, "duplicate key column")
+            })?;
+            match &explicit {
+                Some(explicit) if explicit == &batch_keys => Some(batch_keys),
+                Some(_) => {
                     return Err(DiffAttemptError::new(
-                        ErrorCode::InvalidRequest,
-                        "keyColumns is required for workspace files and query results",
-                    ))
+                        ErrorCode::KeyMismatch,
+                        "keyColumns must equal the declared primary key",
+                    )
+                    .with_keys(batch_keys))
                 }
-            },
-        };
+                None => return Err(DiffAttemptError::new(
+                    ErrorCode::InvalidRequest,
+                    "keyColumns is required when a project_dir file or query result is compared",
+                )),
+            }
+        }
+        (None, None) => match explicit {
+            Some(explicit) => Some(explicit),
+            None => {
+                return Err(DiffAttemptError::new(
+                    ErrorCode::InvalidRequest,
+                    "keyColumns is required for project_dir files and query results",
+                ))
+            }
+        },
+    };
 
     declared
         .ok_or_else(|| DiffAttemptError::new(ErrorCode::KeyMismatch, "key columns are unresolved"))

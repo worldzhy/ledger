@@ -36,9 +36,9 @@ pub enum RunTrigger<'a> {
     AnalysisRetry(&'a str),
 }
 
-/// Application service for workspace runs.
+/// Application service for project runs.
 pub struct RunService {
-    workspace: Option<PathBuf>,
+    project_dir: Option<PathBuf>,
     lock: Arc<Mutex<()>>,
     execution: Arc<dyn Execution>,
 }
@@ -121,7 +121,7 @@ impl Execution for ContainerExecution {
 
 impl RunService {
     pub fn new(
-        workspace: Option<PathBuf>,
+        project_dir: Option<PathBuf>,
         lock: Arc<Mutex<()>>,
         environment: RunEnvironment,
     ) -> Self {
@@ -132,7 +132,7 @@ impl RunService {
             deps_cache: environment.deps_cache,
         });
         Self {
-            workspace,
+            project_dir,
             lock,
             execution,
         }
@@ -140,12 +140,12 @@ impl RunService {
 
     #[cfg(test)]
     fn with_execution(
-        workspace: Option<PathBuf>,
+        project_dir: Option<PathBuf>,
         lock: Arc<Mutex<()>>,
         execution: Arc<dyn Execution>,
     ) -> Self {
         Self {
-            workspace,
+            project_dir,
             lock,
             execution,
         }
@@ -156,7 +156,7 @@ impl RunService {
         let prepared = self.execution.prepare().await?;
         // Runs mutate the workspace while snapshots and scans read it; keep one
         // workspace-mutating operation at a time (ADR-004).
-        let _workspace = self.lock.lock().await;
+        let _project_dir = self.lock.lock().await;
         self.execution.run(prepared, request).await
     }
 
@@ -165,14 +165,14 @@ impl RunService {
     /// A retry is the same call carrying the previous analysis in `retryOf`
     /// (ADR-016 decision two, ADR-018 decision three).
     pub async fn start(&self, trigger: RunTrigger<'_>) -> Result<TaskRunOutcome, Error> {
-        let workspace = self
-            .workspace
+        let project_dir = self
+            .project_dir
             .clone()
             .ok_or_else(|| Error::invalid_request("select a workspace first"))?;
-        let (task, retry_of) = resolve(workspace.clone(), trigger).await?;
+        let (task, retry_of) = resolve(project_dir.clone(), trigger).await?;
 
         let request = RunRequest {
-            workspace: workspace.to_string_lossy().into_owned(),
+            project_dir: project_dir.to_string_lossy().into_owned(),
             command: task.command.clone(),
             network: task.network,
             limits: ResourceLimits::default(),
@@ -183,7 +183,7 @@ impl RunService {
         // Registration reads workspace files named by the task. Hold the same
         // lock across execution and registration so no other workspace mutation
         // can replace them in between.
-        let _workspace = self.lock.lock().await;
+        let _project_dir = self.lock.lock().await;
         let record = self.execution.run(prepared, request).await?;
 
         // Tasks declaring an analysis flow register a result from the run's
@@ -191,7 +191,7 @@ impl RunService {
         // hide the run itself from the user, so it is reported beside the
         // record.
         let analysis = if task.analysis.is_some() {
-            register(&workspace, &task, &record, retry_of)
+            register(&project_dir, &task, &record, retry_of)
         } else {
             None
         };
@@ -204,24 +204,24 @@ impl RunService {
 }
 
 async fn resolve(
-    workspace: PathBuf,
+    project_dir: PathBuf,
     trigger: RunTrigger<'_>,
 ) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
     match trigger {
         RunTrigger::Task(id) => {
             let id = id.to_string();
-            let task = blocking(move || load_task(&workspace, &id)).await??;
+            let task = blocking(move || load_task(&project_dir, &id)).await??;
             Ok((task, None))
         }
         RunTrigger::AnalysisRetry(id) => {
             let id = id.to_string();
-            blocking(move || resolve_retry(&workspace, &id)).await?
+            blocking(move || resolve_retry(&project_dir, &id)).await?
         }
     }
 }
 
-fn load_task(workspace: &Path, id: &str) -> Result<RepeatableTask, Error> {
-    ledger_workspace::workbench::tasks::load(workspace)
+fn load_task(project_dir: &Path, id: &str) -> Result<RepeatableTask, Error> {
+    ledger_workspace::workbench::tasks::load(project_dir)
         .map_err(|error| Error::internal(error.to_string()))?
         .tasks
         .into_iter()
@@ -230,21 +230,21 @@ fn load_task(workspace: &Path, id: &str) -> Result<RepeatableTask, Error> {
 }
 
 fn resolve_retry(
-    workspace: &Path,
+    project_dir: &Path,
     analysis_id: &str,
 ) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
-    let analysis = ledger_workspace::analysis::load(workspace, analysis_id)
+    let analysis = ledger_workspace::analysis::load(project_dir, analysis_id)
         .map_err(|error| Error::not_found(error.to_string()))?;
     let run_id = analysis
         .run_id
         .clone()
         .ok_or_else(|| Error::invalid_request("this analysis is not linked to a run"))?;
-    let run = execution::find_run(workspace, &run_id)?;
+    let run = execution::find_run(project_dir, &run_id)?;
     let task_id = run
         .task_id
         .clone()
         .ok_or_else(|| Error::invalid_request("this analysis was not produced by a saved task"))?;
-    let task = ledger_workspace::workbench::tasks::load(workspace)
+    let task = ledger_workspace::workbench::tasks::load(project_dir)
         .map_err(|error| Error::internal(error.to_string()))?
         .tasks
         .into_iter()
@@ -264,7 +264,7 @@ fn resolve_retry(
 }
 
 fn register(
-    workspace: &Path,
+    project_dir: &Path,
     task: &RepeatableTask,
     record: &RunRecord,
     retry_of: Option<RecordRef>,
@@ -282,7 +282,7 @@ fn register(
         timed_out: record.timed_out,
         retry_of,
     };
-    match ledger_workspace::analysis::register_from_run(workspace, task, context, &params) {
+    match ledger_workspace::analysis::register_from_run(project_dir, task, context, &params) {
         Ok(attempt) => Some(attempt),
         Err(error) => {
             eprintln!(
@@ -323,8 +323,8 @@ mod tests {
     fn report_covers_only_the_matching_engine_and_digest() {
         let stored = report(EngineKind::Docker, "sha256:aaa", true);
         assert!(report_covers(&stored, EngineKind::Docker, "sha256:aaa"));
-        assert!(!report_covers(&stored, EngineKind::Podman, "sha256:aaa"));
         assert!(!report_covers(&stored, EngineKind::Docker, "sha256:bbb"));
+        assert!(!report_covers(&stored, EngineKind::Podman, "sha256:aaa"));
 
         let failed = report(EngineKind::Docker, "sha256:aaa", false);
         assert!(!report_covers(&failed, EngineKind::Docker, "sha256:aaa"));
@@ -345,7 +345,7 @@ mod tests {
             limits: request.limits,
             command: request.command.clone(),
             task_id: request.task_id.clone(),
-            working_directory: request.workspace.clone(),
+            working_directory: request.project_dir.clone(),
             exit_code: Some(0),
             timed_out: false,
             stdout: OutputStream {
@@ -398,7 +398,7 @@ mod tests {
     #[tokio::test]
     async fn registration_finishes_before_the_workspace_lock_is_released() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path().to_path_buf();
+        let project_dir = directory.path().to_path_buf();
         let task = RepeatableTask {
             id: String::from("task-1"),
             name: String::from("nightly"),
@@ -417,12 +417,12 @@ mod tests {
                 write_back_plan: None,
             }),
         };
-        ledger_workspace::workbench::tasks::add(&workspace, task).expect("task");
+        ledger_workspace::workbench::tasks::add(&project_dir, task).expect("task");
 
         let lock = Arc::new(Mutex::new(()));
         let running = Arc::new(tokio::sync::Notify::new());
         let service = Arc::new(RunService::with_execution(
-            Some(workspace.clone()),
+            Some(project_dir.clone()),
             lock.clone(),
             Arc::new(RecordingExecution {
                 lock: lock.clone(),
@@ -439,10 +439,10 @@ mod tests {
         running.notified().await;
         let waiter = {
             let lock = lock.clone();
-            let workspace = workspace.clone();
+            let project_dir = project_dir.clone();
             tokio::spawn(async move {
                 let _guard = lock.lock().await;
-                ledger_workspace::analysis::list(&workspace).map(|records| records.len())
+                ledger_workspace::analysis::list(&project_dir).map(|records| records.len())
             })
         };
 

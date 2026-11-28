@@ -62,11 +62,11 @@ impl Tool for TaskCreateTool {
                                 },
                                 "evidencePath": {
                                     "type": "string",
-                                    "description": "Optional workspace-relative path for per-row evidence."
+                                    "description": "Optional project_dir-relative path for per-row evidence."
                                 },
                                 "inputsPath": {
                                     "type": "string",
-                                    "description": "Optional workspace-relative path to a JSON manifest of consumed inputs."
+                                    "description": "Optional project_dir-relative path to a JSON manifest of consumed inputs."
                                 },
                                 "implementationPaths": {
                                     "type": "array",
@@ -108,11 +108,11 @@ impl Tool for TaskCreateTool {
             )));
         }
         if let Some(spec) = &input.analysis {
-            ledger_workspace::analysis::validate_spec(&ctx.workspace, spec)
+            ledger_workspace::analysis::validate_spec(&ctx.project_dir, spec)
                 .map_err(ToolError::InvalidRequest)?;
         }
-        let record = tasks::trusted_run(&ctx.workspace, &input.run_id)?;
-        let duplicate = tasks::load(&ctx.workspace)?.tasks.iter().any(|existing| {
+        let record = tasks::trusted_run(&ctx.project_dir, &input.run_id)?;
+        let duplicate = tasks::load(&ctx.project_dir)?.tasks.iter().any(|existing| {
             existing.command == record.command && existing.network == record.network
         });
         if duplicate {
@@ -166,7 +166,7 @@ impl Tool for TaskCreateTool {
     ) -> Result<ToolResult, ToolError> {
         let input: CreateTaskInput = parse_args(args)?;
         let (task, _) =
-            tasks::create_from_run(&ctx.workspace, &input.run_id, &input.name, input.analysis)?;
+            tasks::create_from_run(&ctx.project_dir, &input.run_id, &input.name, input.analysis)?;
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
@@ -203,11 +203,11 @@ mod tests {
     use super::*;
     use ledger_workspace::credentials::MemoryStore;
 
-    fn context(workspace: &Path) -> ToolContext {
+    fn context(project_dir: &Path) -> ToolContext {
         ToolContext::load(
-            workspace,
-            &workspace.join("global"),
-            &workspace.join("models.json"),
+            project_dir,
+            &project_dir.join("global"),
+            &project_dir.join("models.json"),
             "task-test",
             Arc::new(MemoryStore::default()),
             reqwest::Client::new(),
@@ -224,7 +224,7 @@ mod tests {
     }
 
     fn record(
-        workspace: &Path,
+        project_dir: &Path,
         id: &str,
         exit_code: Option<i32>,
         passed: Option<bool>,
@@ -243,7 +243,7 @@ mod tests {
             limits: ResourceLimits::default(),
             command: String::from("python3 build.py"),
             task_id: None,
-            working_directory: String::from("/workspace"),
+            working_directory: String::from("/project_dir"),
             exit_code,
             timed_out: false,
             stdout: stream(),
@@ -257,7 +257,7 @@ mod tests {
             verification: None,
             write_back: None,
         };
-        let directory = workspace.join(".ledger/runs").join(id);
+        let directory = project_dir.join(".ledger/runs").join(id);
         std::fs::create_dir_all(&directory).expect("run directory");
         let mut record = record;
         if let Some(passed) = passed {
@@ -286,9 +286,9 @@ mod tests {
     #[tokio::test]
     async fn freezes_a_successful_run_with_one_time_approval() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path();
-        record(workspace, "run-1", Some(0), Some(true));
-        let ctx = context(workspace);
+        let project_dir = directory.path();
+        record(project_dir, "run-1", Some(0), Some(true));
+        let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
 
         let plan = registry
@@ -300,11 +300,14 @@ mod tests {
             .fields
             .iter()
             .any(|field| field.contains("python3 build.py")));
-        assert!(!tasks::path(workspace).exists(), "planning must not write");
+        assert!(
+            !tasks::path(project_dir).exists(),
+            "planning must not write"
+        );
 
         let result = plan.execute(&ctx, "call-task").await;
         assert_eq!(result.status, ToolStatus::Succeeded);
-        let stored = tasks::load(workspace).expect("tasks");
+        let stored = tasks::load(project_dir).expect("tasks");
         assert_eq!(stored.tasks.len(), 1);
         assert_eq!(stored.tasks[0].name, "月度报表");
         assert_eq!(stored.tasks[0].origin_run_id, "run-1");
@@ -314,10 +317,10 @@ mod tests {
     #[tokio::test]
     async fn rejects_untrusted_runs_and_duplicates() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path();
-        record(workspace, "run-failed", Some(1), None);
-        record(workspace, "run-unchecked", Some(0), Some(false));
-        let ctx = context(workspace);
+        let project_dir = directory.path();
+        record(project_dir, "run-failed", Some(1), None);
+        record(project_dir, "run-unchecked", Some(0), Some(false));
+        let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
 
         for run_id in ["run-failed", "run-unchecked", "run-missing", "../escape"] {
@@ -328,13 +331,13 @@ mod tests {
                 "{run_id} should be rejected"
             );
         }
-        assert!(!tasks::path(workspace).exists());
+        assert!(!tasks::path(project_dir).exists());
 
-        record(workspace, "run-1", Some(0), Some(true));
+        record(project_dir, "run-1", Some(0), Some(true));
         let ok = arguments("run-1", "任务");
         let plan = registry.plan("task.create", &ok, &ctx).expect("plan");
         plan.execute(&ctx, "call-task").await;
         assert!(registry.plan("task.create", &ok, &ctx).is_err());
-        assert_eq!(tasks::load(workspace).expect("tasks").tasks.len(), 1);
+        assert_eq!(tasks::load(project_dir).expect("tasks").tasks.len(), 1);
     }
 }

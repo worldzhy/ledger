@@ -100,6 +100,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1203,7 +1212,7 @@ dependencies = [
  "log",
  "quick-xml",
  "serde",
- "zip",
+ "zip 9.8.2",
 ]
 
 [[package]]
@@ -1846,6 +1855,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3566,11 +3586,14 @@ dependencies = [
  "async-trait",
  "csv",
  "ledger-agent-runtime",
+ "ledger-agent-tools",
  "ledger-app",
+ "ledger-connector-client",
  "ledger-error-codes",
- "ledger-orchestration",
- "ledger-tools",
+ "ledger-parquet-catalog",
+ "ledger-settings",
  "ledger-types",
+ "ledger-workspace",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -3585,6 +3608,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledger-agent-context"
+version = "0.1.0"
+dependencies = [
+ "csv",
+ "ledger-error-codes",
+ "ledger-file-reader",
+ "ledger-parquet-io",
+ "ledger-types",
+ "lopdf",
+ "quick-xml",
+ "rust_xlsxwriter 0.84.2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "walkdir",
+ "zip 9.8.2",
+]
+
+[[package]]
 name = "ledger-agent-runtime"
 version = "0.1.0"
 dependencies = [
@@ -3592,14 +3636,15 @@ dependencies = [
  "calamine",
  "chrono",
  "csv",
+ "ledger-agent-context",
+ "ledger-agent-tools",
  "ledger-connector-protocol",
  "ledger-file-reader",
- "ledger-orchestration",
  "ledger-parquet-io",
- "ledger-tools",
  "ledger-types",
+ "ledger-workspace",
  "reqwest 0.12.28",
- "rust_xlsxwriter",
+ "rust_xlsxwriter 0.104.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3613,14 +3658,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledger-agent-tools"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "csv",
+ "futures-util",
+ "ledger-agent-context",
+ "ledger-connector-client",
+ "ledger-connector-protocol",
+ "ledger-error-codes",
+ "ledger-parquet-catalog",
+ "ledger-parquet-io",
+ "ledger-settings",
+ "ledger-types",
+ "ledger-workspace",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "ledger-app"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "ledger-agent-runtime",
+ "ledger-agent-tools",
  "ledger-error-codes",
- "ledger-tools",
  "ledger-types",
+ "ledger-workspace",
  "tempfile",
  "tokio",
 ]
@@ -3632,6 +3705,7 @@ dependencies = [
  "async-trait",
  "ledger-connector-protocol",
  "ledger-error-codes",
+ "ledger-settings",
  "ledger-types",
  "serde",
  "serde_json",
@@ -3694,42 +3768,9 @@ dependencies = [
  "ledger-error-codes",
  "ledger-parquet-io",
  "ledger-types",
- "rust_xlsxwriter",
+ "rust_xlsxwriter 0.104.0",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "ledger-orchestration"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "calamine",
- "chrono",
- "csv",
- "keyring",
- "ledger-connector-client",
- "ledger-connector-protocol",
- "ledger-error-codes",
- "ledger-file-reader",
- "ledger-parquet-catalog",
- "ledger-parquet-io",
- "ledger-settings",
- "ledger-tabular-client",
- "ledger-tabular-protocol",
- "ledger-types",
- "lopdf",
- "quick-xml",
- "rust_xlsxwriter",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "walkdir",
- "zip",
 ]
 
 [[package]]
@@ -3813,32 +3854,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ledger-tools"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "csv",
- "futures-util",
- "ledger-connector-client",
- "ledger-connector-protocol",
- "ledger-error-codes",
- "ledger-orchestration",
- "ledger-parquet-catalog",
- "ledger-parquet-io",
- "ledger-settings",
- "ledger-types",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "ledger-types"
 version = "0.1.0"
 dependencies = [
@@ -3851,6 +3866,40 @@ dependencies = [
  "specta",
  "thiserror 2.0.21",
  "ts-rs",
+]
+
+[[package]]
+name = "ledger-workspace"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "calamine",
+ "chrono",
+ "csv",
+ "keyring",
+ "ledger-agent-context",
+ "ledger-connector-client",
+ "ledger-connector-protocol",
+ "ledger-error-codes",
+ "ledger-file-reader",
+ "ledger-parquet-catalog",
+ "ledger-parquet-io",
+ "ledger-settings",
+ "ledger-tabular-client",
+ "ledger-tabular-protocol",
+ "ledger-types",
+ "lopdf",
+ "quick-xml",
+ "rust_xlsxwriter 0.104.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "walkdir",
+ "zip 9.8.2",
 ]
 
 [[package]]
@@ -5514,11 +5563,20 @@ dependencies = [
 
 [[package]]
 name = "rust_xlsxwriter"
+version = "0.84.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "471ad60b86a26bae9b541a7c3561174c22f474202e653b78f47549939d6b93fa"
+dependencies = [
+ "zip 2.6.1",
+]
+
+[[package]]
+name = "rust_xlsxwriter"
 version = "0.104.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee612c64af12d945f0431952837e0a9fa3693a23d982f1862e975ffff7b24828"
 dependencies = [
- "zip",
+ "zip 9.8.2",
 ]
 
 [[package]]
@@ -8722,6 +8780,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1dcb24d0152526ae49b9b96c1dcf71850ca1e0b882e4e28ed898a93c41334744"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "crossbeam-utils",
+ "flate2",
+ "indexmap 2.14.2",
+ "memchr",
+ "zopfli",
 ]
 
 [[package]]

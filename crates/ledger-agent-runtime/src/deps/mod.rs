@@ -15,7 +15,7 @@ use walkdir::WalkDir;
 use crate::command::{self, tail};
 use crate::container::{self, read_stream, Outcome};
 use crate::error::{format_command, EngineError};
-use crate::workspace;
+use crate::project_dir_summary;
 
 /// Bump when the assembly logic changes; it participates in the cache key.
 const INSTALLER_VERSION: &str = concat!("ledger-deps/", env!("CARGO_PKG_VERSION"));
@@ -104,7 +104,7 @@ pub fn ensure(
             manifest,
         )?)
     };
-    let lock_hash = workspace::hash_file(&lock_path)?;
+    let lock_hash = project_dir_summary::hash_file(&lock_path)?;
 
     let platform = image_platform(engine, image)?;
     let package_index = package_index();

@@ -175,7 +175,8 @@ impl ModelInferInput {
             .max_bytes
             .unwrap_or(INFER_MAX_BYTES)
             .clamp(1024, 8 * INFER_MAX_BYTES);
-        let (_, bytes) = context::read_explicit_file(&ctx.workspace, &self.input_path, max_bytes)?;
+        let (_, bytes) =
+            context::read_explicit_file(&ctx.project_dir, &self.input_path, max_bytes)?;
         Ok(PreparedCall {
             tool: String::from("model.infer"),
             target: endpoint.id.clone(),
@@ -288,12 +289,12 @@ pub async fn execute_infer(
         .unwrap_or(INFER_MAX_BYTES)
         .clamp(1024, 8 * INFER_MAX_BYTES);
     let (content, bytes_in) =
-        context::read_explicit_file(&ctx.workspace, &input.input_path, max_bytes)?;
+        context::read_explicit_file(&ctx.project_dir, &input.input_path, max_bytes)?;
     let sent = format!("{}\n{content}", input.instruction);
     let context_hash = store::sha256_hex(sent.as_bytes());
     let estimated_tokens = context::estimate_tokens(&sent);
     audit::append_context(
-        &session::dir(&ctx.workspace, &ctx.session_id)?,
+        &session::dir(&ctx.project_dir, &ctx.session_id)?,
         &ContextManifest {
             endpoint: endpoint.id.clone(),
             model: endpoint.model.clone(),

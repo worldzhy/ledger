@@ -16,7 +16,7 @@ function interpolate(template: string, vars: Record<string, string | number>): s
   return Object.entries(vars).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), template);
 }
 
-export function TraceCard({ workspace, refreshKey }: { workspace: string | null; refreshKey: string | null }) {
+export function TraceCard({ projectDir, refreshKey }: { projectDir: string | null; refreshKey: string | null }) {
   const labels = useDictionary().labels;
   const dict = useDictionary().run.trace;
   const [graph, setGraph] = useState<TraceGraph | null>(null);
@@ -27,7 +27,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    if (!workspace) {
+    if (!projectDir) {
       setGraph(null);
       setAnalyses([]);
       return;
@@ -53,7 +53,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
     return () => {
       cancelled = true;
     };
-  }, [workspace, refreshKey]);
+  }, [projectDir, refreshKey]);
 
   const nodes = new Map<string, TraceNode>((graph?.nodes ?? []).map((node) => [node.id, node]));
   const records = new Map(analyses.map((record) => [`analysis:${record.analysisId}`, record]));
@@ -75,7 +75,7 @@ export function TraceCard({ workspace, refreshKey }: { workspace: string | null;
 
       {error && <ErrorNotice variant="compact" message={error} />}
 
-      {!workspace ? (
+      {!projectDir ? (
         <EmptyTrace text={dict.emptySelect} />
       ) : loading && !graph ? (
         <EmptyTrace text={dict.emptyLoading} />

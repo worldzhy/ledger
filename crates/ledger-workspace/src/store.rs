@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use ledger_types::WorkspaceDataFile;
+use ledger_types::ProjectFile;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use walkdir::WalkDir;
@@ -12,12 +12,12 @@ use crate::error::DataError;
 
 pub const LEDGER_DIR: &str = ".ledger";
 
-pub fn ledger_dir(workspace: &Path) -> PathBuf {
-    workspace.join(LEDGER_DIR)
+pub fn ledger_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join(LEDGER_DIR)
 }
 
-pub fn sessions_dir(workspace: &Path) -> PathBuf {
-    ledger_dir(workspace).join("sessions")
+pub fn sessions_dir(project_dir: &Path) -> PathBuf {
+    ledger_dir(project_dir).join("sessions")
 }
 
 pub fn now() -> String {
@@ -32,9 +32,9 @@ pub fn ensure_dir(path: &Path) -> Result<(), DataError> {
 /// Largest file accepted by [`import_file`]; imports are copied whole.
 const MAX_IMPORT_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Copies an external file into `<workspace>/imports` and returns its
-/// workspace-relative path. Existing names receive a numeric suffix.
-pub fn import_file(workspace: &Path, source: &Path) -> Result<String, DataError> {
+/// Copies an external file into `<project_dir>/imports` and returns its
+/// project_dir-relative path. Existing names receive a numeric suffix.
+pub fn import_file(project_dir: &Path, source: &Path) -> Result<String, DataError> {
     let name = source
         .file_name()
         .and_then(|value| value.to_str())
@@ -53,7 +53,7 @@ pub fn import_file(workspace: &Path, source: &Path) -> Result<String, DataError>
         )));
     }
 
-    let directory = workspace.join("imports");
+    let directory = project_dir.join("imports");
     ensure_dir(&directory)?;
     let target = unique_target(&directory, name);
     fs::copy(source, &target)?;
@@ -94,13 +94,13 @@ const DATA_EXTENSIONS: &[&str] = &[
     "csv", "tsv", "json", "jsonl", "ndjson", "parquet", "xlsx", "xls",
 ];
 
-/// Lists data files under the workspace, sorted by relative path.
+/// Lists data files under the project_dir, sorted by relative path.
 ///
 /// Hidden caches and tool output live in excluded directories so the
 /// conversation panel only shows inputs the user may want to reference.
-pub fn list_data_files(workspace: &Path) -> Result<Vec<WorkspaceDataFile>, DataError> {
+pub fn list_project_files(project_dir: &Path) -> Result<Vec<ProjectFile>, DataError> {
     let mut files = Vec::new();
-    for entry in WalkDir::new(workspace)
+    for entry in WalkDir::new(project_dir)
         .min_depth(1)
         .into_iter()
         .filter_entry(|entry| !is_ignored(entry.file_name().to_string_lossy().as_ref()))
@@ -127,7 +127,7 @@ pub fn list_data_files(workspace: &Path) -> Result<Vec<WorkspaceDataFile>, DataE
         };
         let path = entry
             .path()
-            .strip_prefix(workspace)
+            .strip_prefix(project_dir)
             .unwrap_or(entry.path())
             .to_string_lossy()
             .replace('\\', "/");
@@ -137,7 +137,7 @@ pub fn list_data_files(workspace: &Path) -> Result<Vec<WorkspaceDataFile>, DataE
                 DateTime::<Utc>::from(time).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
             })
             .unwrap_or_default();
-        files.push(WorkspaceDataFile {
+        files.push(ProjectFile {
             path,
             bytes: metadata.len(),
             modified_at,
@@ -224,7 +224,7 @@ pub fn validate_id(id: &str) -> Result<(), DataError> {
     }
 }
 
-/// Joins a workspace-relative path, rejecting absolute paths and parent
+/// Joins a project_dir-relative path, rejecting absolute paths and parent
 /// traversal.
 pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, DataError> {
     let path = Path::new(relative);
@@ -244,7 +244,7 @@ pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, DataError>
             Component::CurDir => {}
             _ => {
                 return Err(DataError::InvalidRequest(String::from(
-                    "path escapes the workspace",
+                    "path escapes the project_dir",
                 )))
             }
         }
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn resolve_within_rejects_traversal_and_absolute_paths() {
-        let root = Path::new("/tmp/workspace");
+        let root = Path::new("/tmp/project_dir");
         assert!(resolve_within(root, "data/a.csv").is_ok());
         assert!(resolve_within(root, "../escape").is_err());
         assert!(resolve_within(root, "/etc/passwd").is_err());
@@ -356,32 +356,32 @@ mod tests {
 
     #[test]
     fn import_file_copies_into_imports_and_suffixes_collisions() {
-        let workspace = tempfile::tempdir().expect("workspace");
+        let project_dir = tempfile::tempdir().expect("project_dir");
         let outside = tempfile::tempdir().expect("source");
         let source = outside.path().join("sales.csv");
         std::fs::write(&source, "id,amount\n1,10\n").expect("source");
 
-        let first = import_file(workspace.path(), &source).expect("first import");
+        let first = import_file(project_dir.path(), &source).expect("first import");
         assert_eq!(first, "imports/sales.csv");
         assert_eq!(
-            std::fs::read_to_string(workspace.path().join(&first)).expect("copy"),
+            std::fs::read_to_string(project_dir.path().join(&first)).expect("copy"),
             "id,amount\n1,10\n"
         );
 
-        let second = import_file(workspace.path(), &source).expect("second import");
+        let second = import_file(project_dir.path(), &source).expect("second import");
         assert_eq!(second, "imports/sales-1.csv");
-        assert!(workspace.path().join(second).is_file());
+        assert!(project_dir.path().join(second).is_file());
     }
 
     #[test]
-    fn list_data_files_keeps_data_extensions_sorted() {
-        let workspace = tempfile::tempdir().expect("workspace");
-        std::fs::create_dir_all(workspace.path().join("nested")).expect("dir");
-        std::fs::write(workspace.path().join("b.csv"), "id\n1\n").expect("csv");
-        std::fs::write(workspace.path().join("nested").join("a.json"), "{}").expect("json");
-        std::fs::write(workspace.path().join("notes.txt"), "ignore").expect("txt");
+    fn list_project_files_keeps_data_extensions_sorted() {
+        let project_dir = tempfile::tempdir().expect("project_dir");
+        std::fs::create_dir_all(project_dir.path().join("nested")).expect("dir");
+        std::fs::write(project_dir.path().join("b.csv"), "id\n1\n").expect("csv");
+        std::fs::write(project_dir.path().join("nested").join("a.json"), "{}").expect("json");
+        std::fs::write(project_dir.path().join("notes.txt"), "ignore").expect("txt");
 
-        let files = list_data_files(workspace.path()).expect("list");
+        let files = list_project_files(project_dir.path()).expect("list");
         let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
         assert_eq!(paths, vec!["b.csv", "nested/a.json"]);
         assert!(files.iter().all(|file| file.bytes > 0));

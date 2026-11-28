@@ -12,7 +12,7 @@ import { SessionList, type SessionListProps } from "./session-list";
 import { SqlSection, type SqlSectionProps } from "./sql-section";
 
 export type ConversationSidePanelProps = {
-  workspace: string | null;
+  projectDir: string | null;
   policy: ProjectPolicy | null;
   /** Anything that blocks data mutations: conversation lock or a running workbench action. */
   busy: boolean;
@@ -35,7 +35,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
 
   return (
     <div className="space-y-2">
-      {props.workspace ? (
+      {props.projectDir ? (
         <>
           <Section
             title={dict.sections.session}
@@ -45,7 +45,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
                 size="sm"
                 variant="ghost"
                 className="h-6 px-2 text-[11px]"
-                disabled={locked || !props.workspace}
+                disabled={locked || !props.projectDir}
                 onClick={() => props.session.onCreateSession()}
               >
                 <Plus className="size-3" />
@@ -71,7 +71,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
           <Section title={dict.sections.tasks}>
             <TasksCard
               record={props.tasks.activeRun}
-              workspace={props.workspace}
+              projectDir={props.projectDir}
               disabled={props.busy}
               refreshKey={props.tasks.revision}
               onRun={props.tasks.onRun}

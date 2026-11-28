@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
-import type { Connection, DiffRecord, ExtractionBatchSummary, WorkspaceDataFile } from "@/lib/generated";
+import type { Connection, DiffRecord, ExtractionBatchSummary, ProjectFile } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
 export type CatalogMap = Record<
@@ -24,7 +24,7 @@ export type TestMap = Record<string, { ok: boolean; detail: string } | undefined
 type SidebarDict = ReturnType<typeof useDictionary>["conversation"]["sidebar"]["dataSources"];
 
 export type DataSourcesProps = {
-  dataFiles: WorkspaceDataFile[] | null;
+  dataFiles: ProjectFile[] | null;
   diffs: DiffRecord[];
   connections: Connection[];
   catalogs: CatalogMap;

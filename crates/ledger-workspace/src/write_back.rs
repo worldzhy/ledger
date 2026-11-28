@@ -137,7 +137,7 @@ pub enum SecondGateOutcome {
 /// matches the rows the host reported writing.
 ///
 /// This is deliberately a **control-plane step**, not an ADR-009 check: the
-/// existing checks mechanism evaluates workspace files synchronously and
+/// existing checks mechanism evaluates project_dir files synchronously and
 /// cannot reach an external connection. The reconciliation query goes through
 /// the same connector client, so it uses the same transport and credentials.
 pub async fn reconcile_target_row_count(
@@ -237,21 +237,21 @@ async fn send(
 /// execute reads it back. Keyed by the extraction id, which both passes
 /// derive from the same batch directory.
 pub fn save_pending(
-    workspace: &Path,
+    project_dir: &Path,
     extraction_id: &str,
     pending: &ledger_types::WriteBackPending,
 ) -> Result<(), DataError> {
-    let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
+    let path = crate::dataset::write_back_pending_file(project_dir, extraction_id)?;
     crate::store::write_json(&path, pending)
 }
 
 /// Reads the approval snapshot for one dry-run pass; `None` when the snapshot
 /// was never written (or was removed after execute folded it into a run).
 pub fn read_pending(
-    workspace: &Path,
+    project_dir: &Path,
     extraction_id: &str,
 ) -> Result<Option<ledger_types::WriteBackPending>, DataError> {
-    let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
+    let path = crate::dataset::write_back_pending_file(project_dir, extraction_id)?;
     if !path.is_file() {
         return Ok(None);
     }
@@ -259,8 +259,8 @@ pub fn read_pending(
 }
 
 /// Removes the snapshot after execute has folded it into the run record.
-pub fn delete_pending(workspace: &Path, extraction_id: &str) -> Result<(), DataError> {
-    let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
+pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), DataError> {
+    let path = crate::dataset::write_back_pending_file(project_dir, extraction_id)?;
     if path.is_file() {
         std::fs::remove_file(path)?;
     }
@@ -280,15 +280,22 @@ use ledger_types::{BatchStrategy, ColumnSchema, TableRef, WriteBackColumnMap};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// can be a write-back source today.
-pub fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSchema>, DataError> {
+pub fn source_schema(
+    project_dir: &Path,
+    source: &TableRef,
+) -> Result<Vec<ColumnSchema>, DataError> {
     match source {
         TableRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
         } => {
-            let directory =
-                crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
+            let directory = crate::dataset::extraction_dir(
+                project_dir,
+                connection_id,
+                resource,
+                extraction_id,
+            )?;
             if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
                 return Err(data_error(
                     ErrorCode::ResourceNotFound,
@@ -298,7 +305,7 @@ pub fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSc
             let record = crate::dataset::read_extraction_manifest(&directory)?;
             Ok(record.schema)
         }
-        TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => {
+        TableRef::ProjectFile { .. } | TableRef::QueryResult { .. } => {
             Err(DataError::InvalidRequest(
                 "only an extraction batch can be the write-back source today".to_string(),
             ))
@@ -308,12 +315,15 @@ pub fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSc
 
 /// Resolves the target table's declared columns from the connection's catalog.
 pub fn target_schema(
-    workspace: &Path,
+    project_dir: &Path,
     connection_id: &str,
     target_table: &str,
 ) -> Result<Vec<ColumnSchema>, DataError> {
-    let resource =
-        ledger_connector_client::access::catalog_resource(workspace, connection_id, target_table)?;
+    let resource = ledger_connector_client::access::catalog_resource(
+        project_dir,
+        connection_id,
+        target_table,
+    )?;
     resource.schema.ok_or_else(|| {
         DataError::InvalidRequest(format!(
             "target table `{target_table}` declares no schema; discover it with its columns first"
@@ -351,15 +361,18 @@ pub fn draft_match_keys(target: &ledger_types::Resource) -> Vec<String> {
 /// Builds the draft logical plan shared by both passes.
 /// Returns `(plan, source_schema, target_schema)`.
 pub fn build_plan(
-    workspace: &Path,
+    project_dir: &Path,
     source: &TableRef,
     connection_id: &str,
     target_table: &str,
 ) -> Result<(WriteBackPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
-    let source = source_schema(workspace, source)?;
-    let target_resource =
-        ledger_connector_client::access::catalog_resource(workspace, connection_id, target_table)?;
-    let target = target_schema(workspace, connection_id, target_table)?;
+    let source = source_schema(project_dir, source)?;
+    let target_resource = ledger_connector_client::access::catalog_resource(
+        project_dir,
+        connection_id,
+        target_table,
+    )?;
+    let target = target_schema(project_dir, connection_id, target_table)?;
 
     // Default to UpdateListed (repair write-back) until the approval card
     // lets the user pick from the full BatchStrategy enum.
@@ -820,7 +833,7 @@ mod tests {
 
     #[test]
     fn pending_snapshot_survives_save_read_delete_round_trip() {
-        let workspace = tempfile::tempdir().expect("workspace");
+        let project_dir = tempfile::tempdir().expect("project_dir");
         let pending = ledger_types::WriteBackPending {
             plan: plan(),
             approved_preview: WriteBackPreview {
@@ -841,18 +854,18 @@ mod tests {
         };
 
         // Missing snapshot reads as None, never panics.
-        assert!(read_pending(workspace.path(), "ext-1")
+        assert!(read_pending(project_dir.path(), "ext-1")
             .expect("read")
             .is_none());
 
-        save_pending(workspace.path(), "ext-1", &pending).expect("save");
-        let loaded = read_pending(workspace.path(), "ext-1")
+        save_pending(project_dir.path(), "ext-1", &pending).expect("save");
+        let loaded = read_pending(project_dir.path(), "ext-1")
             .expect("read")
             .expect("present");
         assert_eq!(loaded, pending);
 
-        delete_pending(workspace.path(), "ext-1").expect("delete");
-        assert!(read_pending(workspace.path(), "ext-1")
+        delete_pending(project_dir.path(), "ext-1").expect("delete");
+        assert!(read_pending(project_dir.path(), "ext-1")
             .expect("read after delete")
             .is_none());
     }

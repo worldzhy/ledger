@@ -27,21 +27,21 @@ impl Default for TasksFile {
     }
 }
 
-pub fn path(workspace: &Path) -> PathBuf {
-    store::ledger_dir(workspace).join(TASKS_FILE)
+pub fn path(project_dir: &Path) -> PathBuf {
+    store::ledger_dir(project_dir).join(TASKS_FILE)
 }
 
-pub fn load(workspace: &Path) -> Result<TasksFile, DataError> {
-    store::read_json(&path(workspace))
+pub fn load(project_dir: &Path) -> Result<TasksFile, DataError> {
+    store::read_json(&path(project_dir))
 }
 
-pub fn save(workspace: &Path, file: &TasksFile) -> Result<(), DataError> {
-    store::write_json(&path(workspace), file)
+pub fn save(project_dir: &Path, file: &TasksFile) -> Result<(), DataError> {
+    store::write_json(&path(project_dir), file)
 }
 
 /// Adds a task, rejecting exact duplicate commands with the same network policy.
-pub fn add(workspace: &Path, task: RepeatableTask) -> Result<Vec<RepeatableTask>, DataError> {
-    let mut file = load(workspace)?;
+pub fn add(project_dir: &Path, task: RepeatableTask) -> Result<Vec<RepeatableTask>, DataError> {
+    let mut file = load(project_dir)?;
     let duplicate = file
         .tasks
         .iter()
@@ -52,18 +52,18 @@ pub fn add(workspace: &Path, task: RepeatableTask) -> Result<Vec<RepeatableTask>
         )));
     }
     file.tasks.push(task);
-    save(workspace, &file)?;
+    save(project_dir, &file)?;
     Ok(file.tasks)
 }
 
-pub fn remove(workspace: &Path, id: &str) -> Result<Vec<RepeatableTask>, DataError> {
-    let mut file = load(workspace)?;
+pub fn remove(project_dir: &Path, id: &str) -> Result<Vec<RepeatableTask>, DataError> {
+    let mut file = load(project_dir)?;
     let before = file.tasks.len();
     file.tasks.retain(|task| task.id != id);
     if file.tasks.len() == before {
         return Err(DataError::InvalidRequest(format!("task `{id}` not found")));
     }
-    save(workspace, &file)?;
+    save(project_dir, &file)?;
     Ok(file.tasks)
 }
 
@@ -71,7 +71,7 @@ pub fn remove(workspace: &Path, id: &str) -> Result<Vec<RepeatableTask>, DataErr
 ///
 /// Run ids are restricted to filename-safe characters so a model-provided id
 /// can never escape the runs directory.
-pub fn trusted_run(workspace: &Path, run_id: &str) -> Result<RunRecord, DataError> {
+pub fn trusted_run(project_dir: &Path, run_id: &str) -> Result<RunRecord, DataError> {
     let valid = !run_id.is_empty()
         && run_id
             .chars()
@@ -81,7 +81,7 @@ pub fn trusted_run(workspace: &Path, run_id: &str) -> Result<RunRecord, DataErro
             "invalid run id `{run_id}`"
         )));
     }
-    let path = store::ledger_dir(workspace)
+    let path = store::ledger_dir(project_dir)
         .join("runs")
         .join(run_id)
         .join("run.json");
@@ -114,7 +114,7 @@ pub fn trusted_run(workspace: &Path, run_id: &str) -> Result<RunRecord, DataErro
 /// Both the settings action and the agent tool go through here so the success
 /// and verification rules stay in one place.
 pub fn create_from_run(
-    workspace: &Path,
+    project_dir: &Path,
     run_id: &str,
     name: &str,
     analysis_spec: Option<TaskAnalysisSpec>,
@@ -126,9 +126,9 @@ pub fn create_from_run(
         )));
     }
     if let Some(spec) = &analysis_spec {
-        analysis::validate_spec(workspace, spec).map_err(DataError::InvalidRequest)?;
+        analysis::validate_spec(project_dir, spec).map_err(DataError::InvalidRequest)?;
     }
-    let record = trusted_run(workspace, run_id)?;
+    let record = trusted_run(project_dir, run_id)?;
     let task = RepeatableTask {
         id: store::new_id(),
         name: name.to_string(),
@@ -138,7 +138,7 @@ pub fn create_from_run(
         created_at: store::now(),
         analysis: analysis_spec,
     };
-    let tasks = add(workspace, task.clone())?;
+    let tasks = add(project_dir, task.clone())?;
     if let Some(spec) = task.analysis.as_ref() {
         let params = analysis::params_from_spec(spec);
         let context = analysis::RunContext {
@@ -149,7 +149,7 @@ pub fn create_from_run(
             timed_out: record.timed_out,
             retry_of: None,
         };
-        if let Err(error) = analysis::register_from_run(workspace, &task, context, &params) {
+        if let Err(error) = analysis::register_from_run(project_dir, &task, context, &params) {
             eprintln!(
                 "analysis registration failed for run {}: {error}",
                 record.id

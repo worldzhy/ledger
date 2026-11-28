@@ -46,7 +46,7 @@ impl FetchInput {
 
         let mut body_bytes = 0u64;
         if let Some(path) = &self.body_path {
-            let resolved = store::resolve_within(&ctx.workspace, path)?;
+            let resolved = store::resolve_within(&ctx.project_dir, path)?;
             let metadata = std::fs::metadata(&resolved)?;
             if !metadata.is_file() {
                 return Err(ToolError::InvalidRequest(String::from(
@@ -185,7 +185,7 @@ pub async fn execute(
 
     let body = match &input.body_path {
         Some(path) => {
-            let resolved = store::resolve_within(&ctx.workspace, path)?;
+            let resolved = store::resolve_within(&ctx.project_dir, path)?;
             let metadata = std::fs::metadata(&resolved)?;
             if metadata.len() > MAX_REQUEST_BODY {
                 return Err(ToolError::TooLarge(format!(

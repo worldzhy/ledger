@@ -7,7 +7,7 @@ import type { WriteMode } from "./WriteMode";
  * Read model of one extraction batch for the workbench list and for picking
  * diff inputs.
  *
- * The manifest stays authoritative; this drops cursors and file details and
+ * The manifest stays authoritative; this drops watermarks and file details and
  * carries the [`TableRef`] that preview and diff commands accept.
  */
 export type ExtractionBatchSummary = { extractionId: string, connectionId: string, resource: string, writeMode: WriteMode, status: ExtractionStatus, rowCount: number, bytes: number, primaryKey: Array<string>, files: number, contentHash: string, startedAt: string, finishedAt: string, table: TableRef, };

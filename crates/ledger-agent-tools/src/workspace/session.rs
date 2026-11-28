@@ -7,17 +7,17 @@ use ledger_workspace::store;
 
 pub const SESSION_FILE: &str = "session.json";
 
-pub fn dir(workspace: &Path, id: &str) -> Result<PathBuf, ToolError> {
+pub fn dir(project_dir: &Path, id: &str) -> Result<PathBuf, ToolError> {
     store::validate_id(id)?;
-    Ok(store::sessions_dir(workspace).join(id))
+    Ok(store::sessions_dir(project_dir).join(id))
 }
 
-pub fn create(workspace: &Path) -> Result<ConversationSession, ToolError> {
+pub fn create(project_dir: &Path) -> Result<ConversationSession, ToolError> {
     let id = store::new_id();
-    create_with_id(workspace, &id)
+    create_with_id(project_dir, &id)
 }
 
-fn create_with_id(workspace: &Path, id: &str) -> Result<ConversationSession, ToolError> {
+fn create_with_id(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
     let now = store::now();
     let session = ConversationSession {
         id: id.to_string(),
@@ -27,13 +27,13 @@ fn create_with_id(workspace: &Path, id: &str) -> Result<ConversationSession, Too
         updated_at: now,
         messages: Vec::new(),
     };
-    store::ensure_dir(&dir(workspace, id)?)?;
-    save(workspace, &session)?;
+    store::ensure_dir(&dir(project_dir, id)?)?;
+    save(project_dir, &session)?;
     Ok(session)
 }
 
-pub fn load(workspace: &Path, id: &str) -> Result<ConversationSession, ToolError> {
-    let path = dir(workspace, id)?.join(SESSION_FILE);
+pub fn load(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
+    let path = dir(project_dir, id)?.join(SESSION_FILE);
     if !path.is_file() {
         return Err(ToolError::InvalidRequest(format!(
             "session `{id}` not found"
@@ -42,13 +42,13 @@ pub fn load(workspace: &Path, id: &str) -> Result<ConversationSession, ToolError
     Ok(store::read_json_required(&path)?)
 }
 
-pub fn save(workspace: &Path, session: &ConversationSession) -> Result<(), ToolError> {
-    let path = dir(workspace, &session.id)?.join(SESSION_FILE);
+pub fn save(project_dir: &Path, session: &ConversationSession) -> Result<(), ToolError> {
+    let path = dir(project_dir, &session.id)?.join(SESSION_FILE);
     Ok(store::write_json(&path, session)?)
 }
 
-pub fn list(workspace: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {
-    summarize_dir(&store::sessions_dir(workspace), limit)
+pub fn list(project_dir: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {
+    summarize_dir(&store::sessions_dir(project_dir), limit)
 }
 
 fn summarize_dir(directory: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {
@@ -116,26 +116,30 @@ pub fn append(session: &mut ConversationSession, message: ChatMessage) {
     session.updated_at = store::now();
 }
 
-pub fn session_dir(workspace: &Path, id: &str) -> Result<PathBuf, ToolError> {
-    dir(workspace, id)
+pub fn session_dir(project_dir: &Path, id: &str) -> Result<PathBuf, ToolError> {
+    dir(project_dir, id)
 }
 
-pub fn rename(workspace: &Path, id: &str, title: String) -> Result<ConversationSession, ToolError> {
-    let mut session = load(workspace, id)?;
+pub fn rename(
+    project_dir: &Path,
+    id: &str,
+    title: String,
+) -> Result<ConversationSession, ToolError> {
+    let mut session = load(project_dir, id)?;
     session.title = title.trim().to_string();
     if session.title.is_empty() {
         session.title = String::from("(空会话)");
     }
     session.updated_at = store::now();
-    save(workspace, &session)?;
+    save(project_dir, &session)?;
     Ok(session)
 }
 
-pub fn toggle_pinned(workspace: &Path, id: &str) -> Result<ConversationSession, ToolError> {
-    let mut session = load(workspace, id)?;
+pub fn toggle_pinned(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
+    let mut session = load(project_dir, id)?;
     session.pinned = !session.pinned;
     session.updated_at = store::now();
-    save(workspace, &session)?;
+    save(project_dir, &session)?;
     Ok(session)
 }
 
@@ -146,17 +150,17 @@ mod tests {
     #[test]
     fn create_load_list_round_trip() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path();
-        let mut session = create(workspace).expect("create");
+        let project_dir = directory.path();
+        let mut session = create(project_dir).expect("create");
         append(&mut session, new_message(ChatRole::User, "分析销售数据"));
         session.title = make_title("分析销售数据");
-        save(workspace, &session).expect("save");
+        save(project_dir, &session).expect("save");
 
-        let loaded = load(workspace, &session.id).expect("load");
+        let loaded = load(project_dir, &session.id).expect("load");
         assert_eq!(loaded.messages.len(), 1);
         assert_eq!(loaded.title, "分析销售数据");
 
-        let summaries = list(workspace, 10).expect("list");
+        let summaries = list(project_dir, 10).expect("list");
         assert_eq!(summaries.len(), 1);
         assert_eq!(summaries[0].id, session.id);
     }
@@ -166,9 +170,11 @@ mod tests {
     #[test]
     fn legacy_sessions_with_a_scope_key_still_load() {
         let directory = tempfile::tempdir().expect("temp dir");
-        let workspace = directory.path();
-        let session = create(workspace).expect("create");
-        let path = dir(workspace, &session.id).expect("dir").join(SESSION_FILE);
+        let project_dir = directory.path();
+        let session = create(project_dir).expect("create");
+        let path = dir(project_dir, &session.id)
+            .expect("dir")
+            .join(SESSION_FILE);
         let legacy = serde_json::json!({
             "id": session.id,
             "title": "旧会话",
@@ -179,7 +185,7 @@ mod tests {
         });
         std::fs::write(&path, serde_json::to_string(&legacy).expect("json")).expect("write");
 
-        let loaded = load(workspace, &session.id).expect("load");
+        let loaded = load(project_dir, &session.id).expect("load");
         assert_eq!(loaded.title, "旧会话");
         assert!(loaded.messages.is_empty());
     }

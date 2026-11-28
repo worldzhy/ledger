@@ -21,12 +21,13 @@ plan: WriteBackPlan,
  */
 approvedPreview: WriteBackPreview, 
 /**
- * Rows the execution-time rerun measured (second gate); `None` when the
- * user approved but never clicked execute.
+ * The dry-run preview the execution-time rerun measured (second gate);
+ * `None` when the user approved but never clicked execute.
  */
-rerunAffectedRows?: number | null, 
+rerunPreview?: WriteBackPreview | null, 
 /**
- * Whether the second gate passed (N == M). `None` when execute never ran.
+ * Whether the second gate passed (breakdown fields all match). `None`
+ * when execute never ran.
  */
 secondGatePassed?: boolean | null, 
 /**

@@ -472,7 +472,7 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "workspaceFile"
+              "const": "projectFile"
             },
             "path": {
               "type": "string"

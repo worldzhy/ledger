@@ -3,19 +3,19 @@ import type { EngineCandidate } from "./EngineCandidate";
 import type { EngineKind } from "./EngineKind";
 import type { LanguagePreference } from "./LanguagePreference";
 import type { Locale } from "./Locale";
+import type { ProjectDirSummary } from "./ProjectDirSummary";
 import type { ResourceLimits } from "./ResourceLimits";
 import type { RunRecord } from "./RunRecord";
 import type { SelfCheckReport } from "./SelfCheckReport";
-import type { WorkspaceSummary } from "./WorkspaceSummary";
 
 /**
  * Everything the first screen needs to render.
  */
-export type AppSnapshot = { engines: Array<EngineCandidate>, selectedEngine: EngineKind | null, baseImage: string, imageReady: boolean, imageDigest: string | null, selfCheck: SelfCheckReport | null, workspace: string | null, 
+export type AppSnapshot = { engines: Array<EngineCandidate>, selectedEngine: EngineKind | null, baseImage: string, imageReady: boolean, imageDigest: string | null, selfCheck: SelfCheckReport | null, projectDir: string | null, 
 /**
  * Known project directories, most recently opened first.
  */
-projects: Array<string>, workspaceSummary: WorkspaceSummary | null, limits: ResourceLimits, runs: Array<RunRecord>, 
+projects: Array<string>, projectDirSummary: ProjectDirSummary | null, limits: ResourceLimits, runs: Array<RunRecord>, 
 /**
  * User-stored language preference (ADR-017 decision one).
  */

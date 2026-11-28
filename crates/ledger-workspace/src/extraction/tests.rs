@@ -190,12 +190,12 @@ fn params<'a>(connection: &'a Connection, resource: &'a Resource) -> ExtractPara
 #[tokio::test]
 async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let connection = connection("fake-abc123");
     let resource = resource();
 
     let record = extract(
-        workspace,
+        project_dir,
         &FakeClient::default(),
         "",
         &params(&connection, &resource),
@@ -209,7 +209,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     assert_eq!(record.files.len(), 1);
 
     let directory = dataset::extraction_dir(
-        workspace,
+        project_dir,
         &connection.connection_id,
         &resource.resource,
         &record.extraction_id,
@@ -222,7 +222,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
         "only the manifest and the part file survive"
     );
 
-    let watermarks = dataset::read_connection_watermarks(workspace, &connection.connection_id)
+    let watermarks = dataset::read_connection_watermarks(project_dir, &connection.connection_id)
         .expect("watermarks");
     assert_eq!(watermarks.watermarks.len(), 1);
     assert_eq!(
@@ -234,7 +234,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
 #[tokio::test]
 async fn duplicate_keys_leave_a_failed_manifest_without_data() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let connection = connection("fake-def456");
     let resource = resource();
     let client = FakeClient {
@@ -245,12 +245,12 @@ async fn duplicate_keys_leave_a_failed_manifest_without_data() {
         ..FakeClient::default()
     };
 
-    let error = extract(workspace, &client, "", &params(&connection, &resource))
+    let error = extract(project_dir, &client, "", &params(&connection, &resource))
         .await
         .expect_err("duplicate");
     assert_eq!(error.error_code(), ErrorCode::DuplicateKey);
 
-    let batch = failed_batch(workspace, &connection, "orders");
+    let batch = failed_batch(project_dir, &connection, "orders");
     let record = dataset::read_extraction_manifest(&batch).expect("manifest");
     assert_eq!(record.status, ExtractionStatus::Failed);
     assert!(record.files.is_empty());
@@ -260,7 +260,7 @@ async fn duplicate_keys_leave_a_failed_manifest_without_data() {
 #[tokio::test]
 async fn a_host_file_the_response_does_not_list_fails_the_batch() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let connection = connection("fake-jkl012");
     let resource = resource();
     let client = FakeClient {
@@ -268,12 +268,12 @@ async fn a_host_file_the_response_does_not_list_fails_the_batch() {
         ..FakeClient::default()
     };
 
-    let error = extract(workspace, &client, "", &params(&connection, &resource))
+    let error = extract(project_dir, &client, "", &params(&connection, &resource))
         .await
         .expect_err("extra file");
     assert_eq!(error.error_code(), ErrorCode::Internal);
 
-    let batch = failed_batch(workspace, &connection, "orders");
+    let batch = failed_batch(project_dir, &connection, "orders");
     let record = dataset::read_extraction_manifest(&batch).expect("manifest");
     assert_eq!(record.status, ExtractionStatus::Failed);
     assert_eq!(std::fs::read_dir(&batch).expect("entries").count(), 1);
@@ -282,7 +282,7 @@ async fn a_host_file_the_response_does_not_list_fails_the_batch() {
 #[tokio::test]
 async fn a_reported_schema_that_disagrees_with_the_request_fails_the_batch() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let connection = connection("fake-mno345");
     let resource = resource();
     let client = FakeClient {
@@ -290,12 +290,12 @@ async fn a_reported_schema_that_disagrees_with_the_request_fails_the_batch() {
         ..FakeClient::default()
     };
 
-    let error = extract(workspace, &client, "", &params(&connection, &resource))
+    let error = extract(project_dir, &client, "", &params(&connection, &resource))
         .await
         .expect_err("schema hash");
     assert_eq!(error.error_code(), ErrorCode::SchemaMismatch);
 
-    let batch = failed_batch(workspace, &connection, "orders");
+    let batch = failed_batch(project_dir, &connection, "orders");
     assert_eq!(
         dataset::read_extraction_manifest(&batch)
             .expect("manifest")
@@ -307,7 +307,7 @@ async fn a_reported_schema_that_disagrees_with_the_request_fails_the_batch() {
 #[tokio::test]
 async fn busy_resource_reports_read_busy() {
     let directory = tempfile::tempdir().expect("temp");
-    let workspace = directory.path();
+    let project_dir = directory.path();
     let connection = connection("fake-ghi789");
     let resource = resource();
 
@@ -315,7 +315,7 @@ async fn busy_resource_reports_read_busy() {
         .try_acquire(&connection.connection_id, &resource.resource)
         .expect("lock");
     let error = extract(
-        workspace,
+        project_dir,
         &FakeClient::default(),
         "",
         &params(&connection, &resource),
@@ -326,9 +326,9 @@ async fn busy_resource_reports_read_busy() {
     drop(guard);
 }
 
-fn failed_batch(workspace: &Path, connection: &Connection, resource: &str) -> std::path::PathBuf {
+fn failed_batch(project_dir: &Path, connection: &Connection, resource: &str) -> std::path::PathBuf {
     std::fs::read_dir(
-        dataset::extractions_root(workspace)
+        dataset::extractions_root(project_dir)
             .join(&connection.connection_id)
             .join(resource),
     )

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WorkspaceDataFile",
-  "description": "One data file the conversation may reference, as listed from the workspace.",
+  "title": "ProjectFile",
+  "description": "One data file the conversation may reference, as listed from the project directory.",
   "type": "object",
   "properties": {
     "bytes": {
