@@ -13,7 +13,7 @@ use ledger_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use ledger_codes::ErrorCode;
+use ledger_error_codes::ErrorCode;
 
 /// Wire protocol version understood by this build.
 ///

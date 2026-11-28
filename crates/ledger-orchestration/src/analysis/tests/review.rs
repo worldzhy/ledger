@@ -18,13 +18,14 @@ fn registers_reviewable_result_with_pending_counts() {
     assert_eq!(counts.accepted + counts.rejected + counts.deferred, 0);
 
     // The status column is appended and initialized to pending.
-    let schema = ledger_batch::read_schema(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
-        .expect("schema");
+    let schema =
+        ledger_parquet_io::read_schema(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
+            .expect("schema");
     assert!(schema
         .iter()
         .any(|column| column.name == REVIEW_STATUS_COLUMN));
     let (_, rows) =
-        ledger_batch::read_table(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
+        ledger_parquet_io::read_table(&dir(workspace, &record.analysis_id).join(RESULT_FILE))
             .expect("rows");
     let status_index = schema
         .iter()

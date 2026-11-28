@@ -67,8 +67,8 @@ fn register(
 
     if let Some(result_ref) = &record.result_ref {
         let path = target.join(result_ref);
-        record.schema = ledger_batch::read_schema(&path).ok();
-        record.row_count = ledger_batch::num_rows(&path).ok();
+        record.schema = ledger_parquet_io::read_schema(&path).ok();
+        record.row_count = ledger_parquet_io::num_rows(&path).ok();
         record.result_hash = Some(store::hash_file(&path)?);
     }
 
@@ -81,7 +81,7 @@ fn register(
 /// reserved status column initialized to `pending`.
 fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
     let result_path = target.join(RESULT_FILE);
-    let (columns, rows) = ledger_batch::read_table(&result_path)
+    let (columns, rows) = ledger_parquet_io::read_table(&result_path)
         .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
     let id_index = columns
         .iter()
@@ -117,7 +117,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
         ));
     }
     let (evidence_columns, evidence_rows) =
-        ledger_batch::read_table(&evidence_path).map_err(|error| {
+        ledger_parquet_io::read_table(&evidence_path).map_err(|error| {
             AnalysisFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
         })?;
     let evidence_index = evidence_columns
@@ -169,11 +169,13 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
 pub(super) fn write_table(
     path: &Path,
     columns: &[ColumnSchema],
-    rows: &[ledger_batch::Row],
+    rows: &[ledger_parquet_io::Row],
 ) -> Result<(), String> {
-    let batch = ledger_batch::record_batch(columns, rows).map_err(|error| error.to_string())?;
+    let batch =
+        ledger_parquet_io::record_batch(columns, rows).map_err(|error| error.to_string())?;
     let tmp = path.with_extension("parquet.tmp");
-    let mut sink = ledger_batch::BatchSink::create(&tmp, columns).map_err(|e| e.to_string())?;
+    let mut sink =
+        ledger_parquet_io::BatchSink::create(&tmp, columns).map_err(|e| e.to_string())?;
     sink.write(&batch).map_err(|error| error.to_string())?;
     sink.finish().map_err(|error| error.to_string())?;
     std::fs::rename(&tmp, path).map_err(|error| error.to_string())

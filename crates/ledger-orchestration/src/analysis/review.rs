@@ -60,7 +60,7 @@ pub fn set_review_status(
         )));
     }
     let result_path = target.join(&result_ref);
-    let (columns, mut rows) = ledger_batch::read_table(&result_path)?;
+    let (columns, mut rows) = ledger_parquet_io::read_table(&result_path)?;
     let id_index = columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
@@ -86,7 +86,8 @@ pub fn set_review_status(
     }
 
     // Decision six: a row without locatable evidence never leaves `pending`.
-    let (evidence_columns, evidence_rows) = ledger_batch::read_table(&target.join(&evidence_ref))?;
+    let (evidence_columns, evidence_rows) =
+        ledger_parquet_io::read_table(&target.join(&evidence_ref))?;
     let evidence_index = evidence_columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)

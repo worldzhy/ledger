@@ -8,7 +8,7 @@ use std::path::Path;
 use ledger_core::{
     normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef, TableRef,
 };
-use ledger_query_protocol::WorkerDiffRequest;
+use ledger_tabular_protocol::WorkerDiffRequest;
 
 use super::failure::AttemptFailure;
 use super::query_worker;
@@ -46,7 +46,7 @@ impl DiffAttemptError {
         }
     }
 
-    fn from_worker(error: ledger_query_protocol::WorkerError, key_columns: Vec<String>) -> Self {
+    fn from_worker(error: ledger_tabular_protocol::WorkerError, key_columns: Vec<String>) -> Self {
         Self {
             failure: AttemptFailure::from_worker(error),
             key_columns: Some(key_columns),

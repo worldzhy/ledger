@@ -5,8 +5,8 @@ use ledger_core::{ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use ledger_orchestration::connector_client::ConnectorClient;
 use crate::error::ToolError;
+use ledger_orchestration::connector_client::ConnectorClient;
 
 use super::*;
 

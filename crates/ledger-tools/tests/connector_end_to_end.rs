@@ -14,8 +14,8 @@ use ledger_core::{
 };
 use ledger_orchestration::connector_client::{ConnectorClient, StdioConnectorClient};
 use ledger_orchestration::credentials::MemoryStore;
-use ledger_tools::tools::{Registry, ToolContext};
 use ledger_orchestration::{config, dataset, store, workbench};
+use ledger_tools::tools::{Registry, ToolContext};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;
@@ -163,18 +163,18 @@ fn write_profile(workspace: &Path, connection_id: &str, dsn: &str) {
 /// visible batch list → bounded preview.
 #[tokio::test]
 async fn the_workbench_previews_real_extracted_batches() {
-    let host = match binary("LEDGER_CONNECTOR_HOST_BIN", "ledger-connector-host") {
+    let host = match binary("LEDGER_CONNECTOR_HOST_BIN", "ledger-connector-runtime") {
         Some(path) => path,
         None => {
-            eprintln!("skipping end-to-end run: build ledger-connector-host first");
+            eprintln!("skipping end-to-end run: build ledger-connector-runtime first");
             return;
         }
     };
     std::env::set_var("LEDGER_CONNECTOR_HOST_BIN", &host);
-    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query-worker") {
+    let worker = match binary("LEDGER_QUERY_BIN", "ledger-tabular-engine") {
         Some(path) => path,
         None => {
-            eprintln!("skipping end-to-end run: build ledger-query-worker first");
+            eprintln!("skipping end-to-end run: build ledger-tabular-engine first");
             return;
         }
     };
@@ -217,10 +217,10 @@ async fn the_workbench_previews_real_extracted_batches() {
 
 #[tokio::test]
 async fn the_data_tools_run_against_the_real_connector_host() {
-    let host = match binary("LEDGER_CONNECTOR_HOST_BIN", "ledger-connector-host") {
+    let host = match binary("LEDGER_CONNECTOR_HOST_BIN", "ledger-connector-runtime") {
         Some(path) => path,
         None => {
-            eprintln!("skipping end-to-end run: build ledger-connector-host first");
+            eprintln!("skipping end-to-end run: build ledger-connector-runtime first");
             return;
         }
     };
@@ -274,10 +274,10 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     );
     assert!(dataset::cleanup_stale_staging(workspace).is_ok());
 
-    let worker = match binary("LEDGER_QUERY_BIN", "ledger-query-worker") {
+    let worker = match binary("LEDGER_QUERY_BIN", "ledger-tabular-engine") {
         Some(path) => path,
         None => {
-            eprintln!("skipping diff: build ledger-query-worker first");
+            eprintln!("skipping diff: build ledger-tabular-engine first");
             return;
         }
     };

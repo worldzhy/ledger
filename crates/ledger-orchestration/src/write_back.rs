@@ -297,9 +297,11 @@ pub fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSc
             let record = crate::dataset::read_extraction_manifest(&directory)?;
             Ok(record.schema)
         }
-        TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => Err(DataError::InvalidRequest(
-            "only an extraction batch can be the write-back source today".to_string(),
-        )),
+        TableRef::WorkspaceFile { .. } | TableRef::QueryResult { .. } => {
+            Err(DataError::InvalidRequest(
+                "only an extraction batch can be the write-back source today".to_string(),
+            ))
+        }
     }
 }
 
@@ -636,7 +638,11 @@ mod tests {
             .await
             .expect("gate");
         match outcome {
-            SecondGateOutcome::Blocked { approved: a, rerun: r, .. } => {
+            SecondGateOutcome::Blocked {
+                approved: a,
+                rerun: r,
+                ..
+            } => {
                 assert_eq!(a.inserted_rows, Some(42));
                 assert_eq!(r.inserted_rows, Some(50));
             }

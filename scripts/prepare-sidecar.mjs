@@ -34,7 +34,7 @@ const suffix = process.platform === "win32" ? ".exe" : "";
 const destinationRoot = join("src-tauri", "binaries");
 mkdirSync(destinationRoot, { recursive: true });
 
-const sidecarNames = ["ledger-query-worker", "ledger-connector-host"];
+const sidecarNames = ["ledger-tabular-engine", "ledger-connector-runtime"];
 
 // Skip cargo build if all staged binaries exist and are newer than their
 // source artifacts. This avoids re-triggering the expensive duckdb C++ build
@@ -43,17 +43,14 @@ const stagedFresh = sidecarNames.every((name) => {
   const source = join("target", profile, `${name}${suffix}`);
   const destination = join(destinationRoot, `${name}-${hostTriple}${suffix}`);
   try {
-    return (
-      existsSync(destination) &&
-      statSync(destination).mtimeMs >= statSync(source).mtimeMs
-    );
+    return existsSync(destination) && statSync(destination).mtimeMs >= statSync(source).mtimeMs;
   } catch {
     return false;
   }
 });
 
 if (!stagedFresh) {
-  const args = ["build", "-p", "ledger-query-worker", "-p", "ledger-connector-host"];
+  const args = ["build", "-p", "ledger-tabular-engine", "-p", "ledger-connector-runtime"];
   if (release) args.push("--release");
   execFileSync(cargo, args, { stdio: "inherit" });
 }

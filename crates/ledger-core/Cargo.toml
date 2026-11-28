@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-ledger-codes = { path = "../ledger-codes" }
+ledger-error-codes = { path = "../ledger-error-codes" }
 schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }

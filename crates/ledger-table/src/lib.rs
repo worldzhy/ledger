@@ -6,14 +6,14 @@
 //! dispatch is an exhaustive match over the extension with explicit policy
 //! parameters, not a trait or a registry.
 //!
-//! `ledger-batch` keeps canonical Parquet writing, reading and hashing; this
+//! `ledger-parquet-io` keeps canonical Parquet writing, reading and hashing; this
 //! crate delegates the Parquet arm to it.
 
 mod profile;
 mod reader;
 mod scalar;
 
-pub use ledger_batch::Row;
+pub use ledger_parquet_io::Row;
 pub use profile::{
     is_cn_mobile, is_date, is_email, profile, ColumnProfile, ProfileOptions, TableProfile,
 };

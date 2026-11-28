@@ -1,6 +1,6 @@
 use serde::{Serialize, Serializer};
 
-pub use ledger_codes::ErrorCode;
+pub use ledger_error_codes::ErrorCode;
 
 /// Builds a structured data-plane failure; ingestion code never passes bare
 /// strings around.
@@ -61,11 +61,13 @@ impl Serialize for DataError {
     }
 }
 
-impl From<ledger_batch::BatchError> for DataError {
-    fn from(error: ledger_batch::BatchError) -> Self {
+impl From<ledger_parquet_io::BatchError> for DataError {
+    fn from(error: ledger_parquet_io::BatchError) -> Self {
         match error {
-            ledger_batch::BatchError::Data { code, message } => DataError::Coded { code, message },
-            ledger_batch::BatchError::Io(error) => DataError::Io(error),
+            ledger_parquet_io::BatchError::Data { code, message } => {
+                DataError::Coded { code, message }
+            }
+            ledger_parquet_io::BatchError::Io(error) => DataError::Io(error),
         }
     }
 }

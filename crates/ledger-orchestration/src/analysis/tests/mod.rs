@@ -47,8 +47,8 @@ pub(super) fn write_parquet(path: &Path) {
         vec![Some(ScalarValue::String(String::from("a@x.com")))],
         vec![Some(ScalarValue::String(String::from("b@x.com")))],
     ];
-    let batch = ledger_batch::record_batch(&columns, &rows).expect("batch");
-    let mut sink = ledger_batch::BatchSink::create(path, &columns).expect("sink");
+    let batch = ledger_parquet_io::record_batch(&columns, &rows).expect("batch");
+    let mut sink = ledger_parquet_io::BatchSink::create(path, &columns).expect("sink");
     sink.write(&batch).expect("write");
     sink.finish().expect("finish");
 }
@@ -71,8 +71,8 @@ pub(super) fn write_table_file(
     rows: &[Vec<Option<ScalarValue>>],
 ) {
     fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
-    let batch = ledger_batch::record_batch(columns, rows).expect("batch");
-    let mut sink = ledger_batch::BatchSink::create(path, columns).expect("sink");
+    let batch = ledger_parquet_io::record_batch(columns, rows).expect("batch");
+    let mut sink = ledger_parquet_io::BatchSink::create(path, columns).expect("sink");
     sink.write(&batch).expect("write");
     sink.finish().expect("finish");
 }
@@ -100,13 +100,13 @@ pub(super) fn prepare_worker() {
     if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
         return;
     }
-    let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
     let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
         .join(name);
     assert!(
         candidate.is_file(),
-        "build ledger-query-worker or set LEDGER_QUERY_BIN before running analysis preview tests"
+        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running analysis preview tests"
     );
     std::env::set_var("LEDGER_QUERY_BIN", candidate);
 }

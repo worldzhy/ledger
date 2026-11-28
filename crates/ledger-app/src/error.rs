@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use ledger_codes::ErrorCode;
 use ledger_engine::EngineError;
+use ledger_error_codes::ErrorCode;
 
 /// Failure surfaced by the application service layer.
 ///

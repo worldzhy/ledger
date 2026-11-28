@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use ledger_codes::ErrorCode;
+use ledger_error_codes::ErrorCode;
 
 use super::extraction::TableRef;
 use super::logical::LogicalType;

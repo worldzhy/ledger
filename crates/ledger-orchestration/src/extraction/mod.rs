@@ -4,12 +4,12 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-use ledger_batch::{content_hash_rows, read_table};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
     normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionCursor,
     ExtractionRecord, ExtractionStatus, Initiator, RecordRef, Resource,
 };
+use ledger_parquet_io::{content_hash_rows, read_table};
 
 use crate::connector_client::ConnectorClient;
 use crate::dataset;
@@ -185,7 +185,7 @@ fn verify(
     staging: &Path,
     schema: &[ColumnSchema],
     outcome: &ExtractResponse,
-) -> Result<Vec<ledger_batch::Row>, DataError> {
+) -> Result<Vec<ledger_parquet_io::Row>, DataError> {
     if outcome.files.is_empty() {
         return Err(data_error(
             ErrorCode::Internal,

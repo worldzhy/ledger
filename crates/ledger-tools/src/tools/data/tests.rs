@@ -9,13 +9,13 @@ use ledger_core::{
 };
 
 use super::*;
+use crate::tools::Registry;
+use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_orchestration::config;
 use ledger_orchestration::connector_client::HostHealth;
 use ledger_orchestration::credentials::{CredentialStore, MemoryStore};
-use crate::tools::Registry;
-use ledger_batch::{record_batch, BatchSink};
-use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_orchestration::error::{data_error, DataError};
+use ledger_parquet_io::{record_batch, BatchSink};
 
 /// Locks are global per (connection, resource); keep this id distinct from
 /// the extraction tests so parallel runs cannot collide.
@@ -240,7 +240,7 @@ fn prepare_worker() -> bool {
     if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
         return true;
     }
-    let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
     let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
         .join(name);
@@ -409,7 +409,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     assert_eq!(record.error_code, Some(ErrorCode::KeyMismatch));
 
     if !prepare_worker() {
-        eprintln!("skipping worker diff: build ledger-query-worker or set LEDGER_QUERY_BIN");
+        eprintln!("skipping worker diff: build ledger-tabular-engine or set LEDGER_QUERY_BIN");
         return;
     }
 

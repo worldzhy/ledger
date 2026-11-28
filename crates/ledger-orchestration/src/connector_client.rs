@@ -123,7 +123,7 @@ const QUERY_TIMEOUT_MS: u64 = 30_000;
 /// Extra slack before the client gives up on a host that should have answered.
 const CLIENT_GRACE_MS: u64 = 5_000;
 
-/// Client backed by the companion `ledger-connector-host` process.
+/// Client backed by the companion `ledger-connector-runtime` process.
 ///
 /// Requests and responses are one JSON line each; responses may arrive out of
 /// order and are routed back by `requestId`. The process is spawned once and
@@ -305,7 +305,7 @@ fn host_binary() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("LEDGER_CONNECTOR_HOST_BIN") {
         return Some(PathBuf::from(path));
     }
-    let name = format!("ledger-connector-host{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-connector-runtime{}", std::env::consts::EXE_SUFFIX);
     let current = std::env::current_exe().ok()?;
     let directory = current.parent()?;
     [directory.join(&name), directory.parent()?.join(&name)]

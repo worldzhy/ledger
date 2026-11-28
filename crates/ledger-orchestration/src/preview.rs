@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::Path;
 
 use ledger_core::{ArtifactPreview, PreviewKind};
-use ledger_query_protocol::WorkerPreviewRequest;
+use ledger_tabular_protocol::WorkerPreviewRequest;
 use serde_json::Value;
 
 use crate::error::DataError;
@@ -59,7 +59,7 @@ fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPrevi
 
 /// Reads a bounded preview through the query worker.
 ///
-/// The worker uses `ledger-batch`, so previews agree with diffs and extraction
+/// The worker uses `ledger-parquet-io`, so previews agree with diffs and extraction
 /// on headers, blank handling and truncation without parsing tables here.
 fn table_preview(
     path: &Path,
@@ -227,13 +227,13 @@ mod tests {
         if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
             return;
         }
-        let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
+        let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
         let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/debug")
             .join(name);
         assert!(
             candidate.is_file(),
-            "build ledger-query-worker or set LEDGER_QUERY_BIN before running preview tests"
+            "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running preview tests"
         );
         std::env::set_var("LEDGER_QUERY_BIN", candidate);
     }
@@ -309,8 +309,8 @@ mod tests {
             nullable: false,
         }];
         let rows = vec![vec![Some(ledger_core::ScalarValue::Int64(1))]];
-        let batch = ledger_batch::record_batch(&columns, &rows).expect("batch");
-        let mut sink = ledger_batch::BatchSink::create(&path, &columns).expect("sink");
+        let batch = ledger_parquet_io::record_batch(&columns, &rows).expect("batch");
+        let mut sink = ledger_parquet_io::BatchSink::create(&path, &columns).expect("sink");
         sink.write(&batch).expect("write");
         sink.finish().expect("finish");
 
@@ -344,8 +344,8 @@ mod tests {
             ],
             vec![Some(ledger_core::ScalarValue::Int64(2)), None],
         ];
-        let batch = ledger_batch::record_batch(&columns, &rows).expect("batch");
-        let mut sink = ledger_batch::BatchSink::create(&path, &columns).expect("sink");
+        let batch = ledger_parquet_io::record_batch(&columns, &rows).expect("batch");
+        let mut sink = ledger_parquet_io::BatchSink::create(&path, &columns).expect("sink");
         sink.write(&batch).expect("write");
         sink.finish().expect("finish");
 

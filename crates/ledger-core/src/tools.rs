@@ -1,6 +1,6 @@
 //! Types for host-side external tools, approvals and audit (ADR-007).
 
-use ledger_codes::ErrorCode;
+use ledger_error_codes::ErrorCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

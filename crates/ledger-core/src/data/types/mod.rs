@@ -5,7 +5,7 @@
 //! does not wade through extraction / analysis definitions. The public
 //! surface is unchanged: `data::types::*` re-exports everything.
 
-pub use ledger_codes::ErrorCode;
+pub use ledger_error_codes::ErrorCode;
 
 mod analysis;
 mod connection;

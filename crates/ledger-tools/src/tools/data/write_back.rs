@@ -9,8 +9,8 @@ use ledger_core::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use ledger_orchestration::dataset;
 use crate::error::ToolError;
+use ledger_orchestration::dataset;
 
 use super::*;
 
@@ -240,7 +240,11 @@ impl Tool for DataWriteBackTool {
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
             };
-            ledger_orchestration::write_back::save_pending(&ctx.workspace, extraction_id, &pending)?;
+            ledger_orchestration::write_back::save_pending(
+                &ctx.workspace,
+                extraction_id,
+                &pending,
+            )?;
 
             let (text, truncated) = bounded_text(&json!({
                 "plan": plan,

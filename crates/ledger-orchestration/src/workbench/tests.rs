@@ -15,7 +15,7 @@ use crate::config;
 use crate::connector_client::HostHealth;
 use crate::credentials::MemoryStore;
 use crate::error::{data_error, ErrorCode};
-use ledger_batch::{record_batch, BatchSink};
+use ledger_parquet_io::{record_batch, BatchSink};
 
 fn schema() -> Vec<ColumnSchema> {
     vec![
@@ -163,7 +163,7 @@ fn prepare_worker() -> bool {
     if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
         return true;
     }
-    let name = format!("ledger-query-worker{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
     let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
         .join(name);
@@ -237,7 +237,7 @@ async fn extract_returns_a_summary_and_advances_the_cursor() {
 
     assert!(
         prepare_worker(),
-        "build ledger-query-worker or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
     );
     let preview = preview_table(workspace, &first.table).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
@@ -284,7 +284,7 @@ async fn two_batches_diff_with_the_expected_counts() {
 
     assert!(
         prepare_worker(),
-        "build ledger-query-worker or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
     );
 
     let outcome = diff(
@@ -339,7 +339,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
 
     assert!(
         prepare_worker(),
-        "build ledger-query-worker or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
     );
     let outcome = query(
         workspace,

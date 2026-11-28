@@ -1,11 +1,11 @@
 use super::*;
 
 use async_trait::async_trait;
-use ledger_batch::{record_batch, BatchSink};
 use ledger_core::{
     Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, ResourceKind, ScalarValue,
     WriteMode,
 };
+use ledger_parquet_io::{record_batch, BatchSink};
 
 use crate::connector_client::HostHealth;
 

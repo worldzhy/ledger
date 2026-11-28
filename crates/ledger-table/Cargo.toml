@@ -5,8 +5,8 @@ edition.workspace = true
 
 [dependencies]
 ledger-core = { path = "../ledger-core" }
-ledger-codes = { path = "../ledger-codes" }
-ledger-batch = { path = "../ledger-batch" }
+ledger-error-codes = { path = "../ledger-error-codes" }
+ledger-parquet-io = { path = "../ledger-parquet-io" }
 calamine = "0.38.0"
 chrono = "0.4"
 csv = "1"

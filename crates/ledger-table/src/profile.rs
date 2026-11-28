@@ -8,8 +8,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
-use ledger_batch::Row;
 use ledger_core::ColumnSchema;
+use ledger_parquet_io::Row;
 
 use crate::scalar::cell_text;
 

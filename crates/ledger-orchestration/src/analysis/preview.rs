@@ -58,7 +58,7 @@ pub fn preview(
     Ok(preview)
 }
 
-pub(super) fn count_statuses(rows: &[ledger_batch::Row], status_index: usize) -> ReviewCounts {
+pub(super) fn count_statuses(rows: &[ledger_parquet_io::Row], status_index: usize) -> ReviewCounts {
     let mut counts = ReviewCounts::default();
     for row in rows {
         match row.get(status_index).and_then(|cell| cell.as_ref()) {

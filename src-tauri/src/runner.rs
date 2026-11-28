@@ -43,7 +43,7 @@ fn map_service_error(error: ledger_app::Error) -> ToolError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_codes::ErrorCode;
+    use ledger_error_codes::ErrorCode;
 
     #[test]
     fn service_error_keeps_its_code() {

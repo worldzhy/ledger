@@ -7,9 +7,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use ledger_batch::read_table;
 use ledger_core::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
-use ledger_query_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse};
+use ledger_parquet_io::read_table;
+use ledger_tabular_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse};
 
 use super::failure::AttemptFailure as AttemptError;
 use super::query_worker;

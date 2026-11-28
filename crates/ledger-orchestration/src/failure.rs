@@ -4,7 +4,7 @@
 //! the human-readable detail in memory only. They use this type so the code
 //! never degrades to a string on its way to disk.
 
-use ledger_codes::ErrorCode;
+use ledger_error_codes::ErrorCode;
 
 use crate::error::DataError;
 
@@ -30,7 +30,7 @@ impl AttemptFailure {
         }
     }
 
-    pub(crate) fn from_worker(error: ledger_query_protocol::WorkerError) -> Self {
+    pub(crate) fn from_worker(error: ledger_tabular_protocol::WorkerError) -> Self {
         Self {
             code: error.code,
             message: error.message,

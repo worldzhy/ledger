@@ -10,5 +10,5 @@
 
 pub mod protocol;
 
-pub use ledger_codes::ErrorCode;
+pub use ledger_error_codes::ErrorCode;
 pub use protocol::*;

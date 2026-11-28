@@ -1,7 +1,7 @@
 //! One table reader for every supported local format (ADR-018 decision four).
 //!
 //! The format set is closed: CSV, TSV, XLSX, XLS, JSON, JSON Lines and
-//! Parquet. Parquet keeps its canonical implementation in `ledger-batch`; the
+//! Parquet. Parquet keeps its canonical implementation in `ledger-parquet-io`; the
 //! other formats are read here so callers no longer carry their own copies.
 //! Malformed-row handling, row caps, header treatment and BOM stripping are
 //! explicit options, because previews, rules and diffs need different ones.
@@ -11,13 +11,13 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use calamine::{open_workbook_auto, Data, Reader};
-use ledger_batch::Row;
-use ledger_codes::ErrorCode;
 use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
+use ledger_error_codes::ErrorCode;
+use ledger_parquet_io::Row;
 
-/// Failure of one table read. Shares `ledger-batch`'s error so every
+/// Failure of one table read. Shares `ledger-parquet-io`'s error so every
 /// ingestion failure already has a code the rest of the system understands.
-pub type Error = ledger_batch::BatchError;
+pub type Error = ledger_parquet_io::BatchError;
 
 /// How a malformed record is treated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +122,7 @@ pub fn read_preview(path: &Path, max_rows: usize) -> Result<TableData, Error> {
 
 fn read_parquet(path: &Path, options: &ReadOptions) -> Result<TableData, Error> {
     let limit = options.max_rows.unwrap_or(usize::MAX);
-    let (columns, rows, truncated) = ledger_batch::read_table_limit(path, limit)?;
+    let (columns, rows, truncated) = ledger_parquet_io::read_table_limit(path, limit)?;
     Ok(TableData {
         columns,
         rows,
@@ -414,7 +414,7 @@ fn strip_bom<'a>(text: &'a str, options: &ReadOptions) -> &'a str {
 }
 
 fn table_error(message: impl Into<String>) -> Error {
-    ledger_batch::data_error(ErrorCode::UnsupportedFormat, message)
+    ledger_parquet_io::data_error(ErrorCode::UnsupportedFormat, message)
 }
 
 fn csv_error(error: csv::Error) -> Error {
@@ -428,8 +428,8 @@ fn json_error(error: serde_json::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_batch::{record_batch, BatchSink};
     use ledger_core::{ColumnSchema, LogicalType};
+    use ledger_parquet_io::{record_batch, BatchSink};
     use std::fs;
 
     fn text(value: &Option<ScalarValue>) -> &str {

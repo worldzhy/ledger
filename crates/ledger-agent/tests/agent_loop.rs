@@ -15,10 +15,10 @@ use ledger_core::{
     ChatRole, ColumnSchema, Connection, ConnectionKind, Locale, LogicalType, ModelEndpoint,
     ModelSettings, PolicyAction, ScalarValue, ToolStatus,
 };
-use ledger_orchestration::error::{data_error, DataError};
 use ledger_orchestration::config::{self, ConnectionsFile};
 use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
 use ledger_orchestration::credentials::{CredentialStore, MemoryStore};
+use ledger_orchestration::error::{data_error, DataError};
 use ledger_tools::error::ErrorCode;
 use ledger_tools::tools::{self, ToolContext};
 use ledger_tools::{policy, session, store, ToolError};
@@ -71,8 +71,8 @@ impl ConnectorClient for FakeConnector {
             ],
         ];
         let path = std::path::Path::new(request.output.path());
-        let mut sink = ledger_batch::BatchSink::create(path, &columns)?;
-        sink.write(&ledger_batch::record_batch(&columns, &rows)?)?;
+        let mut sink = ledger_parquet_io::BatchSink::create(path, &columns)?;
+        sink.write(&ledger_parquet_io::record_batch(&columns, &rows)?)?;
         let summary = sink.finish()?;
         Ok(QueryResponse::Preview {
             columns,

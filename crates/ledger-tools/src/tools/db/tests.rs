@@ -1,13 +1,13 @@
 use super::*;
-use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
-use ledger_orchestration::credentials::MemoryStore;
 use async_trait::async_trait;
-use ledger_batch::{record_batch, BatchSink, Row};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
     Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
 };
+use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
+use ledger_orchestration::credentials::MemoryStore;
 use ledger_orchestration::error::{data_error, DataError};
+use ledger_parquet_io::{record_batch, BatchSink, Row};
 use std::sync::Mutex;
 
 struct FakeConnector {

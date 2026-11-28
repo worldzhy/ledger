@@ -1,6 +1,6 @@
 //! Structured command errors shared by the Tauri command layer.
 
-use ledger_codes::ErrorCode;
+use ledger_error_codes::ErrorCode;
 use serde::Serialize;
 
 /// Error returned to the interface.
