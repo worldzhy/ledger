@@ -99,3 +99,15 @@ ADR-027 把「回滚」设计为 `WriteBackMode::Rollback`——同一个 write_
 
 - ADR-027 正文保留（历史快照），但其决策一/三/四被本 ADR 推翻。
 - 下一里程碑：按本 ADR 重构契约层与控制面编排；新增独立 restore task 类型与 tool；前端提供「还原任务」独立入口，执行任务与还原任务在视图层松散分组。
+
+## 术语定稿（2026-11-29）
+
+| 概念 | 命名 | 说明 |
+| --- | --- | --- |
+| 一次实际执行的留痕 | **`run`**（`RunRecord` 保留） | `execute` 作为动词不升格为类型名；run 与 execute 同义，只留 run |
+| Task 种类（对客户数据的真实操作） | `write_back` / `restore` / 未来扩展 | 平级独立，不叫 execute |
+| `write_back` 命名空间 | 保留不动 | 语义精确：取出客户数据→处理→写回原表 |
+| restore task | 另起 `restore` 命名空间（`RestorePlan` / `RestoreRecord` / `data.restore`） | 独立 task，非 write_back 的 mode |
+| 之前加错的 `WriteBackMode::Rollback`、`is_rollback`、`rolls_back_run_id` | 删除 | restore 不是 write_back 的 mode 变体 |
+
+**命名收敛结论**：write_back 这套既有命名基本不动（它本就是 task 的一种种类的精确名）；重构工作量 = 删错加的 mode 变体/血缘字段 + 新建 restore 独立命名空间，不是全仓重命名。
