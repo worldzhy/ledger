@@ -38,7 +38,7 @@ no cross-email linking: a person using two addresses stays in two groups.
 
 ## Outputs
 
-`flows/resolve_accounts.py` writes:
+`scripts/resolve_accounts.py` writes:
 
 - `outputs/result.parquet`: one row per account with `_row_id`, source values,
   `classification`, `group_size`, `match_signals`, `partners`.
@@ -54,13 +54,13 @@ row, which is what a reviewable flow requires.
 From the project workspace root:
 
 ```bash
-python3 flows/resolve_accounts.py
+python3 scripts/resolve_accounts.py
 ```
 
 Dependency-free classification check (used by the repository test):
 
 ```bash
-python3 flows/resolve_accounts.py --check --data data
+python3 scripts/resolve_accounts.py --check --data data
 ```
 
 Expected summary: 12 accounts, 6 groups, 4 same-person accounts, 5 shared-email
@@ -70,12 +70,12 @@ To register the run as an analysis result, save the task with:
 
 | Field | Value |
 | --- | --- |
-| Command | `python3 flows/resolve_accounts.py` |
+| Command | `python3 scripts/resolve_accounts.py` |
 | Analysis flow | `solidcore-account-identity` |
 | Result path | `outputs/result.parquet` |
 | Evidence path | `outputs/evidence.parquet` |
 | Input manifest | `outputs/inputs.json` |
-| Implementation file | `flows/resolve_accounts.py` |
+| Implementation file | `scripts/resolve_accounts.py` |
 | Requires review | yes |
 
 The result resolves to “结果需要人工复核”, so reviewable rows start as

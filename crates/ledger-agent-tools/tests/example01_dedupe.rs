@@ -20,7 +20,7 @@ fn solidcore_example_classifies_shared_emails() {
 
     let output = Command::new("python3")
         .current_dir(example_root())
-        .args(["flows/resolve_accounts.py", "--check", "--data", "data"])
+        .args(["scripts/resolve_accounts.py", "--check", "--data", "data"])
         .output()
         .expect("run the example");
     assert!(

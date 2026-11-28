@@ -47,8 +47,8 @@ fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
         include_bytes!("../../examples/example01/data/device_fingerprints.xlsx"),
     )?;
     write(
-        target_dir.join("flows/resolve_accounts.py"),
-        include_str!("../../examples/example01/flows/resolve_accounts.py"),
+        target_dir.join("scripts/resolve_accounts.py"),
+        include_str!("../../examples/example01/scripts/resolve_accounts.py"),
     )?;
     write(
         target_dir.join(".ledger/tasks.json"),

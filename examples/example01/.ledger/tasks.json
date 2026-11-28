@@ -4,7 +4,7 @@
     {
       "id": "example01-seed-001",
       "name": "Resolve account identities",
-      "command": "python3 flows/resolve_accounts.py",
+      "command": "python3 scripts/resolve_accounts.py",
       "network": "disabled",
       "originRunId": "example01-seed",
       "createdAt": "2026-11-28T00:00:00Z",
@@ -14,7 +14,7 @@
         "resultPath": "outputs/result.parquet",
         "evidencePath": "outputs/evidence.parquet",
         "inputsPath": "outputs/inputs.json",
-        "implementationPaths": ["flows/resolve_accounts.py"],
+        "implementationPaths": ["scripts/resolve_accounts.py"],
         "params": []
       }
     }
