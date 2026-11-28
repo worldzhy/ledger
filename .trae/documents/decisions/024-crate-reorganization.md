@@ -51,7 +51,7 @@ expert-review-2026-11-28-round7 逐项取证发现：这些域的依赖方向、
 
 | # | 决策 | 理由 |
 |---|------|------|
-| 1 | access.rs 前置解析并入 connector-client；watermark 读取留在 workbench | access.rs 是"调用 connector 前的前置准备"（connection/credential/resource 校验），与 connector-client 同属数据面入口。`stored_watermark` 是 watermark 域的续跑状态，归 workbench。2026-11-28 执行：access.rs 拆分为二，前置解析部分移入 connector-client/src/access.rs，stored_watermark 留在 workspace/src/access.rs |
+| 1 | access.rs 前置解析并入 connector-client | access.rs 是"调用 connector 前的前置准备"（connection/credential/resource 校验），与 connector-client 同属数据面入口。2026-11-28 执行：前置解析部分移入 connector-client/src/access.rs；watermark 读取直接复用 workbench::watermarks::get_watermark，不再设 stored_watermark 包装（"stored"是错误命名轴——watermark 本来就是持久化的） |
 | 2 | watermark（原 cursor）整体归 workbench + 命名解耦 | 取证推翻"拆两半"：stored_cursor 的全部三个调用点（workbench.rs、tools/data/extract.rs 两处）都是 extraction 流程，没有"增量查询"读端。watermark 是 extraction 的续跑状态——extraction 开始读 watermark_before、完成后写 watermark_after，读写同属 extraction 子域。命名解耦：(a) `cursor`→`watermark`，cursor 在数据库语义里指结果集指针，这里实际是增量抽取的续跑水位线（watermark 是数据同步领域标准词）；(b) 文件改名 `cursors.json`→`watermarks.json`；(c) 分层——watermarks 的纯文件 IO 原语（`read_connection_watermarks`/`write_connection_watermarks`）连同 `watermarks_file` 路径归 workbench（消费者只有 extraction，不独立成 crate），业务操作（`upsert_watermark` 内部 read→改→write，`get_watermark` 按 key 取单条）也归 workbench |
 | 3 | locks→workbench | ResourceLocks 只服务 extraction 的按 (connection, resource) 互斥 |
 | 4 | workspace-paths 并入 workspace-catalog | 算路径和管索引是同一域（产物位置与清单）；拆两个 crate 会造成写端调 paths、读端调 resolve 的人为不对称 |

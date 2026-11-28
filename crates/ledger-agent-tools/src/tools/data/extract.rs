@@ -41,7 +41,7 @@ impl ExtractInput {
         )?;
         let watermark = match &self.watermark {
             Some(watermark) => serde_json::to_string(watermark).unwrap_or_default(),
-            None => ledger_workspace::access::stored_watermark(
+            None => ledger_workspace::workbench::watermarks::get_watermark(
                 &ctx.workspace,
                 &self.connection_id,
                 &self.resource,
@@ -181,7 +181,7 @@ impl Tool for DataExtractTool {
         )?;
         let watermark = match &input.watermark {
             Some(watermark) => Some(watermark.clone()),
-            None => ledger_workspace::access::stored_watermark(
+            None => ledger_workspace::workbench::watermarks::get_watermark(
                 &ctx.workspace,
                 &input.connection_id,
                 &input.resource,

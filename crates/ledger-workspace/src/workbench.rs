@@ -17,7 +17,6 @@ use ledger_types::{
     ArtifactPreview, Catalog, ExtractionBatchSummary, Initiator, QueryInput, TableRef,
 };
 
-use super::access;
 use crate::credentials::CredentialStore;
 use crate::dataset;
 use crate::diff::{self, DiffOutcome};
@@ -62,7 +61,8 @@ pub async fn extract(
     )?;
     let resource =
         ledger_connector_client::access::catalog_resource(workspace, connection_id, resource_name)?;
-    let watermark = crate::access::stored_watermark(workspace, connection_id, &resource.resource)?;
+    let watermark =
+        crate::workbench::watermarks::get_watermark(workspace, connection_id, &resource.resource)?;
 
     let record = extraction::extract(
         workspace,
