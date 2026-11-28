@@ -145,7 +145,7 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
               onSwitchProject={(path) => {
                 void perform(dict.switchingProject, () => api.openProject(path));
               }}
-              onCreateProject={(path) => perform(dict.creatingProject, () => api.createProject(path))}
+              onCreateProject={(path, example) => perform(dict.creatingProject, () => api.createProject(path, example))}
               onReloadSnapshot={() => {
                 void (async () => {
                   try {

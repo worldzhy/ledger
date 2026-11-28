@@ -291,6 +291,7 @@ export interface AppCopy {
       confirm: string;
       cancel: string;
       createNew: string;
+      createExample: string;
       emptyList: string;
     };
     /** Composer */

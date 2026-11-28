@@ -6,6 +6,7 @@ mod connections;
 mod conversation;
 mod data;
 mod error;
+mod example_project;
 mod model;
 mod policy;
 mod project;

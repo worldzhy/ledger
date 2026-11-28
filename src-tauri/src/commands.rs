@@ -115,6 +115,7 @@ pub async fn open_project(
 #[specta::specta]
 pub async fn create_project(
     project_dir: String,
+    example: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
@@ -124,6 +125,9 @@ pub async fn create_project(
         return Err(AppError::invalid_input(format!(
             "could not create project directory `{project_dir}`"
         )));
+    }
+    if let Some(example_id) = example.as_deref() {
+        crate::example_project::scaffold(example_id, &root)?;
     }
     let project_dir = root.to_string_lossy().into_owned();
     ensure_no_active_turn(&state)?;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
-import { Check, ChevronDown, FolderOpen, Plus } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Plus, Sparkles } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { useDictionary } from "@/i18n/locale";
@@ -10,7 +10,7 @@ type Props = {
   projects: string[];
   value: string | null;
   disabled?: boolean;
-  onCreate: (path: string) => void | Promise<void>;
+  onCreate: (path: string, example?: string) => void | Promise<void>;
   onSelect: (path: string) => void;
 };
 
@@ -141,17 +141,31 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-              onClick={() => {
-                setParent("~");
-                setCreating(true);
-              }}
-            >
-              <Plus className="size-3" />
-              {dict.createNew}
-            </button>
+            <>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                onClick={() => {
+                  setParent("~");
+                  setCreating(true);
+                }}
+              >
+                <Plus className="size-3" />
+                {dict.createNew}
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                onClick={() => {
+                  const target = "~/example01";
+                  setOpen(false);
+                  void onCreate(target, "example01");
+                }}
+              >
+                <Sparkles className="size-3" />
+                {dict.createExample}
+              </button>
+            </>
           )}
 
           {/* 分隔线 */}

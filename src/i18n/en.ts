@@ -264,6 +264,7 @@ export const en: AppCopy = {
       confirm: "Confirm",
       cancel: "Cancel",
       createNew: "New project",
+      createExample: "Generate example project",
       emptyList: 'No projects yet; click "New project" to create one.',
     },
     composer: {

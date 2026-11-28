@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
-"""Resolve Solidcore accounts that share an email address (use case 1).
+"""Resolve accounts that may belong to the same person (use case 1).
 
-Two sources hold client information: billing accounts and booking accounts.
-An account row is identified by ``source:id``. Rows sharing the same
-normalized email are compared pairwise:
+Four data sources hold client information:
 
-- same person: the phone matches, or the birthday matches and the names are
-  similar enough;
+- ``billing_accounts.csv`` and ``booking_accounts.csv``: the two main sources
+  with ``name``, ``email``, ``phone``, ``birthday`` and ``address``.
+- ``email_aliases.xlsx``: maps one canonical email to its aliases, so two
+  accounts with different but linked emails are compared too.
+- ``device_fingerprints.xlsx``: records which device each account logged in
+  from; a shared device is a strong same-person signal.
+
+An account row is identified by ``source:id``. Rows are grouped by their
+effective email (canonical email resolved through the alias table) and compared
+pairwise:
+
+- same person: the phone matches, the device matches, or the birthday matches
+  and the names are similar enough;
 - shared email: nothing besides the email (and possibly the address) agrees;
 - undetermined: signals conflict, e.g. same birthday but different phones and
   dissimilar names. These are the rows a reviewer must decide.
@@ -15,7 +24,8 @@ The result is one row per account, evidence is one row per account and partner.
 Both carry the reserved ``_row_id`` column required by reviewable flows.
 
 Run ``--check`` for a dependency-free classification summary; the normal path
-writes Parquet and an input manifest with pyarrow.
+writes Parquet and an input manifest with pyarrow. The ``--check`` path reads
+CSV only, so it stays dependency-free.
 """
 
 from __future__ import annotations
@@ -45,7 +55,7 @@ def normalize_phone(value: str) -> str:
 
 
 def normalize_name(value: str) -> str:
-    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", value.strip().lower()).strip()
+    return re.sub(r"[^a-z0-9一-鿿]+", " ", value.strip().lower()).strip()
 
 
 def name_tokens(value: str) -> set[str]:
@@ -87,10 +97,64 @@ def load_accounts(data_dir: Path) -> list[dict[str, str]]:
                         "phone_key": normalize_phone(row.get("phone", "")),
                         "birthday_key": normalize_birthday(row.get("birthday", "")),
                         "address_key": normalize_address(row.get("address", "")),
+                        "device_keys": "",
                     }
                 )
     accounts.sort(key=lambda account: account["_row_id"])
     return accounts
+
+
+def load_email_aliases(data_dir: Path) -> dict[str, str]:
+    """Return a bidirectional alias map: alias_email -> canonical_email."""
+    path = data_dir / "email_aliases.xlsx"
+    if not path.is_file():
+        return {}
+    import openpyxl
+
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    sheet = workbook.active
+    aliases: dict[str, str] = {}
+    rows = list(sheet.iter_rows(values_only=True))
+    if not rows:
+        return aliases
+    header = [str(cell).strip().lower() if cell is not None else "" for cell in rows[0]]
+    canonical_idx = header.index("canonical_email")
+    alias_idx = header.index("alias_email")
+    for row in rows[1:]:
+        canonical = str(row[canonical_idx] or "").strip().lower()
+        alias = str(row[alias_idx] or "").strip().lower()
+        if canonical and alias:
+            aliases[alias] = canonical
+            aliases.setdefault(canonical, canonical)
+    return aliases
+
+
+def load_devices(data_dir: Path) -> dict[str, set[str]]:
+    """Return account_id -> set of device_ids."""
+    path = data_dir / "device_fingerprints.xlsx"
+    if not path.is_file():
+        return {}
+    import openpyxl
+
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    sheet = workbook.active
+    devices: dict[str, set[str]] = {}
+    rows = list(sheet.iter_rows(values_only=True))
+    if not rows:
+        return devices
+    header = [str(cell).strip().lower() if cell is not None else "" for cell in rows[0]]
+    account_idx = header.index("account_id")
+    source_idx = header.index("source")
+    device_idx = header.index("device_id")
+    for row in rows[1:]:
+        account_id = str(row[account_idx] or "").strip()
+        source = str(row[source_idx] or "").strip()
+        device = str(row[device_idx] or "").strip()
+        if not account_id or not source or not device:
+            continue
+        key = f"{source}:{account_id}"
+        devices.setdefault(key, set()).add(device)
+    return devices
 
 
 def pair_signals(left: dict[str, str], right: dict[str, str]) -> list[str]:
@@ -101,6 +165,10 @@ def pair_signals(left: dict[str, str], right: dict[str, str]) -> list[str]:
         signals.append("birthday")
     if left["address_key"] and left["address_key"] == right["address_key"]:
         signals.append("address")
+    left_devices = set(left.get("device_keys", "").split(";")) if left.get("device_keys") else set()
+    right_devices = set(right.get("device_keys", "").split(";")) if right.get("device_keys") else set()
+    if left_devices & right_devices:
+        signals.append("device")
     similarity = name_similarity(left["name"], right["name"])
     if similarity >= 0.8:
         signals.append("name")
@@ -111,15 +179,17 @@ def classify_group(members: list[dict[str, str]]) -> str:
     if len(members) <= 1:
         return CLASS_SINGLE
     phone_match = False
+    device_match = False
     birthday_match = False
     name_match = False
     for index, left in enumerate(members):
         for right in members[index + 1 :]:
             signals = pair_signals(left, right)
             phone_match = phone_match or "phone" in signals
+            device_match = device_match or "device" in signals
             birthday_match = birthday_match or "birthday" in signals
             name_match = name_match or "name" in signals
-    if phone_match:
+    if phone_match or device_match:
         return CLASS_SAME
     if birthday_match and name_match:
         return CLASS_SAME
@@ -129,11 +199,22 @@ def classify_group(members: list[dict[str, str]]) -> str:
     return CLASS_SHARED
 
 
-def resolve(accounts: list[dict[str, str]]) -> list[dict[str, object]]:
+def resolve(
+    accounts: list[dict[str, str]],
+    aliases: dict[str, str] | None = None,
+    devices: dict[str, set[str]] | None = None,
+) -> list[dict[str, object]]:
+    aliases = aliases or {}
+    devices = devices or {}
+    for account in accounts:
+        account["device_keys"] = ";".join(sorted(devices.get(account["_row_id"], set())))
+
     groups: dict[str, list[dict[str, str]]] = {}
     for account in accounts:
-        key = account["email_key"] or f"__no_email__:{account['_row_id']}"
-        groups.setdefault(key, []).append(account)
+        email_key = account["email_key"]
+        canonical = aliases.get(email_key, email_key)
+        group_key = canonical or f"__no_email__:{account['_row_id']}"
+        groups.setdefault(group_key, []).append(account)
 
     rows: list[dict[str, object]] = []
     for members in groups.values():
@@ -207,7 +288,9 @@ def write_outputs(rows: list[dict[str, object]], data_dir: Path, output_dir: Pat
     )
 
     inputs = []
-    for path in sorted(data_dir.glob("*.csv")):
+    for path in sorted(data_dir.iterdir()):
+        if path.suffix.lower() not in {".csv", ".xlsx"}:
+            continue
         relative = path.relative_to(data_dir.parent).as_posix()
         inputs.append(
             {
@@ -253,15 +336,20 @@ def main() -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="print the classification summary without writing Parquet",
+        help="print the classification summary without writing Parquet (CSV-only, no xlsx)",
     )
     args = parser.parse_args()
 
-    rows = resolve(load_accounts(args.data))
+    accounts = load_accounts(args.data)
     if args.check:
+        # Dependency-free path: CSV only, no xlsx.
+        rows = resolve(accounts)
         print(json.dumps(summary(rows), ensure_ascii=False, sort_keys=True))
         return 0
 
+    aliases = load_email_aliases(args.data)
+    devices = load_devices(args.data)
+    rows = resolve(accounts, aliases, devices)
     write_outputs(rows, args.data, args.output)
     print(json.dumps(summary(rows), ensure_ascii=False, sort_keys=True))
     return 0

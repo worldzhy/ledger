@@ -1,4 +1,4 @@
-//! Guards the Solidcore dedupe example (use case 1).
+//! Guards the example01 dedupe example (use case 1).
 //!
 //! The example flow is the production path and runs inside the container with
 //! pyarrow. This test exercises the dependency-free `--check` mode, which uses
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn example_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/solidcore-dedupe")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/example01")
 }
 
 #[test]

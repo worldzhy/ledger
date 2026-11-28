@@ -92,7 +92,8 @@ export const api = {
   selectEngine: (kind: EngineKind) => same<AppSnapshot>(commands.selectEngine(kind)),
   prepareEnvironment: () => same<AppSnapshot>(commands.prepareEnvironment()),
   openProject: (projectDir: string) => same<AppSnapshot>(commands.openProject(projectDir)),
-  createProject: (projectDir: string) => same<AppSnapshot>(commands.createProject(projectDir)),
+  createProject: (projectDir: string, example?: string) =>
+    same<AppSnapshot>(commands.createProject(projectDir, example ?? null)),
   clearProject: () => same<AppSnapshot>(commands.clearProject()),
   removeProject: (path: string) => same<AppSnapshot>(commands.removeProject(path)),
   importProjectFile: (source: string) => commands.importProjectFile(source),

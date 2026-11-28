@@ -249,6 +249,7 @@ export const zh: AppCopy = {
       confirm: "确定",
       cancel: "取消",
       createNew: "新建项目",
+      createExample: "生成示例项目",
       emptyList: '还没有项目，先点"新建项目"创建一个。',
     },
     composer: {

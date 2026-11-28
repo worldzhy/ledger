@@ -58,7 +58,7 @@ export function ConversationView({
   onSettingsTabChange: (tab: SettingsTab | null) => void;
   onOpenRun: (runId: string) => void;
   onSwitchProject: (path: string) => void;
-  onCreateProject: (path: string) => Promise<string | null>;
+  onCreateProject: (path: string, example?: string) => Promise<string | null>;
   onReloadSnapshot: () => void;
   onRefreshSnapshot: () => void;
   onSelectEngine: (kind: EngineKind) => void;
@@ -166,8 +166,8 @@ export function ConversationView({
                 projects={projects}
                 value={projectDir}
                 disabled={disabled || locked}
-                onCreate={async (path) => {
-                  await onCreateProject(path);
+                onCreate={async (path, example) => {
+                  await onCreateProject(path, example);
                 }}
                 onSelect={(path) => onSwitchProject(path)}
               />

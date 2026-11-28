@@ -9,7 +9,7 @@ export const commands = {
 	selectEngine: (kind: EngineKind, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("select_engine", { kind }, options),
 	prepareEnvironment: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("prepare_environment", undefined, options),
 	openProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("open_project", { projectDir }, options),
-	createProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("create_project", { projectDir }, options),
+	createProject: (projectDir: string, example: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("create_project", { projectDir, example }, options),
 	clearProject: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("clear_project", undefined, options),
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("remove_project", { path }, options),
 	importProjectFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("import_project_file", { source }, options),
@@ -601,7 +601,7 @@ export type ErrorCode =
  *  Read model of one extraction batch for the workbench list and for picking
  *  diff inputs.
  * 
- *  The manifest stays authoritative; this drops cursors and file details and
+ *  The manifest stays authoritative; this drops watermarks and file details and
  *  carries the [`TableRef`] that preview and diff commands accept.
  */
 export type ExtractionBatchSummary = {
@@ -722,6 +722,20 @@ export type PolicyGrant = {
 
 /**  How the interface should render a bounded artifact preview. */
 export type PreviewKind = "table" | "text" | "binary";
+
+/**  Summary of the selected project directory. */
+export type ProjectDirSummary = {
+	path: string,
+	fileCount: number,
+	totalBytes: number,
+};
+
+/**  One data file the conversation may reference, as listed from the project directory. */
+export type ProjectFile = {
+	path: string,
+	bytes: number,
+	modifiedAt: string,
+};
 
 export type ProjectPolicy = {
 	version?: number,
@@ -1168,20 +1182,6 @@ export type VerificationResult = {
 	rules: CheckRuleResult[],
 };
 
-/**  One data file the conversation may reference, as listed from the project directory. */
-export type ProjectFile = {
-	path: string,
-	bytes: number,
-	modifiedAt: string,
-};
-
-/**  Summary of the selected project directory. */
-export type ProjectDirSummary = {
-	path: string,
-	fileCount: number,
-	totalBytes: number,
-};
-
 /**  Mapping of one processed column onto the target table. */
 export type WriteBackColumnMap = {
 	/**  Source column in the processed Parquet batch. */
@@ -1227,6 +1227,21 @@ export type WriteBackPreview = {
 	/**  Rows the operation would touch on the target. */
 	affectedRows: number,
 	/**
+	 *  Inserted row count; `None` when the strategy cannot split insert from
+	 *  update (upsert classes), `Some(0)` when the strategy does not insert.
+	 */
+	insertedRows?: number | null,
+	/**
+	 *  Updated row count; `None` when the strategy cannot split insert from
+	 *  update (upsert classes), `Some(0)` when the strategy does not update.
+	 */
+	updatedRows?: number | null,
+	/**
+	 *  Deleted row count; `None` when the strategy cannot report it,
+	 *  `Some(0)` when the strategy does not delete.
+	 */
+	deletedRows?: number | null,
+	/**
 	 *  Workspace-relative path of the before-image snapshot captured during
 	 *  dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
 	 */
@@ -1261,11 +1276,14 @@ export type WriteBackRecord = {
 	/**  The dry-run preview the user approved (first gate). */
 	approvedPreview: WriteBackPreview,
 	/**
-	 *  Rows the execution-time rerun measured (second gate); `None` when the
-	 *  user approved but never clicked execute.
+	 *  The dry-run preview the execution-time rerun measured (second gate);
+	 *  `None` when the user approved but never clicked execute.
 	 */
-	rerunAffectedRows?: number | null,
-	/**  Whether the second gate passed (N == M). `None` when execute never ran. */
+	rerunPreview?: WriteBackPreview | null,
+	/**
+	 *  Whether the second gate passed (breakdown fields all match). `None`
+	 *  when execute never ran.
+	 */
 	secondGatePassed?: boolean | null,
 	/**  Rows the host reported writing; `None` when execute never ran or was blocked. */
 	writtenRows?: number | null,
