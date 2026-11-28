@@ -1,0 +1,15 @@
+[package]
+name = "ledger-connector-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ledger-types = { path = "../ledger-types" }
+ledger-error-codes = { path = "../ledger-error-codes" }
+ledger-connector-protocol = { path = "../ledger-connector-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+async-trait = "0.1"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros", "process", "io-util"] }

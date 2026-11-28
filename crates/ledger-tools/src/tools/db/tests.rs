@@ -1,7 +1,7 @@
 use super::*;
 use async_trait::async_trait;
+use ledger_connector_client::{ConnectorClient, HostHealth};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
-use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
 use ledger_orchestration::credentials::MemoryStore;
 use ledger_orchestration::error::{data_error, DataError};
 use ledger_parquet_io::{record_batch, BatchSink, Row};

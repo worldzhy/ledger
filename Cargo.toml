@@ -18,6 +18,7 @@ members = [
     "crates/ledger-connector-runtime",
     "crates/ledger-settings",
     "crates/ledger-tabular-client",
+    "crates/ledger-connector-client",
 ]
 
 [workspace.package]

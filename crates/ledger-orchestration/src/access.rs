@@ -12,10 +12,10 @@ use ledger_types::{Connection, ConnectionKind, Resource};
 use serde_json::Value;
 
 use crate::config;
-use crate::connector_client::ConnectorClient;
 use crate::credentials::CredentialStore;
 use crate::dataset;
 use crate::error::{data_error, DataError, ErrorCode};
+use ledger_connector_client::ConnectorClient;
 
 /// A resolved connection and the auth material its connector calls need.
 pub struct ResolvedConnection {

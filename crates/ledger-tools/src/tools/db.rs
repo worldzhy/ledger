@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::{data_error, ErrorCode, ToolError};
-use ledger_orchestration::connector_client::ConnectorClient;
+use ledger_connector_client::ConnectorClient;
 use ledger_orchestration::credentials::CredentialStore;
 use ledger_orchestration::store;
 

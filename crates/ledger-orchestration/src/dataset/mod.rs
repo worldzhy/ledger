@@ -2,9 +2,10 @@
 //!
 //! Parquet artifact paths, manifests, listing and reference tracking now
 //! live in `ledger-parquet-catalog`; this module re-exports them so call
-//! sites keep one import surface. What stays here is the connection-specific
-//! metadata (connection_dir, catalog_file) and watermarks, which belong to
-//! the connector-client and workbench planes respectively.
+//! sites keep one import surface. Connection metadata
+//! (`connection_dir`/`catalog_file`/`read_catalog`) moved to
+//! `ledger-connector-client`; watermarks stay here and are re-exported from
+//! `workbench::watermarks`.
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,7 @@ pub use catalog::{
     write_back_pending_root, write_diff_manifest, write_extraction_manifest, write_query_manifest,
     RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
+pub use ledger_connector_client::{catalog_file, connection_dir, connections_root, read_catalog};
 pub use locks::ResourceLocks;
 pub use watermarks::{
     get_watermark, read_connection_watermarks, upsert_watermark, write_connection_watermarks,
@@ -33,33 +35,8 @@ pub use watermarks::{
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const RESULT_FILE: &str = "result.parquet";
 
-pub fn connections_root(workspace: &Path) -> PathBuf {
-    store::ledger_dir(workspace).join("connections")
-}
-
-pub fn connection_dir(workspace: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
-    store::validate_id(connection_id)?;
-    Ok(connections_root(workspace).join(connection_id))
-}
-
-pub fn catalog_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
-    Ok(connection_dir(workspace, connection_id)?.join("catalog.json"))
-}
-
 pub fn watermarks_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
     Ok(connection_dir(workspace, connection_id)?.join("watermarks.json"))
-}
-
-/// Reads the stored catalog of one connection, if discovery has run.
-pub fn read_catalog(
-    workspace: &Path,
-    connection_id: &str,
-) -> Result<Option<ledger_types::Catalog>, DataError> {
-    let path = catalog_file(workspace, connection_id)?;
-    if !path.is_file() {
-        return Ok(None);
-    }
-    Ok(Some(store::read_json_required(&path)?))
 }
 
 /// Refuses to clean an input that a diff, query or analysis still references.

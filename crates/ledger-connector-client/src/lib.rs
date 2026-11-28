@@ -1,16 +1,15 @@
-//! Control-plane client of the connector host (ADR-011 decision four,
-//! ADR-012 decision three).
+//! Control-plane client of the connector host (ADR-024 decision six).
 //!
 //! The control plane only knows this trait; connector implementations live in
 //! the host process. Until a real connector is wired, `UnavailableConnectorClient`
 //! makes every data command fail explicitly instead of falling back to an
 //! in-process implementation.
 //!
-//! Requests and responses are the wire types of `ledger-connector`, so the
-//! control plane cannot drift into a parallel shape.
+//! Requests and responses are the wire types of `ledger-connector-protocol`,
+//! so the control plane cannot drift into a parallel shape.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,12 +20,59 @@ use ledger_connector_protocol::{
     ExtractResponse, QueryRequest, QueryResponse, Request, RequestEnvelope, Response,
     ResponseEnvelope, WriteBackRequest, WriteBackResponse, PROTOCOL_VERSION,
 };
+use ledger_error_codes::ErrorCode;
 use ledger_types::{Catalog, Connection, ConnectionKind};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{oneshot, Mutex};
 
-use crate::error::{data_error, DataError, ErrorCode};
+/// Builds a structured client failure.
+pub fn client_error(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {
+    ConnectorClientError::Coded {
+        code,
+        message: message.into(),
+    }
+}
+
+/// Failure of the connector client boundary. Mirrors the previous DataError
+/// variants the client used to raise; consumer crates map it into their own
+/// error type.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectorClientError {
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
+    #[error("unauthorized: {0}")]
+    Unauthorized(String),
+    #[error("unreachable: {0}")]
+    Unreachable(String),
+    #[error("timeout: {0}")]
+    Timeout(String),
+    #[error("connector unavailable: {0}")]
+    ConnectorUnavailable(String),
+    #[error("version unsupported: {0}")]
+    VersionUnsupported(String),
+    #[error("{message}")]
+    Coded { code: ErrorCode, message: String },
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl ConnectorClientError {
+    pub fn error_code(&self) -> ErrorCode {
+        match self {
+            ConnectorClientError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+            ConnectorClientError::Unauthorized(_) => ErrorCode::Unauthorized,
+            ConnectorClientError::Unreachable(_) => ErrorCode::Unreachable,
+            ConnectorClientError::Timeout(_) => ErrorCode::Timeout,
+            ConnectorClientError::ConnectorUnavailable(_) => ErrorCode::ConnectorUnavailable,
+            ConnectorClientError::VersionUnsupported(_) => ErrorCode::VersionUnsupported,
+            ConnectorClientError::Coded { code, .. } => *code,
+            ConnectorClientError::Io(_) | ConnectorClientError::Json(_) => ErrorCode::Internal,
+        }
+    }
+}
 
 /// Capabilities the host reported when this client was created.
 ///
@@ -48,23 +94,36 @@ impl HostHealth {
 pub trait ConnectorClient: Send + Sync {
     fn health(&self) -> HostHealth;
 
-    async fn discover(&self, connection: &Connection, auth: &str) -> Result<Catalog, DataError>;
+    async fn discover(
+        &self,
+        connection: &Connection,
+        auth: &str,
+    ) -> Result<Catalog, ConnectorClientError>;
 
     /// One staged extraction; the request names the exact staging directory.
-    async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, DataError>;
+    async fn extract(
+        &self,
+        request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError>;
 
     /// One read-only statement written to the path named by `request.output`.
-    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, DataError>;
+    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, ConnectorClientError>;
 
     /// One action-style tool invocation against an MCP connection
     /// (ADR-020 decision one). The result returns inline; it never lands in
     /// an extraction or query batch.
-    async fn call_tool(&self, request: &CallToolRequest) -> Result<CallToolResponse, DataError>;
+    async fn call_tool(
+        &self,
+        request: &CallToolRequest,
+    ) -> Result<CallToolResponse, ConnectorClientError>;
 
     /// One pass of a write-back plan against its target connection
     /// (ADR-019 decision four). The control plane stamps `run_kind`; the
     /// host fail-closes on anything but `WriteBack`.
-    async fn write_back(&self, request: &WriteBackRequest) -> Result<WriteBackResponse, DataError>;
+    async fn write_back(
+        &self,
+        request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, ConnectorClientError>;
 }
 
 /// Client used until the first real connector lands.
@@ -83,32 +142,42 @@ impl ConnectorClient for UnavailableConnectorClient {
         HostHealth::default()
     }
 
-    async fn discover(&self, _connection: &Connection, _auth: &str) -> Result<Catalog, DataError> {
+    async fn discover(
+        &self,
+        _connection: &Connection,
+        _auth: &str,
+    ) -> Result<Catalog, ConnectorClientError> {
         Err(unavailable())
     }
 
-    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
+    async fn extract(
+        &self,
+        _request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError> {
         Err(unavailable())
     }
 
-    async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, DataError> {
+    async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, ConnectorClientError> {
         Err(unavailable())
     }
 
-    async fn call_tool(&self, _request: &CallToolRequest) -> Result<CallToolResponse, DataError> {
+    async fn call_tool(
+        &self,
+        _request: &CallToolRequest,
+    ) -> Result<CallToolResponse, ConnectorClientError> {
         Err(unavailable())
     }
 
     async fn write_back(
         &self,
         _request: &WriteBackRequest,
-    ) -> Result<WriteBackResponse, DataError> {
+    ) -> Result<WriteBackResponse, ConnectorClientError> {
         Err(unavailable())
     }
 }
 
-fn unavailable() -> DataError {
-    data_error(
+fn unavailable() -> ConnectorClientError {
+    client_error(
         ErrorCode::ConnectorUnavailable,
         "no connector is available; the connector host is not wired to this build",
     )
@@ -141,9 +210,9 @@ impl StdioConnectorClient {
     ///
     /// A missing binary or an unhealthy host is a deployment error: the
     /// control plane refuses to run without the component (ADR-012).
-    pub async fn spawn() -> Result<Self, DataError> {
+    pub async fn spawn() -> Result<Self, ConnectorClientError> {
         let path = host_binary().ok_or_else(|| {
-            data_error(
+            client_error(
                 ErrorCode::ConnectorUnavailable,
                 "the connector host binary is missing; rebuild the app so the sidecar is staged",
             )
@@ -155,7 +224,7 @@ impl StdioConnectorClient {
             .kill_on_drop(true)
             .spawn()
             .map_err(|error| {
-                data_error(
+                client_error(
                     ErrorCode::ConnectorUnavailable,
                     format!("cannot start the connector host: {error}"),
                 )
@@ -178,18 +247,18 @@ impl StdioConnectorClient {
         let health = match response {
             Response::Health(health) if health.protocol_version == PROTOCOL_VERSION => health,
             Response::Health(health) => {
-                return Err(data_error(
+                return Err(client_error(
                     ErrorCode::VersionUnsupported,
                     format!(
                         "connector host speaks protocol version {}; this build speaks {PROTOCOL_VERSION}",
                         health.protocol_version
                     ),
-                ))
+                ));
             }
             _ => return Err(unexpected_response("health")),
         };
         if health.connection_kinds.is_empty() {
-            return Err(data_error(
+            return Err(client_error(
                 ErrorCode::ConnectorUnavailable,
                 "connector host reported no usable connector",
             ));
@@ -206,7 +275,7 @@ impl StdioConnectorClient {
         &self,
         request: Request,
         deadline_ms: Option<u64>,
-    ) -> Result<Response, DataError> {
+    ) -> Result<Response, ConnectorClientError> {
         let request_id = uuid::Uuid::new_v4().to_string();
         let (sender, receiver) = oneshot::channel();
         self.pending.lock().await.insert(request_id.clone(), sender);
@@ -219,7 +288,7 @@ impl StdioConnectorClient {
 
         let wait = async {
             receiver.await.map_err(|_| {
-                data_error(
+                client_error(
                     ErrorCode::Unreachable,
                     "the connector host closed the pipe before answering",
                 )
@@ -233,7 +302,7 @@ impl StdioConnectorClient {
                     Err(_) => {
                         self.pending.lock().await.remove(&request_id);
                         self.send_cancel(&request_id).await;
-                        return Err(data_error(
+                        return Err(client_error(
                             ErrorCode::Timeout,
                             "the connector host did not answer within the request budget",
                         ));
@@ -250,10 +319,10 @@ impl StdioConnectorClient {
             .error()
             .cloned()
             .unwrap_or_else(|| ConnectorError::new(ErrorCode::Internal, "no response body"));
-        Err(data_error(error.code, error.message))
+        Err(client_error(error.code, error.message))
     }
 
-    async fn send(&self, envelope: RequestEnvelope) -> Result<(), DataError> {
+    async fn send(&self, envelope: RequestEnvelope) -> Result<(), ConnectorClientError> {
         let mut line = serde_json::to_string(&envelope)?;
         line.push('\n');
         let mut writer = self.writer.lock().await;
@@ -278,22 +347,22 @@ impl StdioConnectorClient {
     }
 }
 
-fn pipe_unavailable() -> DataError {
-    data_error(
+fn pipe_unavailable() -> ConnectorClientError {
+    client_error(
         ErrorCode::Internal,
         "the connector host started without usable standard streams",
     )
 }
 
-fn unexpected_response(expected: &str) -> DataError {
-    data_error(
+fn unexpected_response(expected: &str) -> ConnectorClientError {
+    client_error(
         ErrorCode::Internal,
         format!("the connector host answered with a body that is not {expected}"),
     )
 }
 
-fn unreachable(error: std::io::Error) -> DataError {
-    data_error(
+fn unreachable(error: std::io::Error) -> ConnectorClientError {
+    client_error(
         ErrorCode::Unreachable,
         format!("cannot write to the connector host: {error}"),
     )
@@ -358,7 +427,11 @@ impl ConnectorClient for StdioConnectorClient {
         self.health.clone()
     }
 
-    async fn discover(&self, connection: &Connection, auth: &str) -> Result<Catalog, DataError> {
+    async fn discover(
+        &self,
+        connection: &Connection,
+        auth: &str,
+    ) -> Result<Catalog, ConnectorClientError> {
         let response = self
             .call(
                 Request::Discover(DiscoverRequest {
@@ -374,7 +447,10 @@ impl ConnectorClient for StdioConnectorClient {
         }
     }
 
-    async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
+    async fn extract(
+        &self,
+        request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError> {
         let response = self.call(Request::Extract(request.clone()), None).await?;
         match response {
             Response::Extract(body) => Ok(body),
@@ -382,7 +458,7 @@ impl ConnectorClient for StdioConnectorClient {
         }
     }
 
-    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, DataError> {
+    async fn query(&self, request: &QueryRequest) -> Result<QueryResponse, ConnectorClientError> {
         let response = self
             .call(Request::Query(request.clone()), Some(QUERY_TIMEOUT_MS))
             .await?;
@@ -392,7 +468,10 @@ impl ConnectorClient for StdioConnectorClient {
         }
     }
 
-    async fn call_tool(&self, request: &CallToolRequest) -> Result<CallToolResponse, DataError> {
+    async fn call_tool(
+        &self,
+        request: &CallToolRequest,
+    ) -> Result<CallToolResponse, ConnectorClientError> {
         let response = self
             .call(Request::CallTool(request.clone()), Some(QUERY_TIMEOUT_MS))
             .await?;
@@ -402,7 +481,10 @@ impl ConnectorClient for StdioConnectorClient {
         }
     }
 
-    async fn write_back(&self, request: &WriteBackRequest) -> Result<WriteBackResponse, DataError> {
+    async fn write_back(
+        &self,
+        request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, ConnectorClientError> {
         let response = self
             .call(Request::WriteBack(request.clone()), Some(QUERY_TIMEOUT_MS))
             .await?;
@@ -419,5 +501,63 @@ fn auth_value(auth: &str) -> serde_json::Value {
         serde_json::Value::Null
     } else {
         serde_json::Value::String(auth.to_string())
+    }
+}
+
+// --- Connection metadata primitives (ADR-024 decision ten) ---------------
+//
+// `connection_dir`/`catalog_file`/`read_catalog` are about "one connection's
+// on-disk state", so they live next to the client instead of in the parquet
+// catalog. Watermarks stay in workbench/extraction because they track
+// extraction progress, not connection identity.
+
+/// `.ledger/connections/` root.
+pub fn connections_root(workspace: &Path) -> PathBuf {
+    workspace.join(".ledger").join("connections")
+}
+
+/// One connection's directory, after validating the id.
+pub fn connection_dir(
+    workspace: &Path,
+    connection_id: &str,
+) -> Result<PathBuf, ConnectorClientError> {
+    validate_id(connection_id)?;
+    Ok(connections_root(workspace).join(connection_id))
+}
+
+/// `catalog.json` inside one connection's directory.
+pub fn catalog_file(
+    workspace: &Path,
+    connection_id: &str,
+) -> Result<PathBuf, ConnectorClientError> {
+    Ok(connection_dir(workspace, connection_id)?.join("catalog.json"))
+}
+
+/// Reads the stored catalog of one connection, if discovery has run.
+pub fn read_catalog(
+    workspace: &Path,
+    connection_id: &str,
+) -> Result<Option<ledger_types::Catalog>, ConnectorClientError> {
+    let path = catalog_file(workspace, connection_id)?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path)?;
+    let catalog: ledger_types::Catalog = serde_json::from_str(&text)?;
+    Ok(Some(catalog))
+}
+
+fn validate_id(id: &str) -> Result<(), ConnectorClientError> {
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(ConnectorClientError::InvalidRequest(format!(
+            "invalid identifier `{id}`"
+        )))
     }
 }

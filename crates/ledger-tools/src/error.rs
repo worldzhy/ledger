@@ -124,3 +124,9 @@ impl From<ledger_settings::SettingsError> for ToolError {
         }
     }
 }
+
+impl From<ledger_connector_client::ConnectorClientError> for ToolError {
+    fn from(error: ledger_connector_client::ConnectorClientError) -> Self {
+        ToolError::from(ledger_orchestration::DataError::from(error))
+    }
+}

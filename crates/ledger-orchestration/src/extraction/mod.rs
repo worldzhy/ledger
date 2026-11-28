@@ -11,10 +11,10 @@ use ledger_types::{
     ExtractionStatus, ExtractionWatermark, Initiator, RecordRef, Resource,
 };
 
-use crate::connector_client::ConnectorClient;
 use crate::dataset;
 use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
+use ledger_connector_client::ConnectorClient;
 
 /// Prefix the control plane assigns to the shards of one extraction batch.
 const PART_PREFIX: &str = "part";
@@ -97,6 +97,7 @@ pub async fn extract(
     let outcome = match client.extract(&request).await {
         Ok(outcome) => outcome,
         Err(error) => {
+            let error: DataError = error.into();
             return failed(
                 workspace,
                 params,

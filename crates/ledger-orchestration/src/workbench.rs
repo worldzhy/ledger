@@ -15,7 +15,6 @@ use ledger_types::{
 };
 
 use super::access;
-use crate::connector_client::ConnectorClient;
 use crate::credentials::CredentialStore;
 use crate::dataset;
 use crate::diff::{self, DiffOutcome};
@@ -24,6 +23,7 @@ use crate::extraction::{self, ExtractParams};
 use crate::preview;
 use crate::query::{self, QueryOutcome};
 use crate::store;
+use ledger_connector_client::ConnectorClient;
 
 /// Runs discovery and records the catalog next to the connection.
 pub async fn discover(

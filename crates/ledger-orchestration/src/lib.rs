@@ -6,8 +6,10 @@
 
 pub mod access;
 pub mod analysis;
+pub use ledger_connector_client::{
+    ConnectorClient, HostHealth, StdioConnectorClient, UnavailableConnectorClient,
+};
 pub use ledger_settings::{config, credentials, policy};
-pub mod connector_client;
 pub mod context;
 pub mod dataset;
 pub mod diff;

@@ -7,6 +7,7 @@ edition.workspace = true
 ledger-types = { path = "../ledger-types" }
 ledger-error-codes = { path = "../ledger-error-codes" }
 ledger-connector-protocol = { path = "../ledger-connector-protocol" }
+ledger-connector-client = { path = "../ledger-connector-client" }
 ledger-tabular-protocol = { path = "../ledger-tabular-protocol" }
 ledger-tabular-client = { path = "../ledger-tabular-client" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }

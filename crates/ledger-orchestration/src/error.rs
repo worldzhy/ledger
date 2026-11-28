@@ -105,3 +105,33 @@ impl From<ledger_settings::SettingsError> for DataError {
         }
     }
 }
+
+impl From<ledger_connector_client::ConnectorClientError> for DataError {
+    fn from(error: ledger_connector_client::ConnectorClientError) -> Self {
+        match error {
+            ledger_connector_client::ConnectorClientError::InvalidRequest(message) => {
+                DataError::InvalidRequest(message)
+            }
+            ledger_connector_client::ConnectorClientError::Unauthorized(message) => {
+                DataError::Unauthorized(message)
+            }
+            ledger_connector_client::ConnectorClientError::Unreachable(message) => {
+                data_error(ErrorCode::Unreachable, message)
+            }
+            ledger_connector_client::ConnectorClientError::Timeout(message) => {
+                data_error(ErrorCode::Timeout, message)
+            }
+            ledger_connector_client::ConnectorClientError::ConnectorUnavailable(message) => {
+                data_error(ErrorCode::ConnectorUnavailable, message)
+            }
+            ledger_connector_client::ConnectorClientError::VersionUnsupported(message) => {
+                data_error(ErrorCode::VersionUnsupported, message)
+            }
+            ledger_connector_client::ConnectorClientError::Coded { code, message } => {
+                data_error(code, message)
+            }
+            ledger_connector_client::ConnectorClientError::Io(error) => DataError::Io(error),
+            ledger_connector_client::ConnectorClientError::Json(error) => DataError::Json(error),
+        }
+    }
+}

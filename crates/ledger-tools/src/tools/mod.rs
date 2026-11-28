@@ -16,8 +16,8 @@ use serde_json::Value;
 
 use crate::error::ToolError;
 use crate::session;
+use ledger_connector_client::{ConnectorClient, UnavailableConnectorClient};
 use ledger_orchestration::config;
-use ledger_orchestration::connector_client::{ConnectorClient, UnavailableConnectorClient};
 use ledger_orchestration::credentials::CredentialStore;
 use ledger_orchestration::store;
 

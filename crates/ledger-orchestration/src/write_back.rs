@@ -15,8 +15,8 @@ use std::path::Path;
 use ledger_connector_protocol::{WriteBackMode, WriteBackRequest, WriteBackResponse};
 use ledger_types::{Connection, RunKind, WriteBackPlan, WriteBackPreview};
 
-use crate::connector_client::ConnectorClient;
 use crate::error::{data_error, DataError, ErrorCode};
+use ledger_connector_client::ConnectorClient;
 
 /// Everything the data plane needs to run one write-back pass.
 pub struct WriteBackParams<'a> {
@@ -225,7 +225,7 @@ async fn send(
         batch_dir: params.batch_dir.to_string_lossy().to_string(),
         snapshot_dir: params.snapshot_dir.clone(),
     };
-    client.write_back(&request).await
+    client.write_back(&request).await.map_err(Into::into)
 }
 
 /// Persists the approved dry-run snapshot (plan + preview + source batch) so

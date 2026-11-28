@@ -10,9 +10,9 @@ use ledger_types::{
 
 use super::*;
 use crate::tools::Registry;
+use ledger_connector_client::HostHealth;
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_orchestration::config;
-use ledger_orchestration::connector_client::HostHealth;
 use ledger_orchestration::credentials::{CredentialStore, MemoryStore};
 use ledger_orchestration::error::{data_error, DataError};
 use ledger_parquet_io::{record_batch, BatchSink};
