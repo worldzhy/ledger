@@ -1,5 +1,5 @@
 // Fails when the generated TypeScript bindings or JSON Schema files differ from
-// what crates/ledger-core and the Tauri command surface emit. Run through
+// what crates/ledger-types and the Tauri command surface emit. Run through
 // `npm run types:check`.
 
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ function tool(name) {
 }
 
 const cargo = tool("cargo");
-execFileSync(cargo, ["run", "-q", "-p", "ledger-core", "--bin", "export-types"], {
+execFileSync(cargo, ["run", "-q", "-p", "ledger-types", "--bin", "export-types"], {
   stdio: "inherit",
 });
 

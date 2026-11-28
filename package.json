@@ -10,7 +10,7 @@
     "sidecar:release": "node scripts/prepare-sidecar.mjs --release",
     "preview": "vite preview",
     "tauri": "tauri",
-    "types:generate": "cargo run -p ledger-core --bin export-types && LEDGER_EXPORT_BINDINGS=1 cargo test -q -p ledger --lib bindings::tests::export_typescript_bindings -- --exact",
+    "types:generate": "cargo run -p ledger-types --bin export-types && LEDGER_EXPORT_BINDINGS=1 cargo test -q -p ledger --lib bindings::tests::export_typescript_bindings -- --exact",
     "types:check": "node scripts/check-generated.mjs",
     "check": "tsc --noEmit",
     "test": "vitest run",

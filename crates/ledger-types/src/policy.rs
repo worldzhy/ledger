@@ -74,6 +74,7 @@ pub fn revoke_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PolicyGrant;
 
     fn key(resource: &str, fingerprint: &str) -> ConnectionKey {
         ConnectionKey {
