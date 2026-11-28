@@ -4,6 +4,8 @@
 //! the intent, so no approval layer runs here. Manifests record
 //! `initiatedBy = manual` and nothing is written to the session transcript.
 
+pub mod profile;
+
 use std::path::Path;
 
 use ledger_core::{

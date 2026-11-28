@@ -3651,6 +3651,7 @@ dependencies = [
 name = "ledger-core"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "ledger-error-codes",
  "schemars 1.2.3",
  "serde",
@@ -3669,7 +3670,7 @@ dependencies = [
  "chrono",
  "csv",
  "ledger-core",
- "ledger-table",
+ "ledger-file-reader",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
@@ -3694,6 +3695,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledger-file-reader"
+version = "0.1.0"
+dependencies = [
+ "calamine",
+ "chrono",
+ "csv",
+ "ledger-core",
+ "ledger-error-codes",
+ "ledger-parquet-io",
+ "rust_xlsxwriter",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ledger-orchestration"
 version = "0.1.0"
 dependencies = [
@@ -3705,8 +3721,8 @@ dependencies = [
  "ledger-connector-protocol",
  "ledger-core",
  "ledger-error-codes",
+ "ledger-file-reader",
  "ledger-parquet-io",
- "ledger-table",
  "ledger-tabular-protocol",
  "lopdf",
  "quick-xml",
@@ -3736,21 +3752,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ledger-table"
-version = "0.1.0"
-dependencies = [
- "calamine",
- "chrono",
- "csv",
- "ledger-core",
- "ledger-error-codes",
- "ledger-parquet-io",
- "rust_xlsxwriter",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "ledger-tabular-engine"
 version = "0.1.0"
 dependencies = [
@@ -3758,8 +3759,8 @@ dependencies = [
  "duckdb",
  "ledger-core",
  "ledger-error-codes",
+ "ledger-file-reader",
  "ledger-parquet-io",
- "ledger-table",
  "ledger-tabular-protocol",
  "serde",
  "serde_json",

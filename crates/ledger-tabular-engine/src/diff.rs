@@ -64,8 +64,8 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
     let left_path = Path::new(&request.left_path);
     let right_path = Path::new(&request.right_path);
 
-    let left = ledger_table::read_strict(left_path).map_err(failure)?;
-    let right = ledger_table::read_strict(right_path).map_err(failure)?;
+    let left = ledger_file_reader::read_strict(left_path).map_err(failure)?;
+    let right = ledger_file_reader::read_strict(right_path).map_err(failure)?;
     let (left_columns, left_rows) = (left.columns, left.rows);
     let (right_columns, right_rows) = (right.columns, right.rows);
 

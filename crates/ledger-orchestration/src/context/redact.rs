@@ -1,4 +1,4 @@
-use ledger_table::{is_cn_mobile, is_date, is_email};
+use super::sensitive_format::{is_cn_mobile, is_date, is_email};
 
 use super::scan::ColumnHint;
 

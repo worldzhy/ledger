@@ -8,6 +8,7 @@
 pub use ledger_error_codes::ErrorCode;
 
 mod analysis;
+mod cell_text;
 mod connection;
 mod diff;
 mod extraction;
@@ -20,6 +21,7 @@ pub use analysis::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ReviewCounts,
     ReviewEntry, ReviewStatus, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
+pub use cell_text::cell_text;
 pub use connection::{
     Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
 };

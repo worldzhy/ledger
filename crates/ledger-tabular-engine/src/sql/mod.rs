@@ -135,7 +135,7 @@ fn validate_alias(alias: &str) -> Result<(), WorkerError> {
 }
 
 fn normalize_table(source: &Path, destination: &Path) -> Result<(), WorkerError> {
-    let table = ledger_table::read_strict(source).map_err(batch_failure)?;
+    let table = ledger_file_reader::read_strict(source).map_err(batch_failure)?;
     let batch = record_batch(&table.columns, &table.rows).map_err(batch_failure)?;
     let mut sink = BatchSink::create(destination, &table.columns).map_err(batch_failure)?;
     sink.write(&batch).map_err(batch_failure)?;

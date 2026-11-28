@@ -5,8 +5,11 @@ mod document;
 mod redact;
 mod render;
 mod scan;
+mod sensitive_format;
 #[cfg(test)]
 mod tests;
+
+pub use sensitive_format::{is_cn_mobile, is_date, is_email};
 
 use std::collections::HashSet;
 #[cfg(test)]

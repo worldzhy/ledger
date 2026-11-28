@@ -2,7 +2,8 @@
 //! data views.
 
 use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, SecondsFormat, Utc};
-use ledger_core::ScalarValue;
+
+use super::logical::ScalarValue;
 
 /// Renders one cell as text; `None` is the empty string.
 pub fn cell_text(value: &Option<ScalarValue>) -> String {

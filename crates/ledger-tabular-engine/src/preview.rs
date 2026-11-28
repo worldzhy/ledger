@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use ledger_core::{ArtifactPreview, PreviewKind, ScalarValue};
+use ledger_file_reader::read_preview;
 use ledger_parquet_io::BatchError;
-use ledger_table::read_preview;
 
 use ledger_tabular_protocol::{WorkerError, WorkerPreviewRequest};
 
@@ -50,7 +50,7 @@ fn failure(error: BatchError) -> WorkerError {
 }
 
 fn display_cell(value: &Option<ScalarValue>) -> String {
-    cell(&ledger_table::cell_text(value))
+    cell(&ledger_core::cell_text(value))
 }
 
 fn cell(raw: &str) -> String {

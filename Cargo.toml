@@ -9,7 +9,7 @@ members = [
     "crates/ledger-tools",
     "crates/ledger-orchestration",
     "crates/ledger-parquet-io",
-    "crates/ledger-table",
+    "crates/ledger-file-reader",
     "crates/ledger-tabular-protocol",
     "crates/ledger-tabular-engine",
     "crates/ledger-error-codes",

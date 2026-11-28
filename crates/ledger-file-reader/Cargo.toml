@@ -1,5 +1,5 @@
 [package]
-name = "ledger-table"
+name = "ledger-file-reader"
 version.workspace = true
 edition.workspace = true
 

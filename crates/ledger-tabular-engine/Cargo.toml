@@ -11,7 +11,7 @@ path = "src/main.rs"
 ledger-core = { path = "../ledger-core" }
 ledger-tabular-protocol = { path = "../ledger-tabular-protocol" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }
-ledger-table = { path = "../ledger-table" }
+ledger-file-reader = { path = "../ledger-file-reader" }
 ledger-error-codes = { path = "../ledger-error-codes" }
 chrono = "0.4"
 duckdb = { version = "=1.20001.0", features = ["bundled", "parquet"] }

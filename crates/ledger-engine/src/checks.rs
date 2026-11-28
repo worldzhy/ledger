@@ -440,7 +440,7 @@ struct Table {
 
 fn load_table(root: &Path, file: &str) -> Result<Table, RuleFailure> {
     let path = resolve(root, file)?;
-    let table = ledger_table::read_strict(&path)
+    let table = ledger_file_reader::read_strict(&path)
         .map_err(|error| RuleFailure::error(format!("{file}：{}", error.message())))?;
     let headers = table
         .columns
@@ -450,7 +450,7 @@ fn load_table(root: &Path, file: &str) -> Result<Table, RuleFailure> {
     let rows = table
         .rows
         .iter()
-        .map(|row| row.iter().map(ledger_table::cell_text).collect())
+        .map(|row| row.iter().map(ledger_core::cell_text).collect())
         .collect();
     Ok(Table { headers, rows })
 }

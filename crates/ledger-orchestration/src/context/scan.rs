@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use ledger_core::DocumentSummary;
-use ledger_table::{cell_text, profile, ProfileOptions, TableProfile as TableStats};
+use ledger_core::{cell_text, DocumentSummary};
 use walkdir::DirEntry;
 
 use crate::store;
+use crate::workbench::profile::{profile, ProfileOptions, TableProfile as TableStats};
 
 use super::document::{profile_docx, profile_pdf, MAX_DOCUMENT_PROFILE_BYTES};
 use super::redact::{content_sensitive, infer_hint};
@@ -142,8 +142,9 @@ fn profile_file(path: &Path) -> Result<TableProfile, &'static str> {
         "json" | "jsonl" | "ndjson" => "JSON 无法读取",
         _ => "CSV 无法读取",
     };
-    let table = ledger_table::read(path, &ledger_table::ReadOptions::preview(cap_rows()))
-        .map_err(|_| unreadable)?;
+    let table =
+        ledger_file_reader::read(path, &ledger_file_reader::ReadOptions::preview(cap_rows()))
+            .map_err(|_| unreadable)?;
     let stats = profile(
         &table.columns,
         &table.rows,
@@ -159,7 +160,7 @@ fn cap_rows() -> usize {
 }
 
 /// Combines reader statistics with the samples used for hints and redaction.
-fn assemble_profile(table: ledger_table::TableData, stats: TableStats) -> TableProfile {
+fn assemble_profile(table: ledger_file_reader::TableData, stats: TableStats) -> TableProfile {
     let headers: Vec<String> = table
         .columns
         .into_iter()
