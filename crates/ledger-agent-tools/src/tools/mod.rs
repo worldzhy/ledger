@@ -189,7 +189,6 @@ impl Registry {
             Arc::new(data::DataDiscoverTool::new(client.clone())),
             Arc::new(data::DataExtractTool::new(client.clone())),
             Arc::new(data::DataWriteBackTool::new(client.clone())),
-            Arc::new(data::DataRestoreTool::new(client.clone())),
             Arc::new(data::DataCallTool::new(client)),
             Arc::new(data::DataDiffTool),
         ]

@@ -80,20 +80,6 @@ pub struct WriteBackRequest<'a> {
     pub snapshot_dir: Option<&'a str>,
 }
 
-/// One restore pass (ADR-028 decision one).
-///
-/// Restore replays a content-addressed snapshot parquet back into the target
-/// table using the supplied plan. It is an independent operation — not a
-/// reverse write-back pass. The plan's `strategy` is a runtime parameter the
-/// caller chooses to match the snapshot's semantics.
-#[derive(Debug)]
-pub struct RestoreRequest<'a> {
-    pub connection: &'a Connection,
-    pub plan: &'a WriteBackPlan,
-    /// Absolute path of the snapshot parquet to replay.
-    pub snapshot_path: &'a str,
-}
-
 /// What one write-back pass reported.
 #[derive(Debug, Clone, Default)]
 pub struct WriteBackOutcome {
@@ -408,27 +394,6 @@ pub trait Connector: Send + Sync {
         Err(ConnectorError::new(
             ErrorCode::UnsupportedType,
             "this connector does not support write-back",
-        ))
-    }
-
-    /// Replays a snapshot parquet back into the target table using the plan
-    /// supplied by the caller (ADR-028 decision one).
-    ///
-    /// Restore is an independent operation — it reads the snapshot file the
-    /// caller points at and writes its rows into the target. The plan's
-    /// `strategy` is a runtime parameter chosen by the caller to match the
-    /// snapshot's semantics.
-    ///
-    /// The default implementation refuses the pass so connectors that have
-    /// not opted into restore fail closed instead of silently no-oping.
-    async fn restore(
-        &self,
-        _request: &RestoreRequest<'_>,
-        _auth: &ResolvedAuth,
-    ) -> Result<WriteBackOutcome, ConnectorError> {
-        Err(ConnectorError::new(
-            ErrorCode::UnsupportedType,
-            "this connector does not support restore",
         ))
     }
 

@@ -16,14 +16,12 @@ mod call;
 mod diff_tool;
 mod discover;
 mod extract;
-mod restore;
 mod write_back;
 
 pub use call::{CallInput, DataCallTool};
 pub use diff_tool::{DataDiffTool, DiffInput};
 pub use discover::{DataDiscoverTool, DiscoverInput};
 pub use extract::{DataExtractTool, ExtractInput};
-pub use restore::{DataRestoreTool, RestoreInput};
 pub use write_back::{DataWriteBackTool, WriteBackInput};
 
 /// Upper bound of the JSON summary fed back to the model.

@@ -143,16 +143,6 @@ impl ConnectorClient for FakeConnector {
             "fake connector does not write back",
         ))
     }
-
-    async fn restore(
-        &self,
-        _request: &ledger_connector_protocol::RestoreRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
-        Err(coded(
-            ErrorCode::Internal,
-            "fake connector does not restore",
-        ))
-    }
 }
 
 fn fake() -> Arc<dyn ConnectorClient> {
