@@ -123,25 +123,25 @@ Task（用户先立项，有明确目的）
 | 概念 | 命名 | 说明 |
 | --- | --- | --- |
 | 一次实际执行的留痕 | **`run`**（`RunRecord` 保留） | `execute` 作为动词不升格为类型名；run 与 execute 同义，只留 run |
-| Task 的种类 | **`TaskKind`** | 仓内枚举一律用 `Kind` 后缀（9 个既有先例），不用 `Type` |
-| TaskKind 取值 | `WriteBack` / `Restore` / 未来扩展 | 平级独立，不叫 execute；Analysis 不是 TaskKind |
+| **系统层任务** | **通用任务**——统一生命周期（Analysis → Apply → 固化） | 系统层只有一种任务，不分类型 |
+| **业务层标签** | `write_back` / `restore` / 归档 / ... | 业务标签，预填模板、帮助用户快速建任务；不是系统层类型 |
 | Analysis | Task 下的只读探索活动 | 不是与 Task 平级的功能区；连接器访问天然只读 |
 | `write_back` 命名空间 | 保留不动 | 语义精确：取出客户数据→处理→写回原表 |
-| restore task | 另起 `restore` 命名空间（`RestorePlan` / `RestoreRecord` / `data.restore`） | 独立 task，非 write_back 的 mode |
+| restore | 业务标签：通用任务的输入是 snapshot 引用（而非 DAG 产物） | 不是独立 task 类型，是通用任务的一种预填模板 |
 
 ### 旧概念作废清单
 
 | 旧 | 处置 |
 | --- | --- |
-| `RunKind` 枚举（`Analysis` / `WriteBack`） | **作废**——run 不带 kind；`Analysis` 升格为 Task 下探索活动，`WriteBack` 收进 `TaskKind::WriteBack` |
-| 连接器 fail-closed 旧判定（`run_kind != WriteBack` 即拒开可写连接） | **改为按活动类型判定**：Analysis 活动天然只读、不可写；Apply 活动可写。不反查 TaskKind，直接在 wire 请求上携带活动类型（analysis / apply） |
-| `WriteBackMode::Rollback` 枚举变体 | 删除——restore 是独立 task |
-| `WriteBackRecord.is_rollback` / `rolls_back_run_id` | 删除——restore 独立留痕，不强制血缘 |
-| `data.write_back` 的 `mode=rollback` 分支 | 删除——另起独立 `data.restore` tool |
+| `RunKind` 枚举（`Analysis` / `WriteBack`） | **作废**——run 不带 kind；`Analysis` 升格为 Task 下探索活动，`WriteBack` 降级为业务标签 |
+| 连接器 fail-closed 旧判定（`run_kind != WriteBack` 即拒开可写连接） | **改为按活动类型判定**：Analysis 活动天然只读、不可写；Apply 活动可写。直接在 wire 请求上携带活动类型（analysis / apply） |
+| `WriteBackMode::Rollback` 枚举变体 | 删除——restore 是通用任务的业务标签，不是 mode |
+| `WriteBackRecord.is_rollback` / `rolls_back_run_id` | 删除——restore 是通用任务，不强制血缘 |
+| `data.write_back` 的 `mode=rollback` 分支 | 删除——restore 作为通用任务，输入是 snapshot 引用 |
 | `finalize_rollback` 复用 forward.plan | 重写为「读还原点 → 还原目标库」 |
-| `read_last_record` 强制「必须有 forward record」 | 删除前置依赖——restore 可独立存在 |
+| `read_last_record` 强制「必须有 forward record」 | 删除前置依赖——restore 任务可独立存在（输入是 snapshot，不是 forward 产物） |
 
-**命名收敛结论**：write_back 这套既有命名基本不动；重构工作量 = 删错加的 mode 变体/血缘字段 + 新建 restore 独立命名空间 + RunKind 作废改由 TaskKind 授权可写，不是全仓重命名。
+**命名收敛结论**：系统层只有通用任务；业务标签（write_back / restore）只是预填模板，不是系统层类型。重构工作量 = 删错加的 mode 变体/血缘字段 + RunKind 作废改按活动类型判定可写。
 
 ## Analysis / Apply 建模（2026-11-29 定稿）
 
