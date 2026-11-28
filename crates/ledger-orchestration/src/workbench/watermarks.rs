@@ -1,12 +1,12 @@
 use std::path::Path;
 
-use ledger_core::ExtractionWatermark;
+use ledger_types::ExtractionWatermark;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DataError;
 use crate::store;
 
-use super::watermarks_file;
+use crate::dataset::watermarks_file;
 
 /// Persisted watermarks of one connection.
 #[derive(Debug, Clone, Serialize, Deserialize)]

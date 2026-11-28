@@ -1,6 +1,6 @@
 //! Write-back strategies against a PostgreSQL target.
 //!
-//! One function per [`BatchStrategy`](ledger_core::BatchStrategy) enum value.
+//! One function per [`BatchStrategy`](ledger_types::BatchStrategy) enum value.
 //! Composite strategies (`*AndDeleteNotListed`) reuse their base function and
 //! then call [`delete_rows_not_listed`] to remove target rows the batch did
 //! not list.
@@ -11,8 +11,8 @@
 
 use futures_util::TryStreamExt;
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
-use ledger_core::{ColumnSchema, RunKind, ScalarValue, WriteBackPlan};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
+use ledger_types::{ColumnSchema, RunKind, ScalarValue, WriteBackPlan};
 use sqlx::postgres::PgConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
@@ -910,7 +910,7 @@ pub(crate) async fn dispatch(
     }
 
     match request.plan.strategy {
-        ledger_core::BatchStrategy::UpdateListed => {
+        ledger_types::BatchStrategy::UpdateListed => {
             write_back_update_listed(
                 &mut database,
                 &schema,
@@ -923,7 +923,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::UpdateAndDeleteNotListed => {
+        ledger_types::BatchStrategy::UpdateAndDeleteNotListed => {
             write_back_update_and_delete_not_listed(
                 &mut database,
                 &schema,
@@ -936,7 +936,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::InsertListed => {
+        ledger_types::BatchStrategy::InsertListed => {
             write_back_insert_listed(
                 &mut database,
                 &schema,
@@ -948,7 +948,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::InsertAndDeleteNotListed => {
+        ledger_types::BatchStrategy::InsertAndDeleteNotListed => {
             write_back_insert_and_delete_not_listed(
                 &mut database,
                 &schema,
@@ -960,7 +960,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::UpsertListed => {
+        ledger_types::BatchStrategy::UpsertListed => {
             write_back_upsert_listed(
                 &mut database,
                 &schema,
@@ -973,7 +973,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::UpsertAndDeleteNotListed => {
+        ledger_types::BatchStrategy::UpsertAndDeleteNotListed => {
             write_back_upsert_and_delete_not_listed(
                 &mut database,
                 &schema,
@@ -986,7 +986,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::DeleteListed => {
+        ledger_types::BatchStrategy::DeleteListed => {
             write_back_delete_listed(
                 &mut database,
                 &schema,
@@ -999,7 +999,7 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::DeleteAll => {
+        ledger_types::BatchStrategy::DeleteAll => {
             write_back_delete_all(
                 &mut database,
                 &schema,

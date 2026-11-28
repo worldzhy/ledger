@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use ledger_core::{ContextFileDetail, SamplePolicy};
+use ledger_types::{ContextFileDetail, SamplePolicy};
 
 use super::document::render_document;
 use super::redact::{infer_kind, is_sensitive, normalized};

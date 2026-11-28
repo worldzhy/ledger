@@ -8,10 +8,10 @@ use duckdb::arrow::array::{
 use duckdb::arrow::datatypes::DataType;
 use duckdb::arrow::record_batch::RecordBatch;
 use duckdb::ffi;
-use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
 use ledger_error_codes::ErrorCode;
 use ledger_parquet_io::Row;
 use ledger_tabular_protocol::WorkerError;
+use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 
 use crate::failure;
 

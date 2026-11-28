@@ -1,9 +1,9 @@
 //! Bridges the conversation's `container.run` tool to `ledger-engine`.
 
 use async_trait::async_trait;
-use ledger_core::{RunRecord, RunRequest, SelfCheckReport};
 use ledger_tools::error::ToolError;
 use ledger_tools::tools::run::CommandRunner;
+use ledger_types::{RunRecord, RunRequest, SelfCheckReport};
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;

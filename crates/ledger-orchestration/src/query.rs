@@ -7,9 +7,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use ledger_core::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
 use ledger_parquet_io::read_table;
 use ledger_tabular_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse};
+use ledger_types::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
 
 use super::failure::AttemptFailure as AttemptError;
 use super::query_worker;
@@ -131,7 +131,7 @@ fn attempt(
     // result still reads from.
     let _ = dataset::prune_queries(
         workspace,
-        Some(&|target: &ledger_core::TableRef| {
+        Some(&|target: &ledger_types::TableRef| {
             let referenced =
                 crate::analysis::referenced_by_analysis(workspace, target).map_err(|_| {
                     ledger_parquet_catalog::CatalogError::Conflict(
@@ -245,7 +245,7 @@ fn verify_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::TableRef;
+    use ledger_types::TableRef;
 
     #[test]
     fn an_invalid_input_commits_a_failed_record_without_a_result() {

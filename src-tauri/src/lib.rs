@@ -15,7 +15,7 @@ mod workspace;
 
 use std::sync::{Arc, Mutex};
 
-use ledger_core::{EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport};
+use ledger_types::{EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tokio::sync::Mutex as AsyncMutex;

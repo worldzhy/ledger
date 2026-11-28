@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use ledger_core::{EngineCandidate, EngineKind};
+use ledger_types::{EngineCandidate, EngineKind};
 
 use crate::command::text;
 use crate::error::EngineError;

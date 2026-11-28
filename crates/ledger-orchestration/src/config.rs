@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ledger_core::{Connection, ModelEndpoint, ModelSettings};
+use ledger_types::{Connection, ModelEndpoint, ModelSettings};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DataError;

@@ -10,8 +10,8 @@
 use futures_util::TryStreamExt;
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
-use ledger_core::{ColumnSchema, RunKind, ScalarValue};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
+use ledger_types::{ColumnSchema, RunKind, ScalarValue};
 use sqlx::sqlite::SqliteConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
@@ -68,7 +68,7 @@ pub(crate) async fn dispatch(
     }
 
     match request.plan.strategy {
-        ledger_core::BatchStrategy::UpdateListed => {
+        ledger_types::BatchStrategy::UpdateListed => {
             write_back_update_listed(
                 &mut database,
                 request.plan,
@@ -80,11 +80,11 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::UpdateAndDeleteNotListed => Err(ConnectorError::new(
+        ledger_types::BatchStrategy::UpdateAndDeleteNotListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "updateAndDeleteNotListed is not yet implemented for sqlite",
         )),
-        ledger_core::BatchStrategy::InsertListed => {
+        ledger_types::BatchStrategy::InsertListed => {
             write_back_insert_listed(
                 &mut database,
                 request.plan,
@@ -94,19 +94,19 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_core::BatchStrategy::InsertAndDeleteNotListed => Err(ConnectorError::new(
+        ledger_types::BatchStrategy::InsertAndDeleteNotListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "insertAndDeleteNotListed is not yet implemented for sqlite",
         )),
-        ledger_core::BatchStrategy::UpsertListed => Err(ConnectorError::new(
+        ledger_types::BatchStrategy::UpsertListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "upsertListed is not yet implemented for sqlite",
         )),
-        ledger_core::BatchStrategy::UpsertAndDeleteNotListed => Err(ConnectorError::new(
+        ledger_types::BatchStrategy::UpsertAndDeleteNotListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "upsertAndDeleteNotListed is not yet implemented for sqlite",
         )),
-        ledger_core::BatchStrategy::DeleteListed | ledger_core::BatchStrategy::DeleteAll => {
+        ledger_types::BatchStrategy::DeleteListed | ledger_types::BatchStrategy::DeleteAll => {
             Err(ConnectorError::new(
                 ErrorCode::InvalidRequest,
                 "delete strategy is not yet implemented for sqlite",
@@ -119,7 +119,7 @@ pub(crate) async fn dispatch(
 /// before-image.
 async fn count_and_snapshot(
     database: &mut SqliteConnection,
-    plan: &ledger_core::WriteBackPlan,
+    plan: &ledger_types::WriteBackPlan,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
@@ -193,7 +193,7 @@ async fn count_and_snapshot(
             // Placeholder schema; overwritten on first row.
             &[ColumnSchema {
                 name: String::from("placeholder"),
-                logical_type: ledger_core::LogicalType::String,
+                logical_type: ledger_types::LogicalType::String,
                 nullable: true,
             }],
             Some(10_000),
@@ -246,7 +246,7 @@ async fn count_and_snapshot(
 /// `UpdateListed` semantics (ADR-019 semantics A).
 async fn write_back_update_listed(
     database: &mut SqliteConnection,
-    plan: &ledger_core::WriteBackPlan,
+    plan: &ledger_types::WriteBackPlan,
     mode: WriteBackMode,
     snapshot_dir: Option<&str>,
     _schema: &[ColumnSchema],
@@ -325,7 +325,7 @@ async fn write_back_update_listed(
 /// `InsertListed` semantics (ADR-019 semantics B).
 async fn write_back_insert_listed(
     database: &mut SqliteConnection,
-    plan: &ledger_core::WriteBackPlan,
+    plan: &ledger_types::WriteBackPlan,
     mode: WriteBackMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,

@@ -1,9 +1,9 @@
 //! Model endpoint settings. Endpoints are application-level: every project and
 //! session shares one `model.json` under the app config directory.
 
-use ledger_core::{ModelEndpointView, ModelSettings, TestOutcome};
 use ledger_orchestration::credentials::{CredentialStore, KeychainStore};
 use ledger_tools::{config, store, tools};
+use ledger_types::{ModelEndpointView, ModelSettings, TestOutcome};
 use tauri::{AppHandle, State};
 
 use crate::error::{AppError, CommandResult};
@@ -26,7 +26,7 @@ pub async fn model_endpoint_views(app: AppHandle) -> CommandResult<Vec<ModelEndp
         .endpoints
         .into_iter()
         .map(|endpoint| ModelEndpointView {
-            is_private: ledger_core::is_private_endpoint(&endpoint.base_url),
+            is_private: ledger_types::is_private_endpoint(&endpoint.base_url),
             id: endpoint.id,
             label: endpoint.label,
             base_url: endpoint.base_url,

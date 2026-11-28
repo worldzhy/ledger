@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
-use ledger_core::{
+use ledger_orchestration::scalar::cell;
+use ledger_types::{
     ColumnInfo, ColumnSchema, Connection, ConnectionKind, LogicalType, ScalarValue, TestOutcome,
     ToolCategory, ToolResult, ToolStatus,
 };
-use ledger_orchestration::scalar::cell;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -78,8 +78,8 @@ impl DbQueryInput {
             // whole connection, the same scope as the legacy destination key.
             policy: Some(super::PolicyScope {
                 connection_id: connection.connection_id.clone(),
-                resource: String::from(ledger_core::ANY_RESOURCE),
-                action: ledger_core::PolicyAction::Read,
+                resource: String::from(ledger_types::ANY_RESOURCE),
+                action: ledger_types::PolicyAction::Read,
                 fingerprint: destination,
             }),
             write_back_plan: None,
@@ -208,7 +208,7 @@ impl Tool for DbQueryTool {
         let content_hash = store::hash_file(&artifact)?;
         let bytes_out = std::fs::metadata(&artifact).map(|m| m.len()).unwrap_or(0);
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,

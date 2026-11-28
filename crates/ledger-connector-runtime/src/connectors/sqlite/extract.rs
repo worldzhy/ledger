@@ -8,10 +8,10 @@ use futures_util::TryStreamExt;
 use sqlx::sqlite::SqliteConnection;
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{
+use ledger_parquet_io::BatchSink;
+use ledger_types::{
     sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, RunKind, WriteMode,
 };
-use ledger_parquet_io::BatchSink;
 
 use crate::connector::{ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
 

@@ -11,9 +11,9 @@ use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use duckdb::{ffi, Connection};
-use ledger_core::{ColumnSchema, LogicalType};
 use ledger_error_codes::ErrorCode;
 use ledger_parquet_io::{record_batch, BatchError, BatchSink};
+use ledger_types::{ColumnSchema, LogicalType};
 
 use ledger_tabular_protocol::{
     WorkerError, WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse,

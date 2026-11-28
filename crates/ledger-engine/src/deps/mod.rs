@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use chrono::Utc;
-use ledger_core::{
+use ledger_types::{
     DependencyInfo, DependencyKind, EngineKind, MountSpec, OutputStream, ResourceLimits,
 };
 use serde::{Deserialize, Serialize};

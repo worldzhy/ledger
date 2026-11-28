@@ -1,8 +1,8 @@
-use ledger_core::RunRequest;
 use ledger_engine::detect::probe;
 use ledger_engine::execute::execute;
 use ledger_engine::image::ensure_image;
 use ledger_engine::selfcheck::run_self_check;
+use ledger_types::RunRequest;
 
 /// Full container chain. Requires a running Docker engine and network access
 /// for the first image build.
@@ -12,16 +12,16 @@ use ledger_engine::selfcheck::run_self_check;
 #[test]
 #[ignore]
 fn docker_end_to_end() {
-    let candidate = probe(ledger_core::EngineKind::Docker);
+    let candidate = probe(ledger_types::EngineKind::Docker);
     assert!(
         candidate.available,
         "docker is not available: {}",
         candidate.detail
     );
 
-    let image = ensure_image(ledger_core::EngineKind::Docker).expect("image");
+    let image = ensure_image(ledger_types::EngineKind::Docker).expect("image");
     let report = run_self_check(
-        ledger_core::EngineKind::Docker,
+        ledger_types::EngineKind::Docker,
         &candidate.version,
         ledger_engine::image::BASE_IMAGE,
         &image.digest,
@@ -37,12 +37,12 @@ fn docker_end_to_end() {
         command: String::from(
             "printf 'hello' > result.txt && rm -rf /workspace/.ledger; printf 'done'",
         ),
-        network: ledger_core::NetworkPolicy::Disabled,
-        limits: ledger_core::ResourceLimits::default(),
+        network: ledger_types::NetworkPolicy::Disabled,
+        limits: ledger_types::ResourceLimits::default(),
         task_id: None,
     };
     let record = execute(
-        ledger_core::EngineKind::Docker,
+        ledger_types::EngineKind::Docker,
         &candidate.version,
         ledger_engine::image::BASE_IMAGE,
         &image.digest,

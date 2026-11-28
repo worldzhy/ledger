@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use ledger_core::{cell_text, DocumentSummary};
+use ledger_types::{cell_text, DocumentSummary};
 use walkdir::DirEntry;
 
 use crate::store;

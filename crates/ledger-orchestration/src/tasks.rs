@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ledger_core::{RepeatableTask, RunRecord, TaskAnalysisSpec};
+use ledger_types::{RepeatableTask, RunRecord, TaskAnalysisSpec};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis;
@@ -162,7 +162,7 @@ pub fn create_from_run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::NetworkPolicy;
+    use ledger_types::NetworkPolicy;
 
     fn task(command: &str) -> RepeatableTask {
         RepeatableTask {

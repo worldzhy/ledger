@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ledger_core::{ChatMessage, ChatRole, ConversationSession, ConversationSummary};
+use ledger_types::{ChatMessage, ChatRole, ConversationSession, ConversationSummary};
 
 use crate::error::ToolError;
 use ledger_orchestration::store;

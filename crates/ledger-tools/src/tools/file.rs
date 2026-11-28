@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use async_trait::async_trait;
-use ledger_core::{ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -111,7 +111,7 @@ impl Tool for WorkspaceReadTool {
             ToolError::InvalidRequest(format!("{relative} 不是 UTF-8 文本，无法直接读取"))
         })?;
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,
@@ -237,7 +237,7 @@ impl Tool for WorkspaceWriteTool {
         )?;
 
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,

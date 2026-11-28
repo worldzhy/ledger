@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
-use ledger_core::{
+use ledger_tabular_protocol::WorkerDiffRequest;
+use ledger_types::{
     normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef, TableRef,
 };
-use ledger_tabular_protocol::WorkerDiffRequest;
 
 use super::failure::AttemptFailure;
 use super::query_worker;

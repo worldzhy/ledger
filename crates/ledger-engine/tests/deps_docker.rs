@@ -1,8 +1,8 @@
-use ledger_core::{EngineKind, NetworkPolicy, ResourceLimits, RunRecord, RunRequest};
 use ledger_engine::deps;
 use ledger_engine::detect::probe;
 use ledger_engine::execute::execute;
 use ledger_engine::image::ensure_image;
+use ledger_types::{EngineKind, NetworkPolicy, ResourceLimits, RunRecord, RunRequest};
 
 /// Python dependency assembly across two runs. Requires a running Docker
 /// engine and network access for the first install.

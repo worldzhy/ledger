@@ -9,7 +9,7 @@ use sqlx::sqlite::SqliteRow;
 use sqlx::{Column, Row as SqlRow, TypeInfo, ValueRef};
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
+use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 
 /// Maps a declared SQLite type to a canonical logical type.
 ///

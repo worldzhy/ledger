@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-ledger-core = { path = "../ledger-core" }
+ledger-types = { path = "../ledger-types" }
 ledger-tools = { path = "../ledger-tools" }
 serde_json = "1"
 async-trait = "0.1"

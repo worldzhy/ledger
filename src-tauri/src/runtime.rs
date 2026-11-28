@@ -15,7 +15,7 @@ use crate::runner::EngineRunner;
 use crate::AppState;
 
 /// Reads the keychain entry referenced by an endpoint, if any.
-pub(crate) fn model_key(endpoint: &ledger_core::ModelEndpoint) -> Result<String, String> {
+pub(crate) fn model_key(endpoint: &ledger_types::ModelEndpoint) -> Result<String, String> {
     if endpoint.credential_ref.is_empty() {
         return Ok(String::new());
     }

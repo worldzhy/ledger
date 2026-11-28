@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use ledger_core::EngineKind;
+use ledger_types::EngineKind;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

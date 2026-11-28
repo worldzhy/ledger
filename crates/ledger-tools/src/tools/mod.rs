@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{Connection, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
+use ledger_types::{Connection, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
 use serde_json::Value;
 
 use crate::error::ToolError;
@@ -103,7 +103,7 @@ pub struct PreparedCall {
     /// The logical write-back plan carried by a `data.write_back` dry-run
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
-    pub write_back_plan: Option<ledger_core::WriteBackPlan>,
+    pub write_back_plan: Option<ledger_types::WriteBackPlan>,
 }
 
 /// Connection-level authorization binding of one planned call.
@@ -111,7 +111,7 @@ pub struct PreparedCall {
 pub struct PolicyScope {
     pub connection_id: String,
     pub resource: String,
-    pub action: ledger_core::PolicyAction,
+    pub action: ledger_types::PolicyAction,
     /// Destination key at planning time; a changed DSN or endpoint voids
     /// existing grants.
     pub fingerprint: String,

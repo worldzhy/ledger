@@ -3567,11 +3567,11 @@ dependencies = [
  "csv",
  "ledger-agent",
  "ledger-app",
- "ledger-core",
  "ledger-engine",
  "ledger-error-codes",
  "ledger-orchestration",
  "ledger-tools",
+ "ledger-types",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -3591,10 +3591,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "ledger-connector-protocol",
- "ledger-core",
  "ledger-orchestration",
  "ledger-parquet-io",
  "ledger-tools",
+ "ledger-types",
  "reqwest 0.12.28",
  "serde_json",
  "sqlx",
@@ -3607,10 +3607,10 @@ name = "ledger-app"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "ledger-core",
  "ledger-engine",
  "ledger-error-codes",
  "ledger-tools",
+ "ledger-types",
  "tempfile",
  "tokio",
 ]
@@ -3619,8 +3619,8 @@ dependencies = [
 name = "ledger-connector-protocol"
 version = "0.1.0"
 dependencies = [
- "ledger-core",
  "ledger-error-codes",
+ "ledger-types",
  "serde",
  "serde_json",
 ]
@@ -3635,8 +3635,8 @@ dependencies = [
  "chrono",
  "futures-util",
  "ledger-connector-protocol",
- "ledger-core",
  "ledger-parquet-io",
+ "ledger-types",
  "parquet",
  "reqwest 0.12.28",
  "serde",
@@ -3648,29 +3648,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "ledger-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "ledger-error-codes",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "specta",
- "thiserror 2.0.21",
- "ts-rs",
-]
-
-[[package]]
 name = "ledger-engine"
 version = "0.1.0"
 dependencies = [
  "calamine",
  "chrono",
  "csv",
- "ledger-core",
  "ledger-file-reader",
+ "ledger-types",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
@@ -3701,9 +3686,9 @@ dependencies = [
  "calamine",
  "chrono",
  "csv",
- "ledger-core",
  "ledger-error-codes",
  "ledger-parquet-io",
+ "ledger-types",
  "rust_xlsxwriter",
  "serde_json",
  "tempfile",
@@ -3719,12 +3704,12 @@ dependencies = [
  "csv",
  "keyring",
  "ledger-connector-protocol",
- "ledger-core",
  "ledger-error-codes",
  "ledger-file-reader",
  "ledger-parquet-catalog",
  "ledger-parquet-io",
  "ledger-tabular-protocol",
+ "ledger-types",
  "lopdf",
  "quick-xml",
  "rust_xlsxwriter",
@@ -3744,8 +3729,8 @@ name = "ledger-parquet-catalog"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "ledger-core",
  "ledger-error-codes",
+ "ledger-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3759,8 +3744,8 @@ name = "ledger-parquet-io"
 version = "0.1.0"
 dependencies = [
  "arrow 55.2.0",
- "ledger-core",
  "ledger-error-codes",
+ "ledger-types",
  "parquet",
  "sha2 0.10.9",
  "tempfile",
@@ -3773,11 +3758,11 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "duckdb",
- "ledger-core",
  "ledger-error-codes",
  "ledger-file-reader",
  "ledger-parquet-io",
  "ledger-tabular-protocol",
+ "ledger-types",
  "serde",
  "serde_json",
  "tempfile",
@@ -3787,8 +3772,8 @@ dependencies = [
 name = "ledger-tabular-protocol"
 version = "0.1.0"
 dependencies = [
- "ledger-core",
  "ledger-error-codes",
+ "ledger-types",
  "serde",
  "serde_json",
 ]
@@ -3801,11 +3786,11 @@ dependencies = [
  "csv",
  "futures-util",
  "ledger-connector-protocol",
- "ledger-core",
  "ledger-error-codes",
  "ledger-orchestration",
  "ledger-parquet-catalog",
  "ledger-parquet-io",
+ "ledger-types",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -3815,6 +3800,21 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "ledger-types"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ledger-error-codes",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "thiserror 2.0.21",
+ "ts-rs",
 ]
 
 [[package]]

@@ -18,11 +18,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{
+use ledger_parquet_io::BatchSink;
+use ledger_types::{
     Catalog, ColumnSchema, Connection, ConnectionKind, ConnectionTransport, LogicalType, Resource,
     ResourceKind, ScalarValue, WriteMode,
 };
-use ledger_parquet_io::BatchSink;
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -77,7 +77,7 @@ impl Connector for McpSource {
             });
         }
         let fingerprint = serde_json::to_string(&resources)
-            .map(|text| ledger_core::sha256_hex(text.as_bytes()))
+            .map(|text| ledger_types::sha256_hex(text.as_bytes()))
             .map_err(|error| {
                 ConnectorError::new(
                     ErrorCode::Internal,

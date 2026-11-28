@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use ledger_core::{DiffRecord, ExtractionRecord, ExtractionStatus, QueryRecord};
+use ledger_types::{DiffRecord, ExtractionRecord, ExtractionStatus, QueryRecord};
 
 use super::{ensure_dir, read_json_required, write_json, CatalogError, MANIFEST_FILE};
 

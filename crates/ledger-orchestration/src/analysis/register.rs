@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use ledger_core::{
+use ledger_types::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema,
     Initiator, LogicalType, RepeatableTask, ReviewCounts, ReviewStatus, ScalarValue,
     TaskAnalysisSpec, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,

@@ -9,7 +9,7 @@
 //! The connector host for this dialect is split into submodules mirroring the
 //! postgres connector:
 //!
-//! * [`connect`]  — connection builder driven by [`ledger_core::RunKind`].
+//! * [`connect`]  — connection builder driven by [`ledger_types::RunKind`].
 //! * [`encode`]   — ADR-015 type mapping, cell decoding, driver-error mapping.
 //! * [`extract`]  — catalog discovery and snapshot extraction (ADR-011).
 //! * [`query`]    — ad-hoc SQL execution.
@@ -27,8 +27,8 @@ mod tests;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::ConnectorError;
-use ledger_core::{Catalog, Connection, ConnectionKind};
 use ledger_parquet_io::BatchSink;
+use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
     Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,

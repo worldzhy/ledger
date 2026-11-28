@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{ColumnInfo, TableRef, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ColumnInfo, TableRef, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -92,7 +92,7 @@ impl ExtractInput {
             policy: Some(PolicyScope {
                 connection_id: connection.connection_id.clone(),
                 resource: resource.resource.clone(),
-                action: ledger_core::PolicyAction::Read,
+                action: ledger_types::PolicyAction::Read,
                 fingerprint: destination(connection, &resolved.auth),
             }),
             write_back_plan: None,
@@ -231,7 +231,7 @@ impl Tool for DataExtractTool {
         }));
 
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,

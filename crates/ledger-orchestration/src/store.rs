@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use ledger_core::WorkspaceDataFile;
+use ledger_types::WorkspaceDataFile;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use walkdir::WalkDir;

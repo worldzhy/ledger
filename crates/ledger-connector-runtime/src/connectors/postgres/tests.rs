@@ -1,6 +1,6 @@
 //! Unit tests for the PostgreSQL type/quoting helpers.
 
-use ledger_core::LogicalType;
+use ledger_types::LogicalType;
 
 use super::encode::{column_type, quote, split_resource};
 

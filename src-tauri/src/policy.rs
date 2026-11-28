@@ -1,6 +1,6 @@
 //! Project policy: context sampling rules and the grants kept alongside them.
 
-use ledger_core::{ContextPolicy, PolicyAction, ProjectPolicy, ToolCategory};
+use ledger_types::{ContextPolicy, PolicyAction, ProjectPolicy, ToolCategory};
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};

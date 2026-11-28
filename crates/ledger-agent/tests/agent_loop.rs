@@ -10,11 +10,6 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
-use ledger_core::{
-    AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, Catalog,
-    ChatRole, ColumnSchema, Connection, ConnectionKind, Locale, LogicalType, ModelEndpoint,
-    ModelSettings, PolicyAction, ScalarValue, ToolStatus,
-};
 use ledger_orchestration::config::{self, ConnectionsFile};
 use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
 use ledger_orchestration::credentials::{CredentialStore, MemoryStore};
@@ -22,6 +17,11 @@ use ledger_orchestration::error::{data_error, DataError};
 use ledger_tools::error::ErrorCode;
 use ledger_tools::tools::{self, ToolContext};
 use ledger_tools::{policy, session, store, ToolError};
+use ledger_types::{
+    AgentEvent, AgentEventKind, ApprovalAction, ApprovalDecision, ApprovalRequest, Catalog,
+    ChatRole, ColumnSchema, Connection, ConnectionKind, Locale, LogicalType, ModelEndpoint,
+    ModelSettings, PolicyAction, ScalarValue, ToolStatus,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 

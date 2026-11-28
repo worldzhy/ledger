@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use ledger_core::{AnalysisInput, AnalysisRecord, TableRef};
+use ledger_types::{AnalysisInput, AnalysisRecord, TableRef};
 
 use crate::error::DataError;
 use crate::store;

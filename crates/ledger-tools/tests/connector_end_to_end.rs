@@ -8,14 +8,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_core::{
-    Connection, ConnectionKind, ExtractionStatus, ModelSettings, PreviewKind, ToolResult,
-    ToolStatus,
-};
 use ledger_orchestration::connector_client::{ConnectorClient, StdioConnectorClient};
 use ledger_orchestration::credentials::MemoryStore;
 use ledger_orchestration::{config, dataset, store, workbench};
 use ledger_tools::tools::{Registry, ToolContext};
+use ledger_types::{
+    Connection, ConnectionKind, ExtractionStatus, ModelSettings, PreviewKind, ToolResult,
+    ToolStatus,
+};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;
@@ -110,7 +110,7 @@ fn text_of(result: &ToolResult) -> Value {
     serde_json::from_str(result.text.as_deref().expect("text")).expect("json text")
 }
 
-fn manifest(workspace: &Path, extraction_id: &str) -> ledger_core::ExtractionRecord {
+fn manifest(workspace: &Path, extraction_id: &str) -> ledger_types::ExtractionRecord {
     let directory = dataset::extraction_dir(workspace, CONNECTION, "items", extraction_id)
         .expect("extraction dir");
     dataset::read_extraction_manifest(&directory).expect("manifest")

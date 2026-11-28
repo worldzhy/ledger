@@ -8,7 +8,7 @@ name = "ledger-tabular-engine"
 path = "src/main.rs"
 
 [dependencies]
-ledger-core = { path = "../ledger-core" }
+ledger-types = { path = "../ledger-types" }
 ledger-tabular-protocol = { path = "../ledger-tabular-protocol" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }
 ledger-file-reader = { path = "../ledger-file-reader" }

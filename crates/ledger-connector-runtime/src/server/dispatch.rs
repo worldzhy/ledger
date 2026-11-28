@@ -3,7 +3,7 @@
 use ledger_connector_protocol::{
     CallToolRequest, CallToolResponse, WriteBackRequest, WriteBackResponse,
 };
-use ledger_core::RunKind;
+use ledger_types::RunKind;
 
 pub(crate) async fn dispatch(
     request: Request,
@@ -154,7 +154,7 @@ async fn extract(
     // Report the schema actually written; the control plane reads it back and
     // compares (implementation spec §5.3).
     let actual = read_schema(&part).map_err(batch_failure)?;
-    let schema_hash = ledger_core::schema_hash(&actual).map_err(encoding_error)?;
+    let schema_hash = ledger_types::schema_hash(&actual).map_err(encoding_error)?;
     cleanup.disarm();
 
     Ok(ExtractResponse {
@@ -245,11 +245,11 @@ fn connector(
 /// instead of special-casing one kind inside its own connector.
 fn transport_connector<'a>(
     registry: &'a Registry,
-    connection: &ledger_core::Connection,
+    connection: &ledger_types::Connection,
 ) -> Result<&'a dyn Connector, ConnectorError> {
     if matches!(
         connection.transport,
-        ledger_core::ConnectionTransport::Mcp { .. }
+        ledger_types::ConnectionTransport::Mcp { .. }
     ) {
         return Ok(&crate::connectors::mcp::McpSource);
     }

@@ -5,11 +5,11 @@ use std::fs;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{
+use ledger_error_codes::ErrorCode;
+use ledger_types::{
     NetworkPolicy, OutputStream, ResourceLimits, RunObservation, RunRecord, RunRequest,
     ToolCategory, ToolResult, ToolStatus,
 };
-use ledger_error_codes::ErrorCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -164,7 +164,7 @@ impl Tool for RunCommandTool {
         };
 
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: if succeeded {
                 ToolStatus::Succeeded
             } else {

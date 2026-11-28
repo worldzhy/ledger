@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use ledger_core::{DiffRecord, ExtractionBatchSummary, TableRef};
+use ledger_types::{DiffRecord, ExtractionBatchSummary, TableRef};
 
 use super::paths::{diff_dir, diffs_root, extraction_dir, extractions_root, queries_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};

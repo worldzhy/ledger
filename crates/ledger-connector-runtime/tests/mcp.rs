@@ -9,10 +9,10 @@ use ledger_connector_runtime::connector::{
     CallToolRequest, Connector, ExtractionRequest, ResolvedAuth,
 };
 use ledger_connector_runtime::connectors::mcp::McpSource;
-use ledger_core::{
+use ledger_parquet_io::{read_table, BatchSink};
+use ledger_types::{
     ColumnSchema, Connection, ConnectionKind, ConnectionTransport, LogicalType, ScalarValue,
 };
-use ledger_parquet_io::{read_table, BatchSink};
 use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};

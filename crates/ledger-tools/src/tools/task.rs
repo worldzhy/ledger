@@ -1,7 +1,7 @@
 //! Freezes a trusted run into a repeatable task from the conversation.
 
 use async_trait::async_trait;
-use ledger_core::{TaskAnalysisSpec, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{TaskAnalysisSpec, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -137,8 +137,8 @@ impl Tool for TaskCreateTool {
                 format!(
                     "网络：{}",
                     match record.network {
-                        ledger_core::NetworkPolicy::Enabled => "开启",
-                        ledger_core::NetworkPolicy::Disabled => "关闭",
+                        ledger_types::NetworkPolicy::Enabled => "开启",
+                        ledger_types::NetworkPolicy::Disabled => "关闭",
                     }
                 ),
                 format!(
@@ -168,7 +168,7 @@ impl Tool for TaskCreateTool {
         let (task, _) =
             tasks::create_from_run(&ctx.workspace, &input.run_id, &input.name, input.analysis)?;
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,
@@ -196,7 +196,7 @@ mod tests {
 
     use std::sync::Arc;
 
-    use ledger_core::{
+    use ledger_types::{
         Artifact, EngineKind, NetworkPolicy, OutputStream, ResourceLimits, RunRecord, SnapshotInfo,
     };
 
@@ -261,7 +261,7 @@ mod tests {
         std::fs::create_dir_all(&directory).expect("run directory");
         let mut record = record;
         if let Some(passed) = passed {
-            record.verification = Some(ledger_core::VerificationResult {
+            record.verification = Some(ledger_types::VerificationResult {
                 rules_hash: String::from("rules"),
                 rules_path: String::from(".ledger/checks/rules.json"),
                 applicable: true,

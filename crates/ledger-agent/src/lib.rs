@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use async_trait::async_trait;
-use ledger_core::{
+use ledger_types::{
     AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, AuthorizationSource,
     ChatMessage, ChatRole, Connection, Locale, ProjectPolicy, ToolCallRecord, ToolCategory,
     ToolResult, ToolStatus,
@@ -94,7 +94,7 @@ struct Authorized {
 }
 
 /// Ensures every assistant tool call has a matching tool message.
-fn repair_dangling_tool_calls(session: &mut ledger_core::ConversationSession) -> bool {
+fn repair_dangling_tool_calls(session: &mut ledger_types::ConversationSession) -> bool {
     let mut changed = false;
     let mut index = 0;
     while index < session.messages.len() {
@@ -147,8 +147,8 @@ impl AgentRuntime {
         &self,
         session_id: &str,
         user_text: &str,
-        skills: &[ledger_core::PromptCapability],
-    ) -> Result<ledger_core::ConversationSession, ToolError> {
+        skills: &[ledger_types::PromptCapability],
+    ) -> Result<ledger_types::ConversationSession, ToolError> {
         let workspace = self.workspace.as_path();
         let _turn = self.locks.acquire(session_id).await;
         let mut session = session::load(workspace, session_id)?;
@@ -529,7 +529,7 @@ impl AgentRuntime {
         session_id: &str,
         tool: &str,
         arguments: &str,
-    ) -> Result<ledger_core::ConversationSession, ToolError> {
+    ) -> Result<ledger_types::ConversationSession, ToolError> {
         let workspace = self.workspace.as_path();
         let _turn = self.locks.acquire(session_id).await;
         let mut session = session::load(workspace, session_id)?;
@@ -634,7 +634,7 @@ impl AgentRuntime {
         project_policy: &mut ProjectPolicy,
         tool_context: &ToolContext,
         session_dir: &Path,
-        call: &ledger_core::ModelToolCall,
+        call: &ledger_types::ModelToolCall,
     ) -> Result<(ToolResult, Option<ToolCallRecord>), ToolError> {
         if self
             .registry
@@ -825,7 +825,7 @@ impl AgentRuntime {
     }
 }
 
-fn tool_message(call: &ledger_core::ModelToolCall, result: ToolResult) -> ChatMessage {
+fn tool_message(call: &ledger_types::ModelToolCall, result: ToolResult) -> ChatMessage {
     let content = serde_json::to_string(&result).unwrap_or_else(|_| String::from("{}"));
     ChatMessage {
         id: store::new_id(),
@@ -933,12 +933,12 @@ fn remember(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{ModelToolCall, PolicyAction};
     use ledger_tools::tools::PolicyScope;
+    use ledger_types::{ModelToolCall, PolicyAction};
 
     #[test]
     fn repairs_missing_tool_responses() {
-        let mut conversation = ledger_core::ConversationSession {
+        let mut conversation = ledger_types::ConversationSession {
             id: String::from("s"),
             title: String::from("t"),
             created_at: String::from("a"),

@@ -1,13 +1,13 @@
 //! Workspace policy.json read/write and grant-side-effect helpers.
 //!
 //! Pure grant predicates (is_granted / revoke / is_connection_granted) live
-//! in `ledger_core::policy`; this module owns the IO and the helpers that
+//! in `ledger_types::policy`; this module owns the IO and the helpers that
 //! need `store::now()` or `store::sha256_hex`.
 
 use std::path::{Path, PathBuf};
 
-use ledger_core::tools::ToolCategory;
-use ledger_core::{ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy};
+use ledger_types::tools::ToolCategory;
+use ledger_types::{ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy};
 
 use crate::store;
 
@@ -47,7 +47,7 @@ pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), crate::error
 /// Adds a grant if the same triple is not present yet. Uses `store::now()` for
 /// the created_at timestamp, so this helper lives here rather than in core.
 pub fn grant(policy: &mut ProjectPolicy, tool: &str, target: &str, category: ToolCategory) -> bool {
-    if ledger_core::policy::is_granted(policy, tool, target, category) {
+    if ledger_types::policy::is_granted(policy, tool, target, category) {
         return false;
     }
     policy.grants.push(PolicyGrant {
@@ -63,7 +63,7 @@ pub fn grant(policy: &mut ProjectPolicy, tool: &str, target: &str, category: Too
 /// `store::now()` for the created_at timestamp.
 pub fn grant_connection(
     policy: &mut ProjectPolicy,
-    key: &ledger_core::policy::ConnectionKey,
+    key: &ledger_types::policy::ConnectionKey,
 ) -> bool {
     let exists = policy.connection_grants.iter().any(|grant| {
         grant.connection_id == key.connection_id

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-ledger-core = { path = "../ledger-core" }
+ledger-types = { path = "../ledger-types" }
 ledger-error-codes = { path = "../ledger-error-codes" }
 arrow = "55"
 parquet = { version = "55", features = ["arrow"] }

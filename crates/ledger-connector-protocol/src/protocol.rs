@@ -7,7 +7,7 @@
 //! The request and the response are closed enums, so a command can never be
 //! paired with the wrong body.
 
-use ledger_core::{
+use ledger_types::{
     BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, RunKind, WriteBackPlan,
 };
 use serde::{Deserialize, Serialize};
@@ -472,7 +472,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use ledger_core::{ColumnSchema, ConnectionKind, LogicalType};
+    use ledger_types::{ColumnSchema, ConnectionKind, LogicalType};
 
     fn connection() -> Connection {
         Connection {
@@ -666,9 +666,9 @@ mod tests {
         WriteBackPlan {
             connection_id: String::from("pg-prod"),
             target_table: String::from("customer"),
-            strategy: ledger_core::BatchStrategy::UpdateListed,
+            strategy: ledger_types::BatchStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
-            column_map: vec![ledger_core::WriteBackColumnMap {
+            column_map: vec![ledger_types::WriteBackColumnMap {
                 source: String::from("corrected_name"),
                 target: String::from("name"),
             }],
@@ -684,7 +684,7 @@ mod tests {
                 auth: json!({ "password": "secret" }),
                 plan: write_back_plan(),
                 mode: WriteBackMode::DryRun,
-                run_kind: ledger_core::RunKind::WriteBack,
+                run_kind: ledger_types::RunKind::WriteBack,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
             }),
@@ -718,7 +718,7 @@ mod tests {
                 auth: json!({}),
                 plan: write_back_plan(),
                 mode: WriteBackMode::Execute,
-                run_kind: ledger_core::RunKind::WriteBack,
+                run_kind: ledger_types::RunKind::WriteBack,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: None,
             }),

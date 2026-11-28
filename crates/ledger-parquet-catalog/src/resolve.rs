@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use ledger_core::{DiffStatus, ExtractionStatus, QueryStatus, TableRef};
+use ledger_types::{DiffStatus, ExtractionStatus, QueryStatus, TableRef};
 
 use super::paths::{diff_dir, diffs_root, extraction_dir, queries_root, query_dir};
 use super::{read_diff_manifest, read_extraction_manifest, read_query_manifest, CatalogError};

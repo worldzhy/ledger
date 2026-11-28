@@ -7,11 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_core::{
+use ledger_engine::{detect, execute as execution, image, snapshot as engine_snapshot, workspace};
+use ledger_types::{
     AppSnapshot, EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport,
     SnapshotUsage,
 };
-use ledger_engine::{detect, execute as execution, image, snapshot as engine_snapshot, workspace};
 use tokio::sync::Mutex;
 
 use crate::blocking::blocking;

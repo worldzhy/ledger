@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -54,8 +54,8 @@ impl DiscoverInput {
             request_hash: String::new(),
             policy: Some(PolicyScope {
                 connection_id: connection.connection_id.clone(),
-                resource: String::from(ledger_core::ANY_RESOURCE),
-                action: ledger_core::PolicyAction::Read,
+                resource: String::from(ledger_types::ANY_RESOURCE),
+                action: ledger_types::PolicyAction::Read,
                 fingerprint: destination(connection, &resolved.auth),
             }),
             write_back_plan: None,
@@ -153,7 +153,7 @@ impl Tool for DataDiscoverTool {
 
         let _ = call_id;
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,

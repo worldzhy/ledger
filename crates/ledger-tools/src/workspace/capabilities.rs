@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ledger_core::{
+use ledger_types::{
     PromptCapabilities, PromptCapability, PromptCapabilityInput, PromptCapabilityKind,
     PromptCapabilitySource,
 };

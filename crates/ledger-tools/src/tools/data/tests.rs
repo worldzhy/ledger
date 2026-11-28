@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{
+use ledger_types::{
     Catalog, ColumnSchema, ConnectionKind, DiffStatus, LogicalType, ModelSettings, Resource,
     ResourceKind, ScalarValue, ToolResult, ToolStatus, WriteMode,
 };
@@ -85,7 +85,7 @@ impl ConnectorClient for FakeConnector {
         sink.write(&batch)?;
         let summary = sink.finish()?;
         Ok(ExtractResponse {
-            files: vec![ledger_core::BatchFile {
+            files: vec![ledger_types::BatchFile {
                 path: path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -95,7 +95,7 @@ impl ConnectorClient for FakeConnector {
             }],
             row_count: summary.row_count,
             bytes: summary.bytes,
-            schema_hash: ledger_core::schema_hash(&schema())
+            schema_hash: ledger_types::schema_hash(&schema())
                 .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?,
             watermark_after: Some(json!({ "offset": index + 1 })),
         })
@@ -519,7 +519,7 @@ fn retry_targets_must_exist() {
 #[test]
 fn changing_an_endpoint_invalidates_the_existing_grant() {
     use crate::policy::{grant_connection, is_connection_granted, ConnectionKey};
-    use ledger_core::{PolicyAction, ProjectPolicy, ANY_RESOURCE};
+    use ledger_types::{PolicyAction, ProjectPolicy, ANY_RESOURCE};
 
     let directory = tempfile::tempdir().expect("temp");
     let ctx = context(directory.path());

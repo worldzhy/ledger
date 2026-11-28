@@ -1,13 +1,13 @@
 use super::*;
 use async_trait::async_trait;
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
-use ledger_core::{
-    Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
-};
 use ledger_orchestration::connector_client::{ConnectorClient, HostHealth};
 use ledger_orchestration::credentials::MemoryStore;
 use ledger_orchestration::error::{data_error, DataError};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
+use ledger_types::{
+    Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
+};
 use std::sync::Mutex;
 
 struct FakeConnector {
@@ -27,7 +27,7 @@ impl ConnectorClient for FakeConnector {
 
     async fn discover(
         &self,
-        _connection: &ledger_core::Connection,
+        _connection: &ledger_types::Connection,
         _auth: &str,
     ) -> Result<Catalog, DataError> {
         Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
@@ -256,7 +256,7 @@ impl ConnectorClient for DiscoveryConnector {
 
     async fn discover(
         &self,
-        connection: &ledger_core::Connection,
+        connection: &ledger_types::Connection,
         _auth: &str,
     ) -> Result<Catalog, DataError> {
         Ok(Catalog {

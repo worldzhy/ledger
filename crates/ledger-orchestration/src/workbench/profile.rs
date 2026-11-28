@@ -10,8 +10,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
-use ledger_core::{cell_text, ColumnSchema};
 use ledger_parquet_io::Row;
+use ledger_types::{cell_text, ColumnSchema};
 
 use super::super::context::{is_cn_mobile, is_date, is_email};
 
@@ -98,7 +98,7 @@ pub fn profile(columns: &[ColumnSchema], rows: &[Row], options: ProfileOptions) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{LogicalType, ScalarValue};
+    use ledger_types::{LogicalType, ScalarValue};
 
     fn text(value: &str) -> Option<ScalarValue> {
         Some(ScalarValue::String(value.to_string()))

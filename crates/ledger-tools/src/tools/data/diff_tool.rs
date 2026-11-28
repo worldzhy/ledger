@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use ledger_core::{DiffRecord, DiffStatus, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{DiffRecord, DiffStatus, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -160,7 +160,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 "schemaDelta": record.schema_delta,
             }));
             ToolResult {
-                protocol: String::from(ledger_core::TOOL_PROTOCOL),
+                protocol: String::from(ledger_types::TOOL_PROTOCOL),
                 status: ToolStatus::Succeeded,
                 error_code: None,
                 error_message: None,

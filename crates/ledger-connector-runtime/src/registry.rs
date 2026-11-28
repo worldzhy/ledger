@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ledger_core::ConnectionKind;
+use ledger_types::ConnectionKind;
 
 use crate::connector::Connector;
 

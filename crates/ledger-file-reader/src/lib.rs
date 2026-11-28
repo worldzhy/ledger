@@ -11,9 +11,9 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use calamine::{open_workbook_auto, Data, Reader};
-use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
 use ledger_error_codes::ErrorCode;
 use ledger_parquet_io::Row;
+use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 
 /// Failure of one table read. Shares `ledger-parquet-io`'s error so every
 /// ingestion failure already has a code the rest of the system understands.
@@ -428,8 +428,8 @@ fn json_error(error: serde_json::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{ColumnSchema, LogicalType};
     use ledger_parquet_io::{record_batch, BatchSink};
+    use ledger_types::{ColumnSchema, LogicalType};
     use std::fs;
 
     fn text(value: &Option<ScalarValue>) -> &str {

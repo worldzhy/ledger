@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
-use ledger_core::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, Locale};
 use ledger_orchestration::credentials::KeychainStore;
 use ledger_orchestration::store;
 use ledger_tools::ToolError;
+use ledger_types::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, Locale};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
@@ -96,7 +96,7 @@ pub fn denied() -> ApprovalDecision {
 pub struct ToolServices {
     pub runner: Arc<dyn ledger_tools::tools::run::CommandRunner>,
     pub connector: Arc<dyn ledger_tools::connector_client::ConnectorClient>,
-    pub limits: ledger_core::ResourceLimits,
+    pub limits: ledger_types::ResourceLimits,
 }
 
 /// Location of the active workspace and the two global directories a runtime

@@ -18,7 +18,7 @@ use sqlx::postgres::{PgConnectOptions, PgConnection};
 use sqlx::Connection as SqlConnection;
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{Connection, RunKind};
+use ledger_types::{Connection, RunKind};
 
 use crate::connector::ResolvedAuth;
 

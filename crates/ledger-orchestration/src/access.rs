@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use ledger_core::{Connection, ConnectionKind, Resource};
+use ledger_types::{Connection, ConnectionKind, Resource};
 use serde_json::Value;
 
 use crate::config;

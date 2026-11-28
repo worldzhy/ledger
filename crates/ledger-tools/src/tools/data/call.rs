@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::CallToolRequest;
-use ledger_core::{ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -65,7 +65,7 @@ impl CallInput {
             policy: Some(PolicyScope {
                 connection_id: connection.connection_id.clone(),
                 resource: self.name.clone(),
-                action: ledger_core::PolicyAction::Write,
+                action: ledger_types::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
             write_back_plan: None,
@@ -177,7 +177,7 @@ impl Tool for DataCallTool {
         }));
 
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: if response.is_error {
                 ToolStatus::Failed
             } else {

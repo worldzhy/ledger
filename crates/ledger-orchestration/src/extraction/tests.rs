@@ -1,11 +1,11 @@
 use super::*;
 
 use async_trait::async_trait;
-use ledger_core::{
+use ledger_parquet_io::{record_batch, BatchSink};
+use ledger_types::{
     Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, ResourceKind, ScalarValue,
     WriteMode,
 };
-use ledger_parquet_io::{record_batch, BatchSink};
 
 use crate::connector_client::HostHealth;
 
@@ -68,7 +68,7 @@ impl ConnectorClient for FakeClient {
                 .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?
         };
         Ok(ExtractResponse {
-            files: vec![ledger_core::BatchFile {
+            files: vec![ledger_types::BatchFile {
                 path: path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())

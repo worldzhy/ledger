@@ -17,7 +17,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use ledger_core::{ContextFileDetail, SamplePolicy};
+use ledger_types::{ContextFileDetail, SamplePolicy};
 use walkdir::WalkDir;
 
 use crate::error::DataError;

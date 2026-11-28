@@ -1,7 +1,7 @@
 //! Dataset tools: `data.discover`, `data.extract` and `data.diff`
 //! (ADR-011, ADR-012, ADR-013, ADR-014).
 
-use ledger_core::{Connection, Initiator, RecordKind, RecordRef, TableRef};
+use ledger_types::{Connection, Initiator, RecordKind, RecordRef, TableRef};
 use serde_json::{json, Value};
 
 use super::{parse_args, PolicyScope, PreparedCall, Tool, ToolContext};

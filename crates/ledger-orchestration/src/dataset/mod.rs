@@ -12,9 +12,7 @@ use ledger_parquet_catalog as catalog;
 
 use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
-
-mod locks;
-mod watermarks;
+use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
     cleanup_stale_staging, commit_staging, delete_diff, delete_extraction, diff_dir,
@@ -56,7 +54,7 @@ pub fn watermarks_file(workspace: &Path, connection_id: &str) -> Result<PathBuf,
 pub fn read_catalog(
     workspace: &Path,
     connection_id: &str,
-) -> Result<Option<ledger_core::Catalog>, DataError> {
+) -> Result<Option<ledger_types::Catalog>, DataError> {
     let path = catalog_file(workspace, connection_id)?;
     if !path.is_file() {
         return Ok(None);
@@ -69,9 +67,9 @@ pub fn read_catalog(
 /// stay here because the catalog is independent of the analysis plane.
 pub fn ensure_not_referenced(
     workspace: &Path,
-    target: &ledger_core::TableRef,
+    target: &ledger_types::TableRef,
 ) -> Result<(), DataError> {
-    let referenced = |t: &ledger_core::TableRef| -> Result<bool, DataError> {
+    let referenced = |t: &ledger_types::TableRef| -> Result<bool, DataError> {
         Ok(catalog::referenced_by_diff(workspace, t)?
             || catalog::referenced_by_query(workspace, t)?)
     };

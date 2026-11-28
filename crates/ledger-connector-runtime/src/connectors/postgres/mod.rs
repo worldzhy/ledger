@@ -28,8 +28,8 @@ mod tests;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::ConnectorError;
-use ledger_core::{Catalog, Connection, ConnectionKind};
 use ledger_parquet_io::BatchSink;
+use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
     Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,

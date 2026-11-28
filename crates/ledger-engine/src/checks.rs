@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 use chrono::{SecondsFormat, Utc};
-use ledger_core::{CheckRuleResult, CheckStatus, VerificationResult};
+use ledger_types::{CheckRuleResult, CheckStatus, VerificationResult};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -450,7 +450,7 @@ fn load_table(root: &Path, file: &str) -> Result<Table, RuleFailure> {
     let rows = table
         .rows
         .iter()
-        .map(|row| row.iter().map(ledger_core::cell_text).collect())
+        .map(|row| row.iter().map(ledger_types::cell_text).collect())
         .collect();
     Ok(Table { headers, rows })
 }

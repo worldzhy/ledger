@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Command;
 
 use chrono::{SecondsFormat, Utc};
-use ledger_core::{EngineKind, SelfCheckReport, SelfCheckStep};
+use ledger_types::{EngineKind, SelfCheckReport, SelfCheckStep};
 use uuid::Uuid;
 
 use crate::command::tail;

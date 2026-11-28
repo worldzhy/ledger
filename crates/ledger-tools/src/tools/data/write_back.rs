@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_core::{
+use ledger_types::{
     BatchStrategy, ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus,
     WriteBackColumnMap, WriteBackPlan,
 };
@@ -115,7 +115,7 @@ impl WriteBackInput {
             policy: Some(PolicyScope {
                 connection_id: connection.connection_id.clone(),
                 resource: self.target_table.clone(),
-                action: ledger_core::PolicyAction::Write,
+                action: ledger_types::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
             write_back_plan,
@@ -235,7 +235,7 @@ impl Tool for DataWriteBackTool {
             )
             .await?;
 
-            let pending = ledger_core::WriteBackPending {
+            let pending = ledger_types::WriteBackPending {
                 plan: plan.clone(),
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
@@ -253,7 +253,7 @@ impl Tool for DataWriteBackTool {
                 "note": "dry-run: review and correct match keys / column map in the approval card; nothing is written yet"
             }));
             return Ok(ToolResult {
-                protocol: String::from(ledger_core::TOOL_PROTOCOL),
+                protocol: String::from(ledger_types::TOOL_PROTOCOL),
                 status: ToolStatus::Succeeded,
                 error_code: None,
                 error_message: None,
@@ -339,7 +339,7 @@ impl Tool for DataWriteBackTool {
                     )
                 }));
                 return Ok(ToolResult {
-                    protocol: String::from(ledger_core::TOOL_PROTOCOL),
+                    protocol: String::from(ledger_types::TOOL_PROTOCOL),
                     status: ToolStatus::Failed,
                     error_code: Some(ErrorCode::InvalidRequest),
                     error_message: Some(format!("breakdown drift on {:?}", drifted_fields)),
@@ -367,7 +367,7 @@ impl Tool for DataWriteBackTool {
         // full RunRecord (engine/image/mounts/network/...) does not apply;
         // the WriteBackRecord is persisted as its own file under the
         // write-back runs directory.
-        let write_back_record = ledger_core::WriteBackRecord {
+        let write_back_record = ledger_types::WriteBackRecord {
             plan: pending.plan.clone(),
             approved_preview: pending.approved_preview.clone(),
             rerun_preview,
@@ -393,7 +393,7 @@ impl Tool for DataWriteBackTool {
             "note": "execute completed; the write-back record has been persisted"
         }));
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,
@@ -427,24 +427,24 @@ mod tests {
         let source = vec![
             ColumnSchema {
                 name: String::from("id"),
-                logical_type: ledger_core::LogicalType::Int64,
+                logical_type: ledger_types::LogicalType::Int64,
                 nullable: false,
             },
             ColumnSchema {
                 name: String::from("corrected_value"),
-                logical_type: ledger_core::LogicalType::String,
+                logical_type: ledger_types::LogicalType::String,
                 nullable: true,
             },
         ];
         let target = vec![
             ColumnSchema {
                 name: String::from("id"),
-                logical_type: ledger_core::LogicalType::Int64,
+                logical_type: ledger_types::LogicalType::Int64,
                 nullable: false,
             },
             ColumnSchema {
                 name: String::from("value"),
-                logical_type: ledger_core::LogicalType::String,
+                logical_type: ledger_types::LogicalType::String,
                 nullable: true,
             },
         ];
@@ -458,10 +458,10 @@ mod tests {
 
     #[test]
     fn match_keys_come_from_target_primary_key() {
-        let resource = ledger_core::Resource {
+        let resource = ledger_types::Resource {
             resource: String::from("customers"),
-            kind: ledger_core::ResourceKind::Table,
-            write_mode: ledger_core::WriteMode::Replace,
+            kind: ledger_types::ResourceKind::Table,
+            write_mode: ledger_types::WriteMode::Replace,
             schema: None,
             primary_key: vec![String::from("customer_id")],
         };

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ledger_core::{
+use ledger_types::{
     AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, RunRecord, TableRef,
     ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph, TraceNode, TraceNodeKind,
 };
@@ -262,7 +262,7 @@ fn truncate(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{
+    use ledger_types::{
         AnalysisFlowRef, Artifact, EngineKind, Initiator, NetworkPolicy, OutputStream,
         ResourceLimits, ToolCategory, ToolStatus,
     };

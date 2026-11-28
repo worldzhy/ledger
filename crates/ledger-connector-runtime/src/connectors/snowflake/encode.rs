@@ -9,7 +9,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{json, Value};
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
+use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 
 use super::session::invalid;
 

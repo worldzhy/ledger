@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use async_trait::async_trait;
-use ledger_core::{
+use ledger_types::{
     PromptCapabilityInput, PromptCapabilityKind, PromptCapabilitySource, ToolCategory, ToolResult,
     ToolStatus,
 };
@@ -131,7 +131,7 @@ impl Tool for SkillCreateTool {
         let scope = source_label(input.source);
         let id = format!("{}:{}", source_id(input.source), input.slug);
         Ok(ToolResult {
-            protocol: String::from(ledger_core::TOOL_PROTOCOL),
+            protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,

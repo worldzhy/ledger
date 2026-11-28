@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{SecondsFormat, Utc};
 use futures_util::TryStreamExt;
 use ledger_connector_protocol::ConnectorError;
-use ledger_core::{
+use ledger_parquet_io::BatchSink;
+use ledger_types::{
     sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, RunKind, WriteMode,
 };
-use ledger_parquet_io::BatchSink;
 use sqlx::postgres::PgConnection;
 
 use crate::connector::{ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};

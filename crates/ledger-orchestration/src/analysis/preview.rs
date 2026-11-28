@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use ledger_core::{ArtifactPreview, ReviewCounts, ReviewStatus, ScalarValue, REVIEW_STATUS_COLUMN};
+use ledger_types::{
+    ArtifactPreview, ReviewCounts, ReviewStatus, ScalarValue, REVIEW_STATUS_COLUMN,
+};
 
 use super::store::{dir, load};
 use crate::error::DataError;

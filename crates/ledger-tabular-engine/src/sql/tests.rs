@@ -1,6 +1,6 @@
 use super::*;
-use ledger_core::ScalarValue;
 use ledger_parquet_io::{read_schema, read_table, Row};
+use ledger_types::ScalarValue;
 use tempfile::TempDir;
 
 fn column(name: &str, logical_type: LogicalType) -> ColumnSchema {

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use ledger_core::{
+use ledger_types::{
     AnalysisRecord, AnalysisStatus, ReviewEntry, ReviewStatus, ScalarValue, REVIEW_ROW_ID_COLUMN,
     REVIEW_STATUS_COLUMN,
 };

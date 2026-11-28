@@ -10,11 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{
+use ledger_parquet_io::{record_batch, BatchSink, Row};
+use ledger_types::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, Resource,
     ResourceKind, ScalarValue, WriteMode,
 };
-use ledger_parquet_io::{record_batch, BatchSink, Row};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, USER_AGENT};
 use reqwest::{Client, StatusCode, Url};
 use serde::Deserialize;

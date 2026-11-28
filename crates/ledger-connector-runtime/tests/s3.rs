@@ -8,8 +8,8 @@ use std::sync::Arc;
 use ledger_connector_protocol::ErrorCode;
 use ledger_connector_runtime::connector::{Connector, ExtractionRequest, ResolvedAuth};
 use ledger_connector_runtime::connectors::s3::S3;
-use ledger_core::{ColumnSchema, Connection, ConnectionKind, LogicalType, ScalarValue};
 use ledger_parquet_io::{read_table, record_batch, BatchSink};
+use ledger_types::{ColumnSchema, Connection, ConnectionKind, LogicalType, ScalarValue};
 use wiremock::matchers::{header_regex, method, path, path_regex};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 

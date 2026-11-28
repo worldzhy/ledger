@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use ledger_core::{ConversationSession, ConversationSummary, PromptCapabilitySource};
 use ledger_tools::{audit, capabilities, session, store};
+use ledger_types::{ConversationSession, ConversationSummary, PromptCapabilitySource};
 use tauri::{AppHandle, State};
 
 use crate::error::{AppError, CommandResult};
@@ -39,7 +39,7 @@ pub async fn load_session(
 pub async fn context_records(
     state: State<'_, AppState>,
     session_id: String,
-) -> CommandResult<Vec<ledger_core::ContextRecord>> {
+) -> CommandResult<Vec<ledger_types::ContextRecord>> {
     let workspace = workspace::resolve(&state)?;
     let dir = session::dir(&workspace, &session_id).map_err(AppError::from)?;
     store::read_jsonl(&dir.join(audit::CONTEXT_FILE)).map_err(AppError::from)
@@ -64,7 +64,7 @@ pub fn prompt_capabilities(
     app: AppHandle,
     state: State<'_, AppState>,
     source: Option<PromptCapabilitySource>,
-) -> CommandResult<ledger_core::PromptCapabilities> {
+) -> CommandResult<ledger_types::PromptCapabilities> {
     if let Some(source) = source {
         let root = capability_root(&app, &state, source)?;
         return capabilities::load_scope(&root, source).map_err(AppError::from);
@@ -79,8 +79,8 @@ pub fn prompt_capabilities(
 pub fn save_prompt_capability(
     app: AppHandle,
     state: State<'_, AppState>,
-    input: ledger_core::PromptCapabilityInput,
-) -> CommandResult<ledger_core::PromptCapabilities> {
+    input: ledger_types::PromptCapabilityInput,
+) -> CommandResult<ledger_types::PromptCapabilities> {
     let source = input.source;
     let root = capability_root(&app, &state, source)?;
     capabilities::save(&root, &input).map_err(AppError::from)?;
@@ -92,10 +92,10 @@ pub fn save_prompt_capability(
 pub fn delete_prompt_capability(
     app: AppHandle,
     state: State<'_, AppState>,
-    kind: ledger_core::PromptCapabilityKind,
+    kind: ledger_types::PromptCapabilityKind,
     source: PromptCapabilitySource,
     slug: String,
-) -> CommandResult<ledger_core::PromptCapabilities> {
+) -> CommandResult<ledger_types::PromptCapabilities> {
     let root = capability_root(&app, &state, source)?;
     capabilities::delete(&root, kind, &slug).map_err(AppError::from)?;
     capabilities::load_scope(&root, source).map_err(AppError::from)
@@ -127,7 +127,7 @@ pub async fn resolve_approval(
     state: State<'_, AppState>,
     session_id: String,
     call_id: String,
-    action: ledger_core::ApprovalAction,
+    action: ledger_types::ApprovalAction,
 ) -> CommandResult<()> {
     let pending = {
         let mut guard = state
@@ -138,7 +138,7 @@ pub async fn resolve_approval(
     };
     let pending = pending.ok_or_else(|| AppError::not_found("approval request not found"))?;
 
-    let decision = ledger_core::ApprovalDecision {
+    let decision = ledger_types::ApprovalDecision {
         action,
         decided_at: store::now(),
     };
@@ -151,7 +151,7 @@ pub async fn resolve_approval(
 pub async fn pending_approvals(
     state: State<'_, AppState>,
     session_id: String,
-) -> CommandResult<Vec<ledger_core::ApprovalRequest>> {
+) -> CommandResult<Vec<ledger_types::ApprovalRequest>> {
     let guard = state
         .approvals
         .lock()

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use ledger_core::{ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use url::Url;
@@ -260,7 +260,7 @@ pub async fn execute(
 
     let content_hash = store::hash_file(&artifact)?;
     Ok(ToolResult {
-        protocol: String::from(ledger_core::TOOL_PROTOCOL),
+        protocol: String::from(ledger_types::TOOL_PROTOCOL),
         status: ToolStatus::Succeeded,
         error_code: None,
         error_message: None,

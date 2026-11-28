@@ -11,7 +11,7 @@ use sqlx::types::BigDecimal;
 use sqlx::{Column, Row as SqlRow, TypeInfo};
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{ColumnSchema, LogicalType, ScalarValue};
+use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 
 /// Maps a PostgreSQL type name to an ADR-015 logical type, or `None` when it
 /// is outside the v1 set.

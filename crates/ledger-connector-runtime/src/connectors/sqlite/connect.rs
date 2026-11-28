@@ -17,7 +17,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 use sqlx::Connection as SqlConnection;
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{Connection, RunKind};
+use ledger_types::{Connection, RunKind};
 
 use crate::connector::ResolvedAuth;
 

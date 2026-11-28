@@ -17,10 +17,10 @@ use arrow::array::{
     TimestampMicrosecondBuilder,
 };
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
-use ledger_core::{
+use ledger_error_codes::ErrorCode;
+use ledger_types::{
     schema_hash, ColumnSchema, DatasetHasher, EncodingError, LogicalType, ScalarValue,
 };
-use ledger_error_codes::ErrorCode;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;

@@ -21,7 +21,7 @@ use ledger_connector_protocol::{
     ExtractResponse, QueryRequest, QueryResponse, Request, RequestEnvelope, Response,
     ResponseEnvelope, WriteBackRequest, WriteBackResponse, PROTOCOL_VERSION,
 };
-use ledger_core::{Catalog, Connection, ConnectionKind};
+use ledger_types::{Catalog, Connection, ConnectionKind};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{oneshot, Mutex};

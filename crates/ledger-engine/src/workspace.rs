@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use ledger_core::{ArtifactChange, WorkspaceSummary};
+use ledger_types::{ArtifactChange, WorkspaceSummary};
 use sha2::{Digest, Sha256};
 use walkdir::{DirEntry, WalkDir};
 

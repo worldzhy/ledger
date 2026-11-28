@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use ledger_core::DocumentSummary;
+use ledger_types::DocumentSummary;
 
 /// PDF and Word files are parsed in-process, so only profile modest files.
 pub(super) const MAX_DOCUMENT_PROFILE_BYTES: u64 = 32 * 1024 * 1024;

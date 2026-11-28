@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use ledger_core::SelfCheckReport;
+use ledger_types::SelfCheckReport;
 use tauri::{AppHandle, Manager};
 
 use crate::AppConfig;

@@ -13,7 +13,7 @@
 use std::path::Path;
 
 use ledger_connector_protocol::{WriteBackMode, WriteBackRequest, WriteBackResponse};
-use ledger_core::{Connection, RunKind, WriteBackPlan, WriteBackPreview};
+use ledger_types::{Connection, RunKind, WriteBackPlan, WriteBackPreview};
 
 use crate::connector_client::ConnectorClient;
 use crate::error::{data_error, DataError, ErrorCode};
@@ -239,7 +239,7 @@ async fn send(
 pub fn save_pending(
     workspace: &Path,
     extraction_id: &str,
-    pending: &ledger_core::WriteBackPending,
+    pending: &ledger_types::WriteBackPending,
 ) -> Result<(), DataError> {
     let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
     crate::store::write_json(&path, pending)
@@ -250,7 +250,7 @@ pub fn save_pending(
 pub fn read_pending(
     workspace: &Path,
     extraction_id: &str,
-) -> Result<Option<ledger_core::WriteBackPending>, DataError> {
+) -> Result<Option<ledger_types::WriteBackPending>, DataError> {
     let path = crate::dataset::write_back_pending_file(workspace, extraction_id)?;
     if !path.is_file() {
         return Ok(None);
@@ -276,7 +276,7 @@ pub fn delete_pending(workspace: &Path, extraction_id: &str) -> Result<(), DataE
 // *draft* — the approval card edits match keys / column maps before any
 // dry-run (ADR-019: the plan is not auto-executed truth).
 
-use ledger_core::{BatchStrategy, ColumnSchema, TableRef, WriteBackColumnMap};
+use ledger_types::{BatchStrategy, ColumnSchema, TableRef, WriteBackColumnMap};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// can be a write-back source today.
@@ -342,7 +342,7 @@ pub fn draft_column_map(
 
 /// Chooses the draft match keys. The target table's primary key is the
 /// natural join; without one the draft stays empty for the user to fill.
-pub fn draft_match_keys(target: &ledger_core::Resource) -> Vec<String> {
+pub fn draft_match_keys(target: &ledger_types::Resource) -> Vec<String> {
     target.primary_key.clone()
 }
 
@@ -383,7 +383,7 @@ mod tests {
         CallToolRequest, CallToolResponse, ExtractRequest, ExtractResponse, QueryRequest,
         QueryResponse,
     };
-    use ledger_core::{Catalog, Connection, ConnectionKind};
+    use ledger_types::{Catalog, Connection, ConnectionKind};
 
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
@@ -454,7 +454,7 @@ mod tests {
         WriteBackPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
-            strategy: ledger_core::BatchStrategy::UpdateListed,
+            strategy: ledger_types::BatchStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
             column_map: vec![],
         }
@@ -667,14 +667,14 @@ mod tests {
         let distinctive_plan = WriteBackPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
-            strategy: ledger_core::BatchStrategy::UpdateListed,
+            strategy: ledger_types::BatchStrategy::UpdateListed,
             match_keys: vec![String::from("customer_id"), String::from("region")],
             column_map: vec![
-                ledger_core::WriteBackColumnMap {
+                ledger_types::WriteBackColumnMap {
                     source: String::from("corrected_value"),
                     target: String::from("value"),
                 },
-                ledger_core::WriteBackColumnMap {
+                ledger_types::WriteBackColumnMap {
                     source: String::from("email_norm"),
                     target: String::from("email"),
                 },
@@ -785,7 +785,7 @@ mod tests {
     #[test]
     fn pending_snapshot_survives_save_read_delete_round_trip() {
         let workspace = tempfile::tempdir().expect("workspace");
-        let pending = ledger_core::WriteBackPending {
+        let pending = ledger_types::WriteBackPending {
             plan: plan(),
             approved_preview: WriteBackPreview {
                 affected_rows: 42,
@@ -797,7 +797,7 @@ mod tests {
                 )),
                 taken_at: String::from("2026-11-27T00:00:00.000Z"),
             },
-            source: ledger_core::TableRef::ExtractionBatch {
+            source: ledger_types::TableRef::ExtractionBatch {
                 connection_id: String::from("conn"),
                 resource: String::from("public.customers"),
                 extraction_id: String::from("ext-1"),

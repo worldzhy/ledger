@@ -6,7 +6,7 @@
 
 use futures_util::TryStreamExt;
 use ledger_connector_protocol::ConnectorError;
-use ledger_core::{ColumnSchema, RunKind};
+use ledger_types::{ColumnSchema, RunKind};
 use serde_json::Value;
 use sqlx::Executor;
 

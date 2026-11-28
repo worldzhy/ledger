@@ -1,5 +1,5 @@
 use super::*;
-use ledger_core::{
+use ledger_types::{
     AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema, Initiator,
     LogicalType, RecordKind, RecordRef, RepeatableTask, ReviewStatus, ScalarValue, TableRef,
     TaskAnalysisSpec, TaskParameter, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
@@ -20,7 +20,7 @@ pub(super) fn task_with_analysis(requires_review: bool) -> RepeatableTask {
         id: String::from("task-1"),
         name: String::from("phone-dedupe"),
         command: String::from("python3 dedupe.py"),
-        network: ledger_core::NetworkPolicy::Disabled,
+        network: ledger_types::NetworkPolicy::Disabled,
         origin_run_id: String::from("origin-run"),
         created_at: String::from("2026-01-01T00:00:00Z"),
         analysis: Some(TaskAnalysisSpec {

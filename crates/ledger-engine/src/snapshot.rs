@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use ledger_core::{SnapshotGranularity, SnapshotInfo, SnapshotUsage};
+use ledger_types::{SnapshotGranularity, SnapshotInfo, SnapshotUsage};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::error::EngineError;

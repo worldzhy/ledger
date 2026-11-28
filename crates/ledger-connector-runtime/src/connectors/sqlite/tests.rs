@@ -1,6 +1,6 @@
 //! SQLite type-affinity mapping tests (ADR-015).
 
-use ledger_core::LogicalType;
+use ledger_types::LogicalType;
 
 use super::encode::column_type;
 

@@ -4,11 +4,13 @@
 //! the intent, so no approval layer runs here. Manifests record
 //! `initiatedBy = manual` and nothing is written to the session transcript.
 
+pub mod locks;
 pub mod profile;
+pub mod watermarks;
 
 use std::path::Path;
 
-use ledger_core::{
+use ledger_types::{
     ArtifactPreview, Catalog, ExtractionBatchSummary, Initiator, QueryInput, TableRef,
 };
 

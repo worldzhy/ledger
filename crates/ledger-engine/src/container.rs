@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use ledger_core::{EngineKind, OutputStream};
+use ledger_types::{EngineKind, OutputStream};
 
 use crate::error::{format_command, EngineError};
 

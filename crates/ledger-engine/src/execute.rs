@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
-use ledger_core::{
+use ledger_types::{
     Artifact, EngineKind, MountSpec, NetworkPolicy, RunRecord, RunRequest, VerificationResult,
 };
 use sha2::{Digest, Sha256};
@@ -321,7 +321,7 @@ pub fn describe(record: &RunRecord) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::ArtifactChange;
+    use ledger_types::ArtifactChange;
 
     #[test]
     fn combined_hash_is_order_independent_of_creation_but_sorted() {

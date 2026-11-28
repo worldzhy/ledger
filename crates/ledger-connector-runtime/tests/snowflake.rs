@@ -11,10 +11,10 @@ use ledger_connector_runtime::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
 use ledger_connector_runtime::connectors::snowflake::Snowflake;
-use ledger_core::{
+use ledger_parquet_io::{read_table, BatchSink};
+use ledger_types::{
     ColumnSchema, Connection, ConnectionKind, LogicalType, ResourceKind, ScalarValue, WriteMode,
 };
-use ledger_parquet_io::{read_table, BatchSink};
 use serde_json::{json, Value};
 use wiremock::matchers::{
     body_string_contains, header, method, path, query_param, query_param_is_missing,

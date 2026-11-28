@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use ledger_core::ToolCallRecord;
+use ledger_types::ToolCallRecord;
 
 use crate::error::ToolError;
 use ledger_orchestration::store;
@@ -9,7 +9,7 @@ use ledger_orchestration::store;
 pub const TOOL_CALLS_FILE: &str = "tool-calls.jsonl";
 pub const CONTEXT_FILE: &str = "context.jsonl";
 
-pub use ledger_core::ContextRecord as ContextManifest;
+pub use ledger_types::ContextRecord as ContextManifest;
 
 pub fn append_tool_call(session_dir: &Path, record: &ToolCallRecord) -> Result<(), ToolError> {
     Ok(store::append_jsonl(
@@ -50,7 +50,7 @@ pub fn append_context(session_dir: &Path, manifest: &ContextManifest) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{
+    use ledger_types::{
         ApprovalAction, ApprovalDecision, AuthorizationSource, ToolCallRecord, ToolCategory,
         ToolStatus,
     };

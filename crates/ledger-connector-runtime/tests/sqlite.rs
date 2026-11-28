@@ -7,8 +7,8 @@ use ledger_connector_runtime::connector::{
     Connector, ExtractionRequest, QueryRequest, QuerySink, ResolvedAuth,
 };
 use ledger_connector_runtime::connectors::sqlite::Sqlite;
-use ledger_core::{Connection, ConnectionKind, LogicalType, ScalarValue};
 use ledger_parquet_io::{read_table, BatchSink};
+use ledger_types::{Connection, ConnectionKind, LogicalType, ScalarValue};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;
 
@@ -275,12 +275,12 @@ async fn sqlite_discovery_reflects_an_added_column() {
 fn write_processed_batch(dir: &std::path::Path, rows: Vec<ledger_parquet_io::Row>) {
     std::fs::create_dir_all(dir).expect("batch dir");
     let schema = vec![
-        ledger_core::ColumnSchema {
+        ledger_types::ColumnSchema {
             name: String::from("id"),
             logical_type: LogicalType::Int64,
             nullable: false,
         },
-        ledger_core::ColumnSchema {
+        ledger_types::ColumnSchema {
             name: String::from("corrected_name"),
             logical_type: LogicalType::String,
             nullable: false,
@@ -327,12 +327,12 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
     );
     let snapshot_dir = directory.path().join("snapshots");
 
-    let plan = ledger_core::WriteBackPlan {
+    let plan = ledger_types::WriteBackPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
-        strategy: ledger_core::BatchStrategy::UpdateListed,
+        strategy: ledger_types::BatchStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_core::WriteBackColumnMap {
+        column_map: vec![ledger_types::WriteBackColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -416,12 +416,12 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
         ],
     );
 
-    let plan = ledger_core::WriteBackPlan {
+    let plan = ledger_types::WriteBackPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
-        strategy: ledger_core::BatchStrategy::UpdateListed,
+        strategy: ledger_types::BatchStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_core::WriteBackColumnMap {
+        column_map: vec![ledger_types::WriteBackColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],

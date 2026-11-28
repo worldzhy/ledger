@@ -8,11 +8,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_core::{
+use ledger_engine::{detect, execute as execution, image};
+use ledger_types::{
     EngineKind, RecordKind, RecordRef, RepeatableTask, ResourceLimits, RunRecord, RunRequest,
     SelfCheckReport, TaskRunOutcome,
 };
-use ledger_engine::{detect, execute as execution, image};
 use tokio::sync::Mutex;
 
 use crate::blocking::blocking;
@@ -268,7 +268,7 @@ fn register(
     task: &RepeatableTask,
     record: &RunRecord,
     retry_of: Option<RecordRef>,
-) -> Option<ledger_core::AnalysisAttempt> {
+) -> Option<ledger_types::AnalysisAttempt> {
     let params = task
         .analysis
         .as_ref()
@@ -305,7 +305,7 @@ pub fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_core::{EngineKind, NetworkPolicy, OutputStream, RepeatableTask, TaskAnalysisSpec};
+    use ledger_types::{EngineKind, NetworkPolicy, OutputStream, RepeatableTask, TaskAnalysisSpec};
 
     fn report(engine: EngineKind, digest: &str, passed: bool) -> SelfCheckReport {
         SelfCheckReport {

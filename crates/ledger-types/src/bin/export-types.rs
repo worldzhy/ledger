@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ledger_core::*;
+use ledger_types::*;
 use ts_rs::TS;
 
 macro_rules! export {

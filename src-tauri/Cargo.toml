@@ -20,7 +20,7 @@ specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 specta-typescript = "0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 csv = "1"
-ledger-core = { path = "../crates/ledger-core" }
+ledger-types = { path = "../crates/ledger-types" }
 ledger-error-codes = { path = "../crates/ledger-error-codes" }
 ledger-app = { path = "../crates/ledger-app" }
 ledger-agent = { path = "../crates/ledger-agent" }

@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
-use ledger_core::{
+use ledger_parquet_io::{content_hash_rows, read_table};
+use ledger_types::{
     normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionRecord,
     ExtractionStatus, ExtractionWatermark, Initiator, RecordRef, Resource,
 };
-use ledger_parquet_io::{content_hash_rows, read_table};
 
 use crate::connector_client::ConnectorClient;
 use crate::dataset;
@@ -362,10 +362,10 @@ fn remove_staged_files(staging: &Path) {
 fn build_record(
     extraction_id: &str,
     params: &ExtractParams<'_>,
-    schema: &[ledger_core::ColumnSchema],
+    schema: &[ledger_types::ColumnSchema],
     primary_key: &[String],
     status: ExtractionStatus,
-    files: Vec<ledger_core::BatchFile>,
+    files: Vec<ledger_types::BatchFile>,
     row_count: u64,
     bytes: u64,
     content_hash: String,
@@ -414,7 +414,7 @@ fn write_and_commit(
     // result still reads from.
     let _ = dataset::prune_extractions(
         workspace,
-        Some(&|target: &ledger_core::TableRef| {
+        Some(&|target: &ledger_types::TableRef| {
             let referenced =
                 crate::analysis::referenced_by_analysis(workspace, target).map_err(|_| {
                     ledger_parquet_catalog::CatalogError::Conflict(

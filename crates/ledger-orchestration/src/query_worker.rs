@@ -7,11 +7,11 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ledger_core::ArtifactPreview;
 use ledger_tabular_protocol::{
     WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerPreviewRequest,
     WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
 };
+use ledger_types::ArtifactPreview;
 use serde::de::DeserializeOwned;
 
 use crate::error::ErrorCode;
@@ -184,7 +184,7 @@ fn worker_binary() -> Option<PathBuf> {
 mod tests {
     use std::process;
 
-    use ledger_core::{DiffCounts, SchemaDelta};
+    use ledger_types::{DiffCounts, SchemaDelta};
 
     use super::*;
 

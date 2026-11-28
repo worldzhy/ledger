@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
-use ledger_core::{
+use ledger_types::{
     Catalog, ColumnSchema, Connection, ConnectionKind, DiffStatus, ExtractionStatus, LogicalType,
     PreviewKind, QueryStatus, Resource, ResourceKind, ScalarValue, WriteMode,
 };
@@ -63,7 +63,7 @@ impl ConnectorClient for FakeConnector {
     fn health(&self) -> HostHealth {
         HostHealth {
             protocol_version: ledger_connector_protocol::PROTOCOL_VERSION,
-            connection_kinds: vec![ledger_core::ConnectionKind::Sqlite],
+            connection_kinds: vec![ledger_types::ConnectionKind::Sqlite],
         }
     }
 
@@ -98,7 +98,7 @@ impl ConnectorClient for FakeConnector {
         sink.write(&batch)?;
         let summary = sink.finish()?;
         Ok(ExtractResponse {
-            files: vec![ledger_core::BatchFile {
+            files: vec![ledger_types::BatchFile {
                 path: path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -108,7 +108,7 @@ impl ConnectorClient for FakeConnector {
             }],
             row_count: summary.row_count,
             bytes: summary.bytes,
-            schema_hash: ledger_core::schema_hash(&schema())
+            schema_hash: ledger_types::schema_hash(&schema())
                 .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?,
             watermark_after: Some(json!({ "offset": index + 1 })),
         })

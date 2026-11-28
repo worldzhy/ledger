@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use ledger_connector_protocol::QueryOutput;
-use ledger_core::{
+use ledger_parquet_io::record_batch;
+use ledger_types::{
     Catalog, ColumnSchema, Connection, LogicalType, Resource, ResourceKind, ScalarValue, WriteMode,
 };
-use ledger_parquet_io::record_batch;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
@@ -16,8 +16,8 @@ use crate::registry::Registry;
 use ledger_connector_protocol::{
     ErrorCode, ExtractRequest, ExtractResponse, QueryRequest, QueryResponse, Request, Response,
 };
-use ledger_core::ConnectionKind;
 use ledger_parquet_io::BatchSink;
+use ledger_types::ConnectionKind;
 
 mod concurrency;
 mod extract_staging;

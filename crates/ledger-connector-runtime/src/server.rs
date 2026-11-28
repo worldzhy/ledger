@@ -17,8 +17,8 @@ use ledger_connector_protocol::{
     QueryMode, QueryRequest, QueryResponse, Request, RequestEnvelope, Response, ResponseEnvelope,
     PROTOCOL_VERSION,
 };
-use ledger_core::{BatchFile, ConnectionKind, EncodingError};
 use ledger_parquet_io::{read_schema, BatchSink};
+use ledger_types::{BatchFile, ConnectionKind, EncodingError};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{watch, Mutex as AsyncMutex, OwnedMutexGuard};
 use tokio::task::{JoinError, JoinSet};

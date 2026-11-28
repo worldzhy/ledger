@@ -1,4 +1,4 @@
-use ledger_core::{Connection, ConnectionKind};
+use ledger_types::{Connection, ConnectionKind};
 use serde_json::Value;
 
 use crate::error::ToolError;
@@ -9,14 +9,14 @@ pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
     // bearer token is never sent over plain text (ADR-020 security
     // requirement).
     match &connection.transport {
-        ledger_core::ConnectionTransport::Mcp { url } => {
+        ledger_types::ConnectionTransport::Mcp { url } => {
             if url.trim().is_empty() || !url.trim().starts_with("https://") {
                 return Err(ToolError::InvalidRequest(String::from(
                     "an MCP transport URL must be a non-empty https:// URL",
                 )));
             }
         }
-        ledger_core::ConnectionTransport::Direct => {}
+        ledger_types::ConnectionTransport::Direct => {}
     }
     match connection.kind {
         ConnectionKind::Sqlite | ConnectionKind::Postgres => Ok(()),
@@ -47,7 +47,7 @@ pub fn validate_endpoint(connection: &Connection) -> Result<(), ToolError> {
             // (the MCP server URL replaces it), so no endpoint check applies.
             if matches!(
                 connection.transport,
-                ledger_core::ConnectionTransport::Mcp { .. }
+                ledger_types::ConnectionTransport::Mcp { .. }
             ) {
                 return Ok(());
             }

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use ledger_core::{
+use ledger_types::{
     is_private_endpoint, ChatMessage, ChatRole, ContextFileDetail, ModelEndpoint, ModelToolCall,
     TestOutcome, ToolCategory, ToolResult, ToolStatus,
 };
@@ -358,7 +358,7 @@ pub async fn execute_infer(
     std::fs::write(&artifact, format!("{header}{}", outcome.content))?;
     let artifact_hash = store::hash_file(&artifact)?;
     Ok(ToolResult {
-        protocol: String::from(ledger_core::TOOL_PROTOCOL),
+        protocol: String::from(ledger_types::TOOL_PROTOCOL),
         status: ToolStatus::Succeeded,
         error_code: None,
         error_message: None,

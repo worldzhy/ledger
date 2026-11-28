@@ -13,7 +13,7 @@ aws-sdk-s3 = "1"
 bytes = "1"
 chrono = "0.4"
 futures-util = "0.3"
-ledger-core = { path = "../ledger-core" }
+ledger-types = { path = "../ledger-types" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }
 ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 parquet = { version = "55", features = ["arrow"] }

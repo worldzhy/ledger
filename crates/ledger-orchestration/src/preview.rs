@@ -5,8 +5,8 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use ledger_core::{ArtifactPreview, PreviewKind};
 use ledger_tabular_protocol::WorkerPreviewRequest;
+use ledger_types::{ArtifactPreview, PreviewKind};
 use serde_json::Value;
 
 use crate::error::DataError;
@@ -303,12 +303,12 @@ mod tests {
         let relative = ".ledger/diffs/demo/result.parquet";
         let path = directory.path().join(relative);
         fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
-        let columns = vec![ledger_core::ColumnSchema {
+        let columns = vec![ledger_types::ColumnSchema {
             name: String::from("id"),
-            logical_type: ledger_core::LogicalType::Int64,
+            logical_type: ledger_types::LogicalType::Int64,
             nullable: false,
         }];
-        let rows = vec![vec![Some(ledger_core::ScalarValue::Int64(1))]];
+        let rows = vec![vec![Some(ledger_types::ScalarValue::Int64(1))]];
         let batch = ledger_parquet_io::record_batch(&columns, &rows).expect("batch");
         let mut sink = ledger_parquet_io::BatchSink::create(&path, &columns).expect("sink");
         sink.write(&batch).expect("write");
@@ -326,23 +326,23 @@ mod tests {
         let directory = workspace();
         let path = directory.path().join("result.parquet");
         let columns = vec![
-            ledger_core::ColumnSchema {
+            ledger_types::ColumnSchema {
                 name: String::from("id"),
-                logical_type: ledger_core::LogicalType::Int64,
+                logical_type: ledger_types::LogicalType::Int64,
                 nullable: false,
             },
-            ledger_core::ColumnSchema {
+            ledger_types::ColumnSchema {
                 name: String::from("name"),
-                logical_type: ledger_core::LogicalType::String,
+                logical_type: ledger_types::LogicalType::String,
                 nullable: true,
             },
         ];
         let rows = vec![
             vec![
-                Some(ledger_core::ScalarValue::Int64(1)),
-                Some(ledger_core::ScalarValue::String(String::from("a"))),
+                Some(ledger_types::ScalarValue::Int64(1)),
+                Some(ledger_types::ScalarValue::String(String::from("a"))),
             ],
-            vec![Some(ledger_core::ScalarValue::Int64(2)), None],
+            vec![Some(ledger_types::ScalarValue::Int64(2)), None],
         ];
         let batch = ledger_parquet_io::record_batch(&columns, &rows).expect("batch");
         let mut sink = ledger_parquet_io::BatchSink::create(&path, &columns).expect("sink");

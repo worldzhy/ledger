@@ -11,11 +11,11 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{SecondsFormat, Utc};
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_core::{
+use ledger_parquet_io::{columns_from_arrow, BatchSink};
+use ledger_types::{
     sha256_hex, Catalog, ColumnSchema, Connection, ConnectionKind, Resource, ResourceKind,
     WriteMode,
 };
-use ledger_parquet_io::{columns_from_arrow, BatchSink};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::errors::ParquetError;
 use parquet::file::metadata::ParquetMetaDataReader;

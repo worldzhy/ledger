@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{ConnectorError, ErrorCode, QueryMode, WriteBackMode};
-use ledger_core::{Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan};
 use ledger_parquet_io::{read_table, record_batch, BatchError, BatchSink, BatchSummary, Row};
+use ledger_types::{Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan};
 use serde_json::Value;
 
 /// Credentials resolved for one call; never persisted.

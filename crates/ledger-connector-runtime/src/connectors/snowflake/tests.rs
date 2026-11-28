@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use ledger_core::{LogicalType, ScalarValue};
+use ledger_types::{LogicalType, ScalarValue};
 
 use super::encode::{column_type, decimal_from_text, hex, split_resource, text};
 
