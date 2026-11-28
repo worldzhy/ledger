@@ -1,0 +1,30 @@
+[package]
+name = "ledger-agent-tools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ledger-types = { path = "../ledger-types" }
+ledger-error-codes = { path = "../ledger-error-codes" }
+ledger-workspace = { path = "../ledger-workspace" }
+ledger-parquet-io = { path = "../ledger-parquet-io" }
+ledger-parquet-catalog = { path = "../ledger-parquet-catalog" }
+ledger-connector-protocol = { path = "../ledger-connector-protocol" }
+ledger-settings = { path = "../ledger-settings" }
+ledger-connector-client = { path = "../ledger-connector-client" }
+ledger-agent-context = { path = "../ledger-agent-context" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["sync", "time", "rt", "macros", "process", "io-util"] }
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
+csv = "1"
+futures-util = "0.3"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros", "net", "io-util"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }

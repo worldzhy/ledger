@@ -7,8 +7,8 @@ edition.workspace = true
 ledger-types = { path = "../ledger-types" }
 ledger-error-codes = { path = "../ledger-error-codes" }
 ledger-agent-runtime = { path = "../ledger-agent-runtime" }
-ledger-orchestration = { path = "../ledger-orchestration" }
-ledger-tools = { path = "../ledger-tools" }
+ledger-workspace = { path = "../ledger-workspace" }
+ledger-agent-tools = { path = "../ledger-agent-tools" }
 async-trait = "0.1"
 tokio = { version = "1", features = ["sync", "rt"] }
 

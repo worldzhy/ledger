@@ -1,8 +1,8 @@
 //! Data connections belong to the project workspace.
 
-use ledger_orchestration::credentials::{CredentialStore, KeychainStore};
-use ledger_tools::{config, store, tools};
+use ledger_agent_tools::{config, store, tools};
 use ledger_types::{Connection, ConnectionKind, TestOutcome};
+use ledger_workspace::credentials::{CredentialStore, KeychainStore};
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};

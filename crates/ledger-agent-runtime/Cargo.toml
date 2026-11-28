@@ -6,9 +6,9 @@ edition.workspace = true
 [dependencies]
 ledger-types = { path = "../ledger-types" }
 ledger-file-reader = { path = "../ledger-file-reader" }
-ledger-tools = { path = "../ledger-tools" }
+ledger-agent-tools = { path = "../ledger-agent-tools" }
 ledger-agent-context = { path = "../ledger-agent-context" }
-ledger-orchestration = { path = "../ledger-orchestration" }
+ledger-workspace = { path = "../ledger-workspace" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

@@ -26,7 +26,7 @@ pub struct AppState {
     pub approvals: agent::PendingApprovals,
     pub turn_locks: ledger_agent_runtime::agent::TurnLocks,
     /// Companion connector host, spawned once at startup (ADR-012).
-    pub connector: Arc<dyn ledger_tools::connector_client::ConnectorClient>,
+    pub connector: Arc<dyn ledger_agent_tools::connector_client::ConnectorClient>,
     /// Serializes operations that mutate workspace files: runs, snapshot
     /// restore and task freezing. Session locks alone are not enough because
     /// two sessions share one workspace (ADR-004).
@@ -72,14 +72,14 @@ pub fn run() {
             // unusable component stops startup instead of failing every
             // dataset call later (ADR-012 decision three).
             let connector = tauri::async_runtime::block_on(
-                ledger_tools::connector_client::StdioConnectorClient::spawn(),
+                ledger_agent_tools::connector_client::StdioConnectorClient::spawn(),
             )
             .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
             // Staging directories older than 24 hours without a manifest are
             // invisible leftovers; clean them off the startup path.
             if let Some(workspace) = config.workspace.clone() {
                 std::thread::spawn(move || {
-                    if let Err(error) = ledger_orchestration::dataset::cleanup_stale_staging(
+                    if let Err(error) = ledger_workspace::dataset::cleanup_stale_staging(
                         std::path::Path::new(&workspace),
                     ) {
                         eprintln!("staging cleanup failed: {error}");
@@ -93,10 +93,13 @@ pub fn run() {
                 if !path.is_file() {
                     if let Some(workspace) = config.workspace.as_deref() {
                         let legacy =
-                            ledger_tools::config::model_path(std::path::Path::new(workspace));
+                            ledger_agent_tools::config::model_path(std::path::Path::new(workspace));
                         if legacy.is_file() {
-                            if let Ok(settings) = ledger_tools::config::load_model_file(&legacy) {
-                                let _ = ledger_tools::config::save_model_file(&path, &settings);
+                            if let Ok(settings) =
+                                ledger_agent_tools::config::load_model_file(&legacy)
+                            {
+                                let _ =
+                                    ledger_agent_tools::config::save_model_file(&path, &settings);
                             }
                         }
                     }

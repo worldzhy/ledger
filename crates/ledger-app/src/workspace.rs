@@ -78,7 +78,7 @@ impl WorkspaceService {
 /// Cleanup is best effort: a missed file only costs space, and a failed switch
 /// would be worse than a leftover directory.
 pub async fn cleanup_stale_staging(root: PathBuf) -> Result<(), Error> {
-    blocking(move || ledger_orchestration::dataset::cleanup_stale_staging(&root))
+    blocking(move || ledger_workspace::dataset::cleanup_stale_staging(&root))
         .await?
         .map_err(|error| Error::internal(error.to_string()))
 }

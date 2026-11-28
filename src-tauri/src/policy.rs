@@ -11,7 +11,7 @@ use crate::AppState;
 #[specta::specta]
 pub async fn project_policy(state: State<'_, AppState>) -> CommandResult<ProjectPolicy> {
     let workspace = workspace::resolve(&state)?;
-    ledger_tools::policy::load(&workspace).map_err(AppError::from)
+    ledger_agent_tools::policy::load(&workspace).map_err(AppError::from)
 }
 
 /// Replaces the context section while keeping every existing grant, so
@@ -24,9 +24,10 @@ pub async fn save_context_policy(
 ) -> CommandResult<ProjectPolicy> {
     let workspace = workspace::resolve(&state)?;
     let mut project_policy =
-        ledger_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
+        ledger_agent_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
     project_policy.context = context;
-    ledger_tools::policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
+    ledger_agent_tools::policy::save(&workspace, &project_policy)
+        .map_err(|error| error.to_string())?;
     Ok(project_policy)
 }
 
@@ -40,9 +41,10 @@ pub async fn revoke_grant(
 ) -> CommandResult<ProjectPolicy> {
     let workspace = workspace::resolve(&state)?;
     let mut project_policy =
-        ledger_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
-    ledger_tools::policy::revoke(&mut project_policy, &tool, &target, category);
-    ledger_tools::policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
+        ledger_agent_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
+    ledger_agent_tools::policy::revoke(&mut project_policy, &tool, &target, category);
+    ledger_agent_tools::policy::save(&workspace, &project_policy)
+        .map_err(|error| error.to_string())?;
     Ok(project_policy)
 }
 
@@ -56,8 +58,14 @@ pub async fn revoke_connection_grant(
 ) -> CommandResult<ProjectPolicy> {
     let workspace = workspace::resolve(&state)?;
     let mut project_policy =
-        ledger_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
-    ledger_tools::policy::revoke_connection(&mut project_policy, &connection_id, &resource, action);
-    ledger_tools::policy::save(&workspace, &project_policy).map_err(|error| error.to_string())?;
+        ledger_agent_tools::policy::load(&workspace).map_err(|error| error.to_string())?;
+    ledger_agent_tools::policy::revoke_connection(
+        &mut project_policy,
+        &connection_id,
+        &resource,
+        action,
+    );
+    ledger_agent_tools::policy::save(&workspace, &project_policy)
+        .map_err(|error| error.to_string())?;
     Ok(project_policy)
 }

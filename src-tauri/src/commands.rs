@@ -7,12 +7,12 @@ use ledger_app::{
     WorkspaceService,
 };
 use ledger_error_codes::ErrorCode;
-use ledger_orchestration::store;
 use ledger_types::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, RepeatableTask,
     ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome,
     TraceGraph,
 };
+use ledger_workspace::store;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, CommandResult};
@@ -291,7 +291,7 @@ pub async fn read_artifact(
 ) -> CommandResult<ArtifactPreview> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
-        ledger_tools::preview::read_internal(Path::new(&workspace), &path)
+        ledger_agent_tools::preview::read_internal(Path::new(&workspace), &path)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -310,10 +310,9 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         let root = Path::new(&workspace);
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
-            ledger_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        let analyses =
-            ledger_orchestration::analysis::list(root).map_err(|error| error.to_string())?;
-        Ok::<_, AppError>(ledger_orchestration::workbench::graph::build(
+            ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
+        let analyses = ledger_workspace::analysis::list(root).map_err(|error| error.to_string())?;
+        Ok::<_, AppError>(ledger_workspace::workbench::graph::build(
             &calls, &runs, &analyses,
         ))
     })
@@ -326,7 +325,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
-        ledger_orchestration::workbench::tasks::load(Path::new(&workspace))
+        ledger_workspace::workbench::tasks::load(Path::new(&workspace))
             .map(|file| file.tasks)
             .map_err(|error| error.to_string())
     })
@@ -340,8 +339,7 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<Repeata
 pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<AnalysisRecord>> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
-        ledger_orchestration::analysis::list(Path::new(&workspace))
-            .map_err(|error| error.to_string())
+        ledger_workspace::analysis::list(Path::new(&workspace)).map_err(|error| error.to_string())
     })
     .await?
     .map_err(AppError::from)
@@ -359,7 +357,7 @@ pub async fn preview_analysis(
 ) -> CommandResult<ArtifactPreview> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
-        ledger_orchestration::analysis::preview(Path::new(&workspace), &analysis_id, status, limit)
+        ledger_workspace::analysis::preview(Path::new(&workspace), &analysis_id, status, limit)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -380,7 +378,7 @@ pub async fn review_analysis_rows(
     let workspace_lock = state.workspace_lock.clone();
     let _workspace = workspace_lock.lock().await;
     blocking(move || {
-        ledger_orchestration::analysis::set_review_status(
+        ledger_workspace::analysis::set_review_status(
             Path::new(&workspace),
             &analysis_id,
             &row_ids,
@@ -402,7 +400,7 @@ pub async fn list_review_entries(
 ) -> CommandResult<Vec<ReviewEntry>> {
     let workspace = crate::workspace::resolve(&state)?;
     blocking(move || {
-        ledger_orchestration::analysis::review_entries(Path::new(&workspace), &analysis_id)
+        ledger_workspace::analysis::review_entries(Path::new(&workspace), &analysis_id)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -429,7 +427,7 @@ pub async fn save_task(
     let workspace_lock = state.workspace_lock.clone();
     let _workspace = workspace_lock.lock().await;
     blocking(move || {
-        ledger_orchestration::workbench::tasks::create_from_run(
+        ledger_workspace::workbench::tasks::create_from_run(
             Path::new(&workspace),
             &run_id,
             &name,
@@ -452,7 +450,7 @@ pub async fn delete_task(
         .workspace
         .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
     blocking(move || {
-        ledger_orchestration::workbench::tasks::remove(Path::new(&workspace), &id)
+        ledger_workspace::workbench::tasks::remove(Path::new(&workspace), &id)
             .map_err(|error| error.to_string())
     })
     .await?

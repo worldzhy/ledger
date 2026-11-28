@@ -52,14 +52,14 @@ impl From<&str> for AppError {
     }
 }
 
-impl From<ledger_tools::ToolError> for AppError {
-    fn from(error: ledger_tools::ToolError) -> Self {
+impl From<ledger_agent_tools::ToolError> for AppError {
+    fn from(error: ledger_agent_tools::ToolError) -> Self {
         Self::new(error.error_code(), error.to_string())
     }
 }
 
-impl From<ledger_orchestration::DataError> for AppError {
-    fn from(error: ledger_orchestration::DataError) -> Self {
+impl From<ledger_workspace::DataError> for AppError {
+    fn from(error: ledger_workspace::DataError) -> Self {
         Self::new(error.error_code(), error.to_string())
     }
 }

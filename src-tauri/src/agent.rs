@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ledger_agent_runtime::agent::{AgentRuntime, ApprovalGate, EventSink};
-use ledger_orchestration::credentials::KeychainStore;
-use ledger_orchestration::store;
-use ledger_tools::ToolError;
+use ledger_agent_tools::ToolError;
 use ledger_types::{AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, Locale};
+use ledger_workspace::credentials::KeychainStore;
+use ledger_workspace::store;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
@@ -94,8 +94,8 @@ pub fn denied() -> ApprovalDecision {
 
 /// Companion processes and resource limits the tool registry needs.
 pub struct ToolServices {
-    pub runner: Arc<dyn ledger_tools::tools::run::CommandRunner>,
-    pub connector: Arc<dyn ledger_tools::connector_client::ConnectorClient>,
+    pub runner: Arc<dyn ledger_agent_tools::tools::run::CommandRunner>,
+    pub connector: Arc<dyn ledger_agent_tools::connector_client::ConnectorClient>,
     pub limits: ledger_types::ResourceLimits,
 }
 
@@ -124,7 +124,7 @@ pub fn runtime(
         approval: Arc::new(TauriApproval::new(app.clone(), pending)),
         events: Arc::new(TauriEvents { app }),
         http,
-        registry: Arc::new(ledger_tools::tools::Registry::with_client_and_runner(
+        registry: Arc::new(ledger_agent_tools::tools::Registry::with_client_and_runner(
             services.connector,
             services.runner,
             services.limits,

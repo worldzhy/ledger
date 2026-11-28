@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use ledger_tools::{audit, capabilities, session, store};
+use ledger_agent_tools::{audit, capabilities, session, store};
 use ledger_types::{ConversationSession, ConversationSummary, PromptCapabilitySource};
 use tauri::{AppHandle, State};
 

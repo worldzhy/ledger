@@ -5,8 +5,8 @@ members = [
     "crates/ledger-types",
     "crates/ledger-app",
     "crates/ledger-agent-runtime",
-    "crates/ledger-tools",
-    "crates/ledger-orchestration",
+    "crates/ledger-agent-tools",
+    "crates/ledger-workspace",
     "crates/ledger-parquet-io",
     "crates/ledger-parquet-catalog",
     "crates/ledger-file-reader",
@@ -18,6 +18,7 @@ members = [
     "crates/ledger-settings",
     "crates/ledger-tabular-client",
     "crates/ledger-connector-client",
+    "crates/ledger-agent-context",
 ]
 
 [workspace.package]

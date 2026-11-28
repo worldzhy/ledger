@@ -2,14 +2,14 @@
 //!
 //! The workbench bypasses the approval layer: a click is the intent, and the
 //! manifests record `initiatedBy = manual`. Discovery and extraction rely on
-//! the per-resource locks in `ledger-tools`; deletions take the workspace lock.
+//! the per-resource locks in `ledger-agent-tools`; deletions take the workspace lock.
 
-use ledger_orchestration::credentials::KeychainStore;
-use ledger_tools::{dataset, workbench};
+use ledger_agent_tools::{dataset, workbench};
 use ledger_types::{
     ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, QueryAttempt,
     QueryInput, TableRef,
 };
+use ledger_workspace::credentials::KeychainStore;
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};

@@ -1,5 +1,5 @@
 //! Conversation orchestration: the model loop, approval gating and per-session
-//! serialization. External capabilities come from `ledger-tools`.
+//! serialization. External capabilities come from `ledger-agent-tools`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -14,14 +14,14 @@ use ledger_types::{
 };
 
 use ledger_agent_context as context;
-use ledger_orchestration::config;
-use ledger_orchestration::credentials::{self, CredentialStore};
-use ledger_orchestration::policy;
-use ledger_orchestration::store;
-use ledger_tools::audit::{self, ContextManifest};
-use ledger_tools::error::ToolError;
-use ledger_tools::session;
-use ledger_tools::tools::{self, PreparedCall, Registry, ToolContext};
+use ledger_agent_tools::audit::{self, ContextManifest};
+use ledger_agent_tools::error::ToolError;
+use ledger_agent_tools::session;
+use ledger_agent_tools::tools::{self, PreparedCall, Registry, ToolContext};
+use ledger_workspace::config;
+use ledger_workspace::credentials::{self, CredentialStore};
+use ledger_workspace::policy;
+use ledger_workspace::store;
 
 use ledger_types::policy::{is_connection_granted, is_granted, ConnectionKey};
 
@@ -131,7 +131,7 @@ fn repair_dangling_tool_calls(session: &mut ledger_types::ConversationSession) -
             message.tool_call_id = Some(call.id.clone());
             message.tool_name = Some(call.tool.clone());
             message.tool_result = Some(ToolResult::failed(
-                ledger_tools::error::ErrorCode::Cancelled,
+                ledger_agent_tools::error::ErrorCode::Cancelled,
                 String::from("会话中断，工具没有返回结果"),
                 0,
             ));
@@ -935,7 +935,7 @@ fn remember(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_tools::tools::PolicyScope;
+    use ledger_agent_tools::tools::PolicyScope;
     use ledger_types::{ModelToolCall, PolicyAction};
 
     #[test]

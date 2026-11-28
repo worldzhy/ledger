@@ -1,0 +1,321 @@
+pub mod data;
+pub mod db;
+pub mod fetch;
+pub mod file;
+pub mod model;
+pub mod run;
+pub mod skill;
+pub mod task;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use ledger_types::{Connection, ModelSettings, ResourceLimits, ToolCategory, ToolResult};
+use serde_json::Value;
+
+use crate::error::ToolError;
+use crate::session;
+use ledger_connector_client::{ConnectorClient, UnavailableConnectorClient};
+use ledger_workspace::config;
+use ledger_workspace::credentials::CredentialStore;
+use ledger_workspace::store;
+
+/// Everything a tool needs at execution time. Built per conversation turn.
+pub struct ToolContext {
+    pub workspace: PathBuf,
+    pub global_root: PathBuf,
+    pub session_id: String,
+    pub artifact_dir: PathBuf,
+    pub credentials: Arc<dyn CredentialStore>,
+    pub http: reqwest::Client,
+    pub model_settings: ModelSettings,
+    pub connections: Vec<Connection>,
+}
+
+impl ToolContext {
+    pub fn load(
+        workspace: &Path,
+        global_root: &Path,
+        model_path: &Path,
+        session_id: &str,
+        credentials: Arc<dyn CredentialStore>,
+        http: reqwest::Client,
+    ) -> Result<Self, ToolError> {
+        let artifact_dir = session::dir(workspace, session_id)?.join("artifacts");
+        store::ensure_dir(&artifact_dir)?;
+        let connections = config::load_connections(workspace)?.connections;
+        let model_settings = config::load_model_file(model_path)?;
+        Ok(Self {
+            workspace: workspace.to_path_buf(),
+            global_root: global_root.to_path_buf(),
+            session_id: session_id.to_string(),
+            artifact_dir,
+            credentials,
+            http,
+            model_settings,
+            connections,
+        })
+    }
+
+    pub fn artifact_file(&self, call_id: &str, name: &str) -> Result<PathBuf, ToolError> {
+        store::validate_id(call_id)?;
+        let directory = self.artifact_dir.join(call_id);
+        store::ensure_dir(&directory)?;
+        Ok(directory.join(name))
+    }
+
+    pub fn relative(&self, path: &Path) -> String {
+        store::relative_path(&self.workspace, path)
+    }
+}
+
+/// Human label for the transport used by an endpoint or URL.
+pub fn transport_label(url: &str) -> &'static str {
+    if url.starts_with("https") {
+        "TLS"
+    } else {
+        "明文 HTTP（仅建议本地端点）"
+    }
+}
+
+/// Model APIs only accept `[a-zA-Z0-9_-]` in function names, so the dotted
+/// internal names are translated at the wire boundary.
+pub fn wire_tool_name(name: &str) -> String {
+    name.replace('.', "_")
+}
+
+/// Approval-relevant description of a planned call.
+#[derive(Debug, Clone)]
+pub struct PreparedCall {
+    pub tool: String,
+    pub target: String,
+    pub category: ToolCategory,
+    pub summary: String,
+    pub impact: String,
+    pub reversible: bool,
+    pub fields: Vec<String>,
+    pub permanent_allowed: bool,
+    pub request_hash: String,
+    /// Present when the call is authorized per connection resource
+    /// (ADR-011 decision five) instead of by the legacy tool triple.
+    pub policy: Option<PolicyScope>,
+    /// The logical write-back plan carried by a `data.write_back` dry-run
+    /// (ADR-019 decision four). The approval card edits it in place and
+    /// re-runs dry-run before execute. `None` for every other tool.
+    pub write_back_plan: Option<ledger_types::WriteBackPlan>,
+}
+
+/// Connection-level authorization binding of one planned call.
+#[derive(Debug, Clone)]
+pub struct PolicyScope {
+    pub connection_id: String,
+    pub resource: String,
+    pub action: ledger_types::PolicyAction,
+    /// Destination key at planning time; a changed DSN or endpoint voids
+    /// existing grants.
+    pub fingerprint: String,
+}
+
+/// One external capability. Implementations own their schema, argument
+/// validation and execution; nothing else needs to know the tool list.
+#[async_trait]
+pub trait Tool: Send + Sync {
+    fn name(&self) -> &'static str;
+
+    /// Full OpenAI function object (`{"type":"function", ...}`).
+    fn schema(&self) -> Value;
+
+    /// Whether the conversation model may call this tool directly.
+    fn chat_exposed(&self) -> bool;
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError>;
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        call_id: &str,
+    ) -> Result<ToolResult, ToolError>;
+}
+
+/// The set of tools available to the runtime.
+pub struct Registry {
+    tools: Vec<Arc<dyn Tool>>,
+}
+
+impl Registry {
+    /// Tools that need no container engine and no connector host. Used by
+    /// tests and by callers that only read data into the workspace.
+    pub fn builtin() -> Self {
+        Self::with_client(Arc::new(UnavailableConnectorClient::new()))
+    }
+
+    /// Adds `container.run`, backed by the host's engine adapter.
+    pub fn with_runner(runner: Arc<dyn run::CommandRunner>, limits: ResourceLimits) -> Self {
+        Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
+    }
+
+    /// Adds `container.run` and the connector client the dataset tools use.
+    pub fn with_client_and_runner(
+        client: Arc<dyn ConnectorClient>,
+        runner: Arc<dyn run::CommandRunner>,
+        limits: ResourceLimits,
+    ) -> Self {
+        let mut tools = Self::capability_tools(client);
+        tools.push(Arc::new(run::RunCommandTool::new(runner, limits)));
+        Self { tools }
+    }
+
+    /// Adds the connector client used by `data.discover` and `data.extract`.
+    ///
+    /// All three dataset tools are registered by every constructor; when no
+    /// connector host is available the two remote tools fail explicitly.
+    pub fn with_client(client: Arc<dyn ConnectorClient>) -> Self {
+        Self {
+            tools: Self::capability_tools(client),
+        }
+    }
+
+    fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
+        vec![
+            Arc::new(file::WorkspaceReadTool),
+            Arc::new(file::WorkspaceWriteTool),
+            Arc::new(skill::SkillCreateTool),
+            Arc::new(task::TaskCreateTool),
+            Arc::new(db::DbQueryTool::new(client.clone())),
+            Arc::new(fetch::DataFetchTool),
+            Arc::new(model::ModelInferTool),
+            Arc::new(data::DataDiscoverTool::new(client.clone())),
+            Arc::new(data::DataExtractTool::new(client.clone())),
+            Arc::new(data::DataWriteBackTool::new(client.clone())),
+            Arc::new(data::DataCallTool::new(client)),
+            Arc::new(data::DataDiffTool),
+        ]
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {
+        self.tools.iter().find(|tool| tool.name() == name)
+    }
+
+    /// Function definitions sent with a chat request.
+    pub fn chat_tools(&self) -> Value {
+        Value::Array(
+            self.tools
+                .iter()
+                .filter(|tool| tool.chat_exposed())
+                .map(|tool| {
+                    let mut schema = tool.schema();
+                    if let Some(Value::String(name)) = schema.pointer_mut("/function/name") {
+                        *name = wire_tool_name(name);
+                    }
+                    schema
+                })
+                .collect(),
+        )
+    }
+
+    /// Resolves a model-provided wire name back to the internal tool name.
+    pub fn resolve_wire(&self, name: &str) -> Option<&str> {
+        self.tools
+            .iter()
+            .find(|tool| wire_tool_name(tool.name()) == name)
+            .map(|tool| tool.name())
+    }
+
+    /// Parses model-provided arguments into an executable, approvable plan.
+    pub fn plan(
+        &self,
+        tool: &str,
+        arguments: &str,
+        ctx: &ToolContext,
+    ) -> Result<ToolPlan, ToolError> {
+        let target = self
+            .get(tool)
+            .ok_or_else(|| ToolError::UnknownTool(tool.to_string()))?;
+        let value: Value = if arguments.trim().is_empty() {
+            Value::Object(serde_json::Map::new())
+        } else {
+            serde_json::from_str(arguments).map_err(|error| {
+                ToolError::InvalidRequest(format!("invalid tool arguments: {error}"))
+            })?
+        };
+        let request_hash = store::sha256_hex(arguments.as_bytes());
+        let mut prepared = target.prepare(&value, ctx)?;
+        prepared.request_hash = request_hash;
+        Ok(ToolPlan {
+            prepared,
+            tool: target.clone(),
+            arguments: value,
+        })
+    }
+}
+
+pub struct ToolPlan {
+    prepared: PreparedCall,
+    tool: Arc<dyn Tool>,
+    arguments: Value,
+}
+
+impl ToolPlan {
+    pub fn prepared(&self) -> &PreparedCall {
+        &self.prepared
+    }
+
+    /// Runs the call. Operational failures become a failed `ToolResult` so the
+    /// model can correct itself and the audit still records the attempt.
+    pub async fn execute(self, ctx: &ToolContext, call_id: &str) -> ToolResult {
+        let started = std::time::Instant::now();
+        let result = self.tool.execute(&self.arguments, ctx, call_id).await;
+        let duration_ms = started.elapsed().as_millis() as u64;
+        match result {
+            Ok(mut outcome) => {
+                outcome.duration_ms = duration_ms;
+                outcome
+            }
+            Err(error) => ToolResult::failed(error.error_code(), error.to_string(), duration_ms),
+        }
+    }
+}
+
+pub(crate) fn parse_args<T: serde::de::DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
+    serde_json::from_value(args.clone())
+        .map_err(|error| ToolError::InvalidRequest(format!("invalid tool arguments: {error}")))
+}
+
+/// Truncates a string for approval cards and audit summaries.
+pub(crate) fn head(text: &str, limit: usize) -> String {
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut result: String = compact.chars().take(limit).collect();
+    if compact.chars().count() > limit {
+        result.push('…');
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_names_are_api_safe_and_reversible() {
+        let registry = Registry::builtin();
+        let schemas = registry.chat_tools();
+        let schemas = schemas.as_array().expect("tool array");
+        assert!(!schemas.is_empty());
+
+        for schema in schemas {
+            let wire = schema
+                .pointer("/function/name")
+                .and_then(Value::as_str)
+                .expect("function name");
+            assert!(
+                wire.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                "{wire} is not accepted by model APIs"
+            );
+            let internal = registry.resolve_wire(wire).expect("internal name");
+            assert_eq!(wire_tool_name(internal), wire);
+        }
+    }
+}

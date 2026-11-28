@@ -3,7 +3,7 @@
 //! These functions take `&ProjectPolicy` / `&mut ProjectPolicy` and return
 //! a bool describing whether a grant exists / was revoked. They do not read
 //! or write the workspace file and do not call `store::now()`. The IO layer
-//! (`ledger_orchestration::policy`) owns file load/save and the grant
+//! (`ledger_workspace::policy`) owns file load/save and the grant
 //! helpers that need `store::now()`.
 
 use crate::settings::{PolicyAction, ProjectPolicy, ANY_RESOURCE};
