@@ -9,4 +9,4 @@
  * Composite variants (`...AndDeleteNotListed`) upsert batch rows and delete
  * target rows not listed in the batch — the target becomes the batch.
  */
-export type BatchStrategy = "insertListed" | "insertAndDeleteNotListed" | "updateListed" | "updateAndDeleteNotListed" | "upsertListed" | "upsertAndDeleteNotListed" | "deleteListed" | "deleteAll";
+export type WriteStrategy = "insertListed" | "insertAndDeleteNotListed" | "updateListed" | "updateAndDeleteNotListed" | "upsertListed" | "upsertAndDeleteNotListed" | "deleteListed" | "deleteAll";

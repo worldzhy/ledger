@@ -248,36 +248,6 @@ export type ArtifactPreview = {
 	rows: string[][],
 };
 
-/**
- *  Strategy that interprets one processed batch against the target table
- *  (ADR-019, extended beyond the original Update/Insert two-variant design).
- * 
- *  Each variant tells the connector host what the batch *means*; the host
- *  derives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.
- *  Composite variants (`...AndDeleteNotListed`) upsert batch rows and delete
- *  target rows not listed in the batch — the target becomes the batch.
- */
-export type BatchStrategy = 
-/**  Only insert the batch rows into the target; existing rows untouched. */
-"insertListed" | 
-/**  Insert the batch rows, then delete target rows not listed in the batch. */
-"insertAndDeleteNotListed" | 
-/**  Only update target rows matched by the batch; unmatched rows untouched. */
-"updateListed" | 
-/**  Update matched rows, then delete target rows not listed in the batch. */
-"updateAndDeleteNotListed" | 
-/**  Batch rows: update if the match key exists, insert if it does not. */
-"upsertListed" | 
-/**
- *  The batch is the target's final state — upsert batch rows and delete
- *  every target row not listed in the batch.
- */
-"upsertAndDeleteNotListed" | 
-/**  Delete target rows matched by the batch's match keys; others untouched. */
-"deleteListed" | 
-/**  Delete every row in the target table (the batch is not read for values). */
-"deleteAll";
-
 /**  Output of `discover` (ADR-011). */
 export type Catalog = {
 	connectionId: string,
@@ -1192,7 +1162,7 @@ export type WriteBackPlan = {
 	/**  Destination table name on the target connection. */
 	targetTable: string,
 	/**  Strategy interpreting the processed batch against the target. */
-	strategy: BatchStrategy,
+	strategy: WriteStrategy,
 	/**
 	 *  Columns joining the processed batch to the target row; required for
 	 *  `UpdateListed`, used as the natural key for `InsertListed`.
@@ -1229,7 +1199,7 @@ export type WriteBackPreview = {
 	deletedRows?: number | null,
 	/**
 	 *  Workspace-relative path of the before-image snapshot captured during
-	 *  dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
+	 *  dry-run; `None` for `InsertListed` where restore is batch-level deletion.
 	 */
 	beforeImagePath?: string | null,
 	/**  When this preview was taken (ISO 8601). */
@@ -1253,8 +1223,9 @@ export type WriteBackReconciliation = {
  * 
  *  Carries the whole two-gate chain for the run record: the approved preview
  *  N, the execution-time rerun M, whether the gate passed, the rows actually
- *  written, the before-image path for rollback, and the post-execution target
- *  reconciliation. An analysis-only run (no write-back plan) leaves this `None`.
+ *  written, the before-image path for restore points, and the post-execution
+ *  target reconciliation. An analysis-only run (no write-back plan) leaves
+ *  this `None`.
  */
 export type WriteBackRecord = {
 	/**  The logical plan that was approved and executed. */
@@ -1275,19 +1246,37 @@ export type WriteBackRecord = {
 	writtenRows?: number | null,
 	/**  Post-execution target row-count reconciliation. */
 	reconciliation?: WriteBackReconciliation | null,
-	/**
-	 *  Whether this record is a rollback pass rather than a forward write
-	 *  (ADR-027 decision three). Rollbacks reverse-rebuild the target from
-	 *  the before-image instead of applying the processed batch.
-	 */
-	isRollback?: boolean,
-	/**
-	 *  When `is_rollback`, the extraction id of the forward write-back run
-	 *  this record reverses (ADR-027 decision three). `None` for a forward
-	 *  execute.
-	 */
-	rollsBackRunId?: string | null,
 };
 
 /**  Whether a resource receives whole snapshots or incremental rows (ADR-011). */
 export type WriteMode = "replace" | "append";
+
+/**
+ *  Strategy that interprets one processed batch against the target table
+ *  (ADR-019, extended beyond the original Update/Insert two-variant design).
+ * 
+ *  Each variant tells the connector host what the batch *means*; the host
+ *  derives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.
+ *  Composite variants (`...AndDeleteNotListed`) upsert batch rows and delete
+ *  target rows not listed in the batch — the target becomes the batch.
+ */
+export type WriteStrategy = 
+/**  Only insert the batch rows into the target; existing rows untouched. */
+"insertListed" | 
+/**  Insert the batch rows, then delete target rows not listed in the batch. */
+"insertAndDeleteNotListed" | 
+/**  Only update target rows matched by the batch; unmatched rows untouched. */
+"updateListed" | 
+/**  Update matched rows, then delete target rows not listed in the batch. */
+"updateAndDeleteNotListed" | 
+/**  Batch rows: update if the match key exists, insert if it does not. */
+"upsertListed" | 
+/**
+ *  The batch is the target's final state — upsert batch rows and delete
+ *  every target row not listed in the batch.
+ */
+"upsertAndDeleteNotListed" | 
+/**  Delete target rows matched by the batch's match keys; others untouched. */
+"deleteListed" | 
+/**  Delete every row in the target table (the batch is not read for values). */
+"deleteAll";

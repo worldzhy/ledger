@@ -6,7 +6,7 @@
 
 use futures_util::TryStreamExt;
 use ledger_connector_protocol::ConnectorError;
-use ledger_types::{ColumnSchema, RunKind};
+use ledger_types::{ActivityKind, ColumnSchema};
 use serde_json::Value;
 use sqlx::Executor;
 
@@ -60,7 +60,7 @@ pub(crate) async fn query(
     auth: &ResolvedAuth,
     sink: &mut QuerySink,
 ) -> Result<QueryOutcome, ConnectorError> {
-    let mut database = connect(request.connection, auth, RunKind::Analysis).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Analysis).await?;
     let mut query = sqlx::query(request.sql);
     for param in &request.params {
         query = bind_param(query, param)?;

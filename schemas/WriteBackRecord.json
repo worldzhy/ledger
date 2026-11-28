@@ -1,17 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "WriteBackRecord",
-  "description": "Persisted outcome of a write-back run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for rollback, and the post-execution target\nreconciliation. An analysis-only run (no write-back plan) leaves this `None`.",
+  "description": "Persisted outcome of a write-back run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for restore points, and the post-execution\ntarget reconciliation. An analysis-only run (no write-back plan) leaves\nthis `None`.",
   "type": "object",
   "properties": {
     "approvedPreview": {
       "description": "The dry-run preview the user approved (first gate).",
       "$ref": "#/$defs/WriteBackPreview"
-    },
-    "isRollback": {
-      "description": "Whether this record is a rollback pass rather than a forward write\n(ADR-027 decision three). Rollbacks reverse-rebuild the target from\nthe before-image instead of applying the processed batch.",
-      "type": "boolean",
-      "default": false
     },
     "plan": {
       "description": "The logical plan that was approved and executed.",
@@ -39,13 +34,6 @@
         }
       ]
     },
-    "rollsBackRunId": {
-      "description": "When `is_rollback`, the extraction id of the forward write-back run\nthis record reverses (ADR-027 decision three). `None` for a forward\nexecute.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "secondGatePassed": {
       "description": "Whether the second gate passed (breakdown fields all match). `None`\nwhen execute never ran.",
       "type": [
@@ -68,51 +56,6 @@
     "approvedPreview"
   ],
   "$defs": {
-    "BatchStrategy": {
-      "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\nComposite variants (`...AndDeleteNotListed`) upsert batch rows and delete\ntarget rows not listed in the batch — the target becomes the batch.",
-      "oneOf": [
-        {
-          "description": "Only insert the batch rows into the target; existing rows untouched.",
-          "type": "string",
-          "const": "insertListed"
-        },
-        {
-          "description": "Insert the batch rows, then delete target rows not listed in the batch.",
-          "type": "string",
-          "const": "insertAndDeleteNotListed"
-        },
-        {
-          "description": "Only update target rows matched by the batch; unmatched rows untouched.",
-          "type": "string",
-          "const": "updateListed"
-        },
-        {
-          "description": "Update matched rows, then delete target rows not listed in the batch.",
-          "type": "string",
-          "const": "updateAndDeleteNotListed"
-        },
-        {
-          "description": "Batch rows: update if the match key exists, insert if it does not.",
-          "type": "string",
-          "const": "upsertListed"
-        },
-        {
-          "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not listed in the batch.",
-          "type": "string",
-          "const": "upsertAndDeleteNotListed"
-        },
-        {
-          "description": "Delete target rows matched by the batch's match keys; others untouched.",
-          "type": "string",
-          "const": "deleteListed"
-        },
-        {
-          "description": "Delete every row in the target table (the batch is not read for values).",
-          "type": "string",
-          "const": "deleteAll"
-        }
-      ]
-    },
     "WriteBackColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
@@ -155,7 +98,7 @@
         },
         "strategy": {
           "description": "Strategy interpreting the processed batch against the target.",
-          "$ref": "#/$defs/BatchStrategy"
+          "$ref": "#/$defs/WriteStrategy"
         },
         "targetTable": {
           "description": "Destination table name on the target connection.",
@@ -181,7 +124,7 @@
           "minimum": 0
         },
         "beforeImagePath": {
-          "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where rollback is batch-level deletion.",
+          "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where restore is batch-level deletion.",
           "type": [
             "string",
             "null"
@@ -254,6 +197,51 @@
         "expected",
         "actual",
         "matched"
+      ]
+    },
+    "WriteStrategy": {
+      "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\nComposite variants (`...AndDeleteNotListed`) upsert batch rows and delete\ntarget rows not listed in the batch — the target becomes the batch.",
+      "oneOf": [
+        {
+          "description": "Only insert the batch rows into the target; existing rows untouched.",
+          "type": "string",
+          "const": "insertListed"
+        },
+        {
+          "description": "Insert the batch rows, then delete target rows not listed in the batch.",
+          "type": "string",
+          "const": "insertAndDeleteNotListed"
+        },
+        {
+          "description": "Only update target rows matched by the batch; unmatched rows untouched.",
+          "type": "string",
+          "const": "updateListed"
+        },
+        {
+          "description": "Update matched rows, then delete target rows not listed in the batch.",
+          "type": "string",
+          "const": "updateAndDeleteNotListed"
+        },
+        {
+          "description": "Batch rows: update if the match key exists, insert if it does not.",
+          "type": "string",
+          "const": "upsertListed"
+        },
+        {
+          "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not listed in the batch.",
+          "type": "string",
+          "const": "upsertAndDeleteNotListed"
+        },
+        {
+          "description": "Delete target rows matched by the batch's match keys; others untouched.",
+          "type": "string",
+          "const": "deleteListed"
+        },
+        {
+          "description": "Delete every row in the target table (the batch is not read for values).",
+          "type": "string",
+          "const": "deleteAll"
+        }
       ]
     }
   }

@@ -4,7 +4,7 @@ import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck, Tar
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
-import type { BatchStrategy, Catalog, ColumnSchema, WriteBackColumnMap, WriteBackPlan } from "@/lib/generated";
+import type { Catalog, ColumnSchema, WriteBackColumnMap, WriteBackPlan, WriteStrategy } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on a write-back approval card
@@ -82,7 +82,7 @@ export function WriteBackApprovalSection({
 }) {
   const dict = useDictionary().conversation.approval.writeBack;
 
-  const [strategy, setStrategy] = useState<BatchStrategy>(plan.strategy);
+  const [strategy, setStrategy] = useState<WriteStrategy>(plan.strategy);
   const [matchKeys, setMatchKeys] = useState<string[]>(plan.matchKeys);
   const [columnMap, setColumnMap] = useState<WriteBackColumnMap[]>(plan.columnMap);
   const [preview, setPreview] = useState<PreviewState>({ kind: "empty" });
@@ -104,7 +104,7 @@ export function WriteBackApprovalSection({
     onApproveableChange?.(preview.kind === "stable");
   }, [preview.kind, onApproveableChange]);
 
-  function editStrategy(value: BatchStrategy) {
+  function editStrategy(value: WriteStrategy) {
     setStrategy(value);
     invalidatePreview();
   }
@@ -181,7 +181,7 @@ export function WriteBackApprovalSection({
           aria-label={dict.strategyAria}
           className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
           value={strategy}
-          onChange={(event) => editStrategy(event.target.value as BatchStrategy)}
+          onChange={(event) => editStrategy(event.target.value as WriteStrategy)}
         >
           {STRATEGY_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -410,7 +410,7 @@ function mockRerun(approvedRows: number | null, approvedBreakdown: RowBreakdown 
   return { drifted: false, affectedRows: approvedRows, breakdown };
 }
 
-const STRATEGY_OPTIONS: { value: BatchStrategy; label: string }[] = [
+const STRATEGY_OPTIONS: { value: WriteStrategy; label: string }[] = [
   { value: "insertListed", label: "只新增这些行" },
   { value: "insertAndDeleteNotListed", label: "新增这些行，同时删除不在名单里的行" },
   { value: "updateListed", label: "只更新这些行" },
@@ -421,7 +421,7 @@ const STRATEGY_OPTIONS: { value: BatchStrategy; label: string }[] = [
   { value: "deleteAll", label: "清空整张表" },
 ];
 
-const STRATEGY_DESCRIPTIONS: Record<BatchStrategy, string> = {
+const STRATEGY_DESCRIPTIONS: Record<WriteStrategy, string> = {
   insertListed: "把批次里的行插入目标表，已有的行不动。",
   insertAndDeleteNotListed: "插入批次行，同时删除目标表里不在名单中的行。",
   updateListed: "只更新目标表里匹配批次主键的行，其他行不动。",

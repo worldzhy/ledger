@@ -11,7 +11,7 @@ use futures_util::TryStreamExt;
 
 use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
-use ledger_types::{ColumnSchema, RunKind, ScalarValue};
+use ledger_types::{ActivityKind, ColumnSchema, ScalarValue};
 use sqlx::sqlite::SqliteConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
@@ -29,10 +29,10 @@ pub(crate) async fn dispatch(
     request: &WriteBackRequest<'_>,
     auth: &ResolvedAuth,
 ) -> Result<WriteBackOutcome, ConnectorError> {
-    // The control plane already gated the run-type stamp before dispatch;
-    // passing `RunKind::WriteBack` here tells `connect` to skip the
+    // The control plane already gated the activity-kind stamp before dispatch;
+    // passing `ActivityKind::Apply` here tells `connect` to skip the
     // `.read_only(true)` guard that read-only Analysis runs get.
-    let mut database = connect(request.connection, auth, RunKind::WriteBack).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Apply).await?;
     let (schema, rows) = read_processed_batch(request.batch_dir)?;
 
     if request.plan.match_keys.is_empty() {
@@ -68,7 +68,7 @@ pub(crate) async fn dispatch(
     }
 
     match request.plan.strategy {
-        ledger_types::BatchStrategy::UpdateListed => {
+        ledger_types::WriteStrategy::UpdateListed => {
             write_back_update_listed(
                 &mut database,
                 request.plan,
@@ -80,11 +80,11 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_types::BatchStrategy::UpdateAndDeleteNotListed => Err(ConnectorError::new(
+        ledger_types::WriteStrategy::UpdateAndDeleteNotListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "updateAndDeleteNotListed is not yet implemented for sqlite",
         )),
-        ledger_types::BatchStrategy::InsertListed => {
+        ledger_types::WriteStrategy::InsertListed => {
             write_back_insert_listed(
                 &mut database,
                 request.plan,
@@ -94,19 +94,19 @@ pub(crate) async fn dispatch(
             )
             .await
         }
-        ledger_types::BatchStrategy::InsertAndDeleteNotListed => Err(ConnectorError::new(
+        ledger_types::WriteStrategy::InsertAndDeleteNotListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "insertAndDeleteNotListed is not yet implemented for sqlite",
         )),
-        ledger_types::BatchStrategy::UpsertListed => Err(ConnectorError::new(
+        ledger_types::WriteStrategy::UpsertListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "upsertListed is not yet implemented for sqlite",
         )),
-        ledger_types::BatchStrategy::UpsertAndDeleteNotListed => Err(ConnectorError::new(
+        ledger_types::WriteStrategy::UpsertAndDeleteNotListed => Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
             "upsertAndDeleteNotListed is not yet implemented for sqlite",
         )),
-        ledger_types::BatchStrategy::DeleteListed | ledger_types::BatchStrategy::DeleteAll => {
+        ledger_types::WriteStrategy::DeleteListed | ledger_types::WriteStrategy::DeleteAll => {
             Err(ConnectorError::new(
                 ErrorCode::InvalidRequest,
                 "delete strategy is not yet implemented for sqlite",

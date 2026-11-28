@@ -24,7 +24,7 @@
     },
     "strategy": {
       "description": "Strategy interpreting the processed batch against the target.",
-      "$ref": "#/$defs/BatchStrategy"
+      "$ref": "#/$defs/WriteStrategy"
     },
     "targetTable": {
       "description": "Destination table name on the target connection.",
@@ -39,7 +39,25 @@
     "columnMap"
   ],
   "$defs": {
-    "BatchStrategy": {
+    "WriteBackColumnMap": {
+      "description": "Mapping of one processed column onto the target table.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Source column in the processed Parquet batch.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Target column in the destination table.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "WriteStrategy": {
       "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\nComposite variants (`...AndDeleteNotListed`) upsert batch rows and delete\ntarget rows not listed in the batch — the target becomes the batch.",
       "oneOf": [
         {
@@ -82,24 +100,6 @@
           "type": "string",
           "const": "deleteAll"
         }
-      ]
-    },
-    "WriteBackColumnMap": {
-      "description": "Mapping of one processed column onto the target table.",
-      "type": "object",
-      "properties": {
-        "source": {
-          "description": "Source column in the processed Parquet batch.",
-          "type": "string"
-        },
-        "target": {
-          "description": "Target column in the destination table.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "source",
-        "target"
       ]
     }
   }

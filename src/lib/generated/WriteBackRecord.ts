@@ -8,8 +8,9 @@ import type { WriteBackReconciliation } from "./WriteBackReconciliation";
  *
  * Carries the whole two-gate chain for the run record: the approved preview
  * N, the execution-time rerun M, whether the gate passed, the rows actually
- * written, the before-image path for rollback, and the post-execution target
- * reconciliation. An analysis-only run (no write-back plan) leaves this `None`.
+ * written, the before-image path for restore points, and the post-execution
+ * target reconciliation. An analysis-only run (no write-back plan) leaves
+ * this `None`.
  */
 export type WriteBackRecord = { 
 /**
@@ -37,16 +38,4 @@ writtenRows?: number | null,
 /**
  * Post-execution target row-count reconciliation.
  */
-reconciliation?: WriteBackReconciliation | null, 
-/**
- * Whether this record is a rollback pass rather than a forward write
- * (ADR-027 decision three). Rollbacks reverse-rebuild the target from
- * the before-image instead of applying the processed batch.
- */
-isRollback: boolean, 
-/**
- * When `is_rollback`, the extraction id of the forward write-back run
- * this record reverses (ADR-027 decision three). `None` for a forward
- * execute.
- */
-rollsBackRunId?: string | null, };
+reconciliation?: WriteBackReconciliation | null, };

@@ -29,7 +29,7 @@ updatedRows?: number | null,
 deletedRows?: number | null, 
 /**
  * Workspace-relative path of the before-image snapshot captured during
- * dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
+ * dry-run; `None` for `InsertListed` where restore is batch-level deletion.
  */
 beforeImagePath?: string | null, 
 /**

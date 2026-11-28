@@ -3,7 +3,7 @@
 use ledger_connector_protocol::{
     CallToolRequest, CallToolResponse, WriteBackRequest, WriteBackResponse,
 };
-use ledger_types::RunKind;
+use ledger_types::ActivityKind;
 
 pub(crate) async fn dispatch(
     request: Request,
@@ -80,15 +80,15 @@ async fn write_back(
     registry: &Registry,
     request: WriteBackRequest,
 ) -> Result<WriteBackResponse, ConnectorError> {
-    // ADR-019 decision three: write access is granted only for a genuine
-    // write-back run. A pass that arrives stamped `Analysis` never opens a
-    // writable connection, whatever mode it asks for. Failing closed here —
-    // at the control-plane boundary — so a forged or misrouted writeBack
-    // request cannot reach the connector with write privileges.
-    if request.run_kind != RunKind::WriteBack {
+    // ADR-028: write access is granted only for a genuine apply run. A pass
+    // that arrives stamped `Analysis` never opens a writable connection,
+    // whatever mode it asks for. Failing closed here — at the control-plane
+    // boundary — so a forged or misrouted writeBack request cannot reach the
+    // connector with write privileges.
+    if request.activity_kind != ActivityKind::Apply {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            "a write-back pass must be stamped as a write-back run; analysis runs may not open a writable connection",
+            "a write-back pass must be stamped as an apply activity; analysis activities may not open a writable connection",
         ));
     }
     let connector = transport_connector(registry, &request.connection)?;

@@ -1,6 +1,6 @@
 //! Write-back strategy, plan, preview and pending-record types (ADR-019).
 //!
-//! The 8-value [`BatchStrategy`] enum is the single field that selects the
+//! The 8-value [`WriteStrategy`] enum is the single field that selects the
 //! concrete SQL in the connector host; composite variants (`...AndDeleteNotListed`)
 //! reuse the same base functions internally.
 
@@ -21,7 +21,7 @@ use super::extraction::TableRef;
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
-pub enum BatchStrategy {
+pub enum WriteStrategy {
     /// Only insert the batch rows into the target; existing rows untouched.
     InsertListed,
     /// Insert the batch rows, then delete target rows not listed in the batch.
@@ -41,27 +41,27 @@ pub enum BatchStrategy {
     DeleteAll,
 }
 
-/// The kind of one connector pass (ADR-019 decision three).
+/// The kind of one connector activity (ADR-028).
 ///
-/// Write access is a property of the **run kind**, not of the stored
+/// Write access is a property of the **activity kind**, not of the stored
 /// connection: connections carry no read/write capability (the same
 /// connection can be pulled by one agent and written back by another). The
-/// control plane stamps a pass `WriteBack` only when the task actually
+/// control plane stamps a pass `Apply` only when the task actually
 /// carries a write-back plan; the connector host fail-closeds any pass that
 /// arrives as `Analysis`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
-pub enum RunKind {
+pub enum ActivityKind {
     /// A normal read-only analysis pass; the host must never open a writable
     /// connection. This is the default so a request that forgets the stamp
     /// fails closed instead of silently gaining write access.
     #[default]
     Analysis,
-    /// A genuine write-back pass; the host may open a writable connection for
+    /// A genuine apply pass; the host may open a writable connection for
     /// this one pass.
-    WriteBack,
+    Apply,
 }
 
 /// Mapping of one processed column onto the target table.
@@ -90,7 +90,7 @@ pub struct WriteBackPlan {
     /// Destination table name on the target connection.
     pub target_table: String,
     /// Strategy interpreting the processed batch against the target.
-    pub strategy: BatchStrategy,
+    pub strategy: WriteStrategy,
     /// Columns joining the processed batch to the target row; required for
     /// `UpdateListed`, used as the natural key for `InsertListed`.
     pub match_keys: Vec<String>,
@@ -121,7 +121,7 @@ pub struct WriteBackPreview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_rows: Option<u64>,
     /// Workspace-relative path of the before-image snapshot captured during
-    /// dry-run; `None` for `InsertListed` where rollback is batch-level deletion.
+    /// dry-run; `None` for `InsertListed` where restore is batch-level deletion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_image_path: Option<String>,
     /// When this preview was taken (ISO 8601).
@@ -132,8 +132,9 @@ pub struct WriteBackPreview {
 ///
 /// Carries the whole two-gate chain for the run record: the approved preview
 /// N, the execution-time rerun M, whether the gate passed, the rows actually
-/// written, the before-image path for rollback, and the post-execution target
-/// reconciliation. An analysis-only run (no write-back plan) leaves this `None`.
+/// written, the before-image path for restore points, and the post-execution
+/// target reconciliation. An analysis-only run (no write-back plan) leaves
+/// this `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WriteBackRecord {
@@ -155,16 +156,6 @@ pub struct WriteBackRecord {
     /// Post-execution target row-count reconciliation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reconciliation: Option<WriteBackReconciliation>,
-    /// Whether this record is a rollback pass rather than a forward write
-    /// (ADR-027 decision three). Rollbacks reverse-rebuild the target from
-    /// the before-image instead of applying the processed batch.
-    #[serde(default)]
-    pub is_rollback: bool,
-    /// When `is_rollback`, the extraction id of the forward write-back run
-    /// this record reverses (ADR-027 decision three). `None` for a forward
-    /// execute.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rolls_back_run_id: Option<String>,
 }
 
 /// Outcome of post-execution target row-count reconciliation.

@@ -8,7 +8,7 @@
 //! paired with the wrong body.
 
 use ledger_types::{
-    BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, RunKind, WriteBackPlan,
+    ActivityKind, BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -79,8 +79,7 @@ pub enum Request {
     Cancel(CancelRequest),
 }
 
-/// Whether a write-back pass mutates the target (ADR-019 decision three,
-/// extended by ADR-027 for rollback).
+/// Whether a write-back pass mutates the target (ADR-019 decision three).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WriteBackMode {
@@ -88,9 +87,6 @@ pub enum WriteBackMode {
     DryRun,
     /// Apply the plan to the target.
     Execute,
-    /// Reverse-rebuild the target using the before-image (ADR-027 decision
-    /// one). The host reads `before.parquet`, not the processed batch.
-    Rollback,
 }
 
 /// `writeBack`: one pass of a write-back plan against its target connection.
@@ -103,14 +99,14 @@ pub struct WriteBackRequest {
     /// The logical plan; dialect-independent, carried verbatim.
     pub plan: WriteBackPlan,
     pub mode: WriteBackMode,
-    /// The kind of this connector pass (ADR-019 decision three).
+    /// The kind of this connector activity (ADR-028).
     ///
-    /// The control plane stamps every write-back pass with `RunKind::WriteBack`.
+    /// The control plane stamps every apply pass with `ActivityKind::Apply`.
     /// The host rejects a pass stamped `Analysis`: write access is granted
-    /// only for a genuine write-back run, never inferred from the request's
+    /// only for a genuine apply run, never inferred from the request's
     /// existence. The field is required (no `#[serde(default)]`) so a request
     /// that forgets the stamp fails to decode rather than failing open.
-    pub run_kind: RunKind,
+    pub activity_kind: ActivityKind,
     /// Absolute directory holding the processed Parquet batch to write from.
     pub batch_dir: String,
     /// Absolute workspace-relative path the host may write the before-image
@@ -670,7 +666,7 @@ mod tests {
         WriteBackPlan {
             connection_id: String::from("pg-prod"),
             target_table: String::from("customer"),
-            strategy: ledger_types::BatchStrategy::UpdateListed,
+            strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
             column_map: vec![ledger_types::WriteBackColumnMap {
                 source: String::from("corrected_name"),
@@ -688,7 +684,7 @@ mod tests {
                 auth: json!({ "password": "secret" }),
                 plan: write_back_plan(),
                 mode: WriteBackMode::DryRun,
-                run_kind: ledger_types::RunKind::WriteBack,
+                activity_kind: ledger_types::ActivityKind::Apply,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
             }),
@@ -696,8 +692,8 @@ mod tests {
         let line = serde_json::to_string(&request).expect("serialized");
         assert!(line.contains("\"command\":\"writeBack\""));
         assert!(line.contains("\"mode\":\"dryRun\""));
-        assert!(line.contains("\"runKind\":\"writeBack\""));
-        // BatchStrategy serializes as camelCase (ADR-015); the plan uses
+        assert!(line.contains("\"activityKind\":\"apply\""));
+        // WriteStrategy serializes as camelCase (ADR-015); the plan uses
         // UpdateListed, not a bare "operation":"update".
         assert!(line.contains("\"strategy\":\"updateListed\""));
         assert!(line.contains("\"snapshotDir\""));
@@ -722,7 +718,7 @@ mod tests {
                 auth: json!({}),
                 plan: write_back_plan(),
                 mode: WriteBackMode::Execute,
-                run_kind: ledger_types::RunKind::WriteBack,
+                activity_kind: ledger_types::ActivityKind::Apply,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: None,
             }),

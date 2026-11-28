@@ -10,7 +10,7 @@ use sqlx::sqlite::SqliteConnection;
 use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_parquet_io::BatchSink;
 use ledger_types::{
-    sha256_hex, Catalog, ColumnSchema, Connection, Resource, ResourceKind, RunKind, WriteMode,
+    sha256_hex, ActivityKind, Catalog, ColumnSchema, Connection, Resource, ResourceKind, WriteMode,
 };
 
 use crate::connector::{ExtractOutcome, ExtractionRequest, ResolvedAuth, RowStream};
@@ -31,7 +31,7 @@ pub(crate) async fn discover(
     connection: &Connection,
     auth: &ResolvedAuth,
 ) -> Result<Catalog, ConnectorError> {
-    let mut database = connect(connection, auth, RunKind::Analysis).await?;
+    let mut database = connect(connection, auth, ActivityKind::Analysis).await?;
     let tables = sqlx::query(TABLES_SQL)
         .fetch_all(&mut database)
         .await
@@ -79,7 +79,7 @@ pub(crate) async fn extract(
     auth: &ResolvedAuth,
     sink: &mut BatchSink,
 ) -> Result<ExtractOutcome, ConnectorError> {
-    let mut database = connect(request.connection, auth, RunKind::Analysis).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Analysis).await?;
     if request.schema.is_empty() {
         return Err(invalid("extraction requires a non-empty schema"));
     }

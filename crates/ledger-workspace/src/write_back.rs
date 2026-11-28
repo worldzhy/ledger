@@ -4,16 +4,16 @@
 //! This module owns the **data-plane** mechanics — building the wire request,
 //! stamping the pass kind, and mapping the host response onto the control
 //! plane's `WriteBackPreview`. It deliberately does **not** decide *whether*
-//! a pass is allowed to write: the `run_kind` stamp is handed in by the
+//! a pass is allowed to write: the `activity_kind` stamp is handed in by the
 //! caller (the control plane), which is the only place that knows whether
-//! the current task actually carries a write-back plan (ADR-019 decision
-//! three: write access is a run-kind property, never inferred from the
-//! request's existence).
+//! the current task actually carries a write-back plan (ADR-028: write access
+//! is an activity-kind property, never inferred from the request's
+//! existence).
 
 use std::path::Path;
 
 use ledger_connector_protocol::{WriteBackMode, WriteBackRequest, WriteBackResponse};
-use ledger_types::{Connection, RunKind, WriteBackPlan, WriteBackPreview};
+use ledger_types::{ActivityKind, Connection, WriteBackPlan, WriteBackPreview};
 
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
@@ -34,14 +34,14 @@ pub struct WriteBackParams<'a> {
 }
 
 /// Runs one dry-run pass and returns the approval basis (ADR-019 decision
-/// four, first gate). The caller is responsible for the `RunKind::WriteBack`
+/// four, first gate). The caller is responsible for the `ActivityKind::Apply`
 /// stamp — the data plane trusts it because only the control plane can
 /// produce it.
 pub async fn dry_run(
     client: &dyn ConnectorClient,
     params: &WriteBackParams<'_>,
 ) -> Result<WriteBackPreview, DataError> {
-    let response = send(client, RunKind::WriteBack, WriteBackMode::DryRun, params).await?;
+    let response = send(client, ActivityKind::Apply, WriteBackMode::DryRun, params).await?;
     Ok(WriteBackPreview {
         affected_rows: response.affected_rows,
         inserted_rows: response.inserted_rows,
@@ -54,12 +54,12 @@ pub async fn dry_run(
 
 /// Runs one execute pass after the second gate (N == M) has been cleared.
 /// Returns the persisted row count; the before-image path from the matching
-/// dry-run is kept by the caller for rollback, not re-read here.
+/// dry-run is kept by the caller for restore points, not re-read here.
 pub async fn execute(
     client: &dyn ConnectorClient,
     params: &WriteBackParams<'_>,
 ) -> Result<u64, DataError> {
-    let response = send(client, RunKind::WriteBack, WriteBackMode::Execute, params).await?;
+    let response = send(client, ActivityKind::Apply, WriteBackMode::Execute, params).await?;
     Ok(response.written_rows)
 }
 
@@ -199,17 +199,17 @@ pub enum ReconciliationOutcome {
 /// Shared send: stamps the pass, builds the wire request, maps the response.
 async fn send(
     client: &dyn ConnectorClient,
-    run_kind: RunKind,
+    activity_kind: ActivityKind,
     mode: WriteBackMode,
     params: &WriteBackParams<'_>,
 ) -> Result<WriteBackResponse, DataError> {
-    // The stamp is non-negotiable: a pass that arrives without WriteBack is
+    // The stamp is non-negotiable: a pass that arrives without Apply is
     // rejected by the host anyway, but stamping it here — never defaulting —
     // keeps the fail-closed invariant visible at the call site too.
-    if run_kind != RunKind::WriteBack {
+    if activity_kind != ActivityKind::Apply {
         return Err(data_error(
             ErrorCode::InvalidRequest,
-            "a write-back pass must be stamped WriteBack; analysis runs cannot open a writable connection",
+            "a write-back pass must be stamped Apply; analysis runs cannot open a writable connection",
         ));
     }
     let request = WriteBackRequest {
@@ -221,7 +221,7 @@ async fn send(
         },
         plan: params.plan.clone(),
         mode,
-        run_kind,
+        activity_kind,
         batch_dir: params.batch_dir.to_string_lossy().to_string(),
         snapshot_dir: params.snapshot_dir.clone(),
     };
@@ -330,8 +330,6 @@ pub async fn finalize_execute(
         second_gate_passed: Some(true),
         written_rows: Some(written_rows),
         reconciliation,
-        is_rollback: false,
-        rolls_back_run_id: None,
     };
 
     let run_dir = crate::store::ledger_dir(project_dir)
@@ -344,76 +342,6 @@ pub async fn finalize_execute(
     Ok(record)
 }
 
-/// Reads the most recent forward execute record for an extraction (ADR-027
-/// decision three). A rollback pass reverses *this* record's plan.
-pub fn read_last_record(
-    project_dir: &Path,
-    extraction_id: &str,
-) -> Result<Option<ledger_types::WriteBackRecord>, DataError> {
-    let path = crate::store::ledger_dir(project_dir)
-        .join("write-back-runs")
-        .join(extraction_id)
-        .join("run.json");
-    if !path.is_file() {
-        return Ok(None);
-    }
-    Ok(Some(crate::store::read_json_required(&path)?))
-}
-
-/// Rollback finalization (ADR-027): reverse-rebuild the target from the
-/// before-image and persist an *independent* rollback record that carries the
-/// blood-lineage of the forward execute it reverses.
-///
-/// The connector reads `before.parquet` (not the processed batch) and writes
-/// the old values back. This function sends the rollback pass, then stamps
-/// the resulting record as `is_rollback` and links it via
-/// `rolls_back_run_id`.
-pub async fn finalize_rollback(
-    client: &dyn ConnectorClient,
-    params: &WriteBackParams<'_>,
-    rolls_back_run_id: &str,
-    project_dir: &Path,
-    extraction_id: &str,
-) -> Result<ledger_types::WriteBackRecord, DataError> {
-    // Reuse the forward record's plan + approved preview so the rollback
-    // record describes the same target operation, just reversed.
-    let forward = read_last_record(project_dir, extraction_id)?.ok_or_else(|| {
-        data_error(
-            ErrorCode::InvalidRequest,
-            format!("no forward execute record to reverse for extraction `{extraction_id}`"),
-        )
-    })?;
-
-    let response = send(client, RunKind::WriteBack, WriteBackMode::Rollback, params).await?;
-    let written_rows = response.written_rows;
-
-    let record = ledger_types::WriteBackRecord {
-        plan: forward.plan.clone(),
-        approved_preview: forward.approved_preview,
-        rerun_preview: Some(WriteBackPreview {
-            affected_rows: written_rows,
-            inserted_rows: response.inserted_rows,
-            updated_rows: response.updated_rows,
-            deleted_rows: response.deleted_rows,
-            before_image_path: None,
-            taken_at: crate::store::now(),
-        }),
-        second_gate_passed: None,
-        written_rows: Some(written_rows),
-        reconciliation: None,
-        is_rollback: true,
-        rolls_back_run_id: Some(rolls_back_run_id.to_string()),
-    };
-
-    let run_dir = crate::store::ledger_dir(project_dir)
-        .join("write-back-runs")
-        .join(extraction_id);
-    std::fs::create_dir_all(&run_dir)?;
-    crate::store::write_json(&run_dir.join("rollback-run.json"), &record)?;
-
-    Ok(record)
-}
-
 // ---------------------------------------------------------------------------
 // Draft plan derivation (ADR-023归位：从 ledger-agent-tools 下沉)
 // ---------------------------------------------------------------------------
@@ -423,7 +351,7 @@ pub async fn finalize_rollback(
 // *draft* — the approval card edits match keys / column maps before any
 // dry-run (ADR-019: the plan is not auto-executed truth).
 
-use ledger_types::{BatchStrategy, ColumnSchema, TableRef, WriteBackColumnMap};
+use ledger_types::{ColumnSchema, TableRef, WriteBackColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// can be a write-back source today.
@@ -522,8 +450,8 @@ pub fn build_plan(
     let target = target_schema(project_dir, connection_id, target_table)?;
 
     // Default to UpdateListed (repair write-back) until the approval card
-    // lets the user pick from the full BatchStrategy enum.
-    let strategy = BatchStrategy::UpdateListed;
+    // lets the user pick from the full WriteStrategy enum.
+    let strategy = WriteStrategy::UpdateListed;
     let column_map = draft_column_map(&source, &target);
     let match_keys = draft_match_keys(&target_resource);
 
@@ -630,7 +558,7 @@ mod tests {
         WriteBackPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
-            strategy: ledger_types::BatchStrategy::UpdateListed,
+            strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
             column_map: vec![],
         }
@@ -674,7 +602,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dry_run_maps_response_into_preview_and_stamps_write_back() {
+    async fn dry_run_maps_response_into_preview_and_stamps_apply() {
         let (client, params) = params(WriteBackResponse {
             mode: WriteBackMode::DryRun,
             affected_rows: 42,
@@ -692,7 +620,7 @@ mod tests {
         );
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
-        assert_eq!(captured.run_kind, RunKind::WriteBack);
+        assert_eq!(captured.activity_kind, ActivityKind::Apply);
         assert_eq!(captured.mode, WriteBackMode::DryRun);
     }
 
@@ -711,12 +639,12 @@ mod tests {
         assert_eq!(written, 42);
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
-        assert_eq!(captured.run_kind, RunKind::WriteBack);
+        assert_eq!(captured.activity_kind, ActivityKind::Apply);
         assert_eq!(captured.mode, WriteBackMode::Execute);
     }
 
     #[tokio::test]
-    async fn non_write_back_stamp_is_rejected_before_sending() {
+    async fn non_apply_stamp_is_rejected_before_sending() {
         let (client, params) = params(WriteBackResponse {
             mode: WriteBackMode::DryRun,
             affected_rows: 0,
@@ -729,7 +657,7 @@ mod tests {
         // Calling send directly with an Analysis stamp must fail closed; the
         // public dry_run/execute helpers never expose this, but the invariant
         // must hold at the shared send boundary.
-        let result = send(&client, RunKind::Analysis, WriteBackMode::DryRun, &params).await;
+        let result = send(&client, ActivityKind::Analysis, WriteBackMode::DryRun, &params).await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
         assert!(client.requests.lock().unwrap().is_empty());
@@ -854,7 +782,7 @@ mod tests {
         let distinctive_plan = WriteBackPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
-            strategy: ledger_types::BatchStrategy::UpdateListed,
+            strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("customer_id"), String::from("region")],
             column_map: vec![
                 ledger_types::WriteBackColumnMap {
@@ -916,11 +844,11 @@ mod tests {
                 "wire request #{index} plan drifted from the approval snapshot"
             );
         }
-        // And the stamps must be consistent: all three passes are WriteBack,
+        // And the stamps must be consistent: all three passes are Apply,
         // with the two dry-runs stamped DryRun and the gated pass Execute.
         assert!(requests
             .iter()
-            .all(|request| request.run_kind == RunKind::WriteBack));
+            .all(|request| request.activity_kind == ActivityKind::Apply));
         assert_eq!(requests[0].mode, WriteBackMode::DryRun);
         assert_eq!(requests[1].mode, WriteBackMode::DryRun);
         assert_eq!(requests[2].mode, WriteBackMode::Execute);

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ActivityKind",
+  "description": "The kind of one connector activity (ADR-028).\n\nWrite access is a property of the **activity kind**, not of the stored\nconnection: connections carry no read/write capability (the same\nconnection can be pulled by one agent and written back by another). The\ncontrol plane stamps a pass `Apply` only when the task actually\ncarries a write-back plan; the connector host fail-closeds any pass that\narrives as `Analysis`.",
+  "oneOf": [
+    {
+      "description": "A normal read-only analysis pass; the host must never open a writable\nconnection. This is the default so a request that forgets the stamp\nfails closed instead of silently gaining write access.",
+      "type": "string",
+      "const": "analysis"
+    },
+    {
+      "description": "A genuine apply pass; the host may open a writable connection for\nthis one pass.",
+      "type": "string",
+      "const": "apply"
+    }
+  ]
+}

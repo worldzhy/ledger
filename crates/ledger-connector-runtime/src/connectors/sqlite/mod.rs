@@ -9,7 +9,7 @@
 //! The connector host for this dialect is split into submodules mirroring the
 //! postgres connector:
 //!
-//! * [`connect`]  — connection builder driven by [`ledger_types::RunKind`].
+//! * [`connect`]  — connection builder driven by [`ledger_types::ActivityKind`].
 //! * [`encode`]   — ADR-015 type mapping, cell decoding, driver-error mapping.
 //! * [`extract`]  — catalog discovery and snapshot extraction (ADR-011).
 //! * [`query`]    — ad-hoc SQL execution.

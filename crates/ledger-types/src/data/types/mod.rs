@@ -37,8 +37,8 @@ pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
 pub use write_back::{
-    BatchStrategy, RunKind, WriteBackColumnMap, WriteBackPending, WriteBackPlan, WriteBackPreview,
-    WriteBackReconciliation, WriteBackRecord,
+    ActivityKind, WriteBackColumnMap, WriteBackPending, WriteBackPlan, WriteBackPreview,
+    WriteBackReconciliation, WriteBackRecord, WriteStrategy,
 };
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 // Generated from crates/ledger-core. Do not edit by hand.
 // Run `npm run types:generate` to refresh.
 
+export type { ActivityKind } from "./ActivityKind";
 export type { AgentEvent } from "./AgentEvent";
 export type { AgentEventKind } from "./AgentEventKind";
 export type { AnalysisAttempt } from "./AnalysisAttempt";
@@ -17,7 +18,6 @@ export type { ArtifactChange } from "./ArtifactChange";
 export type { ArtifactPreview } from "./ArtifactPreview";
 export type { AuthorizationSource } from "./AuthorizationSource";
 export type { BatchFile } from "./BatchFile";
-export type { BatchStrategy } from "./BatchStrategy";
 export type { Catalog } from "./Catalog";
 export type { ChangeType } from "./ChangeType";
 export type { ChatMessage } from "./ChatMessage";
@@ -82,7 +82,6 @@ export type { ResourceLimits } from "./ResourceLimits";
 export type { ReviewCounts } from "./ReviewCounts";
 export type { ReviewEntry } from "./ReviewEntry";
 export type { ReviewStatus } from "./ReviewStatus";
-export type { RunKind } from "./RunKind";
 export type { RunObservation } from "./RunObservation";
 export type { RunRecord } from "./RunRecord";
 export type { RunRequest } from "./RunRequest";
@@ -116,3 +115,4 @@ export type { WriteBackPreview } from "./WriteBackPreview";
 export type { WriteBackReconciliation } from "./WriteBackReconciliation";
 export type { WriteBackRecord } from "./WriteBackRecord";
 export type { WriteMode } from "./WriteMode";
+export type { WriteStrategy } from "./WriteStrategy";
