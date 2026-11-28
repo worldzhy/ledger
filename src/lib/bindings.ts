@@ -16,8 +16,10 @@ export const commands = {
 	listProjectFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("list_project_files", undefined, options),
 	/**
 	 *  Triggers a saved task run in the background and returns immediately with
-	 *  the pre-generated run id. Startup failures (no workspace, engine not ready)
-	 *  still surface synchronously; runtime outcome is delivered on `run://finished`.
+	 *  the pre-generated run id. All startup preconditions (workspace selected,
+	 *  task resolves, engine ready, lock free) are verified synchronously before
+	 *  the spawn, so startup failures reach the caller as a normal command error
+	 *  instead of a phantom runId; runtime outcome is delivered on `run://finished`.
 	 */
 	runTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("run_task", { id }, options),
 	/**
@@ -1273,6 +1275,18 @@ export type WriteBackRecord = {
 	writtenRows?: number | null,
 	/**  Post-execution target row-count reconciliation. */
 	reconciliation?: WriteBackReconciliation | null,
+	/**
+	 *  Whether this record is a rollback pass rather than a forward write
+	 *  (ADR-027 decision three). Rollbacks reverse-rebuild the target from
+	 *  the before-image instead of applying the processed batch.
+	 */
+	isRollback?: boolean,
+	/**
+	 *  When `is_rollback`, the extraction id of the forward write-back run
+	 *  this record reverses (ADR-027 decision three). `None` for a forward
+	 *  execute.
+	 */
+	rollsBackRunId?: string | null,
 };
 
 /**  Whether a resource receives whole snapshots or incremental rows (ADR-011). */

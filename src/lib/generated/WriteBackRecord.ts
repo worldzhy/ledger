@@ -37,4 +37,16 @@ writtenRows?: number | null,
 /**
  * Post-execution target row-count reconciliation.
  */
-reconciliation?: WriteBackReconciliation | null, };
+reconciliation?: WriteBackReconciliation | null, 
+/**
+ * Whether this record is a rollback pass rather than a forward write
+ * (ADR-027 decision three). Rollbacks reverse-rebuild the target from
+ * the before-image instead of applying the processed batch.
+ */
+isRollback: boolean, 
+/**
+ * When `is_rollback`, the extraction id of the forward write-back run
+ * this record reverses (ADR-027 decision three). `None` for a forward
+ * execute.
+ */
+rollsBackRunId?: string | null, };

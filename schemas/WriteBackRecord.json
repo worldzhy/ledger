@@ -8,6 +8,11 @@
       "description": "The dry-run preview the user approved (first gate).",
       "$ref": "#/$defs/WriteBackPreview"
     },
+    "isRollback": {
+      "description": "Whether this record is a rollback pass rather than a forward write\n(ADR-027 decision three). Rollbacks reverse-rebuild the target from\nthe before-image instead of applying the processed batch.",
+      "type": "boolean",
+      "default": false
+    },
     "plan": {
       "description": "The logical plan that was approved and executed.",
       "$ref": "#/$defs/WriteBackPlan"
@@ -32,6 +37,13 @@
         {
           "type": "null"
         }
+      ]
+    },
+    "rollsBackRunId": {
+      "description": "When `is_rollback`, the extraction id of the forward write-back run\nthis record reverses (ADR-027 decision three). `None` for a forward\nexecute.",
+      "type": [
+        "string",
+        "null"
       ]
     },
     "secondGatePassed": {
