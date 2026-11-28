@@ -344,6 +344,76 @@ pub async fn finalize_execute(
     Ok(record)
 }
 
+/// Reads the most recent forward execute record for an extraction (ADR-027
+/// decision three). A rollback pass reverses *this* record's plan.
+pub fn read_last_record(
+    project_dir: &Path,
+    extraction_id: &str,
+) -> Result<Option<ledger_types::WriteBackRecord>, DataError> {
+    let path = crate::store::ledger_dir(project_dir)
+        .join("write-back-runs")
+        .join(extraction_id)
+        .join("run.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    Ok(Some(crate::store::read_json_required(&path)?))
+}
+
+/// Rollback finalization (ADR-027): reverse-rebuild the target from the
+/// before-image and persist an *independent* rollback record that carries the
+/// blood-lineage of the forward execute it reverses.
+///
+/// The connector reads `before.parquet` (not the processed batch) and writes
+/// the old values back. This function sends the rollback pass, then stamps
+/// the resulting record as `is_rollback` and links it via
+/// `rolls_back_run_id`.
+pub async fn finalize_rollback(
+    client: &dyn ConnectorClient,
+    params: &WriteBackParams<'_>,
+    rolls_back_run_id: &str,
+    project_dir: &Path,
+    extraction_id: &str,
+) -> Result<ledger_types::WriteBackRecord, DataError> {
+    // Reuse the forward record's plan + approved preview so the rollback
+    // record describes the same target operation, just reversed.
+    let forward = read_last_record(project_dir, extraction_id)?.ok_or_else(|| {
+        data_error(
+            ErrorCode::InvalidRequest,
+            format!("no forward execute record to reverse for extraction `{extraction_id}`"),
+        )
+    })?;
+
+    let response = send(client, RunKind::WriteBack, WriteBackMode::Rollback, params).await?;
+    let written_rows = response.written_rows;
+
+    let record = ledger_types::WriteBackRecord {
+        plan: forward.plan.clone(),
+        approved_preview: forward.approved_preview,
+        rerun_preview: Some(WriteBackPreview {
+            affected_rows: written_rows,
+            inserted_rows: response.inserted_rows,
+            updated_rows: response.updated_rows,
+            deleted_rows: response.deleted_rows,
+            before_image_path: None,
+            taken_at: crate::store::now(),
+        }),
+        second_gate_passed: None,
+        written_rows: Some(written_rows),
+        reconciliation: None,
+        is_rollback: true,
+        rolls_back_run_id: Some(rolls_back_run_id.to_string()),
+    };
+
+    let run_dir = crate::store::ledger_dir(project_dir)
+        .join("write-back-runs")
+        .join(extraction_id);
+    std::fs::create_dir_all(&run_dir)?;
+    crate::store::write_json(&run_dir.join("rollback-run.json"), &record)?;
+
+    Ok(record)
+}
+
 // ---------------------------------------------------------------------------
 // Draft plan derivation (ADR-023归位：从 ledger-agent-tools 下沉)
 // ---------------------------------------------------------------------------

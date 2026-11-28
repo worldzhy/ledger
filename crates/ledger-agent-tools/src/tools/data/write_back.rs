@@ -23,6 +23,7 @@ use super::*;
 pub enum WriteBackModeInput {
     DryRun,
     Execute,
+    Rollback,
 }
 
 /// Input of `data.write_back` (ADR-019 decision one).
@@ -57,6 +58,7 @@ impl WriteBackInput {
         let mode_label = match self.mode {
             WriteBackModeInput::DryRun => String::from("预检（dry-run）"),
             WriteBackModeInput::Execute => String::from("执行（execute）"),
+            WriteBackModeInput::Rollback => String::from("回滚（rollback）"),
         };
         // The approval card edits the draft plan in place (match keys, column
         // map) before re-running dry-run. Build it at prepare time so the
@@ -72,7 +74,7 @@ impl WriteBackInput {
                 )?
                 .0,
             ),
-            WriteBackModeInput::Execute => None,
+            WriteBackModeInput::Execute | WriteBackModeInput::Rollback => None,
         };
         Ok(PreparedCall {
             tool: String::from("data.write_back"),
@@ -92,6 +94,9 @@ impl WriteBackInput {
                 WriteBackModeInput::Execute => {
                     String::from("将把处理批次写入目标表；执行前会自动重跑预检，行数漂移即阻断")
                 }
+                WriteBackModeInput::Rollback => String::from(
+                    "将用预检时的 before-image 把目标表反向还原到执行前状态",
+                ),
             },
             reversible: true,
             fields: vec![
@@ -259,6 +264,91 @@ impl Tool for DataWriteBackTool {
                 bytes_out: 0,
                 content_hash: None,
                 row_count: Some(preview.affected_rows),
+                columns: Vec::new(),
+                truncated,
+                status_code: None,
+                text: Some(text),
+                run: None,
+                duration_ms: 0,
+            });
+        }
+
+        // Rollback mode (ADR-027): reverse-rebuild the target from the
+        // before-image of the most recent forward execute. Reads that
+        // record for the plan, sends a Rollback pass to the connector, and
+        // persists an independent rollback record linked by blood-lineage.
+        if input.mode == WriteBackModeInput::Rollback {
+            let TableRef::ExtractionBatch {
+                connection_id: src_conn,
+                resource: src_res,
+                extraction_id,
+            } = &input.source
+            else {
+                return Err(data_error(
+                    ErrorCode::InvalidRequest,
+                    "only an extraction batch can be the write-back source today",
+                ));
+            };
+            let forward = ledger_workspace::write_back::read_last_record(
+                &ctx.project_dir,
+                extraction_id,
+            )?
+            .ok_or_else(|| {
+                data_error(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "no forward execute record for extraction `{extraction_id}`; nothing to reverse"
+                    ),
+                )
+            })?;
+            if forward.is_rollback {
+                return Err(data_error(
+                    ErrorCode::InvalidRequest,
+                    "the latest record is already a rollback; re-execute before rolling back again",
+                ));
+            }
+            let resolved = access::resolve(
+                &ctx.project_dir,
+                &input.connection_id,
+                &ctx.connections,
+                self.client.as_ref(),
+                ctx.credentials.as_ref(),
+            )?;
+            let batch_dir =
+                dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
+            let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
+            let params = ledger_workspace::write_back::WriteBackParams {
+                connection: &resolved.connection,
+                auth: &resolved.auth,
+                plan: &forward.plan,
+                batch_dir: &batch_dir,
+                snapshot_dir: Some(snapshot_dir),
+            };
+            let record = ledger_workspace::write_back::finalize_rollback(
+                self.client.as_ref(),
+                &params,
+                extraction_id,
+                &ctx.project_dir,
+                extraction_id,
+            )
+            .await?;
+            let (text, truncated) = bounded_text(&json!({
+                "mode": "rollback",
+                "reversed_run": extraction_id,
+                "written_rows": record.written_rows,
+                "record_path": format!(".ledger/write-back-runs/{extraction_id}/rollback-run.json"),
+                "note": "target reverse-rebuilt from the before-image; review the rollback record",
+            }));
+            return Ok(ToolResult {
+                protocol: String::from(ledger_types::TOOL_PROTOCOL),
+                status: ToolStatus::Succeeded,
+                error_code: None,
+                error_message: None,
+                artifact_path: None,
+                bytes_in: 0,
+                bytes_out: 0,
+                content_hash: None,
+                row_count: record.written_rows,
                 columns: Vec::new(),
                 truncated,
                 status_code: None,
