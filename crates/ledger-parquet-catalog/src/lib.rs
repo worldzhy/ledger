@@ -100,6 +100,8 @@ pub enum CatalogError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(String),
+    #[error("input changed: {0}")]
+    InputChanged(String),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("json: {0}")]

@@ -60,7 +60,7 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
                 .ok_or_else(|| CatalogError::Conflict("batch has no data files".to_string()))?;
             let path = directory.join(&file.path);
             if hash_file(&path)? != file.sha256 {
-                return Err(CatalogError::Conflict(
+                return Err(CatalogError::InputChanged(
                     "batch file no longer matches its manifest".to_string(),
                 ));
             }
@@ -83,7 +83,7 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
                 return Err(CatalogError::NotFound);
             }
             if hash_file(&path)? != *sha256 {
-                return Err(CatalogError::Conflict(
+                return Err(CatalogError::InputChanged(
                     "workspace file hash does not match".to_string(),
                 ));
             }
@@ -109,7 +109,7 @@ pub fn resolve_table_ref(workspace: &Path, table: &TableRef) -> Result<PathBuf, 
             }
             let actual_hash = hash_file(&path)?;
             if actual_hash != result_hash || actual_hash != *sha256 {
-                return Err(CatalogError::Conflict(
+                return Err(CatalogError::InputChanged(
                     "query result no longer matches its manifest or reference".to_string(),
                 ));
             }
@@ -205,7 +205,7 @@ pub fn resolve_diff_result(workspace: &Path, diff_id: &str) -> Result<PathBuf, C
         return Err(CatalogError::NotFound);
     }
     if hash_file(&path)? != result_hash {
-        return Err(CatalogError::Conflict(
+        return Err(CatalogError::InputChanged(
             "diff result no longer matches its manifest".to_string(),
         ));
     }

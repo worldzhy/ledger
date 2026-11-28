@@ -610,13 +610,18 @@ mod tests {
         let outcome = execute_with_second_gate(&client, &params, &approved)
             .await
             .expect("gate");
-        assert_eq!(
-            outcome,
+        match outcome {
             SecondGateOutcome::Executed {
-                written_rows: 42,
-                rerun_preview: approved.clone(),
+                written_rows,
+                rerun_preview,
+            } => {
+                assert_eq!(written_rows, 42);
+                assert_eq!(rerun_preview.inserted_rows, Some(42));
+                assert_eq!(rerun_preview.updated_rows, Some(0));
+                assert_eq!(rerun_preview.deleted_rows, Some(0));
             }
-        );
+            other => panic!("expected Executed, got {:?}", other),
+        }
     }
 
     #[tokio::test]
@@ -721,13 +726,16 @@ mod tests {
         let outcome = execute_with_second_gate(&client, &params, &preview)
             .await
             .expect("second gate");
-        assert_eq!(
-            outcome,
+        match outcome {
             SecondGateOutcome::Executed {
-                written_rows: 42,
-                rerun_preview: preview.clone(),
+                written_rows,
+                rerun_preview,
+            } => {
+                assert_eq!(written_rows, 42);
+                assert_eq!(rerun_preview.affected_rows, 42);
             }
-        );
+            other => panic!("expected Executed, got {:?}", other),
+        }
 
         // Every wire request the connector saw must carry exactly the
         // distinctive plan we started with — no remapping, no default

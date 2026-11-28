@@ -84,6 +84,9 @@ impl From<ledger_parquet_catalog::CatalogError> for DataError {
             ledger_parquet_catalog::CatalogError::Conflict(message) => {
                 data_error(ErrorCode::WriteConflict, message)
             }
+            ledger_parquet_catalog::CatalogError::InputChanged(message) => {
+                data_error(ErrorCode::InputChanged, message)
+            }
             ledger_parquet_catalog::CatalogError::Io(error) => DataError::Io(error),
             ledger_parquet_catalog::CatalogError::Json(error) => DataError::Json(error),
         }
