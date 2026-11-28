@@ -35,7 +35,13 @@ pub async fn discover(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<Catalog, DataError> {
-    let resolved = access::resolve(workspace, connection_id, &[], client, credentials)?;
+    let resolved = ledger_connector_client::access::resolve(
+        workspace,
+        connection_id,
+        &[],
+        client,
+        credentials,
+    )?;
     extraction::discover(workspace, &resolved.connection, client, &resolved.auth).await
 }
 
@@ -47,9 +53,16 @@ pub async fn extract(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ExtractionBatchSummary, DataError> {
-    let resolved = access::resolve(workspace, connection_id, &[], client, credentials)?;
-    let resource = access::catalog_resource(workspace, connection_id, resource_name)?;
-    let watermark = access::stored_watermark(workspace, connection_id, &resource.resource)?;
+    let resolved = ledger_connector_client::access::resolve(
+        workspace,
+        connection_id,
+        &[],
+        client,
+        credentials,
+    )?;
+    let resource =
+        ledger_connector_client::access::catalog_resource(workspace, connection_id, resource_name)?;
+    let watermark = crate::access::stored_watermark(workspace, connection_id, &resource.resource)?;
 
     let record = extraction::extract(
         workspace,

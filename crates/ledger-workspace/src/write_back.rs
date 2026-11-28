@@ -312,7 +312,8 @@ pub fn target_schema(
     connection_id: &str,
     target_table: &str,
 ) -> Result<Vec<ColumnSchema>, DataError> {
-    let resource = crate::access::catalog_resource(workspace, connection_id, target_table)?;
+    let resource =
+        ledger_connector_client::access::catalog_resource(workspace, connection_id, target_table)?;
     resource.schema.ok_or_else(|| {
         DataError::InvalidRequest(format!(
             "target table `{target_table}` declares no schema; discover it with its columns first"
@@ -356,7 +357,8 @@ pub fn build_plan(
     target_table: &str,
 ) -> Result<(WriteBackPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
     let source = source_schema(workspace, source)?;
-    let target_resource = crate::access::catalog_resource(workspace, connection_id, target_table)?;
+    let target_resource =
+        ledger_connector_client::access::catalog_resource(workspace, connection_id, target_table)?;
     let target = target_schema(workspace, connection_id, target_table)?;
 
     // Default to UpdateListed (repair write-back) until the approval card

@@ -8,6 +8,8 @@
 //! Requests and responses are the wire types of `ledger-connector-protocol`,
 //! so the control plane cannot drift into a parallel shape.
 
+pub mod access;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

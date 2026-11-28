@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 
 use super::{parse_args, PolicyScope, PreparedCall, Tool, ToolContext};
 use crate::error::{data_error, ErrorCode, ToolError};
+use ledger_connector_client::access;
 use ledger_connector_client::ConnectorClient;
-use ledger_workspace::access;
 use ledger_workspace::dataset;
 use ledger_workspace::extraction::{self};
 use ledger_workspace::store;

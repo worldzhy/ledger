@@ -41,9 +41,13 @@ impl ExtractInput {
         )?;
         let watermark = match &self.watermark {
             Some(watermark) => serde_json::to_string(watermark).unwrap_or_default(),
-            None => access::stored_watermark(&ctx.workspace, &self.connection_id, &self.resource)?
-                .map(|watermark| serde_json::to_string(&watermark).unwrap_or_default())
-                .unwrap_or_else(|| String::from("无（从头读取）")),
+            None => ledger_workspace::access::stored_watermark(
+                &ctx.workspace,
+                &self.connection_id,
+                &self.resource,
+            )?
+            .map(|watermark| serde_json::to_string(&watermark).unwrap_or_default())
+            .unwrap_or_else(|| String::from("无（从头读取）")),
         };
         let columns = resource
             .schema
@@ -177,9 +181,11 @@ impl Tool for DataExtractTool {
         )?;
         let watermark = match &input.watermark {
             Some(watermark) => Some(watermark.clone()),
-            None => {
-                access::stored_watermark(&ctx.workspace, &input.connection_id, &input.resource)?
-            }
+            None => ledger_workspace::access::stored_watermark(
+                &ctx.workspace,
+                &input.connection_id,
+                &input.resource,
+            )?,
         };
         let params = ExtractParams {
             connection: &resolved.connection,
