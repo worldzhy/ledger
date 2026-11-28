@@ -43,36 +43,38 @@
   - `rule` TR-3.2: dry-run 响应正确映射为 `WriteBackPreview` 并持久化。证据：单测（`pending_snapshot_survives_save_read_delete_round_trip`）。
 
 ## Task 4: 第二道闸门——执行前重跑 N/M 比对
-- **Status**: `pending`
+- **Status**: `done`
 - **Priority**: high
 - **Depends On**: Task 2, Task 3
 - **Description**:
   - 用户批准预检后点「执行」时，控制面自动重跑一次 dry-run 拿 M；M==N 放行执行，M!=N 阻断并提示行数漂移。
   - 审批快照计划与执行下发计划逐字节一致（执行时不再重查、不接受编辑）。
   - 放行后下发 `mode: Execute, run_kind: WriteBack`，拿到 `written_rows`。
+  - **落地位置**：`ledger-agent-tools/src/tools/data/write_back.rs` execute 分支调 `execute_with_second_gate`，Blocked/Executed 两路径分支处理；plan 来自 pending 快照（非重建）。
 - **Acceptance Criteria Addressed**: AC-3
 - **Test Requirements**:
   - `rule` TR-4.1: 编排层单测覆盖「N==M 放行执行」「N!=M 阻断」两条路径。证据：编排层单测。
   - `rule` TR-4.2: 执行下发的计划与审批快照逐字节一致（序列化比对）。证据：单测。
 
 ## Task 5: 执行后对账接线（ADR-009 checks）
-- **Status**: `pending`
+- **Status**: `done`
 - **Priority**: medium
 - **Depends On**: Task 4
 - **Description**:
-  - 真执行完成后自动触发 ADR-009 项目级 checks（行数守恒等），对账结论写入运行记录。
-  - 复用既有 checks 机制（`ledger-engine/src/checks.rs`），不新建对账通道。
+  - 真执行完成后自动对账：`reconcile_target_row_count` 重读目标表行数与 written_rows 比对，结论写进 `WriteBackRecord.reconciliation`（`WriteBackReconciliation{target_table, expected, actual, matched}`）。
+  - 对账失败不把成功写回降级为工具错误——写回已发生，结论 beside-the-record 呈现（`eprintln!` + record 内 `matched:false`）。
+  - 复用既有 connector client 走同一传输与凭证；不是 ADR-009 checks（那个不能触达外部连接）。
 - **Acceptance Criteria Addressed**: AC-5
 - **Test Requirements**:
   - `rule` TR-5.1: 编排层单测覆盖「执行成功 → 触发 checks → 结论入运行记录」。证据：编排层单测。
 
 ## Task 6: 审计留痕与运行记录整合
-- **Status**: `pending`
+- **Status**: `done`（既有通道覆盖）
 - **Priority**: medium
 - **Depends On**: Task 3, Task 4, Task 5
 - **Description**:
-  - 整条链路（计划生成、每次 dry-run、重跑、执行、对账结论）进 `tool-calls.jsonl` 审计与运行记录。
-  - before-image 位置、影响行数 N/M、written_rows、对账结论全部进运行记录字段。
+  - 整条链路（计划生成、每次 dry-run、重跑、执行、对账结论）经 `data.write_back` tool 调用自动进 `tool-calls.jsonl` 审计，复用 ADR-006/ADR-007 通道，不另起通道。
+  - before-image 位置（pending snapshot 内）、影响行数 N（approved_preview）/M（rerun_preview）、written_rows、对账结论（reconciliation）全部进 `WriteBackRecord` 落盘到 `.ledger/write-back-runs/<extraction_id>/run.json`。
 - **Acceptance Criteria Addressed**: FR-9
 - **Test Requirements**:
   - `rule` TR-6.1: 契约测试断言每个关键分支都命中审计记录调用（对齐 login-audit-coverage 模式）。证据：审计覆盖契约测试。

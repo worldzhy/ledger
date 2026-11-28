@@ -364,6 +364,65 @@ impl Tool for DataWriteBackTool {
             } => (written_rows, Some(rerun_preview)),
         };
 
+        // Post-execution reconciliation (ADR-019 decision four, FR-8): re-read
+        // the target table's row count and confirm it matches the rows the host
+        // reported writing. A reconciliation failure is reported beside the
+        // record (the write already happened) — it does not turn a successful
+        // write-back into a tool error.
+        let reconciliation =
+            match ledger_workspace::write_back::reconcile_target_row_count(
+                self.client.as_ref(),
+                &resolved.connection,
+                &resolved.auth,
+                &input.target_table,
+                written_rows,
+            )
+            .await
+            {
+                Ok(
+                    ledger_workspace::write_back::ReconciliationOutcome::Matched {
+                        target_table,
+                        expected,
+                        actual,
+                    },
+                ) => Some(ledger_types::WriteBackReconciliation {
+                    target_table,
+                    expected,
+                    actual,
+                    matched: true,
+                }),
+                Ok(
+                    ledger_workspace::write_back::ReconciliationOutcome::Diverged {
+                        target_table,
+                        expected,
+                        actual,
+                    },
+                ) => Some(ledger_types::WriteBackReconciliation {
+                    target_table,
+                    expected,
+                    actual,
+                    matched: false,
+                }),
+                Err(error) => {
+                    eprintln!(
+                        "write-back reconciliation failed for extraction `{extraction_id}`: {error}"
+                    );
+                    None
+                }
+            };
+
+        let (text, truncated) = bounded_text(&json!({
+            "mode": "execute",
+            "written_rows": written_rows,
+            "reconciliation": &reconciliation,
+            "record_path": format!(".ledger/write-back-runs/{extraction_id}/run.json"),
+            "note": match &reconciliation {
+                Some(r) if r.matched => "execute completed; row-count reconciliation matched",
+                Some(_r) => "execute completed but row-count reconciliation diverged; review the record",
+                None => "execute completed; reconciliation could not be read (see record)",
+            }
+        }));
+
         // Fold the approved plan + preview + rerun + written rows into a
         // WriteBackRecord. write-back does not go through docker, so the
         // full RunRecord (engine/image/mounts/network/...) does not apply;
@@ -375,7 +434,7 @@ impl Tool for DataWriteBackTool {
             rerun_preview,
             second_gate_passed: Some(true),
             written_rows: Some(written_rows),
-            reconciliation: None,
+            reconciliation,
         };
 
         // Persist: .ledger/write-back-runs/<extraction_id>/run.json
@@ -387,13 +446,6 @@ impl Tool for DataWriteBackTool {
 
         // Remove the pending snapshot — it has been folded into the run record.
         ledger_workspace::write_back::delete_pending(&ctx.project_dir, extraction_id)?;
-
-        let (text, truncated) = bounded_text(&json!({
-            "mode": "execute",
-            "written_rows": written_rows,
-            "record_path": format!(".ledger/write-back-runs/{extraction_id}/run.json"),
-            "note": "execute completed; the write-back record has been persisted"
-        }));
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
