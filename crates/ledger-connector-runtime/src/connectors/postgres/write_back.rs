@@ -24,14 +24,26 @@ use crate::connector::{
 use super::connect::connect;
 use super::encode::{db_error, decode, invalid, quote, schema_of_row, split_resource};
 
-/// Streams the matching target rows into `before.parquet` for restore points
-/// (ADR-019 decision two). Declares the schema from the first row and decodes
-/// every column through the same logical-type mapping as the query path.
+/// Streams the matching target rows into a content-addressed snapshot parquet
+/// (ADR-028 decision four). The file is first written to a temporary location,
+/// then the sha256 of its bytes is computed and it is moved to
+/// `.ledger/snapshots/<sha256前12位>.parquet`. If a snapshot with the same
+/// content already exists, the temporary file is discarded.
 async fn snapshot_pg_rows(
     database: &mut PgConnection,
     query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
-    path: &std::path::Path,
-) -> Result<(), ConnectorError> {
+    snapshot_root: &std::path::Path,
+) -> Result<Option<String>, ConnectorError> {
+    // Write to a temp file first, then compute sha256 and move into place.
+    let temp_path = std::env::temp_dir().join(format!(
+        "ledger-snapshot-{}-{}.parquet",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0)
+    ));
+
     let mut rows = query.fetch(database);
     let mut columns: Option<Vec<ColumnSchema>> = None;
     let mut sink: Option<BatchSink> = None;
@@ -41,7 +53,7 @@ async fn snapshot_pg_rows(
         if columns.is_none() {
             let declared = schema_of_row(&row)?;
             sink = Some(
-                BatchSink::create_with_max_rows(path, &declared, Some(10_000))
+                BatchSink::create_with_max_rows(&temp_path, &declared, Some(10_000))
                     .map_err(batch_failure)?,
             );
             stream = Some(RowStream::new());
@@ -70,7 +82,41 @@ async fn snapshot_pg_rows(
         let _ = stream;
         sink.finish().map_err(batch_failure)?;
     }
-    Ok(())
+
+    // Compute sha256 of the written parquet file and move to content-addressed path.
+    let bytes = std::fs::read(&temp_path).map_err(|error| {
+        ConnectorError::new(
+            ErrorCode::Internal,
+            format!("cannot read snapshot temp file: {error}"),
+        )
+    })?;
+    if bytes.is_empty() {
+        let _ = std::fs::remove_file(&temp_path);
+        return Ok(None);
+    }
+    let hash = ledger_types::sha256_hex(&bytes);
+    let hash_prefix = &hash[..12];
+    let target_path = snapshot_root.join(format!("{hash_prefix}.parquet"));
+
+    if target_path.exists() {
+        // Content already snapshotted — discard the temp file.
+        let _ = std::fs::remove_file(&temp_path);
+    } else {
+        std::fs::create_dir_all(snapshot_root).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot create snapshots directory: {error}"),
+            )
+        })?;
+        std::fs::rename(&temp_path, &target_path).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot move snapshot into place: {error}"),
+            )
+        })?;
+    }
+
+    Ok(Some(target_path.to_string_lossy().to_string()))
 }
 
 /// Builds the `$1, $2, ...` placeholder list for one row of `count` values.
@@ -240,12 +286,6 @@ async fn write_back_update_listed(
 
     // Snapshot the before-image when asked.
     let before_image_path = if let Some(dir) = snapshot_dir {
-        std::fs::create_dir_all(dir).map_err(|error| {
-            ConnectorError::new(
-                ErrorCode::Internal,
-                format!("cannot create snapshot directory: {error}"),
-            )
-        })?;
         let snapshot_sql = format!(
             "SELECT * FROM {}.{} WHERE ({}) IN ({})",
             quote(schema),
@@ -259,12 +299,10 @@ async fn write_back_update_listed(
                 snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
-        // Materialize the matching target rows to Parquet so a bad execute
-        // can be undone (ADR-019 decision two). Rows go through the same
-        // schema declaration and decode path as `query`.
-        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
-        snapshot_pg_rows(database, snapshot_query, &snapshot_path).await?;
-        Some(snapshot_path.to_string_lossy().to_string())
+        // Materialize the matching target rows to a content-addressed snapshot
+        // parquet (ADR-028 decision four). Rows go through the same schema
+        // declaration and decode path as `query`.
+        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(dir)).await?
     } else {
         None
     };
@@ -584,12 +622,6 @@ async fn write_back_delete_listed(
 
     // Snapshot the before-image when asked (delete is destructive).
     let before_image_path = if let Some(dir) = snapshot_dir {
-        std::fs::create_dir_all(dir).map_err(|error| {
-            ConnectorError::new(
-                ErrorCode::Internal,
-                format!("cannot create snapshot directory: {error}"),
-            )
-        })?;
         let quoted_keys = plan
             .match_keys
             .iter()
@@ -622,9 +654,7 @@ async fn write_back_delete_listed(
                 snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
-        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
-        snapshot_pg_rows(database, snapshot_query, &snapshot_path).await?;
-        Some(snapshot_path.to_string_lossy().to_string())
+        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(dir)).await?
     } else {
         None
     };
@@ -700,17 +730,9 @@ async fn write_back_delete_all(
 
     // Snapshot the before-image when asked (delete is destructive).
     let before_image_path = if let Some(dir) = snapshot_dir {
-        std::fs::create_dir_all(dir).map_err(|error| {
-            ConnectorError::new(
-                ErrorCode::Internal,
-                format!("cannot create snapshot directory: {error}"),
-            )
-        })?;
         let snapshot_sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
         let snapshot_query = sqlx::query(&snapshot_sql);
-        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
-        snapshot_pg_rows(database, snapshot_query, &snapshot_path).await?;
-        Some(snapshot_path.to_string_lossy().to_string())
+        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(dir)).await?
     } else {
         None
     };

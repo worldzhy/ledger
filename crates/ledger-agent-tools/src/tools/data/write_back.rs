@@ -223,7 +223,7 @@ impl Tool for DataWriteBackTool {
             )?;
             let batch_dir =
                 dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
-            let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
+            let snapshot_dir = String::from(".ledger/snapshots");
             let preview = ledger_workspace::write_back::dry_run(
                 self.client.as_ref(),
                 &ledger_workspace::write_back::WriteBackParams {
@@ -303,7 +303,7 @@ impl Tool for DataWriteBackTool {
         )?;
         let batch_dir =
             dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
-        let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
+        let snapshot_dir = String::from(".ledger/snapshots");
         let params = ledger_workspace::write_back::WriteBackParams {
             connection: &resolved.connection,
             auth: &resolved.auth,
