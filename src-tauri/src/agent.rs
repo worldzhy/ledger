@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use ledger_agent::{AgentRuntime, ApprovalGate, EventSink};
+use ledger_agent_runtime::agent::{AgentRuntime, ApprovalGate, EventSink};
 use ledger_orchestration::credentials::KeychainStore;
 use ledger_orchestration::store;
 use ledger_tools::ToolError;
@@ -111,7 +111,7 @@ pub fn runtime(
     paths: RuntimePaths,
     app: AppHandle,
     pending: PendingApprovals,
-    locks: ledger_agent::TurnLocks,
+    locks: ledger_agent_runtime::agent::TurnLocks,
     http: reqwest::Client,
     services: ToolServices,
     locale: Locale,

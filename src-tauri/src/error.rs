@@ -70,8 +70,8 @@ impl From<ledger_app::Error> for AppError {
     }
 }
 
-impl From<ledger_engine::EngineError> for AppError {
-    fn from(error: ledger_engine::EngineError) -> Self {
+impl From<ledger_agent_runtime::EngineError> for AppError {
+    fn from(error: ledger_agent_runtime::EngineError) -> Self {
         AppError::from(ledger_app::Error::from(error))
     }
 }

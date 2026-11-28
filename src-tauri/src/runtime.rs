@@ -28,7 +28,7 @@ pub(crate) fn runtime_for(
     app: AppHandle,
     state: &State<'_, AppState>,
     workspace: PathBuf,
-) -> Result<ledger_agent::AgentRuntime, String> {
+) -> Result<ledger_agent_runtime::agent::AgentRuntime, String> {
     let config_snapshot = {
         state
             .config

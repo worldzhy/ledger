@@ -7,7 +7,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_engine::{detect, execute as execution, image, snapshot as engine_snapshot, workspace};
+use ledger_agent_runtime::{
+    detect, execute as execution, image, snapshot as engine_snapshot, workspace,
+};
 use ledger_types::{
     AppSnapshot, EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport,
     SnapshotUsage,
@@ -50,7 +52,7 @@ impl WorkspaceService {
             let root = Path::new(&workspace);
             let record = execution::find_run(root, &run_id)?;
             let info = record.snapshot.ok_or_else(|| {
-                ledger_engine::EngineError::InvalidSnapshot(format!(
+                ledger_agent_runtime::EngineError::InvalidSnapshot(format!(
                     "run `{run_id}` has no snapshot"
                 ))
             })?;

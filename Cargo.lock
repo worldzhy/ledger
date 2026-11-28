@@ -3565,9 +3565,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "csv",
- "ledger-agent",
+ "ledger-agent-runtime",
  "ledger-app",
- "ledger-engine",
  "ledger-error-codes",
  "ledger-orchestration",
  "ledger-tools",
@@ -3586,20 +3585,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "ledger-agent"
+name = "ledger-agent-runtime"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "calamine",
+ "chrono",
+ "csv",
  "ledger-connector-protocol",
+ "ledger-file-reader",
  "ledger-orchestration",
  "ledger-parquet-io",
  "ledger-tools",
  "ledger-types",
  "reqwest 0.12.28",
+ "rust_xlsxwriter",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
+ "toml 0.8.2",
+ "uuid",
+ "walkdir",
 ]
 
 [[package]]
@@ -3607,7 +3617,7 @@ name = "ledger-app"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "ledger-engine",
+ "ledger-agent-runtime",
  "ledger-error-codes",
  "ledger-tools",
  "ledger-types",
@@ -3660,26 +3670,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "wiremock",
-]
-
-[[package]]
-name = "ledger-engine"
-version = "0.1.0"
-dependencies = [
- "calamine",
- "chrono",
- "csv",
- "ledger-file-reader",
- "ledger-types",
- "rust_xlsxwriter",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "toml 0.8.2",
- "uuid",
- "walkdir",
 ]
 
 [[package]]

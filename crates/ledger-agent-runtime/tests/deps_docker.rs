@@ -1,7 +1,7 @@
-use ledger_engine::deps;
-use ledger_engine::detect::probe;
-use ledger_engine::execute::execute;
-use ledger_engine::image::ensure_image;
+use ledger_agent_runtime::deps;
+use ledger_agent_runtime::detect::probe;
+use ledger_agent_runtime::execute::execute;
+use ledger_agent_runtime::image::ensure_image;
 use ledger_types::{EngineKind, NetworkPolicy, ResourceLimits, RunRecord, RunRequest};
 
 /// Python dependency assembly across two runs. Requires a running Docker
@@ -109,7 +109,7 @@ fn run(
     execute(
         EngineKind::Docker,
         engine_version,
-        ledger_engine::image::BASE_IMAGE,
+        ledger_agent_runtime::image::BASE_IMAGE,
         image_digest,
         deps_root,
         &request,

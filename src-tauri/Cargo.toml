@@ -23,8 +23,7 @@ csv = "1"
 ledger-types = { path = "../crates/ledger-types" }
 ledger-error-codes = { path = "../crates/ledger-error-codes" }
 ledger-app = { path = "../crates/ledger-app" }
-ledger-agent = { path = "../crates/ledger-agent" }
-ledger-engine = { path = "../crates/ledger-engine" }
+ledger-agent-runtime = { path = "../crates/ledger-agent-runtime" }
 ledger-tools = { path = "../crates/ledger-tools" }
 ledger-orchestration = { path = "../crates/ledger-orchestration" }
 async-trait = "0.1"

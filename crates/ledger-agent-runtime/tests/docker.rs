@@ -1,7 +1,7 @@
-use ledger_engine::detect::probe;
-use ledger_engine::execute::execute;
-use ledger_engine::image::ensure_image;
-use ledger_engine::selfcheck::run_self_check;
+use ledger_agent_runtime::detect::probe;
+use ledger_agent_runtime::execute::execute;
+use ledger_agent_runtime::image::ensure_image;
+use ledger_agent_runtime::selfcheck::run_self_check;
 use ledger_types::RunRequest;
 
 /// Full container chain. Requires a running Docker engine and network access
@@ -23,7 +23,7 @@ fn docker_end_to_end() {
     let report = run_self_check(
         ledger_types::EngineKind::Docker,
         &candidate.version,
-        ledger_engine::image::BASE_IMAGE,
+        ledger_agent_runtime::image::BASE_IMAGE,
         &image.digest,
     );
     assert!(report.passed, "self-check failed: {report:#?}");
@@ -44,7 +44,7 @@ fn docker_end_to_end() {
     let record = execute(
         ledger_types::EngineKind::Docker,
         &candidate.version,
-        ledger_engine::image::BASE_IMAGE,
+        ledger_agent_runtime::image::BASE_IMAGE,
         &image.digest,
         deps.path(),
         &request,
@@ -80,7 +80,7 @@ fn docker_end_to_end() {
     assert_eq!(snapshot.file_count, 0);
     assert!(std::path::Path::new(&snapshot.path).is_dir());
 
-    ledger_engine::snapshot::restore(workspace.path(), &snapshot).expect("restore");
+    ledger_agent_runtime::snapshot::restore(workspace.path(), &snapshot).expect("restore");
     assert!(!workspace.path().join("result.txt").exists());
     assert!(workspace
         .path()

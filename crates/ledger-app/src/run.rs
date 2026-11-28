@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_engine::{detect, execute as execution, image};
+use ledger_agent_runtime::{detect, execute as execution, image};
 use ledger_types::{
     EngineKind, RecordKind, RecordRef, RepeatableTask, ResourceLimits, RunRecord, RunRequest,
     SelfCheckReport, TaskRunOutcome,
