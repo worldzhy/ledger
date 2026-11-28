@@ -290,9 +290,10 @@ pub fn source_schema(workspace: &Path, source: &TableRef) -> Result<Vec<ColumnSc
             let directory =
                 crate::dataset::extraction_dir(workspace, connection_id, resource, extraction_id)?;
             if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
-                return Err(DataError::InvalidRequest(format!(
-                    "source batch `{extraction_id}` has no manifest; extract it first"
-                )));
+                return Err(data_error(
+                    ErrorCode::ResourceNotFound,
+                    format!("source batch `{extraction_id}` has no manifest; extract it first"),
+                ));
             }
             let record = crate::dataset::read_extraction_manifest(&directory)?;
             Ok(record.schema)

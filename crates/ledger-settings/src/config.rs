@@ -36,6 +36,9 @@ pub fn connections_path(workspace: &Path) -> PathBuf {
 /// Loads model endpoints from an explicit file. Model endpoints are
 /// application-level configuration, so callers pass the app config path.
 pub fn load_model_file(path: &Path) -> Result<ModelSettings, SettingsError> {
+    if !path.exists() {
+        return Ok(ModelSettings::default());
+    }
     read_json(path)
 }
 
@@ -63,7 +66,11 @@ pub fn resolve_endpoint(
 }
 
 pub fn load_connections(workspace: &Path) -> Result<ConnectionsFile, SettingsError> {
-    read_json(&connections_path(workspace))
+    let path = connections_path(workspace);
+    if !path.exists() {
+        return Ok(ConnectionsFile::default());
+    }
+    read_json(&path)
 }
 
 pub fn save_connections(workspace: &Path, file: &ConnectionsFile) -> Result<(), SettingsError> {

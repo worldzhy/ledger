@@ -200,7 +200,7 @@ mod tests {
         let mut command = Command::new(std::env::current_exe().expect("test executable"));
         command.args([
             "--exact",
-            "query_worker::tests::worker_fixture",
+            "tests::worker_fixture",
             "--nocapture",
             "--quiet",
             "--test-threads=1",

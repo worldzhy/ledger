@@ -31,9 +31,7 @@ pub fn write_extraction_manifest(
 pub fn read_extraction_manifest(directory: &Path) -> Result<ExtractionRecord, CatalogError> {
     let path = directory.join(MANIFEST_FILE);
     if !path.is_file() {
-        return Err(CatalogError::Conflict(
-            "extraction batch has no manifest".to_string(),
-        ));
+        return Err(CatalogError::NotFound);
     }
     read_json_required(&path)
 }
