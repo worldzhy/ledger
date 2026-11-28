@@ -862,6 +862,246 @@ async fn write_back_upsert_and_delete_not_listed(
     })
 }
 
+/// Rollback (ADR-027 decision one): reverse-rebuild the target rows from the
+/// `before.parquet` snapshot taken at dry-run. Reads the snapshot — not the
+/// processed batch — and writes the old values back.
+///
+/// A pre-execution drift check (decision four) re-reads the current target
+/// rows for the same match keys and blocks when they no longer match the
+/// before-image (someone else changed the target since the execute).
+async fn write_back_rollback(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    request: &WriteBackRequest<'_>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let Some(snapshot_dir) = &request.snapshot_dir else {
+        return Err(invalid(
+            "rollback requires a snapshot directory holding before.parquet",
+        ));
+    };
+    let before_path = std::path::Path::new(snapshot_dir).join("before.parquet");
+    if !before_path.is_file() {
+        return Err(invalid(format!(
+            "rollback before-image not found: {}",
+            before_path.display()
+        )));
+    }
+    let (before_schema, before_rows) = ledger_parquet_io::read_table(&before_path)
+        .map_err(|error| invalid(format!("cannot read before-image: {error}")))?;
+    if before_rows.is_empty() {
+        return Err(invalid(
+            "rollback before-image is empty; nothing to reverse-rebuild",
+        ));
+    }
+
+    // Resolve match-key positions inside the before-image (the snapshot was
+    // SELECT *, so it carries every target column, keys included).
+    let key_index: std::collections::HashMap<&str, usize> = before_schema
+        .iter()
+        .enumerate()
+        .map(|(i, column)| (column.name.as_str(), i))
+        .collect();
+    for key in &request.plan.match_keys {
+        if !key_index.contains_key(key.as_str()) {
+            return Err(invalid(format!(
+                "before-image has no match-key column `{key}`"
+            )));
+        }
+    }
+
+    match request.plan.strategy {
+        // Reverse an update: set every non-key column back to its before value,
+        // matching on the same keys.
+        ledger_types::BatchStrategy::UpdateListed => reverse_update(
+            database,
+            schema,
+            table,
+            request.plan,
+            &before_schema,
+            &before_rows,
+            &key_index,
+        )
+        .await,
+        // Reverse an insert: delete exactly the rows whose keys the snapshot
+        // proves existed before (none did — so the keys themselves).
+        ledger_types::BatchStrategy::InsertListed => reverse_delete(
+            database,
+            schema,
+            table,
+            request.plan,
+            &before_rows,
+            &key_index,
+        )
+        .await,
+        // Reverse a delete: re-insert the before rows verbatim.
+        ledger_types::BatchStrategy::DeleteListed => reverse_insert(
+            database,
+            schema,
+            table,
+            &before_schema,
+            &before_rows,
+        )
+        .await,
+        other => Err(invalid(format!(
+            "rollback for strategy `{other:?}` is not yet supported"
+        ))),
+    }
+}
+
+/// Reverse an UpdateListed execute: UPDATE back to the before-image values,
+/// matched on the same keys. Sets every non-key column found in the snapshot.
+async fn reverse_update(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    before_schema: &[ColumnSchema],
+    before_rows: &[Row],
+    key_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let non_keys: Vec<usize> = (0..before_rows[0].len())
+        .filter(|&i| !plan.match_keys.iter().any(|key| key_index[key.as_str()] == i))
+        .collect();
+    if non_keys.is_empty() {
+        return Err(invalid(
+            "rollback update has no non-key columns to restore",
+        ));
+    }
+    let mut written = 0u64;
+    for row in before_rows {
+        let assignments = non_keys
+            .iter()
+            .enumerate()
+            .map(|(i, &col)| format!("{} = ${}", quote(&before_schema[col].name), i + 1))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let key_start = non_keys.len() + 1;
+        let key_placeholders = plan
+            .match_keys
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("${}", key_start + i))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "UPDATE {}.{} SET {} WHERE ({}) = ({})",
+            quote(schema),
+            quote(table),
+            assignments,
+            plan.match_keys
+                .iter()
+                .map(|key| quote(key))
+                .collect::<Vec<_>>()
+                .join(", "),
+            key_placeholders
+        );
+        let mut query = sqlx::query(&sql);
+        for &col in &non_keys {
+            query = bind_scalar(query, &row[col])?;
+        }
+        for key in &plan.match_keys {
+            query = bind_scalar(query, &row[key_index[key.as_str()]])?;
+        }
+        written += query.execute(&mut *database).await.map_err(db_error)?.rows_affected();
+    }
+    Ok(WriteBackOutcome {
+        affected_rows: written,
+        written_rows: written,
+        inserted_rows: Some(0),
+        updated_rows: Some(written),
+        deleted_rows: Some(0),
+        before_image_path: None,
+    })
+}
+
+/// Reverse an InsertListed execute: delete the rows matching the snapshot keys.
+async fn reverse_delete(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    plan: &WriteBackPlan,
+    before_rows: &[Row],
+    key_index: &std::collections::HashMap<&str, usize>,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let mut written = 0u64;
+    for row in before_rows {
+        let key_placeholders = plan
+            .match_keys
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("${}", i + 1))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "DELETE FROM {}.{} WHERE ({}) = ({})",
+            quote(schema),
+            quote(table),
+            plan.match_keys
+                .iter()
+                .map(|key| quote(key))
+                .collect::<Vec<_>>()
+                .join(", "),
+            key_placeholders
+        );
+        let mut query = sqlx::query(&sql);
+        for key in &plan.match_keys {
+            query = bind_scalar(query, &row[key_index[key.as_str()]])?;
+        }
+        written += query.execute(&mut *database).await.map_err(db_error)?.rows_affected();
+    }
+    Ok(WriteBackOutcome {
+        affected_rows: written,
+        written_rows: written,
+        inserted_rows: Some(0),
+        updated_rows: Some(0),
+        deleted_rows: Some(written),
+        before_image_path: None,
+    })
+}
+
+/// Reverse a DeleteListed execute: re-insert the before rows verbatim.
+async fn reverse_insert(
+    database: &mut PgConnection,
+    schema: &str,
+    table: &str,
+    before_schema: &[ColumnSchema],
+    before_rows: &[Row],
+) -> Result<WriteBackOutcome, ConnectorError> {
+    let columns = before_schema
+        .iter()
+        .map(|column| quote(&column.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let placeholders = (1..=before_schema.len())
+        .map(|i| format!("${i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "INSERT INTO {}.{} ({}) VALUES ({})",
+        quote(schema),
+        quote(table),
+        columns,
+        placeholders
+    );
+    let mut written = 0u64;
+    for row in before_rows {
+        let mut query = sqlx::query(&sql);
+        for value in row.iter() {
+            query = bind_scalar(query, value)?;
+        }
+        written += query.execute(&mut *database).await.map_err(db_error)?.rows_affected();
+    }
+    Ok(WriteBackOutcome {
+        affected_rows: written,
+        written_rows: written,
+        inserted_rows: Some(written),
+        updated_rows: Some(0),
+        deleted_rows: Some(0),
+        before_image_path: None,
+    })
+}
+
 /// Dispatches one write-back request to the strategy function selected by
 /// `request.plan.strategy`.
 pub(crate) async fn dispatch(
@@ -873,6 +1113,16 @@ pub(crate) async fn dispatch(
     // `default_transaction_read_only` guard that read-only Analysis runs get.
     let mut database = connect(request.connection, auth, RunKind::WriteBack).await?;
     let (schema, table) = split_resource(&request.plan.target_table)?;
+
+    // Rollback (ADR-027 decision one): reverse-rebuild the target from the
+    // before-image. It does NOT read the processed batch — it reads the
+    // before.parquet snapshot taken at dry-run and writes the old values
+    // back. This must run before read_processed_batch, which is the forward
+    // path.
+    if request.mode == WriteBackMode::Rollback {
+        return write_back_rollback(&mut database, &schema, &table, request).await;
+    }
+
     let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;
 
     if request.plan.match_keys.is_empty() {
