@@ -142,3 +142,30 @@ Task（用户先立项，有明确目的）
 | `read_last_record` 强制「必须有 forward record」 | 删除前置依赖——restore 可独立存在 |
 
 **命名收敛结论**：write_back 这套既有命名基本不动；重构工作量 = 删错加的 mode 变体/血缘字段 + 新建 restore 独立命名空间 + RunKind 作废改由 TaskKind 授权可写，不是全仓重命名。
+
+## Analysis / Apply 建模（2026-11-29 定稿）
+
+### 业务词对齐
+
+Analysis 与 Apply 是同一业务轴上的一对活动：
+
+| 活动 | 业务定义 | 输入 → 输出 |
+| --- | --- | --- |
+| **Analysis**（多次） | 只读探索：用脚本或其他形式把客户库数据**处理成一个「数据版本」** | 客户库数据 → 数据版本 Vn |
+| **Apply**（多次） | 把某个数据版本**作用到客户系统** | 数据版本 Vn → 写回客户库 |
+
+- `run`（RunRecord）保留为内部容器执行留痕（agent 黑盒），不与业务活动并列；Analysis / Apply 是用户可见的业务事件。
+
+### 交接物：数据版本
+
+- 数据版本是 Analysis 与 Apply 之间的**正式交接物**：有版本身份、内容哈希、血缘（来自哪次 Analysis）。
+- Apply 引用「哪个版本」，不引用「哪次 Analysis」。
+
+### 「一次 Analysis」的建模
+
+- **动作流**（读库/写脚本/试算/废弃）复用既有 `AgentEvent` 会话事件，是探索过程，**不要求可复现**。
+- **定稿时刻**：把「最终脚本集合」（可能多个串联，如 B+C 流水线）固化为 `RepeatableTask`（复用既有 `implementation_paths: Vec<String>` 多文件串联 + `script_hash`），这是**唯一可复现载体**。
+- **废弃动作**：不进入可复现流程，不固化——试错是过程噪音。
+- **边界**：「一次 Analysis」= 从开始探索到定稿某个数据版本；定稿产出的数据版本 Vn 即该 Analysis 单元的身份。
+- **迭代循环**：Analysis→产出版本 V1 → Apply 作用 V1 → 不满意 → Analysis→产出版本 V2 → Apply 作用 V2 → ...
+- **物料血缘**：Apply N → 引用版本 Vn → Vn 来自 Analysis M。
