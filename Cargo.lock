@@ -3708,6 +3708,7 @@ dependencies = [
  "ledger-file-reader",
  "ledger-parquet-catalog",
  "ledger-parquet-io",
+ "ledger-settings",
  "ledger-tabular-protocol",
  "ledger-types",
  "lopdf",
@@ -3753,6 +3754,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledger-settings"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "keyring",
+ "ledger-error-codes",
+ "ledger-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ledger-tabular-engine"
 version = "0.1.0"
 dependencies = [
@@ -3790,6 +3806,7 @@ dependencies = [
  "ledger-orchestration",
  "ledger-parquet-catalog",
  "ledger-parquet-io",
+ "ledger-settings",
  "ledger-types",
  "reqwest 0.12.28",
  "serde",

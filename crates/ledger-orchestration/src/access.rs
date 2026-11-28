@@ -36,7 +36,7 @@ pub fn connection(
     {
         return Ok(connection.clone());
     }
-    config::resolve_connection(workspace, connection_id)
+    config::resolve_connection(workspace, connection_id).map_err(Into::into)
 }
 
 /// Human label for a connection kind.
@@ -85,7 +85,9 @@ fn auth(connection: &Connection, credentials: &dyn CredentialStore) -> Result<St
     if connection.credential_ref.is_empty() {
         return Ok(String::new());
     }
-    credentials.get(&connection.credential_ref)
+    credentials
+        .get(&connection.credential_ref)
+        .map_err(Into::into)
 }
 
 /// One catalogued resource, or the same failure for every caller.

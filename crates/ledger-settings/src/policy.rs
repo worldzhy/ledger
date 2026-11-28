@@ -1,25 +1,25 @@
 //! Workspace policy.json read/write and grant-side-effect helpers.
 //!
-//! Pure grant predicates (is_granted / revoke / is_connection_granted) live
-//! in `ledger_types::policy`; this module owns the IO and the helpers that
-//! need `store::now()` or `store::sha256_hex`.
+//! Pure grant predicates (is_granted / is_connection_granted) live in
+//! `ledger_types::policy`; this module owns the IO and the helpers that need
+//! `now()` or `sha256_hex`.
 
 use std::path::{Path, PathBuf};
 
 use ledger_types::tools::ToolCategory;
 use ledger_types::{ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy};
 
-use crate::store;
+use crate::{now, read_json, write_json, SettingsError};
 
 pub const POLICY_FILE: &str = "policy.json";
 pub const POLICY_VERSION: u32 = 4;
 
 pub fn path(workspace: &Path) -> PathBuf {
-    store::ledger_dir(workspace).join(POLICY_FILE)
+    crate::ledger_dir(workspace).join(POLICY_FILE)
 }
 
-pub fn load(workspace: &Path) -> Result<ProjectPolicy, crate::error::DataError> {
-    let mut policy: ProjectPolicy = store::read_json(&path(workspace))?;
+pub fn load(workspace: &Path) -> Result<ProjectPolicy, SettingsError> {
+    let mut policy: ProjectPolicy = read_json(&path(workspace))?;
     if policy.version < POLICY_VERSION {
         migrate_grants(&mut policy);
         policy.version = POLICY_VERSION;
@@ -40,12 +40,12 @@ fn migrate_grants(policy: &mut ProjectPolicy) {
     }
 }
 
-pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), crate::error::DataError> {
-    Ok(store::write_json(&path(workspace), policy)?)
+pub fn save(workspace: &Path, policy: &ProjectPolicy) -> Result<(), SettingsError> {
+    Ok(write_json(&path(workspace), policy)?)
 }
 
-/// Adds a grant if the same triple is not present yet. Uses `store::now()` for
-/// the created_at timestamp, so this helper lives here rather than in core.
+/// Adds a grant if the same triple is not present yet. Uses `now()` for the
+/// created_at timestamp, so this helper lives here rather than in core.
 pub fn grant(policy: &mut ProjectPolicy, tool: &str, target: &str, category: ToolCategory) -> bool {
     if ledger_types::policy::is_granted(policy, tool, target, category) {
         return false;
@@ -54,13 +54,13 @@ pub fn grant(policy: &mut ProjectPolicy, tool: &str, target: &str, category: Too
         tool: tool.to_string(),
         target: target.to_string(),
         category,
-        created_at: store::now(),
+        created_at: now(),
     });
     true
 }
 
 /// Adds a connection grant if the same key is not present yet. Uses
-/// `store::now()` for the created_at timestamp.
+/// `now()` for the created_at timestamp.
 pub fn grant_connection(
     policy: &mut ProjectPolicy,
     key: &ledger_types::policy::ConnectionKey,
@@ -79,7 +79,7 @@ pub fn grant_connection(
         resource: key.resource.clone(),
         action: key.action,
         fingerprint: key.fingerprint.clone(),
-        created_at: store::now(),
+        created_at: now(),
     });
     true
 }
@@ -87,6 +87,7 @@ pub fn grant_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ensure_dir, ledger_dir};
 
     #[test]
     fn policy_round_trips_through_the_workspace_file() {
@@ -146,7 +147,7 @@ mod tests {
     fn a_legacy_policy_file_loads_with_closed_context_defaults() {
         let directory = tempfile::tempdir().expect("temp dir");
         let workspace = directory.path();
-        store::ensure_dir(&store::ledger_dir(workspace)).expect("ledger dir");
+        ensure_dir(&ledger_dir(workspace)).expect("ledger dir");
         std::fs::write(
             path(workspace),
             r#"{"version":1,"grants":[{"tool":"db.query","target":"erp","category":"inboundRead","createdAt":"2026-01-01T00:00:00Z"}]}"#,

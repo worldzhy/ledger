@@ -89,3 +89,19 @@ impl From<ledger_parquet_catalog::CatalogError> for DataError {
         }
     }
 }
+
+impl From<ledger_settings::SettingsError> for DataError {
+    fn from(error: ledger_settings::SettingsError) -> Self {
+        match error {
+            ledger_settings::SettingsError::InvalidRequest(message) => {
+                DataError::InvalidRequest(message)
+            }
+            ledger_settings::SettingsError::Unauthorized(message) => {
+                DataError::Unauthorized(message)
+            }
+            ledger_settings::SettingsError::Credential(message) => DataError::Credential(message),
+            ledger_settings::SettingsError::Io(error) => DataError::Io(error),
+            ledger_settings::SettingsError::Json(error) => DataError::Json(error),
+        }
+    }
+}
