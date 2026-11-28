@@ -103,7 +103,7 @@ async fn sqlite_contract_discovers_reads_and_queries() {
         connection: &connection,
         resource: &resource.resource,
         schema: &schema,
-        cursor: None,
+        watermark: None,
     };
     sqlite
         .extract(&extraction, &auth, &mut sink)
@@ -187,14 +187,14 @@ async fn sqlite_discovers_an_empty_table_and_extracts_zero_rows() {
         connection: &connection,
         resource: "empty_items",
         schema: &schema,
-        cursor: None,
+        watermark: None,
     };
     let outcome = sqlite
         .extract(&extraction, &auth, &mut sink)
         .await
         .expect("read");
     sink.finish().expect("finish");
-    assert!(outcome.cursor_after.is_none());
+    assert!(outcome.watermark_after.is_none());
     let (columns, rows) = read_table(&part).expect("read back");
     assert_eq!(columns, schema);
     assert!(rows.is_empty());
@@ -259,7 +259,7 @@ async fn sqlite_discovery_reflects_an_added_column() {
         connection: &connection,
         resource: "items",
         schema: &schema,
-        cursor: None,
+        watermark: None,
     };
     sqlite
         .extract(&extraction, &auth, &mut sink)

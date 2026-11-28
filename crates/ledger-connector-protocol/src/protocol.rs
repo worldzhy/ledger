@@ -138,9 +138,9 @@ pub struct ExtractRequest {
     pub resource: String,
     /// Canonical schema the host must write (ADR-015); the host never infers it.
     pub schema: Vec<ColumnSchema>,
-    /// Start cursor; opaque to the transport and interpreted by the connector.
+    /// Start watermark; opaque to the transport and interpreted by the connector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cursor: Option<Value>,
+    pub watermark: Option<Value>,
     /// Absolute directory the host may write into; created when missing.
     pub staging_dir: String,
     /// Name prefix; the host writes `<prefix>-0001.parquet` and never renames it.
@@ -253,9 +253,9 @@ pub struct ExtractResponse {
     /// Hash of the schema actually written; the control plane reads the
     /// Parquet metadata back and compares (implementation spec §5.3).
     pub schema_hash: String,
-    /// Cursor to persist only after the control plane commits the batch.
+    /// Watermark to persist only after the control plane commits the batch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cursor_after: Option<Value>,
+    pub watermark_after: Option<Value>,
 }
 
 /// `query` result; the variant is the mode the request asked for.
@@ -499,7 +499,7 @@ mod tests {
             auth: json!({ "password": "secret" }),
             resource: String::from("orders"),
             schema: schema(),
-            cursor: Some(json!({ "offset": 10 })),
+            watermark: Some(json!({ "offset": 10 })),
             staging_dir: String::from("/tmp/work/.ledger/extractions/_staging/x"),
             file_prefix: String::from("part"),
             max_rows: 1000,
@@ -561,7 +561,7 @@ mod tests {
             row_count: 2,
             bytes: 128,
             schema_hash: String::from("11"),
-            cursor_after: Some(json!({ "offset": 12 })),
+            watermark_after: Some(json!({ "offset": 12 })),
         };
         let envelope = ResponseEnvelope::succeeded("req-1", Response::Extract(body.clone()));
         let line = serde_json::to_string(&envelope).expect("serialized");

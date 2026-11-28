@@ -104,7 +104,7 @@ impl Connector for Http {
         location.require_resource(request.resource)?;
         let client = client()?;
 
-        let mut token = cursor_token(request.cursor)?;
+        let mut token = cursor_token(request.watermark)?;
         let mut seen = BTreeSet::new();
         if let Some(token) = token.as_ref() {
             seen.insert(token.clone());
@@ -135,7 +135,7 @@ impl Connector for Http {
         // replaying that page on the next run is the overlap the watermark
         // model permits (implementation spec §6).
         Ok(ExtractOutcome {
-            cursor_after: token.map(|token| json!({ "token": token })),
+            watermark_after: token.map(|token| json!({ "token": token })),
         })
     }
 
@@ -439,7 +439,7 @@ fn next_token(root: &Value, configured: Option<&str>) -> Result<Option<String>, 
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(token)) if token.is_empty() => Ok(None),
         Some(Value::String(token)) => Ok(Some(token.clone())),
-        // Numeric cursors are common and are carried as their decimal text.
+        // Numeric watermarks are common and are carried as their decimal text.
         Some(Value::Number(token)) => Ok(Some(token.to_string())),
         Some(_) => Err(ConnectorError::new(
             ErrorCode::UnsupportedFormat,

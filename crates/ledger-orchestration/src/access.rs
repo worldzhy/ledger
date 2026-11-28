@@ -112,16 +112,11 @@ pub fn catalog_resource(
         })
 }
 
-/// Stored cursor of `(connection, resource)`, used when a call omits one.
-pub fn stored_cursor(
+/// Stored watermark of `(connection, resource)`, used when a call omits one.
+pub fn stored_watermark(
     workspace: &Path,
     connection_id: &str,
     resource: &str,
 ) -> Result<Option<Value>, DataError> {
-    let cursors = dataset::load_cursors(workspace, connection_id)?;
-    Ok(cursors
-        .cursors
-        .into_iter()
-        .find(|entry| entry.resource == resource)
-        .map(|entry| entry.cursor))
+    dataset::get_watermark(workspace, connection_id, resource)
 }

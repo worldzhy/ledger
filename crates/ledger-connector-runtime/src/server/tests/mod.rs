@@ -55,7 +55,7 @@ impl Connector for FixtureConnector {
         sink.write(&record_batch(&schema(), &rows()).map_err(batch_failure)?)
             .map_err(batch_failure)?;
         Ok(crate::connector::ExtractOutcome {
-            cursor_after: Some(json!({ "offset": 2 })),
+            watermark_after: Some(json!({ "offset": 2 })),
         })
     }
 
@@ -307,7 +307,7 @@ pub(super) fn extract_request(staging: &std::path::Path) -> ExtractRequest {
         auth: json!({ "password": "secret" }),
         resource: String::from("orders"),
         schema: schema(),
-        cursor: None,
+        watermark: None,
         staging_dir: staging.to_string_lossy().into_owned(),
         file_prefix: String::from("part"),
         max_rows: 100,

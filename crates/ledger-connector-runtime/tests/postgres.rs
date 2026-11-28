@@ -195,7 +195,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         connection: &connection,
         resource: &resource.resource,
         schema: &schema,
-        cursor: None,
+        watermark: None,
     };
     postgres
         .extract(&extraction, &auth, &mut sink)
@@ -275,7 +275,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         connection: &connection,
         resource: &empty.resource,
         schema: &empty_schema,
-        cursor: None,
+        watermark: None,
     };
     postgres
         .extract(&empty_request, &auth, &mut sink)

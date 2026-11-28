@@ -18,7 +18,7 @@ pub struct ExtractInput {
     pub connection_id: String,
     pub resource: String,
     #[serde(default)]
-    pub cursor: Option<Value>,
+    pub watermark: Option<Value>,
     #[serde(default)]
     pub retry_of: Option<RecordRef>,
 }
@@ -39,10 +39,10 @@ impl ExtractInput {
             &self.resource,
             self.retry_of.as_ref(),
         )?;
-        let cursor = match &self.cursor {
-            Some(cursor) => serde_json::to_string(cursor).unwrap_or_default(),
-            None => access::stored_cursor(&ctx.workspace, &self.connection_id, &self.resource)?
-                .map(|cursor| serde_json::to_string(&cursor).unwrap_or_default())
+        let watermark = match &self.watermark {
+            Some(watermark) => serde_json::to_string(watermark).unwrap_or_default(),
+            None => access::stored_watermark(&ctx.workspace, &self.connection_id, &self.resource)?
+                .map(|watermark| serde_json::to_string(&watermark).unwrap_or_default())
                 .unwrap_or_else(|| String::from("无（从头读取）")),
         };
         let columns = resource
@@ -78,7 +78,7 @@ impl ExtractInput {
                         resource.primary_key.join(", ")
                     }
                 ),
-                format!("起始水位：{cursor}"),
+                format!("起始水位：{watermark}"),
             ]
             .into_iter()
             .chain(
@@ -121,7 +121,7 @@ impl Tool for DataExtractTool {
             "type": "function",
             "function": {
                 "name": "data.extract",
-                "description": "Extract one catalogued resource into an immutable Parquet batch under .ledger/extractions and advance its cursor. Returns the extraction id, row count, byte count, content hash and the TableRef of the new batch.",
+                "description": "Extract one catalogued resource into an immutable Parquet batch under .ledger/extractions and advance its watermark. Returns the extraction id, row count, byte count, content hash and the TableRef of the new batch.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -130,9 +130,9 @@ impl Tool for DataExtractTool {
                             "type": "string",
                             "description": "Resource name from the catalog."
                         },
-                        "cursor": {
+                        "watermark": {
                             "type": "object",
-                            "description": "Opaque connector cursor; omit to continue from the stored cursor."
+                            "description": "Opaque connector watermark; omit to continue from the stored watermark."
                         },
                         "retryOf": {
                             "type": "object",
@@ -175,14 +175,16 @@ impl Tool for DataExtractTool {
             &input.resource,
             input.retry_of.as_ref(),
         )?;
-        let cursor = match &input.cursor {
-            Some(cursor) => Some(cursor.clone()),
-            None => access::stored_cursor(&ctx.workspace, &input.connection_id, &input.resource)?,
+        let watermark = match &input.watermark {
+            Some(watermark) => Some(watermark.clone()),
+            None => {
+                access::stored_watermark(&ctx.workspace, &input.connection_id, &input.resource)?
+            }
         };
         let params = ExtractParams {
             connection: &resolved.connection,
             resource: &resource,
-            cursor,
+            watermark,
             initiator: agent(ctx, call_id),
             retry_of: input.retry_of.clone(),
             run_id: None,

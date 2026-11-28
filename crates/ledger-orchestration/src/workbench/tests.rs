@@ -42,7 +42,7 @@ fn row(id: i64, name: &str) -> Vec<Option<ScalarValue>> {
 struct FakeConnector {
     batches: Vec<Vec<Vec<Option<ScalarValue>>>>,
     reads: AtomicUsize,
-    seen_cursors: Mutex<Vec<Option<Value>>>,
+    seen_watermarks: Mutex<Vec<Option<Value>>>,
 }
 
 impl FakeConnector {
@@ -53,7 +53,7 @@ impl FakeConnector {
                 vec![row(2, "b2"), row(3, "c")],
             ],
             reads: AtomicUsize::new(0),
-            seen_cursors: Mutex::new(Vec::new()),
+            seen_watermarks: Mutex::new(Vec::new()),
         }
     }
 }
@@ -87,10 +87,10 @@ impl ConnectorClient for FakeConnector {
             .reads
             .fetch_add(1, Ordering::SeqCst)
             .min(self.batches.len() - 1);
-        self.seen_cursors
+        self.seen_watermarks
             .lock()
-            .expect("cursors")
-            .push(request.cursor.clone());
+            .expect("watermarks")
+            .push(request.watermark.clone());
         let staging = Path::new(&request.staging_dir);
         let path = staging.join(format!("{}-0001.parquet", request.file_prefix));
         let batch = record_batch(&schema(), &self.batches[index])?;
@@ -110,7 +110,7 @@ impl ConnectorClient for FakeConnector {
             bytes: summary.bytes,
             schema_hash: ledger_core::schema_hash(&schema())
                 .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?,
-            cursor_after: Some(json!({ "offset": index + 1 })),
+            watermark_after: Some(json!({ "offset": index + 1 })),
         })
     }
 
@@ -195,7 +195,7 @@ async fn discover_records_the_catalog() {
 }
 
 #[tokio::test]
-async fn extract_returns_a_summary_and_advances_the_cursor() {
+async fn extract_returns_a_summary_and_advances_the_watermark() {
     let id = "fake-wbextract";
     let directory = tempfile::tempdir().expect("temp");
     let workspace = directory.path();
@@ -227,11 +227,11 @@ async fn extract_returns_a_summary_and_advances_the_cursor() {
         .expect("second");
     assert_ne!(first.extraction_id, second.extraction_id);
 
-    let cursors = dataset::load_cursors(workspace, id).expect("cursors");
-    assert_eq!(cursors.cursors.len(), 1);
-    assert_eq!(cursors.cursors[0].cursor, json!({ "offset": 2 }));
+    let watermarks = dataset::read_connection_watermarks(workspace, id).expect("watermarks");
+    assert_eq!(watermarks.watermarks.len(), 1);
+    assert_eq!(watermarks.watermarks[0].watermark, json!({ "offset": 2 }));
     assert_eq!(
-        *client.seen_cursors.lock().expect("cursors"),
+        *client.seen_watermarks.lock().expect("watermarks"),
         vec![None, Some(json!({ "offset": 1 }))]
     );
 

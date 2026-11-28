@@ -32,7 +32,7 @@ pub async fn discover(
     extraction::discover(workspace, &resolved.connection, client, &resolved.auth).await
 }
 
-/// Extracts one catalog resource without an incremental cursor override.
+/// Extracts one catalog resource without an incremental watermark override.
 pub async fn extract(
     workspace: &Path,
     connection_id: &str,
@@ -42,7 +42,7 @@ pub async fn extract(
 ) -> Result<ExtractionBatchSummary, DataError> {
     let resolved = access::resolve(workspace, connection_id, &[], client, credentials)?;
     let resource = access::catalog_resource(workspace, connection_id, resource_name)?;
-    let cursor = access::stored_cursor(workspace, connection_id, &resource.resource)?;
+    let watermark = access::stored_watermark(workspace, connection_id, &resource.resource)?;
 
     let record = extraction::extract(
         workspace,
@@ -51,7 +51,7 @@ pub async fn extract(
         &ExtractParams {
             connection: &resolved.connection,
             resource: &resource,
-            cursor,
+            watermark,
             initiator: Initiator::Manual,
             retry_of: None,
             run_id: None,

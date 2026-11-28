@@ -3,14 +3,13 @@
 //! Batches and diff results are staged first and renamed into place. Only
 //! directories holding a `manifest.json` are visible to readers.
 
-mod cursors;
 mod listing;
 mod locks;
 mod paths;
 mod records;
 mod resolve;
+mod watermarks;
 
-pub use cursors::{load_cursors, save_cursor, CursorsFile};
 pub use listing::{
     cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_extractions,
     prune_extractions, prune_queries, read_catalog, RETAINED_BATCHES_PER_RESOURCE,
@@ -18,9 +17,9 @@ pub use listing::{
 };
 pub use locks::ResourceLocks;
 pub use paths::{
-    catalog_file, connection_dir, connections_root, cursors_file, diff_dir, diff_staging_dir,
-    diffs_root, encode_resource, extraction_dir, extraction_staging_dir, extractions_root,
-    new_record_id, queries_root, query_dir, query_staging_dir, write_back_pending_file,
+    catalog_file, connection_dir, connections_root, diff_dir, diff_staging_dir, diffs_root,
+    encode_resource, extraction_dir, extraction_staging_dir, extractions_root, new_record_id,
+    queries_root, query_dir, query_staging_dir, watermarks_file, write_back_pending_file,
     write_back_pending_root,
 };
 pub use records::{
@@ -30,6 +29,10 @@ pub use records::{
 pub use resolve::{
     ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_diff_result,
     resolve_table_ref,
+};
+pub use watermarks::{
+    get_watermark, read_connection_watermarks, upsert_watermark, write_connection_watermarks,
+    WatermarksFile,
 };
 
 pub const MANIFEST_FILE: &str = "manifest.json";

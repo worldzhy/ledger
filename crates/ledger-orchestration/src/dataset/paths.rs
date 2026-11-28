@@ -16,8 +16,8 @@ pub fn catalog_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, Da
     Ok(connection_dir(workspace, connection_id)?.join("catalog.json"))
 }
 
-pub fn cursors_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
-    Ok(connection_dir(workspace, connection_id)?.join("cursors.json"))
+pub fn watermarks_file(workspace: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
+    Ok(connection_dir(workspace, connection_id)?.join("watermarks.json"))
 }
 
 pub fn extractions_root(workspace: &Path) -> PathBuf {

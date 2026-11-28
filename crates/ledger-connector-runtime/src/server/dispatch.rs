@@ -142,7 +142,7 @@ async fn extract(
         connection: &request.connection,
         resource: &request.resource,
         schema: &request.schema,
-        cursor: request.cursor.as_ref(),
+        watermark: request.watermark.as_ref(),
     };
     // The sink rejects a batch that would cross the cap before writing it, so
     // the connector stops early instead of producing the rest of the source.
@@ -166,7 +166,7 @@ async fn extract(
         row_count: summary.row_count,
         bytes: summary.bytes,
         schema_hash,
-        cursor_after: outcome.cursor_after,
+        watermark_after: outcome.watermark_after,
     })
 }
 

@@ -15,7 +15,7 @@ async fn extract_writes_only_inside_the_given_staging_directory() {
     assert_eq!(body.files[0].path, "part-0001.parquet");
     assert_eq!(body.files[0].row_count, 2);
     assert_eq!(body.schema_hash.len(), 64);
-    assert_eq!(body.cursor_after, Some(json!({ "offset": 2 })));
+    assert_eq!(body.watermark_after, Some(json!({ "offset": 2 })));
     assert!(staging.join("part-0001.parquet").is_file());
 
     let mut entries = std::fs::read_dir(root.path()).expect("entries");

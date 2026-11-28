@@ -1,13 +1,13 @@
 //! Extraction orchestration: staging, verification, manifest, hashing and
-//! cursor commit (ADR-011, implementation spec §4-§6).
+//! watermark commit (ADR-011, implementation spec §4-§6).
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_core::{
-    normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionCursor,
-    ExtractionRecord, ExtractionStatus, Initiator, RecordRef, Resource,
+    normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionRecord,
+    ExtractionStatus, ExtractionWatermark, Initiator, RecordRef, Resource,
 };
 use ledger_parquet_io::{content_hash_rows, read_table};
 
@@ -25,7 +25,7 @@ const NO_ROW_CAP: u64 = u64::MAX;
 pub struct ExtractParams<'a> {
     pub connection: &'a Connection,
     pub resource: &'a Resource,
-    pub cursor: Option<serde_json::Value>,
+    pub watermark: Option<serde_json::Value>,
     pub initiator: Initiator,
     pub retry_of: Option<RecordRef>,
     pub run_id: Option<String>,
@@ -49,7 +49,7 @@ pub async fn discover(
 }
 
 /// Extracts one resource, verifies the staged shards, writes an immutable batch
-/// and advances the cursor.
+/// and advances the watermark.
 ///
 /// Failures after staging still leave a `failed` manifest so the attempt is
 /// traceable (ADR-011, ADR-013 decision five).
@@ -81,14 +81,14 @@ pub async fn extract(
     let staging = dataset::extraction_staging_dir(workspace, &extraction_id)?;
     store::ensure_dir(&staging)?;
     let started_at = store::now();
-    let cursor_before = params.cursor.clone();
+    let watermark_before = params.watermark.clone();
 
     let request = ExtractRequest {
         connection: connection.clone(),
         auth: auth_value(auth),
         resource: resource.resource.clone(),
         schema: schema.clone(),
-        cursor: params.cursor.clone(),
+        watermark: params.watermark.clone(),
         staging_dir: staging.to_string_lossy().into_owned(),
         file_prefix: PART_PREFIX.to_string(),
         max_rows: NO_ROW_CAP,
@@ -104,7 +104,7 @@ pub async fn extract(
                 &extraction_id,
                 &schema,
                 &primary_key,
-                cursor_before,
+                watermark_before,
                 started_at,
                 error,
             );
@@ -121,7 +121,7 @@ pub async fn extract(
                 &extraction_id,
                 &schema,
                 &primary_key,
-                cursor_before,
+                watermark_before,
                 started_at,
                 error,
             );
@@ -137,7 +137,7 @@ pub async fn extract(
                 &extraction_id,
                 &schema,
                 &primary_key,
-                cursor_before,
+                watermark_before,
                 started_at,
                 error.into(),
             );
@@ -155,19 +155,19 @@ pub async fn extract(
         outcome.row_count,
         outcome.bytes,
         content_hash,
-        cursor_before,
-        outcome.cursor_after.clone(),
+        watermark_before,
+        outcome.watermark_after.clone(),
         started_at,
     );
     write_and_commit(workspace, &staging, &extraction_id, &record)?;
 
-    if let Some(cursor_after) = outcome.cursor_after {
-        dataset::save_cursor(
+    if let Some(watermark_after) = outcome.watermark_after {
+        dataset::upsert_watermark(
             workspace,
-            ExtractionCursor {
+            ExtractionWatermark {
                 connection_id: connection.connection_id.clone(),
                 resource: resource.resource.clone(),
-                cursor: cursor_after,
+                watermark: watermark_after,
                 updated_at: store::now(),
                 last_extraction_id: Some(extraction_id),
             },
@@ -318,7 +318,7 @@ fn failed(
     extraction_id: &str,
     schema: &[ColumnSchema],
     primary_key: &[String],
-    cursor_before: Option<serde_json::Value>,
+    watermark_before: Option<serde_json::Value>,
     started_at: String,
     error: DataError,
 ) -> Result<ExtractionRecord, DataError> {
@@ -333,7 +333,7 @@ fn failed(
         0,
         0,
         String::new(),
-        cursor_before,
+        watermark_before,
         None,
         started_at,
     );
@@ -369,8 +369,8 @@ fn build_record(
     row_count: u64,
     bytes: u64,
     content_hash: String,
-    cursor_before: Option<serde_json::Value>,
-    cursor_after: Option<serde_json::Value>,
+    watermark_before: Option<serde_json::Value>,
+    watermark_after: Option<serde_json::Value>,
     started_at: String,
 ) -> ExtractionRecord {
     ExtractionRecord {
@@ -385,8 +385,8 @@ fn build_record(
         bytes,
         files,
         content_hash,
-        cursor_before,
-        cursor_after,
+        watermark_before,
+        watermark_after,
         initiated_by: params.initiator.clone(),
         retry_of: params.retry_of.clone(),
         run_id: params.run_id.clone(),

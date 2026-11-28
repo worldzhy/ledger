@@ -51,9 +51,9 @@ pub struct ExtractionRecord {
     /// Hash of the canonical row stream (ADR-011).
     pub content_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cursor_before: Option<serde_json::Value>,
+    pub watermark_before: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cursor_after: Option<serde_json::Value>,
+    pub watermark_after: Option<serde_json::Value>,
     pub initiated_by: Initiator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<RecordRef>,
@@ -63,13 +63,13 @@ pub struct ExtractionRecord {
     pub finished_at: String,
 }
 
-/// Opaque incremental cursor owned by one connector (ADR-011).
+/// Opaque incremental watermark owned by one connector (ADR-011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ExtractionCursor {
+pub struct ExtractionWatermark {
     pub connection_id: String,
     pub resource: String,
-    pub cursor: serde_json::Value,
+    pub watermark: serde_json::Value,
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_extraction_id: Option<String>,
@@ -101,7 +101,7 @@ pub enum TableRef {
 /// Read model of one extraction batch for the workbench list and for picking
 /// diff inputs.
 ///
-/// The manifest stays authoritative; this drops cursors and file details and
+/// The manifest stays authoritative; this drops watermarks and file details and
 /// carries the [`TableRef`] that preview and diff commands accept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

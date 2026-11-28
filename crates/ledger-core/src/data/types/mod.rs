@@ -28,7 +28,7 @@ pub use diff::{
     CHANGE_TYPE_COLUMN,
 };
 pub use extraction::{
-    BatchFile, ExtractionBatchSummary, ExtractionCursor, ExtractionRecord, ExtractionStatus,
+    BatchFile, ExtractionBatchSummary, ExtractionRecord, ExtractionStatus, ExtractionWatermark,
     TableRef,
 };
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};

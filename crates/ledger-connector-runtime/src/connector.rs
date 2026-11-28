@@ -33,14 +33,14 @@ pub struct ExtractionRequest<'a> {
     pub resource: &'a str,
     /// Canonical schema the control plane committed to (ADR-015).
     pub schema: &'a [ColumnSchema],
-    /// Start cursor; opaque to the transport.
-    pub cursor: Option<&'a Value>,
+    /// Start watermark; opaque to the transport.
+    pub watermark: Option<&'a Value>,
 }
 
 /// Where the connector stopped; persisted only after the control plane commits.
 #[derive(Debug, Clone, Default)]
 pub struct ExtractOutcome {
-    pub cursor_after: Option<Value>,
+    pub watermark_after: Option<Value>,
 }
 
 /// One read-only statement.

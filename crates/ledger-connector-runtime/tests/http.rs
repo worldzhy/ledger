@@ -55,12 +55,12 @@ async fn run_extraction(
         connection: &connection,
         resource,
         schema,
-        cursor: cursor.as_ref(),
+        watermark: cursor.as_ref(),
     };
     let outcome = Http.extract(&request, &auth(material), &mut sink).await?;
     sink.finish().expect("finish");
     let (_, rows) = read_table(&file).expect("read");
-    Ok((outcome.cursor_after, rows))
+    Ok((outcome.watermark_after, rows))
 }
 
 #[tokio::test]

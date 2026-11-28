@@ -43,7 +43,7 @@ fn row(id: i64, name: &str) -> Vec<Option<ScalarValue>> {
     ]
 }
 
-/// Serves one fixed batch per `extract`, ignoring cursors.
+/// Serves one fixed batch per `extract`, ignoring watermarks.
 struct FakeConnector {
     batches: Vec<Vec<Vec<Option<ScalarValue>>>>,
     reads: AtomicUsize,
@@ -97,7 +97,7 @@ impl ConnectorClient for FakeConnector {
             bytes: summary.bytes,
             schema_hash: ledger_core::schema_hash(&schema())
                 .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?,
-            cursor_after: Some(json!({ "offset": index + 1 })),
+            watermark_after: Some(json!({ "offset": index + 1 })),
         })
     }
 

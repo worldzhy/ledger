@@ -79,7 +79,7 @@ impl ConnectorClient for FakeClient {
             row_count: summary.row_count,
             bytes: summary.bytes,
             schema_hash,
-            cursor_after: Some(serde_json::json!({ "offset": self.rows.len() })),
+            watermark_after: Some(serde_json::json!({ "offset": self.rows.len() })),
         })
     }
 
@@ -167,7 +167,7 @@ fn params<'a>(connection: &'a Connection, resource: &'a Resource) -> ExtractPara
     ExtractParams {
         connection,
         resource,
-        cursor: None,
+        watermark: None,
         initiator: Initiator::Manual,
         retry_of: None,
         run_id: None,
@@ -175,7 +175,7 @@ fn params<'a>(connection: &'a Connection, resource: &'a Resource) -> ExtractPara
 }
 
 #[tokio::test]
-async fn extraction_commits_a_verified_batch_and_writes_the_cursor() {
+async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     let directory = tempfile::tempdir().expect("temp");
     let workspace = directory.path();
     let connection = connection("fake-abc123");
@@ -209,10 +209,11 @@ async fn extraction_commits_a_verified_batch_and_writes_the_cursor() {
         "only the manifest and the part file survive"
     );
 
-    let cursors = dataset::load_cursors(workspace, &connection.connection_id).expect("cursors");
-    assert_eq!(cursors.cursors.len(), 1);
+    let watermarks = dataset::read_connection_watermarks(workspace, &connection.connection_id)
+        .expect("watermarks");
+    assert_eq!(watermarks.watermarks.len(), 1);
     assert_eq!(
-        cursors.cursors[0].last_extraction_id.as_deref(),
+        watermarks.watermarks[0].last_extraction_id.as_deref(),
         Some(record.extraction_id.as_str())
     );
 }

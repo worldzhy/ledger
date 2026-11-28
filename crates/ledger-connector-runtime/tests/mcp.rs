@@ -162,7 +162,7 @@ async fn extraction_calls_data_tool_and_materializes_rows() {
         connection: &connection,
         resource: "sql_exec_tool",
         schema: &schema,
-        cursor: None,
+        watermark: None,
     };
     McpSource
         .extract(&request, &auth(), &mut sink)
