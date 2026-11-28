@@ -41,6 +41,16 @@ ADR-027 把「回滚」设计为 `WriteBackMode::Rollback`——同一个 write_
 - 它是**可扩展的目录**，不是封闭枚举：新业务场景需要新执行单位时，向目录加一项即可，不需要动 task 的底层模型。
 - 系统层（wire 契约、留痕、connector 通道）对每种执行单位一视同仁，不因类型不同而改变 task 单向、独立、可留痕的本质。
 
+## 决策：还原点（snapshot）是一等实体，内容寻址（2026-11-29 定稿）
+
+还原点不是 execute 的附属路径，而是**独立、可被多个 task 引用的一等实体**：
+
+- **内容寻址**：execute 落 before-image 时计算内容哈希（sha256），以 `.ledger/snapshots/<sha256前12位>.parquet` 落盘。同一内容只存一份——重复 execute 命中已存在哈希文件即跳过写盘。
+- **多 task 共享**：一个 snapshot 可被任意多个 restore task 引用；restore task 的输入存 `{ snapshot_hash, target_connection, target_table }`，不存路径。
+- **执行前校验**：restore 执行前重算该哈希文件的 sha256，不一致（文件被覆盖/篡改/缺失）即拒绝还原并报错——这是「回滚数据 = execute before-image 同一批」的可验证保证。
+- **手动删除**：snapshot 用完后支持手动删除；引用该 snapshot 的 task 在删除后执行会因哈希校验失败而拒绝（fail-closed），不会静默还原到错误数据。
+- 落盘范式复用仓内既有内容哈希机制（extraction 落盘的 content_hash 缓存键与校验）。
+
 ## 决策：业务层快速派生方法（2026-11-29 补充）
 
 在业务层类型目录之上，还可以包装**从已有执行单位快速派生另一种执行单位 task 的方法**：
