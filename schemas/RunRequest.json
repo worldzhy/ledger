@@ -16,6 +16,14 @@
     "projectDir": {
       "type": "string"
     },
+    "runId": {
+      "description": "Pre-generated run identity. When absent the execution layer builds one,\nso asynchronous triggers can hand the caller the id before the run starts.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "taskId": {
       "description": "Task that triggered this run, when re-running a saved task.",
       "type": [

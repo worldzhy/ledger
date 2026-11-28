@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_app::{
-    build_snapshot, cleanup_stale_staging, ProjectService, RunEnvironment, RunService, RunTrigger,
-    SnapshotRequest,
+    build_snapshot, cleanup_stale_staging, PreparedStart, ProjectService, RunEnvironment, RunService,
+    RunTrigger, SnapshotRequest,
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
@@ -13,7 +13,7 @@ use ledger_types::{
     TraceGraph,
 };
 use ledger_workspace::store;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{AppError, CommandResult};
 use crate::{storage, AppConfig, AppState};
@@ -129,6 +129,7 @@ pub async fn create_project(
     if let Some(example_id) = example.as_deref() {
         crate::example_project::scaffold(example_id, &root)?;
     }
+    initialize_project_skeleton(&root)?;
     let project_dir = root.to_string_lossy().into_owned();
     ensure_no_active_turn(&state)?;
 
@@ -165,6 +166,21 @@ fn expand_home(path: &str) -> PathBuf {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(path),
     }
+}
+
+/// Writes the baseline `.ledger/` skeleton every new project needs, so the
+/// first snapshot read of `policy.json` does not surface an io error on a
+/// freshly created empty directory.
+fn initialize_project_skeleton(project_dir: &Path) -> CommandResult<()> {
+    let ledger_dir = project_dir.join(".ledger");
+    fs::create_dir_all(&ledger_dir).map_err(|error| error.to_string())?;
+    let policy_path = ledger_dir.join("policy.json");
+    if !policy_path.exists() {
+        let default = ledger_types::ProjectPolicy::default();
+        let text = serde_json::to_string_pretty(&default).map_err(|error| error.to_string())?;
+        fs::write(&policy_path, text).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -221,36 +237,76 @@ pub async fn list_project_files(
 }
 
 /// Re-runs a saved task through the engine, producing a fresh run record.
+/// Event payload pushed when an asynchronously started run finishes, so the
+/// frontend can correlate completion with the id handed back at trigger time.
+#[derive(Clone, serde::Serialize)]
+struct RunFinished {
+    run_id: String,
+    ok: bool,
+    message: Option<String>,
+}
+
+/// Triggers a saved task run in the background and returns immediately with
+/// the pre-generated run id. All startup preconditions (workspace selected,
+/// task resolves, engine ready, lock free) are verified synchronously before
+/// the spawn, so startup failures reach the caller as a normal command error
+/// instead of a phantom runId; runtime outcome is delivered on `run://finished`.
 #[tauri::command]
 #[specta::specta]
 pub async fn run_task(
     id: String,
     app: AppHandle,
     state: State<'_, AppState>,
-) -> CommandResult<TaskRunOutcome> {
+) -> CommandResult<String> {
     let self_check = read_self_check(&state)?;
     let service = run_service(&app, &state, self_check)?;
-    service
-        .start(RunTrigger::Task(&id))
+    let run_id = execution::build_run_id();
+    let prepared = service
+        .try_prepare_start(RunTrigger::Task(id), Some(run_id.clone()))
         .await
-        .map_err(AppError::from)
+        .map_err(AppError::from)?;
+    spawn_run(app, service, prepared, run_id.clone());
+    Ok(run_id)
 }
 
 /// Re-runs the task that produced an analysis, linking the new record to it
-/// through `retryOf` (ADR-016 decision two).
+/// through `retryOf` (ADR-016 decision two). Async trigger, same contract as
+/// `run_task`.
 #[tauri::command]
 #[specta::specta]
 pub async fn retry_analysis(
     analysis_id: String,
     app: AppHandle,
     state: State<'_, AppState>,
-) -> CommandResult<TaskRunOutcome> {
+) -> CommandResult<String> {
     let self_check = read_self_check(&state)?;
     let service = run_service(&app, &state, self_check)?;
-    service
-        .start(RunTrigger::AnalysisRetry(&analysis_id))
+    let run_id = execution::build_run_id();
+    let prepared = service
+        .try_prepare_start(RunTrigger::AnalysisRetry(analysis_id), Some(run_id.clone()))
         .await
-        .map_err(AppError::from)
+        .map_err(AppError::from)?;
+    spawn_run(app, service, prepared, run_id.clone());
+    Ok(run_id)
+}
+
+fn spawn_run(app: AppHandle, service: RunService, prepared: PreparedStart, run_id: String) {
+    tauri::async_runtime::spawn(async move {
+        let outcome = service.execute_prepared(prepared).await;
+        let finished = match outcome {
+            Ok(result) => RunFinished {
+                run_id: result.run.id.clone(),
+                ok: true,
+                message: result.analysis.and_then(|analysis| analysis.message),
+            },
+            Err(error) => RunFinished {
+                run_id,
+                ok: false,
+                message: Some(error.to_string()),
+            },
+        };
+        let _ = app.emit("run://finished", finished);
+    });
 }
 
 /// Assembles the application service for one call from the current state.

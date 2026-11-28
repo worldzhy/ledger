@@ -14,13 +14,18 @@ export const commands = {
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("remove_project", { path }, options),
 	importProjectFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("import_project_file", { source }, options),
 	listProjectFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("list_project_files", undefined, options),
-	/**  Re-runs a saved task through the engine, producing a fresh run record. */
-	runTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunOutcome>("run_task", { id }, options),
+	/**
+	 *  Triggers a saved task run in the background and returns immediately with
+	 *  the pre-generated run id. Startup failures (no workspace, engine not ready)
+	 *  still surface synchronously; runtime outcome is delivered on `run://finished`.
+	 */
+	runTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("run_task", { id }, options),
 	/**
 	 *  Re-runs the task that produced an analysis, linking the new record to it
-	 *  through `retryOf` (ADR-016 decision two).
+	 *  through `retryOf` (ADR-016 decision two). Async trigger, same contract as
+	 *  `run_task`.
 	 */
-	retryAnalysis: (analysisId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunOutcome>("retry_analysis", { analysisId }, options),
+	retryAnalysis: (analysisId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("retry_analysis", { analysisId }, options),
 	/**  Bounded preview of one artifact inside the session workspace. */
 	readArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("read_artifact", { path }, options),
 	/**  Read-only provenance graph derived from recorded calls and runs (ADR-005). */
@@ -103,15 +108,6 @@ export const commands = {
 };
 
 /* Types */
-/**
- *  One analysis attempt as the workbench sees it: the persisted record plus the
- *  human-readable failure detail that manifests do not store.
- */
-export type AnalysisAttempt = {
-	record: AnalysisRecord,
-	message?: string | null,
-};
-
 /**  The named, versioned flow that produced an analysis result (ADR-016 decision two). */
 export type AnalysisFlowRef = {
 	name: string,
@@ -1056,18 +1052,6 @@ export type TaskParameter = {
 	name: string,
 	description?: string | null,
 	default?: string | null,
-};
-
-/**
- *  Outcome of running a saved task: the run plus the analysis attempt the run
- *  registered, when the task declares an analysis flow (ADR-016).
- * 
- *  The attempt carries the human-readable failure detail that the persisted
- *  manifest intentionally does not store.
- */
-export type TaskRunOutcome = {
-	run: RunRecord,
-	analysis?: AnalysisAttempt | null,
 };
 
 /**  Result of testing an endpoint or a connection. */

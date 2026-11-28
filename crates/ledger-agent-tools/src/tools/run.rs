@@ -143,6 +143,7 @@ impl Tool for RunCommandTool {
             },
             limits: self.limits,
             task_id: None,
+            run_id: None,
         };
         let record = self.runner.execute(request).await?;
         let stdout_tail = tail(&record.stdout);

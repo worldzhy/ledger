@@ -44,7 +44,7 @@ pub fn execute(
         return Err(EngineError::InvalidWorkspace(request.project_dir.clone()));
     }
 
-    let run_id = build_run_id();
+    let run_id = request.run_id.clone().unwrap_or_else(build_run_id);
 
     // A run only starts once the workspace state is recoverable (ADR-004).
     let snapshot = snapshot::create(&root, &run_id)?;
@@ -300,7 +300,7 @@ fn dependency_lock_hash(root: &Path) -> Result<Option<String>, EngineError> {
     Ok(None)
 }
 
-fn build_run_id() -> String {
+pub fn build_run_id() -> String {
     let timestamp = Utc::now().format("%Y%m%d-%H%M%S");
     let suffix = Uuid::new_v4().simple().to_string();
     format!("{timestamp}-{}", &suffix[..8])

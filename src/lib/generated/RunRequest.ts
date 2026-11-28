@@ -9,4 +9,9 @@ export type RunRequest = { projectDir: string, command: string, network: Network
 /**
  * Task that triggered this run, when re-running a saved task.
  */
-taskId: string | null, };
+taskId: string | null, 
+/**
+ * Pre-generated run identity. When absent the execution layer builds one,
+ * so asynchronous triggers can hand the caller the id before the run starts.
+ */
+runId: string | null, };

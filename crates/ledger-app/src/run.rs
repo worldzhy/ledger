@@ -13,7 +13,7 @@ use ledger_types::{
     EngineKind, RecordKind, RecordRef, RepeatableTask, ResourceLimits, RunRecord, RunRequest,
     SelfCheckReport, TaskRunOutcome,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::blocking::blocking;
 use crate::Error;
@@ -29,14 +29,31 @@ pub struct RunEnvironment {
 }
 
 /// What a start request asks to run.
-pub enum RunTrigger<'a> {
+pub enum RunTrigger {
     /// A saved task, by id.
-    Task(&'a str),
+    Task(String),
     /// Retry of the task that produced an analysis, by analysis id.
-    AnalysisRetry(&'a str),
+    AnalysisRetry(String),
+}
+
+/// Everything verified and locked before a run reaches the engine.
+///
+/// The command layer builds this synchronously so startup failures (no
+/// workspace, missing task, engine not ready, lock already held) surface to
+/// the caller immediately. The background task then only executes the run
+/// behind the already-acquired lock.
+pub struct PreparedStart {
+    project_dir: PathBuf,
+    task: RepeatableTask,
+    retry_of: Option<RecordRef>,
+    request: RunRequest,
+    prepared: Prepared,
+    /// Held for the whole background execution; dropped when the run finishes.
+    _lock_guard: OwnedMutexGuard<()>,
 }
 
 /// Application service for project runs.
+#[derive(Clone)]
 pub struct RunService {
     project_dir: Option<PathBuf>,
     lock: Arc<Mutex<()>>,
@@ -160,11 +177,18 @@ impl RunService {
         self.execution.run(prepared, request).await
     }
 
-    /// Runs a saved task, or retries the task behind an analysis.
+    /// Verifies every startup precondition **synchronously** and acquires the
+    /// workspace lock, so the command layer can return startup failures to the
+    /// caller immediately (no phantom runId for a run that never starts).
     ///
-    /// A retry is the same call carrying the previous analysis in `retryOf`
-    /// (ADR-016 decision two, ADR-018 decision three).
-    pub async fn start(&self, trigger: RunTrigger<'_>) -> Result<TaskRunOutcome, Error> {
+    /// Fails fast with `busy` when a workspace-mutating operation is already
+    /// running, restoring the old synchronous "second trigger rejects" contract
+    /// instead of silently queueing inside the spawned task.
+    pub async fn try_prepare_start(
+        &self,
+        trigger: RunTrigger,
+        preferred_run_id: Option<String>,
+    ) -> Result<PreparedStart, Error> {
         let project_dir = self
             .project_dir
             .clone()
@@ -177,13 +201,42 @@ impl RunService {
             network: task.network,
             limits: ResourceLimits::default(),
             task_id: Some(task.id.clone()),
+            run_id: preferred_run_id,
         };
         let prepared = self.execution.prepare().await?;
 
-        // Registration reads workspace files named by the task. Hold the same
-        // lock across execution and registration so no other workspace mutation
-        // can replace them in between.
-        let _project_dir = self.lock.lock().await;
+        let _lock_guard = self
+            .lock
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| Error::invalid_request("a run is already in progress for this project"))?;
+
+        Ok(PreparedStart {
+            project_dir,
+            task,
+            retry_of,
+            request,
+            prepared,
+            _lock_guard,
+        })
+    }
+
+    /// Executes a run that has already been verified and locked by
+    /// `try_prepare_start`. Runs inside the spawned background task; the lock
+    /// guard is held until the run is recorded, then dropped.
+    pub async fn execute_prepared(
+        &self,
+        prepared_start: PreparedStart,
+    ) -> Result<TaskRunOutcome, Error> {
+        let PreparedStart {
+            project_dir,
+            task,
+            retry_of,
+            request,
+            prepared,
+            _lock_guard,
+        } = prepared_start;
+
         let record = self.execution.run(prepared, request).await?;
 
         // Tasks declaring an analysis flow register a result from the run's
@@ -201,20 +254,31 @@ impl RunService {
             analysis,
         })
     }
+
+    /// Runs a saved task, or retries the task behind an analysis.
+    ///
+    /// Retained for synchronous callers and tests; the IPC async path splits
+    /// the same steps across `try_prepare_start` and `execute_prepared`.
+    pub async fn start(
+        &self,
+        trigger: RunTrigger,
+        preferred_run_id: Option<String>,
+    ) -> Result<TaskRunOutcome, Error> {
+        let prepared = self.try_prepare_start(trigger, preferred_run_id).await?;
+        self.execute_prepared(prepared).await
+    }
 }
 
 async fn resolve(
     project_dir: PathBuf,
-    trigger: RunTrigger<'_>,
+    trigger: RunTrigger,
 ) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
     match trigger {
         RunTrigger::Task(id) => {
-            let id = id.to_string();
             let task = blocking(move || load_task(&project_dir, &id)).await??;
             Ok((task, None))
         }
         RunTrigger::AnalysisRetry(id) => {
-            let id = id.to_string();
             blocking(move || resolve_retry(&project_dir, &id)).await?
         }
     }
@@ -432,7 +496,7 @@ mod tests {
 
         let started = {
             let service = service.clone();
-            tokio::spawn(async move { service.start(RunTrigger::Task("task-1")).await })
+            tokio::spawn(async move { service.start(RunTrigger::Task(String::from("task-1")), None).await })
         };
         // `run` only starts once the gate holds the lock, so the waiter queued
         // below can only acquire it after `start` has released it.

@@ -460,6 +460,10 @@ pub struct RunRequest {
     /// Task that triggered this run, when re-running a saved task.
     #[serde(default)]
     pub task_id: Option<String>,
+    /// Pre-generated run identity. When absent the execution layer builds one,
+    /// so asynchronous triggers can hand the caller the id before the run starts.
+    #[serde(default)]
+    pub run_id: Option<String>,
 }
 
 /// Summary of the selected project directory.

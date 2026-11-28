@@ -12,4 +12,4 @@ mod run;
 
 pub use error::Error;
 pub use project::{build_snapshot, cleanup_stale_staging, ProjectService, SnapshotRequest};
-pub use run::{report_covers, RunEnvironment, RunService, RunTrigger};
+pub use run::{report_covers, PreparedStart, RunEnvironment, RunService, RunTrigger};

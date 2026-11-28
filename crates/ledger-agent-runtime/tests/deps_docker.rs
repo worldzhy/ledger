@@ -105,6 +105,7 @@ fn run(
         network: NetworkPolicy::Disabled,
         limits: ResourceLimits::default(),
         task_id: None,
+        run_id: None,
     };
     execute(
         EngineKind::Docker,

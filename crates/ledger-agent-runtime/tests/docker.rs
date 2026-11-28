@@ -40,6 +40,7 @@ fn docker_end_to_end() {
         network: ledger_types::NetworkPolicy::Disabled,
         limits: ledger_types::ResourceLimits::default(),
         task_id: None,
+        run_id: None,
     };
     let record = execute(
         ledger_types::EngineKind::Docker,
