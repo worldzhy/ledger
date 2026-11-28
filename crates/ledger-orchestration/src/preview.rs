@@ -11,7 +11,6 @@ use serde_json::Value;
 
 use crate::error::DataError;
 use crate::paths::{resolve_existing, resolve_existing_internal};
-use crate::query_worker;
 
 const TABLE_BYTES: u64 = 256 * 1024;
 const TEXT_BYTES: u64 = 64 * 1024;
@@ -71,7 +70,7 @@ fn table_preview(
         display,
         max_rows,
     };
-    query_worker::preview(&request).map_err(|error| DataError::Coded {
+    ledger_tabular_client::preview(&request).map_err(|error| DataError::Coded {
         code: error.code,
         message: error.message,
     })

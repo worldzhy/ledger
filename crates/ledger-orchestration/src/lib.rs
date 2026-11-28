@@ -18,7 +18,6 @@ pub mod graph;
 pub mod paths;
 pub mod preview;
 pub mod query;
-pub(crate) mod query_worker;
 pub mod scalar;
 pub mod store;
 pub mod tasks;

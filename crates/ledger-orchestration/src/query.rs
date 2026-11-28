@@ -12,7 +12,6 @@ use ledger_tabular_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryR
 use ledger_types::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
 
 use super::failure::AttemptFailure as AttemptError;
-use super::query_worker;
 use crate::dataset;
 use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
@@ -104,7 +103,7 @@ fn attempt(
         result_path: result_path.display().to_string(),
         max_rows,
     };
-    let response = query_worker::query(&request).map_err(AttemptError::from_worker)?;
+    let response = ledger_tabular_client::query(&request).map_err(AttemptError::from_worker)?;
     verify_result(staging, &result_path, &response).map_err(AttemptError::from_error)?;
 
     let record = QueryRecord {

@@ -3709,6 +3709,7 @@ dependencies = [
  "ledger-parquet-catalog",
  "ledger-parquet-io",
  "ledger-settings",
+ "ledger-tabular-client",
  "ledger-tabular-protocol",
  "ledger-types",
  "lopdf",
@@ -3766,6 +3767,17 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ledger-tabular-client"
+version = "0.1.0"
+dependencies = [
+ "ledger-error-codes",
+ "ledger-tabular-protocol",
+ "ledger-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ledger_error_codes::ErrorCode;
 use ledger_tabular_protocol::{
     WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerPreviewRequest,
     WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
@@ -14,22 +15,20 @@ use ledger_tabular_protocol::{
 use ledger_types::ArtifactPreview;
 use serde::de::DeserializeOwned;
 
-use crate::error::ErrorCode;
-
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-pub(crate) fn diff(request: &WorkerDiffRequest) -> Result<WorkerDiffResponse, WorkerError> {
+pub fn diff(request: &WorkerDiffRequest) -> Result<WorkerDiffResponse, WorkerError> {
     run(&WorkerRequest::Diff(request.clone()), REQUEST_TIMEOUT)
 }
 
-pub(crate) fn preview(request: &WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError> {
+pub fn preview(request: &WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError> {
     run(&WorkerRequest::Preview(request.clone()), REQUEST_TIMEOUT)
 }
 
-pub(crate) fn query(request: &WorkerQueryRequest) -> Result<WorkerQueryResponse, WorkerError> {
+pub fn query(request: &WorkerQueryRequest) -> Result<WorkerQueryResponse, WorkerError> {
     run(&WorkerRequest::Query(request.clone()), REQUEST_TIMEOUT)
 }
 

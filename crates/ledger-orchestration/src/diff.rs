@@ -11,7 +11,6 @@ use ledger_types::{
 };
 
 use super::failure::AttemptFailure;
-use super::query_worker;
 use crate::dataset;
 use crate::error::{DataError, ErrorCode};
 use crate::store;
@@ -153,7 +152,7 @@ fn attempt(
         key_columns: keys.clone(),
         result_path: result_path.display().to_string(),
     };
-    let response = query_worker::diff(&request)
+    let response = ledger_tabular_client::diff(&request)
         .map_err(|error| DiffAttemptError::from_worker(error, keys.clone()))?;
 
     let record = DiffRecord {
