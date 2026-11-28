@@ -11,7 +11,7 @@ import { TraceCard } from "@/features/run/trace-card";
 import { useDictionary } from "@/i18n/locale";
 import type { ArtifactPreview, RunRecord } from "@/lib/generated";
 
-export type InspectorTabKey = "approvals" | "lineage" | "preview" | "review" | "runs";
+export type InspectorTabKey = "approvals" | "lineage" | "dag" | "preview" | "review" | "runs";
 
 export type InspectorTab = {
   key: InspectorTabKey;
@@ -121,6 +121,10 @@ export function InspectorPanel({
           )
         ) : tab === "lineage" ? (
           <TraceCard projectDir={lineage.projectDir} refreshKey={lineage.refreshKey} />
+        ) : tab === "dag" ? (
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+            {dict.inspector.noDag}
+          </p>
         ) : tab === "review" ? (
           <ReviewPanel
             disabled={runs.actionsDisabled}

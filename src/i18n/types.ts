@@ -212,6 +212,8 @@ export interface AppCopy {
     taskRerun: string;
     /** Empty state for the preview tab */
     noPreview: string;
+    /** Empty state for the dag tab */
+    noDag: string;
     loadingPreview: string;
   };
   conversation: {
@@ -219,6 +221,7 @@ export interface AppCopy {
     tabs: {
       approvals: string;
       lineage: string;
+      dag: string;
       review: string;
       preview: string;
       runs: string;

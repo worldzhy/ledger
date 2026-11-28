@@ -195,12 +195,14 @@ export const en: AppCopy = {
     exitCode: "Exit code",
     taskRerun: "Task rerun",
     noPreview: "Click a file, batch, query, or diff result to preview its table content.",
+    noDag: "No script DAG yet. Freeze a data version to extract and confirm the effective pipeline.",
     loadingPreview: "Loading preview…",
   },
   conversation: {
     tabs: {
       approvals: "Approvals",
       lineage: "Lineage",
+      dag: "DAG",
       review: "Review",
       preview: "Preview",
       runs: "Runs",

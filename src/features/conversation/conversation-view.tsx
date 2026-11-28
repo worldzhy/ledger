@@ -4,6 +4,7 @@ import {
   Eye,
   GitBranch,
   ListChecks,
+  Network,
   PanelRight,
   ShieldCheck,
   ClipboardList,
@@ -142,6 +143,7 @@ export function ConversationView({
   const TABS: InspectorTab[] = [
     { key: "approvals", label: dict.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
     { key: "lineage", label: dict.tabs.lineage, icon: <GitBranch className="size-4" /> },
+    { key: "dag", label: dict.tabs.dag, icon: <Network className="size-4" /> },
     { key: "review", label: dict.tabs.review, icon: <ListChecks className="size-4" /> },
     { key: "preview", label: dict.tabs.preview, icon: <Eye className="size-4" /> },
     { key: "runs", label: dict.tabs.runs, icon: <ClipboardList className="size-4" />, count: runs.length },
