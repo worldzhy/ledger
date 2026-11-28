@@ -129,6 +129,23 @@ Task（用户先立项，有明确目的）
 | `write_back` 命名空间 | 保留不动 | 语义精确：取出客户数据→处理→写回原表 |
 | restore | 业务标签：通用任务的输入是 snapshot 引用（而非 DAG 产物） | 不是独立 task 类型，是通用任务的一种预填模板 |
 
+### 业务标签推荐写策略（2026-11-29 定稿）
+
+业务标签携带「推荐默认写策略」——系统给默认值，用户可改（推荐不强制）：
+
+| 业务标签 | 推荐写策略 | 场景 |
+| --- | --- | --- |
+| `write_back`（取出→处理→写回） | `UpdateListed` 或 `UpsertListed` | 处理后的数据通常是更新已有记录 |
+| `restore`（快照还原） | `UpsertAndDeleteNotListed` 或 `DeleteListed` | 还原到某状态——目标表应匹配 snapshot |
+| 新增一批 | `InsertListed` | 纯新增，不动已有 |
+| 清理/归档 | `DeleteListed` 或 `DeleteAll` | 删除类操作 |
+
+**不变量**：系统给默认推荐值；用户明确指定其他策略时以用户为准。
+
+### 改名：BatchStrategy → WriteStrategy（2026-11-29 定稿）
+
+旧 `BatchStrategy` 改名为 **`WriteStrategy`**——交接物已从「batch」改为「数据产物（DAG 产出 parquet）」，不再预设输入形态。变体名不动（InsertListed / UpdateListed / UpsertListed / ...）。注释里「batch rows」改为「数据产物行」或「产物行」。
+
 ### 旧概念作废清单
 
 | 旧 | 处置 |
