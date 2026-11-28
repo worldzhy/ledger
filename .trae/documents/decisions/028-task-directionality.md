@@ -100,14 +100,45 @@ ADR-027 把「回滚」设计为 `WriteBackMode::Rollback`——同一个 write_
 - ADR-027 正文保留（历史快照），但其决策一/三/四被本 ADR 推翻。
 - 下一里程碑：按本 ADR 重构契约层与控制面编排；新增独立 restore task 类型与 tool；前端提供「还原任务」独立入口，执行任务与还原任务在视图层松散分组。
 
-## 术语定稿（2026-11-29）
+## 术语定稿（2026-11-29 最终版）
+
+### 分层模型
+
+```
+Task（用户先立项，有明确目的）
+├── Kind: WriteBack / Restore / ...   // 对客户库的真实操作种类
+├── Analysis（只读探索活动：读客户库、写脚本、试算，产出物料）
+└── Run（真实执行留痕）
+      └── 物料输入大概率来自所属 Analysis 的产出（物料血缘可追溯）
+```
+
+**核心不变量**：
+
+- 用户先有目的、先立项成 Task——不存在无目的的自由草稿；Analysis 是 Task 下的探索活动，不与 Task 平级。
+- Run 的输入物料大概率来自同一 Task 下的 Analysis 产出；该物料血缘需可追溯。
+- Run 不带 kind——一次执行留痕本身不分类。
+
+### 术语对照表
 
 | 概念 | 命名 | 说明 |
 | --- | --- | --- |
 | 一次实际执行的留痕 | **`run`**（`RunRecord` 保留） | `execute` 作为动词不升格为类型名；run 与 execute 同义，只留 run |
-| Task 种类（对客户数据的真实操作） | `write_back` / `restore` / 未来扩展 | 平级独立，不叫 execute |
+| Task 的种类 | **`TaskKind`** | 仓内枚举一律用 `Kind` 后缀（9 个既有先例），不用 `Type` |
+| TaskKind 取值 | `WriteBack` / `Restore` / 未来扩展 | 平级独立，不叫 execute；Analysis 不是 TaskKind |
+| Analysis | Task 下的只读探索活动 | 不是与 Task 平级的功能区；连接器访问天然只读 |
 | `write_back` 命名空间 | 保留不动 | 语义精确：取出客户数据→处理→写回原表 |
 | restore task | 另起 `restore` 命名空间（`RestorePlan` / `RestoreRecord` / `data.restore`） | 独立 task，非 write_back 的 mode |
-| 之前加错的 `WriteBackMode::Rollback`、`is_rollback`、`rolls_back_run_id` | 删除 | restore 不是 write_back 的 mode 变体 |
 
-**命名收敛结论**：write_back 这套既有命名基本不动（它本就是 task 的一种种类的精确名）；重构工作量 = 删错加的 mode 变体/血缘字段 + 新建 restore 独立命名空间，不是全仓重命名。
+### 旧概念作废清单
+
+| 旧 | 处置 |
+| --- | --- |
+| `RunKind` 枚举（`Analysis` / `WriteBack`） | **作废**——run 不带 kind；`Analysis` 升格为 Task 下探索活动，`WriteBack` 收进 `TaskKind::WriteBack` |
+| 连接器 fail-closed 旧判定（`run_kind != WriteBack` 即拒开可写连接） | 改为「请求所属 Task 的 TaskKind 是写操作种类（WriteBack/Restore）才开可写连接；Analysis 活动天然只读」 |
+| `WriteBackMode::Rollback` 枚举变体 | 删除——restore 是独立 task |
+| `WriteBackRecord.is_rollback` / `rolls_back_run_id` | 删除——restore 独立留痕，不强制血缘 |
+| `data.write_back` 的 `mode=rollback` 分支 | 删除——另起独立 `data.restore` tool |
+| `finalize_rollback` 复用 forward.plan | 重写为「读还原点 → 还原目标库」 |
+| `read_last_record` 强制「必须有 forward record」 | 删除前置依赖——restore 可独立存在 |
+
+**命名收敛结论**：write_back 这套既有命名基本不动；重构工作量 = 删错加的 mode 变体/血缘字段 + 新建 restore 独立命名空间 + RunKind 作废改由 TaskKind 授权可写，不是全仓重命名。
