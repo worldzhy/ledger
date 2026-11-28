@@ -134,7 +134,7 @@ Task（用户先立项，有明确目的）
 | 旧 | 处置 |
 | --- | --- |
 | `RunKind` 枚举（`Analysis` / `WriteBack`） | **作废**——run 不带 kind；`Analysis` 升格为 Task 下探索活动，`WriteBack` 收进 `TaskKind::WriteBack` |
-| 连接器 fail-closed 旧判定（`run_kind != WriteBack` 即拒开可写连接） | 改为「请求所属 Task 的 TaskKind 是写操作种类（WriteBack/Restore）才开可写连接；Analysis 活动天然只读」 |
+| 连接器 fail-closed 旧判定（`run_kind != WriteBack` 即拒开可写连接） | **改为按活动类型判定**：Analysis 活动天然只读、不可写；Apply 活动可写。不反查 TaskKind，直接在 wire 请求上携带活动类型（analysis / apply） |
 | `WriteBackMode::Rollback` 枚举变体 | 删除——restore 是独立 task |
 | `WriteBackRecord.is_rollback` / `rolls_back_run_id` | 删除——restore 独立留痕，不强制血缘 |
 | `data.write_back` 的 `mode=rollback` 分支 | 删除——另起独立 `data.restore` tool |
