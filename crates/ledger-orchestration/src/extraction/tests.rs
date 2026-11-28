@@ -3,11 +3,15 @@ use super::*;
 use async_trait::async_trait;
 use ledger_parquet_io::{record_batch, BatchSink};
 use ledger_types::{
-    Catalog, ColumnSchema, Connection, ConnectionKind, LogicalType, ResourceKind, ScalarValue,
-    WriteMode,
+    Catalog, ColumnSchema, ConnectionKind, LogicalType, ResourceKind, ScalarValue, WriteMode,
 };
 
-use crate::connector_client::HostHealth;
+fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {
+    ConnectorClientError::Coded {
+        code,
+        message: message.into(),
+    }
+}
 
 struct FakeClient {
     schema: Vec<ColumnSchema>,
@@ -38,7 +42,11 @@ impl ConnectorClient for FakeClient {
         }
     }
 
-    async fn discover(&self, connection: &Connection, _auth: &str) -> Result<Catalog, DataError> {
+    async fn discover(
+        &self,
+        connection: &Connection,
+        _auth: &str,
+    ) -> Result<Catalog, ConnectorClientError> {
         Ok(Catalog {
             connection_id: connection.connection_id.clone(),
             resources: Vec::new(),
@@ -47,16 +55,24 @@ impl ConnectorClient for FakeClient {
         })
     }
 
-    async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
+    async fn extract(
+        &self,
+        request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError> {
         if self.fail {
-            return Err(data_error(ErrorCode::ResourceNotFound, "fake failure"));
+            return Err(coded(ErrorCode::ResourceNotFound, "fake failure"));
         }
         let staging = std::path::Path::new(&request.staging_dir);
         let path = staging.join(format!("{}-0001.parquet", request.file_prefix));
-        let batch = record_batch(&self.schema, &self.rows)?;
-        let mut sink = BatchSink::create(&path, &self.schema)?;
-        sink.write(&batch)?;
-        let summary = sink.finish()?;
+        let batch = record_batch(&self.schema, &self.rows)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        let mut sink = BatchSink::create(&path, &self.schema)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        sink.write(&batch)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        let summary = sink
+            .finish()
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
         if self.extra_file {
             let extra = staging.join(format!("{}-0002.parquet", request.file_prefix));
             std::fs::copy(&path, &extra)?;
@@ -65,7 +81,7 @@ impl ConnectorClient for FakeClient {
             String::from("00")
         } else {
             schema_hash(&self.schema)
-                .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?
+                .map_err(|error| coded(ErrorCode::SchemaMismatch, error.to_string()))?
         };
         Ok(ExtractResponse {
             files: vec![ledger_types::BatchFile {
@@ -86,18 +102,15 @@ impl ConnectorClient for FakeClient {
     async fn query(
         &self,
         _request: &ledger_connector_protocol::QueryRequest,
-    ) -> Result<ledger_connector_protocol::QueryResponse, DataError> {
-        Err(data_error(
-            ErrorCode::Internal,
-            "fake client does not query",
-        ))
+    ) -> Result<ledger_connector_protocol::QueryResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::Internal, "fake client does not query"))
     }
 
     async fn call_tool(
         &self,
         _request: &ledger_connector_protocol::CallToolRequest,
-    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
-        Err(data_error(
+    ) -> Result<ledger_connector_protocol::CallToolResponse, ConnectorClientError> {
+        Err(coded(
             ErrorCode::Internal,
             "fake client does not call tools",
         ))
@@ -106,8 +119,8 @@ impl ConnectorClient for FakeClient {
     async fn write_back(
         &self,
         _request: &ledger_connector_protocol::WriteBackRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
-        Err(data_error(
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(
             ErrorCode::Internal,
             "fake client does not write back",
         ))

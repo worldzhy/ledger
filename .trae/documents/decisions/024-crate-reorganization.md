@@ -51,7 +51,7 @@ expert-review-2026-11-28-round7 逐项取证发现：这些域的依赖方向、
 
 | # | 决策 | 理由 |
 |---|------|------|
-| 1 | access.rs 并入 connector-client | access.rs 是"调用 connector 前的前置准备"（connection/credential/resource），与 connector-client 同属数据面入口 |
+| 1 | access.rs 保持在 orchestration（组合层） | access.rs 是"调用 connector 前的前置准备"（connection/credential/resource/watermark），但它横跨两域：`read_catalog` 归 connector-client、`get_watermark` 归 workbench。强行并入任一会造成反向依赖。作为组合层留在 orchestration，由 orchestration 同时调用两个域的原语。2026-11-28 评审修订：原决策"并入 connector-client"不成立，access.rs 是组合层非域原语 |
 | 2 | watermark（原 cursor）整体归 workbench + 命名解耦 | 取证推翻"拆两半"：stored_cursor 的全部三个调用点（workbench.rs、tools/data/extract.rs 两处）都是 extraction 流程，没有"增量查询"读端。watermark 是 extraction 的续跑状态——extraction 开始读 watermark_before、完成后写 watermark_after，读写同属 extraction 子域。命名解耦：(a) `cursor`→`watermark`，cursor 在数据库语义里指结果集指针，这里实际是增量抽取的续跑水位线（watermark 是数据同步领域标准词）；(b) 文件改名 `cursors.json`→`watermarks.json`；(c) 分层——watermarks 的纯文件 IO 原语（`read_connection_watermarks`/`write_connection_watermarks`）连同 `watermarks_file` 路径归 workbench（消费者只有 extraction，不独立成 crate），业务操作（`upsert_watermark` 内部 read→改→write，`get_watermark` 按 key 取单条）也归 workbench |
 | 3 | locks→workbench | ResourceLocks 只服务 extraction 的按 (connection, resource) 互斥 |
 | 4 | workspace-paths 并入 workspace-catalog | 算路径和管索引是同一域（产物位置与清单）；拆两个 crate 会造成写端调 paths、读端调 resolve 的人为不对称 |
@@ -68,9 +68,10 @@ expert-review-2026-11-28-round7 逐项取证发现：这些域的依赖方向、
 ```
 workspace        ──→ parquet-catalog     （单向：落产物、读 manifest、查引用、prune）
                  ──→ connector-client   （已有依赖：extraction 需要 client；复用 connection_dir 拼 watermarks_file）
-connector-client──→ settings            （config/credentials）
 parquet-catalog    （不反向依赖 workbench）
 ```
+
+connector-client 是纯协议层（trait 定义 + 路径原语 + 子进程 spawn），不读 config/credentials。settings 依赖由 orchestration 组合层持有。2026-11-28 评审修订：原依赖图中 `connector-client → settings` 不成立。
 
 parquet-catalog 是 `.ledger/` 下四类 parquet 产物（extraction/diff/query/analysis）的统一索引层；connection 元数据（connection_dir / catalog_file / watermarks）按消费者归 connector-client 与 workbench，不独立成 crate。
 

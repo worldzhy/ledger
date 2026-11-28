@@ -14,7 +14,7 @@ use ledger_types::{
 use crate::dataset;
 use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
-use ledger_connector_client::ConnectorClient;
+use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 
 /// Prefix the control plane assigns to the shards of one extraction batch.
 const PART_PREFIX: &str = "part";

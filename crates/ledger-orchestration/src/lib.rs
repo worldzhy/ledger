@@ -8,7 +8,8 @@ pub mod access;
 pub mod analysis;
 pub use ledger_agent_context::{is_cn_mobile, is_date, is_email};
 pub use ledger_connector_client::{
-    ConnectorClient, HostHealth, StdioConnectorClient, UnavailableConnectorClient,
+    ConnectorClient, ConnectorClientError, HostHealth, StdioConnectorClient,
+    UnavailableConnectorClient,
 };
 pub use ledger_settings::{config, credentials, policy};
 pub mod dataset;

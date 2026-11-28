@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ledger_orchestration::connector_client::{ConnectorClient, StdioConnectorClient};
+use ledger_connector_client::{ConnectorClient, StdioConnectorClient};
 use ledger_orchestration::credentials::MemoryStore;
 use ledger_orchestration::{config, dataset, store, workbench};
 use ledger_tools::tools::{Registry, ToolContext};

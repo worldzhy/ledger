@@ -12,10 +12,16 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::config;
-use crate::connector_client::HostHealth;
 use crate::credentials::MemoryStore;
 use crate::error::{data_error, ErrorCode};
 use ledger_parquet_io::{record_batch, BatchSink};
+
+fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {
+    ConnectorClientError::Coded {
+        code,
+        message: message.into(),
+    }
+}
 
 fn schema() -> Vec<ColumnSchema> {
     vec![
@@ -67,7 +73,11 @@ impl ConnectorClient for FakeConnector {
         }
     }
 
-    async fn discover(&self, connection: &Connection, _auth: &str) -> Result<Catalog, DataError> {
+    async fn discover(
+        &self,
+        connection: &Connection,
+        _auth: &str,
+    ) -> Result<Catalog, ConnectorClientError> {
         Ok(Catalog {
             connection_id: connection.connection_id.clone(),
             resources: vec![Resource {
@@ -82,7 +92,10 @@ impl ConnectorClient for FakeConnector {
         })
     }
 
-    async fn extract(&self, request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
+    async fn extract(
+        &self,
+        request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError> {
         let index = self
             .reads
             .fetch_add(1, Ordering::SeqCst)
@@ -93,10 +106,15 @@ impl ConnectorClient for FakeConnector {
             .push(request.watermark.clone());
         let staging = Path::new(&request.staging_dir);
         let path = staging.join(format!("{}-0001.parquet", request.file_prefix));
-        let batch = record_batch(&schema(), &self.batches[index])?;
-        let mut sink = BatchSink::create(&path, &schema())?;
-        sink.write(&batch)?;
-        let summary = sink.finish()?;
+        let batch = record_batch(&schema(), &self.batches[index])
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        let mut sink = BatchSink::create(&path, &schema())
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        sink.write(&batch)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        let summary = sink
+            .finish()
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
         Ok(ExtractResponse {
             files: vec![ledger_types::BatchFile {
                 path: path
@@ -109,23 +127,20 @@ impl ConnectorClient for FakeConnector {
             row_count: summary.row_count,
             bytes: summary.bytes,
             schema_hash: ledger_types::schema_hash(&schema())
-                .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))?,
+                .map_err(|error| coded(ErrorCode::SchemaMismatch, error.to_string()))?,
             watermark_after: Some(json!({ "offset": index + 1 })),
         })
     }
 
-    async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, DataError> {
-        Err(data_error(
-            ErrorCode::Internal,
-            "fake connector does not query",
-        ))
+    async fn query(&self, _request: &QueryRequest) -> Result<QueryResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::Internal, "fake connector does not query"))
     }
 
     async fn call_tool(
         &self,
         _request: &ledger_connector_protocol::CallToolRequest,
-    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
-        Err(data_error(
+    ) -> Result<ledger_connector_protocol::CallToolResponse, ConnectorClientError> {
+        Err(coded(
             ErrorCode::Internal,
             "fake connector does not call tools",
         ))
@@ -134,8 +149,8 @@ impl ConnectorClient for FakeConnector {
     async fn write_back(
         &self,
         _request: &ledger_connector_protocol::WriteBackRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
-        Err(data_error(
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(
             ErrorCode::Internal,
             "fake connector does not write back",
         ))

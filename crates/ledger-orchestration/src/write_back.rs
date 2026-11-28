@@ -16,7 +16,7 @@ use ledger_connector_protocol::{WriteBackMode, WriteBackRequest, WriteBackRespon
 use ledger_types::{Connection, RunKind, WriteBackPlan, WriteBackPreview};
 
 use crate::error::{data_error, DataError, ErrorCode};
-use ledger_connector_client::ConnectorClient;
+use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 
 /// Everything the data plane needs to run one write-back pass.
 pub struct WriteBackParams<'a> {
@@ -377,13 +377,20 @@ pub fn build_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connector_client::HostHealth;
+    use crate::error::{data_error, ErrorCode};
     use async_trait::async_trait;
     use ledger_connector_protocol::{
         CallToolRequest, CallToolResponse, ExtractRequest, ExtractResponse, QueryRequest,
         QueryResponse,
     };
     use ledger_types::{Catalog, Connection, ConnectionKind};
+
+    fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {
+        ConnectorClientError::Coded {
+            code,
+            message: message.into(),
+        }
+    }
 
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
@@ -408,13 +415,16 @@ mod tests {
         fn health(&self) -> HostHealth {
             HostHealth::default()
         }
-        async fn discover(&self, _: &Connection, _: &str) -> Result<Catalog, DataError> {
-            Err(data_error(ErrorCode::Internal, "stub"))
+        async fn discover(&self, _: &Connection, _: &str) -> Result<Catalog, ConnectorClientError> {
+            Err(coded(ErrorCode::Internal, "stub"))
         }
-        async fn extract(&self, _: &ExtractRequest) -> Result<ExtractResponse, DataError> {
-            Err(data_error(ErrorCode::Internal, "stub"))
+        async fn extract(
+            &self,
+            _: &ExtractRequest,
+        ) -> Result<ExtractResponse, ConnectorClientError> {
+            Err(coded(ErrorCode::Internal, "stub"))
         }
-        async fn query(&self, _: &QueryRequest) -> Result<QueryResponse, DataError> {
+        async fn query(&self, _: &QueryRequest) -> Result<QueryResponse, ConnectorClientError> {
             match self.query_row_count {
                 Some(n) => Ok(QueryResponse::Preview {
                     columns: vec![],
@@ -423,16 +433,19 @@ mod tests {
                     truncated: false,
                     sha256: String::new(),
                 }),
-                None => Err(data_error(ErrorCode::Internal, "stub")),
+                None => Err(coded(ErrorCode::Internal, "stub")),
             }
         }
-        async fn call_tool(&self, _: &CallToolRequest) -> Result<CallToolResponse, DataError> {
-            Err(data_error(ErrorCode::Internal, "stub"))
+        async fn call_tool(
+            &self,
+            _: &CallToolRequest,
+        ) -> Result<CallToolResponse, ConnectorClientError> {
+            Err(coded(ErrorCode::Internal, "stub"))
         }
         async fn write_back(
             &self,
             request: &WriteBackRequest,
-        ) -> Result<WriteBackResponse, DataError> {
+        ) -> Result<WriteBackResponse, ConnectorClientError> {
             let mut calls = self.calls.lock().unwrap();
             *calls += 1;
             let call_number = *calls;
@@ -597,7 +610,13 @@ mod tests {
         let outcome = execute_with_second_gate(&client, &params, &approved)
             .await
             .expect("gate");
-        assert_eq!(outcome, SecondGateOutcome::Executed { written_rows: 42 });
+        assert_eq!(
+            outcome,
+            SecondGateOutcome::Executed {
+                written_rows: 42,
+                rerun_preview: approved.clone(),
+            }
+        );
     }
 
     #[tokio::test]
@@ -702,7 +721,13 @@ mod tests {
         let outcome = execute_with_second_gate(&client, &params, &preview)
             .await
             .expect("second gate");
-        assert_eq!(outcome, SecondGateOutcome::Executed { written_rows: 42 });
+        assert_eq!(
+            outcome,
+            SecondGateOutcome::Executed {
+                written_rows: 42,
+                rerun_preview: preview.clone(),
+            }
+        );
 
         // Every wire request the connector saw must carry exactly the
         // distinctive plan we started with — no remapping, no default

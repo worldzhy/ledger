@@ -420,6 +420,7 @@ impl Tool for DataWriteBackTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ledger_orchestration::write_back::{draft_column_map, draft_match_keys};
 
     #[test]
     fn write_back_tool_is_registered() {

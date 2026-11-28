@@ -1,14 +1,21 @@
 use super::*;
 use async_trait::async_trait;
-use ledger_connector_client::{ConnectorClient, HostHealth};
+use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_orchestration::credentials::MemoryStore;
-use ledger_orchestration::error::{data_error, DataError};
+use ledger_orchestration::error::{data_error, DataError, ErrorCode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
 use ledger_types::{
     Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
 };
 use std::sync::Mutex;
+
+fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {
+    ConnectorClientError::Coded {
+        code,
+        message: message.into(),
+    }
+}
 
 struct FakeConnector {
     columns: Vec<ColumnSchema>,
@@ -29,26 +36,37 @@ impl ConnectorClient for FakeConnector {
         &self,
         _connection: &ledger_types::Connection,
         _auth: &str,
-    ) -> Result<Catalog, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    ) -> Result<Catalog, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    async fn extract(
+        &self,
+        _request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn query(&self, request: &WireQueryRequest) -> Result<QueryResponse, DataError> {
+    async fn query(
+        &self,
+        request: &WireQueryRequest,
+    ) -> Result<QueryResponse, ConnectorClientError> {
         self.seen_params
             .lock()
             .expect("params")
             .push(request.params.clone());
         let path = std::path::PathBuf::from(request.output.path());
-        let mut sink = BatchSink::create(&path, &self.columns)?;
-        let batch = record_batch(&self.columns, &self.rows)?;
-        sink.write(&batch)?;
-        sink.finish()?;
+        let mut sink = BatchSink::create(&path, &self.columns)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        let batch = record_batch(&self.columns, &self.rows)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        sink.write(&batch)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
+        sink.finish()
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
         let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        let sha256 = store::hash_file(&path)?;
+        let sha256 = store::hash_file(&path)
+            .map_err(|error| coded(ErrorCode::Internal, error.to_string()))?;
         Ok(QueryResponse::Preview {
             columns: self.columns.clone(),
             row_count: self.rows.len() as u64,
@@ -61,15 +79,15 @@ impl ConnectorClient for FakeConnector {
     async fn call_tool(
         &self,
         _request: &ledger_connector_protocol::CallToolRequest,
-    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    ) -> Result<ledger_connector_protocol::CallToolResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
     async fn write_back(
         &self,
         _request: &ledger_connector_protocol::WriteBackRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 }
 
@@ -258,7 +276,7 @@ impl ConnectorClient for DiscoveryConnector {
         &self,
         connection: &ledger_types::Connection,
         _auth: &str,
-    ) -> Result<Catalog, DataError> {
+    ) -> Result<Catalog, ConnectorClientError> {
         Ok(Catalog {
             connection_id: connection.connection_id.clone(),
             resources: vec![Resource {
@@ -273,26 +291,32 @@ impl ConnectorClient for DiscoveryConnector {
         })
     }
 
-    async fn extract(&self, _request: &ExtractRequest) -> Result<ExtractResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    async fn extract(
+        &self,
+        _request: &ExtractRequest,
+    ) -> Result<ExtractResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn query(&self, _request: &WireQueryRequest) -> Result<QueryResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    async fn query(
+        &self,
+        _request: &WireQueryRequest,
+    ) -> Result<QueryResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
     async fn call_tool(
         &self,
         _request: &ledger_connector_protocol::CallToolRequest,
-    ) -> Result<ledger_connector_protocol::CallToolResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    ) -> Result<ledger_connector_protocol::CallToolResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
     async fn write_back(
         &self,
         _request: &ledger_connector_protocol::WriteBackRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, DataError> {
-        Err(data_error(ErrorCode::ConnectorUnavailable, "not needed"))
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 }
 
