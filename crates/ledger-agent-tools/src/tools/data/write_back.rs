@@ -1,11 +1,7 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_types::{
-    BatchStrategy, ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus,
-    WriteBackColumnMap, WriteBackPlan,
-};
+use ledger_types::{ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -308,17 +304,18 @@ impl Tool for DataWriteBackTool {
         let batch_dir =
             dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
         let snapshot_dir = format!(".ledger/write-back-snapshots/{extraction_id}");
+        let params = ledger_workspace::write_back::WriteBackParams {
+            connection: &resolved.connection,
+            auth: &resolved.auth,
+            plan: &pending.plan,
+            batch_dir: &batch_dir,
+            snapshot_dir: Some(snapshot_dir),
+        };
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
         let outcome = ledger_workspace::write_back::execute_with_second_gate(
             self.client.as_ref(),
-            &ledger_workspace::write_back::WriteBackParams {
-                connection: &resolved.connection,
-                auth: &resolved.auth,
-                plan: &pending.plan,
-                batch_dir: &batch_dir,
-                snapshot_dir: Some(snapshot_dir),
-            },
+            &params,
             &pending.approved_preview,
         )
         .await?;
@@ -364,90 +361,31 @@ impl Tool for DataWriteBackTool {
             } => (written_rows, Some(rerun_preview)),
         };
 
-        // Post-execution reconciliation (ADR-019 decision four, FR-8): re-read
-        // the target table's row count and confirm it matches the rows the host
-        // reported writing. A reconciliation failure is reported beside the
-        // record (the write already happened) — it does not turn a successful
-        // write-back into a tool error.
-        let reconciliation =
-            match ledger_workspace::write_back::reconcile_target_row_count(
-                self.client.as_ref(),
-                &resolved.connection,
-                &resolved.auth,
-                &input.target_table,
-                written_rows,
-            )
-            .await
-            {
-                Ok(
-                    ledger_workspace::write_back::ReconciliationOutcome::Matched {
-                        target_table,
-                        expected,
-                        actual,
-                    },
-                ) => Some(ledger_types::WriteBackReconciliation {
-                    target_table,
-                    expected,
-                    actual,
-                    matched: true,
-                }),
-                Ok(
-                    ledger_workspace::write_back::ReconciliationOutcome::Diverged {
-                        target_table,
-                        expected,
-                        actual,
-                    },
-                ) => Some(ledger_types::WriteBackReconciliation {
-                    target_table,
-                    expected,
-                    actual,
-                    matched: false,
-                }),
-                Err(error) => {
-                    eprintln!(
-                        "write-back reconciliation failed for extraction `{extraction_id}`: {error}"
-                    );
-                    None
-                }
-            };
+        // Finalize (ADR-023): reconciliation + record construction +
+        // persistence + pending cleanup all live in the orchestration layer;
+        // the tool adapter only renders the result for the model.
+        let record = ledger_workspace::write_back::finalize_execute(
+            self.client.as_ref(),
+            &params,
+            &pending,
+            written_rows,
+            rerun_preview.expect("second gate Executed carries a rerun preview"),
+            &ctx.project_dir,
+            extraction_id,
+        )
+        .await?;
 
         let (text, truncated) = bounded_text(&json!({
             "mode": "execute",
             "written_rows": written_rows,
-            "reconciliation": &reconciliation,
+            "reconciliation": &record.reconciliation,
             "record_path": format!(".ledger/write-back-runs/{extraction_id}/run.json"),
-            "note": match &reconciliation {
+            "note": match &record.reconciliation {
                 Some(r) if r.matched => "execute completed; row-count reconciliation matched",
                 Some(_r) => "execute completed but row-count reconciliation diverged; review the record",
                 None => "execute completed; reconciliation could not be read (see record)",
             }
         }));
-
-        // Fold the approved plan + preview + rerun + written rows into a
-        // WriteBackRecord. write-back does not go through docker, so the
-        // full RunRecord (engine/image/mounts/network/...) does not apply;
-        // the WriteBackRecord is persisted as its own file under the
-        // write-back runs directory.
-        let write_back_record = ledger_types::WriteBackRecord {
-            plan: pending.plan.clone(),
-            approved_preview: pending.approved_preview.clone(),
-            rerun_preview,
-            second_gate_passed: Some(true),
-            written_rows: Some(written_rows),
-            reconciliation,
-            is_rollback: false,
-            rolls_back_run_id: None,
-        };
-
-        // Persist: .ledger/write-back-runs/<extraction_id>/run.json
-        let run_dir = ledger_workspace::store::ledger_dir(&ctx.project_dir)
-            .join("write-back-runs")
-            .join(extraction_id);
-        std::fs::create_dir_all(&run_dir)?;
-        ledger_workspace::store::write_json(&run_dir.join("run.json"), &write_back_record)?;
-
-        // Remove the pending snapshot — it has been folded into the run record.
-        ledger_workspace::write_back::delete_pending(&ctx.project_dir, extraction_id)?;
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,

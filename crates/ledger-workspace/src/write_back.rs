@@ -267,6 +267,83 @@ pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), Dat
     Ok(())
 }
 
+/// Everything the control plane needs to persist one finished execute pass
+/// (ADR-023: record construction + persistence live in the orchestration
+/// layer, not the tool adapter).
+///
+/// Runs post-execution reconciliation, folds the whole two-gate chain into a
+/// [`WriteBackRecord`], persists it under
+/// `.ledger/write-back-runs/<extraction_id>/run.json`, and removes the
+/// pending approval snapshot. A reconciliation failure is reported beside the
+/// record (the write already happened) — it does not turn a successful
+/// write-back into an error.
+pub async fn finalize_execute(
+    client: &dyn ConnectorClient,
+    params: &WriteBackParams<'_>,
+    pending: &ledger_types::WriteBackPending,
+    written_rows: u64,
+    rerun_preview: WriteBackPreview,
+    project_dir: &Path,
+    extraction_id: &str,
+) -> Result<ledger_types::WriteBackRecord, DataError> {
+    let reconciliation = match reconcile_target_row_count(
+        client,
+        params.connection,
+        params.auth,
+        &params.plan.target_table,
+        written_rows,
+    )
+    .await
+    {
+        Ok(ReconciliationOutcome::Matched {
+            target_table,
+            expected,
+            actual,
+        }) => Some(ledger_types::WriteBackReconciliation {
+            target_table,
+            expected,
+            actual,
+            matched: true,
+        }),
+        Ok(ReconciliationOutcome::Diverged {
+            target_table,
+            expected,
+            actual,
+        }) => Some(ledger_types::WriteBackReconciliation {
+            target_table,
+            expected,
+            actual,
+            matched: false,
+        }),
+        Err(error) => {
+            eprintln!(
+                "write-back reconciliation failed for extraction `{extraction_id}`: {error}"
+            );
+            None
+        }
+    };
+
+    let record = ledger_types::WriteBackRecord {
+        plan: pending.plan.clone(),
+        approved_preview: pending.approved_preview.clone(),
+        rerun_preview: Some(rerun_preview),
+        second_gate_passed: Some(true),
+        written_rows: Some(written_rows),
+        reconciliation,
+        is_rollback: false,
+        rolls_back_run_id: None,
+    };
+
+    let run_dir = crate::store::ledger_dir(project_dir)
+        .join("write-back-runs")
+        .join(extraction_id);
+    std::fs::create_dir_all(&run_dir)?;
+    crate::store::write_json(&run_dir.join("run.json"), &record)?;
+
+    delete_pending(project_dir, extraction_id)?;
+    Ok(record)
+}
+
 // ---------------------------------------------------------------------------
 // Draft plan derivation (ADR-023归位：从 ledger-agent-tools 下沉)
 // ---------------------------------------------------------------------------
