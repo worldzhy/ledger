@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use ledger_parquet_catalog as catalog;
 
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::DataError;
 use crate::store;
 use crate::workbench::{locks, watermarks};
 

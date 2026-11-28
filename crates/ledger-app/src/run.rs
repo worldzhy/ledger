@@ -221,7 +221,7 @@ async fn resolve(
 }
 
 fn load_task(workspace: &Path, id: &str) -> Result<RepeatableTask, Error> {
-    ledger_tools::tasks::load(workspace)
+    ledger_orchestration::workbench::tasks::load(workspace)
         .map_err(|error| Error::internal(error.to_string()))?
         .tasks
         .into_iter()
@@ -233,7 +233,7 @@ fn resolve_retry(
     workspace: &Path,
     analysis_id: &str,
 ) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
-    let analysis = ledger_tools::analysis::load(workspace, analysis_id)
+    let analysis = ledger_orchestration::analysis::load(workspace, analysis_id)
         .map_err(|error| Error::not_found(error.to_string()))?;
     let run_id = analysis
         .run_id
@@ -244,7 +244,7 @@ fn resolve_retry(
         .task_id
         .clone()
         .ok_or_else(|| Error::invalid_request("this analysis was not produced by a saved task"))?;
-    let task = ledger_tools::tasks::load(workspace)
+    let task = ledger_orchestration::workbench::tasks::load(workspace)
         .map_err(|error| Error::internal(error.to_string()))?
         .tasks
         .into_iter()
@@ -272,9 +272,9 @@ fn register(
     let params = task
         .analysis
         .as_ref()
-        .map(ledger_tools::analysis::params_from_spec)
+        .map(ledger_orchestration::analysis::params_from_spec)
         .unwrap_or_default();
-    let context = ledger_tools::analysis::RunContext {
+    let context = ledger_orchestration::analysis::RunContext {
         id: &record.id,
         started_at: &record.started_at,
         finished_at: &record.finished_at,
@@ -282,7 +282,7 @@ fn register(
         timed_out: record.timed_out,
         retry_of,
     };
-    match ledger_tools::analysis::register_from_run(workspace, task, context, &params) {
+    match ledger_orchestration::analysis::register_from_run(workspace, task, context, &params) {
         Ok(attempt) => Some(attempt),
         Err(error) => {
             eprintln!(
@@ -417,7 +417,7 @@ mod tests {
                 write_back_plan: None,
             }),
         };
-        ledger_tools::tasks::add(&workspace, task).expect("task");
+        ledger_orchestration::workbench::tasks::add(&workspace, task).expect("task");
 
         let lock = Arc::new(Mutex::new(()));
         let running = Arc::new(tokio::sync::Notify::new());
@@ -442,7 +442,7 @@ mod tests {
             let workspace = workspace.clone();
             tokio::spawn(async move {
                 let _guard = lock.lock().await;
-                ledger_tools::analysis::list(&workspace).map(|records| records.len())
+                ledger_orchestration::analysis::list(&workspace).map(|records| records.len())
             })
         };
 

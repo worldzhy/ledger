@@ -195,7 +195,12 @@ impl Tool for DataWriteBackTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: WriteBackInput = parse_args(args)?;
-        let (plan, _source, _target) = build_plan(&ctx.workspace, &input)?;
+        let (plan, _source, _target) = ledger_orchestration::write_back::build_plan(
+            &ctx.workspace,
+            &input.source,
+            &input.connection_id,
+            &input.target_table,
+        )?;
 
         // Dry-run is the first gate: actually send the pass to the connector
         // host, capture the affected-rows preview, and persist it as the
@@ -321,7 +326,7 @@ impl Tool for DataWriteBackTool {
         )
         .await?;
 
-        let written_rows = match outcome {
+        let (written_rows, rerun_preview) = match outcome {
             ledger_orchestration::write_back::SecondGateOutcome::Blocked {
                 approved,
                 rerun,

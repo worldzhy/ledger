@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use ledger_types::tools::ToolCategory;
-use ledger_types::{ConnectionGrant, PolicyAction, PolicyGrant, ProjectPolicy};
+use ledger_types::{ConnectionGrant, PolicyGrant, ProjectPolicy};
 
 use crate::{now, read_json, write_json, SettingsError};
 

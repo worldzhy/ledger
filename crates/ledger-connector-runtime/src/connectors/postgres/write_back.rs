@@ -518,17 +518,15 @@ async fn write_back_upsert_listed(
         keys,
         tuple_templates.join(", ")
     );
-    let mut before_query = sqlx::query_scalar::<_, i64>(&count_sql);
+    let mut before_query = sqlx::query(&count_sql);
     for row in rows {
         for &index in &key_columns {
             before_query = bind_scalar(before_query, &row[index])?;
         }
     }
-    let before_count = before_query
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?
-        .max(0) as u64;
+    let before_row = before_query.fetch_one(&mut *tx).await.map_err(db_error)?;
+    let before_count: i64 = before_row.try_get("count").unwrap_or(0);
+    let before_count = before_count.max(0) as u64;
 
     let mut written = 0u64;
     for row in rows {
@@ -542,17 +540,15 @@ async fn write_back_upsert_listed(
     }
 
     // After-state: same count query now reflects rows that exist post-merge.
-    let mut after_query = sqlx::query_scalar::<_, i64>(&count_sql);
+    let mut after_query = sqlx::query(&count_sql);
     for row in rows {
         for &index in &key_columns {
             after_query = bind_scalar(after_query, &row[index])?;
         }
     }
-    let after_count = after_query
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?
-        .max(0) as u64;
+    let after_row = after_query.fetch_one(&mut *tx).await.map_err(db_error)?;
+    let after_count: i64 = after_row.try_get("count").unwrap_or(0);
+    let after_count = after_count.max(0) as u64;
 
     tx.commit().await.map_err(db_error)?;
 

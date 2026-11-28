@@ -13,15 +13,17 @@ use ledger_types::{
     ToolResult, ToolStatus,
 };
 
-use ledger_agent_context;
+use ledger_agent_context as context;
 use ledger_orchestration::config;
-use ledger_orchestration::credentials::CredentialStore;
+use ledger_orchestration::credentials::{self, CredentialStore};
 use ledger_orchestration::policy;
 use ledger_orchestration::store;
 use ledger_tools::audit::{self, ContextManifest};
 use ledger_tools::error::ToolError;
 use ledger_tools::session;
 use ledger_tools::tools::{self, PreparedCall, Registry, ToolContext};
+
+use ledger_types::policy::{is_connection_granted, is_granted, ConnectionKey};
 
 /// Asks the user for a decision. The implementation is responsible for
 /// showing the card (Tauri emits an event; tests record it).
@@ -304,7 +306,7 @@ impl AgentRuntime {
         };
         let mut chat_prepared = PreparedCall {
             tool: String::from("model.chat"),
-            target: policy::destination_key(&endpoint.id, "", &endpoint.base_url),
+            target: credentials::destination_key(&endpoint.id, "", &endpoint.base_url),
             category: ToolCategory::OutboundWrite,
             summary,
             impact,
@@ -748,8 +750,8 @@ impl AgentRuntime {
     ) -> Result<Authorized, ToolError> {
         let connection_key = connection_key(prepared);
         let granted = match &connection_key {
-            Some(key) => policy::is_connection_granted(policy, key),
-            None => policy::is_granted(policy, &prepared.tool, &prepared.target, prepared.category),
+            Some(key) => is_connection_granted(policy, key),
+            None => is_granted(policy, &prepared.tool, &prepared.target, prepared.category),
         };
         if granted {
             return Ok(Authorized {
@@ -902,8 +904,8 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
     text
 }
 
-fn connection_key(prepared: &PreparedCall) -> Option<policy::ConnectionKey> {
-    prepared.policy.as_ref().map(|scope| policy::ConnectionKey {
+fn connection_key(prepared: &PreparedCall) -> Option<ConnectionKey> {
+    prepared.policy.as_ref().map(|scope| ConnectionKey {
         connection_id: scope.connection_id.clone(),
         resource: scope.resource.clone(),
         action: scope.action,
@@ -917,7 +919,7 @@ fn connection_key(prepared: &PreparedCall) -> Option<policy::ConnectionKey> {
 fn remember(
     project_policy: &mut ProjectPolicy,
     prepared: &PreparedCall,
-    key: Option<&policy::ConnectionKey>,
+    key: Option<&ConnectionKey>,
 ) -> bool {
     match key {
         Some(key) => policy::grant_connection(project_policy, key),
@@ -1004,7 +1006,7 @@ mod tests {
         assert!(remember(&mut project_policy, &prepared, key.as_ref()));
         assert!(project_policy.grants.is_empty());
         assert_eq!(project_policy.connection_grants.len(), 1);
-        assert!(policy::is_connection_granted(
+        assert!(is_connection_granted(
             &project_policy,
             key.as_ref().expect("key")
         ));
@@ -1017,7 +1019,7 @@ mod tests {
         let prepared = prepared("data.fetch", None);
         assert!(remember(&mut project_policy, &prepared, None));
         assert!(project_policy.connection_grants.is_empty());
-        assert!(policy::is_granted(
+        assert!(is_granted(
             &project_policy,
             "data.fetch",
             "sqlite-abc123#abcd",
