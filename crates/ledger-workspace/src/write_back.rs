@@ -552,6 +552,13 @@ mod tests {
             }
             Ok(self.response.clone())
         }
+
+        async fn restore(
+            &self,
+            _request: &ledger_connector_protocol::RestoreRequest,
+        ) -> Result<WriteBackResponse, ConnectorClientError> {
+            Err(coded(ErrorCode::Internal, "stub"))
+        }
     }
 
     fn plan() -> WriteBackPlan {

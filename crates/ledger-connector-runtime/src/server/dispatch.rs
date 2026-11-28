@@ -1,7 +1,7 @@
 //! Command dispatch: health, cancel, discover, extract, query and write-back.
 
 use ledger_connector_protocol::{
-    CallToolRequest, CallToolResponse, WriteBackRequest, WriteBackResponse,
+    CallToolRequest, CallToolResponse, RestoreRequest, WriteBackRequest, WriteBackResponse,
 };
 use ledger_types::ActivityKind;
 
@@ -45,6 +45,12 @@ pub(crate) async fn dispatch(
                 .lock_connection(&request.connection.connection_id)
                 .await?;
             write_back(registry, request).await.map(Response::WriteBack)
+        }
+        Request::Restore(request) => {
+            let _guard = state
+                .lock_connection(&request.connection.connection_id)
+                .await?;
+            restore(registry, request).await.map(Response::Restore)
         }
         Request::CallTool(request) => {
             let _guard = state
@@ -106,6 +112,40 @@ async fn write_back(
         .await?;
     Ok(WriteBackResponse {
         mode: request.mode,
+        affected_rows: outcome.affected_rows,
+        written_rows: outcome.written_rows,
+        inserted_rows: outcome.inserted_rows,
+        updated_rows: outcome.updated_rows,
+        deleted_rows: outcome.deleted_rows,
+        before_image_path: outcome.before_image_path,
+    })
+}
+
+/// Restore dispatch (ADR-028 decision one): fail-closed on Analysis, then
+/// hand the snapshot parquet path and plan to the connector.
+async fn restore(
+    registry: &Registry,
+    request: RestoreRequest,
+) -> Result<WriteBackResponse, ConnectorError> {
+    if request.activity_kind != ActivityKind::Apply {
+        return Err(ConnectorError::new(
+            ErrorCode::InvalidRequest,
+            "a restore pass must be stamped as an apply activity; analysis activities may not open a writable connection",
+        ));
+    }
+    let connector = transport_connector(registry, &request.connection)?;
+    let outcome = connector
+        .restore(
+            &crate::connector::RestoreRequest {
+                connection: &request.connection,
+                plan: &request.plan,
+                snapshot_path: &request.snapshot_path,
+            },
+            &auth(&request.auth),
+        )
+        .await?;
+    Ok(WriteBackResponse {
+        mode: ledger_connector_protocol::WriteBackMode::Execute,
         affected_rows: outcome.affected_rows,
         written_rows: outcome.written_rows,
         inserted_rows: outcome.inserted_rows,

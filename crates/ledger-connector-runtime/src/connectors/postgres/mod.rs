@@ -33,7 +33,7 @@ use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
     Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ResolvedAuth, WriteBackOutcome, WriteBackRequest,
+    ResolvedAuth, RestoreRequest, WriteBackOutcome, WriteBackRequest,
 };
 
 /// Postgres table connector.
@@ -77,5 +77,13 @@ impl Connector for Postgres {
         auth: &ResolvedAuth,
     ) -> Result<WriteBackOutcome, ConnectorError> {
         write_back::dispatch(request, auth).await
+    }
+
+    async fn restore(
+        &self,
+        request: &RestoreRequest<'_>,
+        auth: &ResolvedAuth,
+    ) -> Result<WriteBackOutcome, ConnectorError> {
+        write_back::restore_dispatch(request, auth).await
     }
 }

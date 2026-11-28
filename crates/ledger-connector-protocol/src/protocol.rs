@@ -71,6 +71,9 @@ pub enum Request {
     /// `DryRun` never mutates the target. Write access is a property of this
     /// command's mode, not of the stored connection's credentials.
     WriteBack(WriteBackRequest),
+    /// Replay a content-addressed snapshot back into a target table
+    /// (ADR-028 decision one).
+    Restore(RestoreRequest),
     /// Calls one action-style tool of an MCP connection, e.g. post_message
     /// (ADR-020 decision three). First-party connectors refuse it.
     CallTool(CallToolRequest),
@@ -114,6 +117,29 @@ pub struct WriteBackRequest {
     /// of `Insert`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot_dir: Option<String>,
+}
+
+/// `restore`: replay a content-addressed snapshot back to its target table
+/// (ADR-028 decision one).
+///
+/// Restore is an independent operation, not a reverse write-back pass. It
+/// reads the snapshot parquet the caller points at and writes its rows into
+/// the target using the supplied plan — the plan's `strategy` is a runtime
+/// parameter chosen by the caller to match the snapshot's semantics. Restore
+/// passes do not gate; the host applies them directly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreRequest {
+    pub connection: Connection,
+    #[serde(default)]
+    pub auth: Value,
+    /// The plan that selects the target table and the write strategy.
+    pub plan: WriteBackPlan,
+    /// The kind of this connector activity (ADR-028). Restore is an apply
+    /// activity; the host fail-closeds `Analysis`.
+    pub activity_kind: ActivityKind,
+    /// Absolute path of the snapshot parquet to replay into the target.
+    pub snapshot_path: String,
 }
 
 /// `discover`: connection plus per-call credentials.
@@ -423,6 +449,8 @@ pub enum Response {
     Extract(ExtractResponse),
     Query(QueryResponse),
     WriteBack(WriteBackResponse),
+    /// Restore reuses the same row-count payload shape as write-back.
+    Restore(WriteBackResponse),
     CallTool(CallToolResponse),
     Health(HealthResponse),
     Cancel(CancelResponse),

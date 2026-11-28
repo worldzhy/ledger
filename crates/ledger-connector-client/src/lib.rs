@@ -120,11 +120,20 @@ pub trait ConnectorClient: Send + Sync {
     ) -> Result<CallToolResponse, ConnectorClientError>;
 
     /// One pass of a write-back plan against its target connection
-    /// (ADR-019 decision four). The control plane stamps `run_kind`; the
-    /// host fail-closes on anything but `WriteBack`.
+    /// (ADR-019 decision four). The control plane stamps `activity_kind`; the
+    /// host fail-closes on anything but `Apply`.
     async fn write_back(
         &self,
         request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, ConnectorClientError>;
+
+    /// Replay a content-addressed snapshot back into a target table
+    /// (ADR-028 decision one). Restore is an independent operation — it reads
+    /// the snapshot parquet the caller points at and writes its rows into the
+    /// target using the supplied plan.
+    async fn restore(
+        &self,
+        request: &ledger_connector_protocol::RestoreRequest,
     ) -> Result<WriteBackResponse, ConnectorClientError>;
 }
 
@@ -173,6 +182,13 @@ impl ConnectorClient for UnavailableConnectorClient {
     async fn write_back(
         &self,
         _request: &WriteBackRequest,
+    ) -> Result<WriteBackResponse, ConnectorClientError> {
+        Err(unavailable())
+    }
+
+    async fn restore(
+        &self,
+        _request: &ledger_connector_protocol::RestoreRequest,
     ) -> Result<WriteBackResponse, ConnectorClientError> {
         Err(unavailable())
     }
@@ -493,6 +509,19 @@ impl ConnectorClient for StdioConnectorClient {
         match response {
             Response::WriteBack(body) => Ok(body),
             _ => Err(unexpected_response("a write-back outcome")),
+        }
+    }
+
+    async fn restore(
+        &self,
+        request: &ledger_connector_protocol::RestoreRequest,
+    ) -> Result<WriteBackResponse, ConnectorClientError> {
+        let response = self
+            .call(Request::Restore(request.clone()), Some(QUERY_TIMEOUT_MS))
+            .await?;
+        match response {
+            Response::Restore(body) => Ok(body),
+            _ => Err(unexpected_response("a restore outcome")),
         }
     }
 }

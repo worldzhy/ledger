@@ -125,6 +125,16 @@ impl ConnectorClient for FakeClient {
             "fake client does not write back",
         ))
     }
+
+    async fn restore(
+        &self,
+        _request: &ledger_connector_protocol::RestoreRequest,
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(
+            ErrorCode::Internal,
+            "fake client does not restore",
+        ))
+    }
 }
 
 fn schema() -> Vec<ColumnSchema> {

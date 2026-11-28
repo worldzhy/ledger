@@ -89,6 +89,13 @@ impl ConnectorClient for FakeConnector {
     ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
         Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
+
+    async fn restore(
+        &self,
+        _request: &ledger_connector_protocol::RestoreRequest,
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
+    }
 }
 
 fn context(project_dir: &std::path::Path, kind: ConnectionKind) -> ToolContext {
@@ -315,6 +322,13 @@ impl ConnectorClient for DiscoveryConnector {
     async fn write_back(
         &self,
         _request: &ledger_connector_protocol::WriteBackRequest,
+    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
+    }
+
+    async fn restore(
+        &self,
+        _request: &ledger_connector_protocol::RestoreRequest,
     ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
         Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }

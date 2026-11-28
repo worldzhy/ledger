@@ -1030,3 +1030,93 @@ pub(crate) async fn dispatch(
         }
     }
 }
+
+/// Restore dispatch (ADR-028 decision one): read the snapshot parquet the
+/// caller points at, then replay its rows into the target table using the
+/// supplied plan.
+///
+/// Restore is an independent operation — it does not read the processed
+/// batch, and it does not gate. The plan's `strategy` is a runtime parameter
+/// the caller chose to match the snapshot's semantics.
+pub(crate) async fn restore_dispatch(
+    request: &crate::connector::RestoreRequest<'_>,
+    auth: &ResolvedAuth,
+) -> Result<WriteBackOutcome, ConnectorError> {
+    // Restore always opens a writable connection (ActivityKind::Apply).
+    let mut database = connect(
+        request.connection,
+        auth,
+        ledger_types::ActivityKind::Apply,
+    )
+    .await?;
+    let (schema, table) = split_resource(&request.plan.target_table)?;
+
+    // Read the snapshot parquet the caller points at.
+    let snapshot_path = std::path::Path::new(request.snapshot_path);
+    if !snapshot_path.is_file() {
+        return Err(ConnectorError::new(
+            ErrorCode::InvalidRequest,
+            format!("snapshot file not found: {}", snapshot_path.display()),
+        ));
+    }
+    let (batch_schema, rows) =
+        ledger_parquet_io::read_table(snapshot_path).map_err(batch_failure)?;
+
+    // Build the source index: column name → row position in the snapshot.
+    // The existing write-back functions expect `HashMap<&str, usize>`, so we
+    // key the map by borrowing the batch schema's owned names.
+    let source_index: std::collections::HashMap<&str, usize> = batch_schema
+        .iter()
+        .enumerate()
+        .map(|(index, column)| (column.name.as_str(), index))
+        .collect();
+
+    // Restore always applies (Execute); no snapshot re-capture needed.
+    let mode = ledger_connector_protocol::WriteBackMode::Execute;
+    let snapshot_dir: Option<&str> = None;
+
+    match request.plan.strategy {
+        ledger_types::WriteStrategy::UpdateListed => {
+            write_back_update_listed(
+                &mut database,
+                &schema,
+                &table,
+                request.plan,
+                mode,
+                snapshot_dir,
+                &rows,
+                &source_index,
+            )
+            .await
+        }
+        ledger_types::WriteStrategy::InsertListed => {
+            write_back_insert_listed(
+                &mut database,
+                &schema,
+                &table,
+                request.plan,
+                mode,
+                &rows,
+                &source_index,
+            )
+            .await
+        }
+        ledger_types::WriteStrategy::DeleteListed => {
+            write_back_delete_listed(
+                &mut database,
+                &schema,
+                &table,
+                request.plan,
+                mode,
+                snapshot_dir,
+                &rows,
+                &source_index,
+            )
+            .await
+        }
+        other => Err(ConnectorError::new(
+            ErrorCode::InvalidRequest,
+            format!("restore for strategy `{other:?}` is not yet supported"),
+        )),
+    }
+}
