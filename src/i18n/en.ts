@@ -217,9 +217,11 @@ export const en: AppCopy = {
       "Session runs under the current project; context only sends workspace metadata and whitelisted samples, and model requests and sessions go through approval cards.",
     noProject:
       "Create or select a project in project settings (gear icon at the top of the left pane) before starting a session.",
+    noActiveTask: "No active task — pick or create one in the left pane.",
     toggleRightPanel: "Expand right panel",
     accountMenu: "Account management placeholder",
     account: "Account",
+    localUser: "Local User",
     systemSettings: "System settings",
     emptySession: "After creating a session, describe the data work you want to complete in natural language.",
     streamingRole: "Model",
@@ -362,14 +364,13 @@ export const en: AppCopy = {
     },
     sidebar: {
       sections: {
-        session: "Sessions",
+        tasks: "Tasks",
         dataSources: "Data sources",
         sql: "SQL queries",
         rules: "Rules",
-        tasks: "Tasks",
       },
-      newSession: "New",
-      empty: "After creating or selecting a session, data sources, rules, and tasks appear here.",
+      newTask: "New task",
+      empty: "After creating or selecting a task, data sources, rules, and tasks appear here.",
       sql: {
         noBatches:
           "Extract at least one table in Data sources first (expand a connection → Extract), then you can run SQL.",

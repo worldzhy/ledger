@@ -4,7 +4,6 @@ import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { api, errorMessage } from "@/lib/api";
 import type {
   ArtifactPreview,
-  ConversationSummary,
   DiffRecord,
   ProjectPolicy,
   RepeatableTask,
@@ -19,16 +18,11 @@ export type ConversationSidebarOptions = {
   /** True while the conversation turn holds the session lock. */
   locked: boolean;
   loading: boolean;
-  sessions: ConversationSummary[];
-  activeSessionId: string | null;
   dataFiles: ProjectFile[] | null;
   diffs: DiffRecord[];
   policy: ProjectPolicy | null;
   activeRun: RunRecord | null;
   tasksRevision: number;
-  openSession: (sessionId: string) => Promise<void>;
-  createSession: () => Promise<void>;
-  refreshSessions: () => Promise<void>;
   importFile: () => Promise<void>;
   insertReference: (text: string) => void;
   previewDiff: (diffId: string) => void;
@@ -53,7 +47,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   useEffect(() => {
     setPreview(null);
     setPreviewError(null);
-  }, [options.activeSessionId]);
+  }, [options.projectDir]);
 
   function clearPreview() {
     previewRequest.current += 1;
@@ -94,29 +88,11 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     }
   }
 
-  async function renameSession(sessionId: string, title: string) {
-    await api.renameSession(sessionId, title);
-    await options.refreshSessions();
-  }
-
-  async function toggleSessionPinned(sessionId: string) {
-    await api.toggleSessionPinned(sessionId);
-    await options.refreshSessions();
-  }
-
   const panel: ConversationSidePanelProps = {
     projectDir: options.projectDir,
     policy: options.policy,
     busy: options.locked || workbench.busy !== null,
     loading: options.loading,
-    session: {
-      sessions: options.sessions,
-      activeSessionId: options.activeSessionId,
-      onOpenSession: (session) => void options.openSession(session.id),
-      onCreateSession: () => void options.createSession(),
-      onRename: (sessionId, title) => void renameSession(sessionId, title),
-      onTogglePinned: (sessionId) => void toggleSessionPinned(sessionId),
-    },
     data: {
       dataFiles: options.dataFiles,
       diffs: options.diffs,

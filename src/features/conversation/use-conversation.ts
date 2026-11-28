@@ -16,7 +16,6 @@ import { api, errorMessage } from "@/lib/api";
 
 import { useAgentStream } from "./use-agent-stream";
 import { useContextData } from "./use-context-data";
-import { useSessionList } from "./use-session-list";
 
 const AGENT_EVENT = "agent://event";
 
@@ -58,23 +57,6 @@ export function useConversation({
     [stream.reset],
   );
 
-  const clearActive = useCallback(() => {
-    setActive(null);
-    stream.reset([]);
-  }, [stream.reset]);
-
-  const {
-    sessions,
-    loading,
-    refresh: refreshSessions,
-  } = useSessionList({
-    projectDir,
-    activeId,
-    onOpen: activate,
-    onEmpty: clearActive,
-    onError: setError,
-  });
-
   const insertReference = useCallback((text: string) => {
     setDraft((current) => (current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text}` : text));
   }, []);
@@ -115,8 +97,6 @@ export function useConversation({
     onTurnFinished: () => {
       setBusy(null);
       void contextData.reload();
-      // Runs and projectDir output change during a turn; refresh the snapshot so
-      // the run list and lineage see them without a restart.
       onTurnEnd?.();
     },
     onFailed: (message: string | null) => {
@@ -124,8 +104,6 @@ export function useConversation({
       setBusy(null);
     },
   };
-  // The listener is registered once, so it reads the latest handlers instead of
-  // capturing the ones from the first render.
   const handlersRef = useRef(handlers);
   useEffect(() => {
     handlersRef.current = handlers;
@@ -178,9 +156,8 @@ export function useConversation({
     const created = await api.createSession();
     activeId.current = created.id;
     setActive(created);
-    await refreshSessions();
     return created;
-  }, [active, refreshSessions, projectDir]);
+  }, [active, projectDir]);
 
   const send = useCallback(
     async (skillIds: string[] = []) => {
@@ -196,14 +173,13 @@ export function useConversation({
         const updated = await api.sendMessage(session.id, text, skillIds);
         setActive(updated);
         stream.beginTurn();
-        await refreshSessions();
       } catch (caught) {
         setError(errorMessage(caught));
       } finally {
         setBusy(null);
       }
     },
-    [busy, draft, ensureSession, refreshSessions, stream.approvals.length, stream.beginTurn],
+    [busy, draft, ensureSession, stream.approvals.length, stream.beginTurn],
   );
 
   const decide = useCallback(
@@ -236,13 +212,12 @@ export function useConversation({
       setInferPath("");
       setInferInstruction("");
       stream.setApprovals([]);
-      await refreshSessions();
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [busy, ensureSession, inferInstruction, inferPath, refreshSessions, stream.setApprovals]);
+  }, [busy, ensureSession, inferInstruction, inferPath, stream.setApprovals]);
 
   const importFile = useCallback(async () => {
     const selected = await open({
@@ -278,16 +253,14 @@ export function useConversation({
       activeId.current = created.id;
       setActive(created);
       stream.reset([]);
-      await refreshSessions();
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
-  }, [refreshSessions, stream.reset]);
+  }, [stream.reset]);
 
   return {
-    sessions,
     active,
     streaming: stream.streaming,
     approvals: stream.approvals,
@@ -307,7 +280,6 @@ export function useConversation({
     busy,
     error,
     clearError: () => setError(null),
-    loading,
     dataFiles: contextData.dataFiles,
     refreshContext: contextData.reload,
     policy: contextData.policy,
@@ -326,7 +298,6 @@ export function useConversation({
     importFile,
     insertReference,
     createSession,
-    refresh: refreshSessions,
   };
 }
 

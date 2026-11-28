@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use ledger_agent_tools::{audit, capabilities, session};
-use ledger_types::{ConversationSession, ConversationSummary, PromptCapabilitySource};
+use ledger_types::{ConversationSession, PromptCapabilitySource};
 use ledger_workspace::store;
 use tauri::{AppHandle, State};
 
@@ -12,12 +12,6 @@ use crate::error::{AppError, CommandResult};
 use crate::project;
 use crate::runtime::runtime_for;
 use crate::AppState;
-
-#[tauri::command]
-#[specta::specta]
-pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<ConversationSummary>> {
-    session::list(&project::project(&state)?, 50).map_err(AppError::from)
-}
 
 #[tauri::command]
 #[specta::specta]
@@ -188,25 +182,4 @@ pub async fn run_model_infer(
         .run_explicit_tool(&session_id, "model.infer", &arguments)
         .await
         .map_err(AppError::from)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn rename_session(
-    state: State<'_, AppState>,
-    session_id: String,
-    title: String,
-) -> CommandResult<ConversationSession> {
-    let project_dir = project::project(&state)?;
-    session::rename(&project_dir, &session_id, title).map_err(AppError::from)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn toggle_session_pinned(
-    state: State<'_, AppState>,
-    session_id: String,
-) -> CommandResult<ConversationSession> {
-    let project_dir = project::project(&state)?;
-    session::toggle_pinned(&project_dir, &session_id).map_err(AppError::from)
 }

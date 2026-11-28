@@ -237,11 +237,15 @@ export interface AppCopy {
     sessionHealthy: string;
     /** Header status line when no project selected */
     noProject: string;
+    /** Header title when project is selected but no active task */
+    noActiveTask: string;
     /** Right panel toggle button */
     toggleRightPanel: string;
     /** Account menu placeholder */
     accountMenu: string;
     account: string;
+    /** Placeholder display name for the local (no-auth) user in the left footer */
+    localUser: string;
     systemSettings: string;
     /** Message list: empty state */
     emptySession: string;
@@ -394,13 +398,12 @@ export interface AppCopy {
     /** Side panel sections */
     sidebar: {
       sections: {
-        session: string;
+        tasks: string;
         dataSources: string;
         sql: string;
         rules: string;
-        tasks: string;
       };
-      newSession: string;
+      newTask: string;
       empty: string;
       /** SQL section in sidebar */
       sql: {

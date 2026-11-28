@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  ChevronUp,
   Eye,
   GitBranch,
   ListChecks,
@@ -14,6 +13,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { Tooltip } from "@/components/ui/tooltip";
 import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
@@ -70,7 +70,6 @@ export function ConversationView({
   const [tasksRevision, setTasksRevision] = useState(0);
 
   const {
-    sessions,
     active,
     streaming,
     approvals,
@@ -80,7 +79,6 @@ export function ConversationView({
     setDraft,
     error,
     clearError,
-    loading,
     dataFiles,
     policy,
     diffs,
@@ -90,14 +88,11 @@ export function ConversationView({
     diffError,
     bottom,
     locked,
-    openSession,
     send,
     decide,
     importFile,
     insertReference,
-    createSession,
     refreshContext,
-    refresh: refreshSessions,
   } = useConversation({
     projectDir,
     disabled,
@@ -117,17 +112,12 @@ export function ConversationView({
   const sidebar = useConversationSidebar({
     projectDir,
     locked,
-    loading,
-    sessions,
-    activeSessionId: active?.id ?? null,
+    loading: false,
     dataFiles,
     diffs,
     policy,
     activeRun,
     tasksRevision,
-    openSession,
-    createSession,
-    refreshSessions,
     importFile,
     insertReference,
     previewDiff,
@@ -162,7 +152,7 @@ export function ConversationView({
       side={
         <div className="flex h-full min-h-0 flex-col">
           {/* Left header: project selector + settings button */}
-          <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
+          <div className="flex h-10 shrink-0 items-center gap-2 bg-muted/40 px-3">
             <div className="min-w-0 flex-1">
               <ProjectSelector
                 projects={projects}
@@ -174,20 +164,21 @@ export function ConversationView({
                 onSelect={(path) => onSwitchProject(path)}
               />
             </div>
-            <Button
-              size="icon"
-              variant={settingsTab ? "secondary" : "ghost"}
-              className="h-7 w-7 shrink-0"
-              title={settingsTab ? dict.settingsClose : dict.settingsToggle}
-              aria-label={dict.settingsToggle}
-              disabled={disabled}
-              onClick={() => onSettingsTabChange(settingsTab ? null : "project")}
-            >
-              <Settings2 className="size-3.5" />
-            </Button>
+            <Tooltip label={settingsTab ? dict.settingsClose : dict.settingsToggle}>
+              <Button
+                size="icon"
+                variant={settingsTab ? "secondary" : "ghost"}
+                className="h-7 w-7 shrink-0"
+                aria-label={dict.settingsToggle}
+                disabled={disabled}
+                onClick={() => onSettingsTabChange(settingsTab ? null : "project")}
+              >
+                <Settings2 className="size-3.5" />
+              </Button>
+            </Tooltip>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-hide p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
             <ConversationSidePanel {...sidebar.panel} />
           </div>
           <SideFooter disabled={disabled} onOpenSystemSettings={() => onSettingsTabChange("system")} />
@@ -208,28 +199,33 @@ export function ConversationView({
           />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* Top: projectDir hint + inspector toggle */}
-            <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b px-3">
-              <p className="truncate text-[11px] text-muted-foreground">
-                {projectDir
-                  ? !snapshot?.selectedEngine
-                    ? dict.engineNotSelected
-                    : !snapshot.selfCheck?.passed
-                      ? dict.environmentNotReady
-                      : dict.sessionHealthy
-                  : dict.noProject}
-              </p>
-              <Button
-                size="icon"
-                variant={currentTab ? "secondary" : "ghost"}
-                className="h-7 w-7 shrink-0"
-                title={currentTab ? dict.settingsClose : dict.toggleRightPanel}
-                aria-label={dict.toggleRightPanel}
-                disabled={disabled}
-                onClick={() => onInspectorTabChange(currentTab ? null : "approvals")}
-              >
-                <PanelRight className="size-3.5" />
-              </Button>
+            <div className="flex h-10 shrink-0 items-center justify-between gap-3 bg-muted/40 px-3">
+              <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                <p className="truncate text-xs font-medium">
+                  {active ? active.title : projectDir ? dict.noActiveTask : dict.noProject}
+                </p>
+                <p className="hidden shrink-0 truncate text-[10px] text-muted-foreground sm:block">
+                  {projectDir
+                    ? !snapshot?.selectedEngine
+                      ? dict.engineNotSelected
+                      : !snapshot.selfCheck?.passed
+                        ? dict.environmentNotReady
+                        : dict.sessionHealthy
+                    : ""}
+                </p>
+              </div>
+              <Tooltip label={currentTab ? dict.settingsClose : dict.toggleRightPanel}>
+                <Button
+                  size="icon"
+                  variant={currentTab ? "secondary" : "ghost"}
+                  className="h-7 w-7 shrink-0"
+                  aria-label={dict.toggleRightPanel}
+                  disabled={disabled}
+                  onClick={() => onInspectorTabChange(currentTab ? null : "approvals")}
+                >
+                  <PanelRight className="size-3.5" />
+                </Button>
+              </Tooltip>
             </div>
 
             {/* Middle: messages scroll */}
@@ -246,7 +242,7 @@ export function ConversationView({
             </div>
 
             {/* Bottom: composer fixed */}
-            <div className="shrink-0 border-t bg-background/40 px-6 py-2">
+            <div className="shrink-0 bg-muted/40 px-6 py-2">
               {error && <ErrorNotice className="mb-2" message={error} onDismiss={clearError} />}
               <Composer
                 projectDir={projectDir}
@@ -309,9 +305,9 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
   const dict = useDictionary().conversation;
   const [open, setOpen] = useState(false);
   return (
-    <div className="shrink-0 border-t">
+    <div className="shrink-0 bg-muted/40">
       {open && (
-        <div className="border-b p-1">
+        <div className="space-y-0.5 p-1">
           <Button
             variant="ghost"
             size="sm"
@@ -339,11 +335,13 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
       )}
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent"
         onClick={() => setOpen((current) => !current)}
       >
-        <span>{dict.settingsToggle}</span>
-        <ChevronUp className={`size-3 transition-transform ${open ? "" : "rotate-180"}`} />
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
+          <User className="size-3.5" />
+        </span>
+        <span className="truncate text-foreground">{dict.localUser}</span>
       </button>
     </div>
   );

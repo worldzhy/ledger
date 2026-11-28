@@ -57,7 +57,6 @@ export const commands = {
 	/**  Disk usage of the workspace snapshots kept under `.ledger/snapshots`. */
 	snapshotUsage: (options?: InvokeOptions) => __TAURI_INVOKE<SnapshotUsage>("snapshot_usage", undefined, options),
 	setLanguage: (preference: LanguagePreference, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("set_language", { preference }, options),
-	listSessions: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationSummary[]>("list_sessions", undefined, options),
 	createSession: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("create_session", undefined, options),
 	loadSession: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("load_session", { sessionId }, options),
 	contextRecords: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ContextRecord[]>("context_records", { sessionId }, options),
@@ -72,8 +71,6 @@ export const commands = {
 	 *  loop, and always confirmed per call.
 	 */
 	runModelInfer: (sessionId: string, endpointId: string | null, inputPath: string, instruction: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("run_model_infer", { sessionId, endpointId, inputPath, instruction }, options),
-	renameSession: (sessionId: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("rename_session", { sessionId, title }, options),
-	toggleSessionPinned: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("toggle_session_pinned", { sessionId }, options),
 	modelSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ModelSettings>("model_settings", undefined, options),
 	modelEndpointViews: (options?: InvokeOptions) => __TAURI_INVOKE<ModelEndpointView[]>("model_endpoint_views", undefined, options),
 	saveModelSettings: (settings: ModelSettings, options?: InvokeOptions) => __TAURI_INVOKE<ModelSettings>("save_model_settings", { settings }, options),
@@ -436,15 +433,6 @@ export type ConversationSession = {
 	createdAt: string,
 	updatedAt: string,
 	messages: ChatMessage[],
-};
-
-/**  Compact entry for the session list. */
-export type ConversationSummary = {
-	id: string,
-	title: string,
-	pinned?: boolean,
-	updatedAt: string,
-	messageCount: number,
 };
 
 /**  Dependencies assembled before a run (ADR-003). */

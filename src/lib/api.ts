@@ -11,7 +11,6 @@ import type {
   ContextPolicy,
   ContextRecord,
   ConversationSession,
-  ConversationSummary,
   DiffAttempt,
   DiffRecord,
   EngineKind,
@@ -114,12 +113,8 @@ export const api = {
   restoreSnapshot: (runId: string) => same<AppSnapshot>(commands.restoreSnapshot(runId)),
   snapshotUsage: () => same<SnapshotUsage>(commands.snapshotUsage()),
 
-  listSessions: () => same<ConversationSummary[]>(commands.listSessions()),
   createSession: () => same<ConversationSession>(commands.createSession()),
   loadSession: (sessionId: string) => same<ConversationSession>(commands.loadSession(sessionId)),
-  renameSession: (sessionId: string, title: string) =>
-    same<ConversationSession>(commands.renameSession(sessionId, title)),
-  toggleSessionPinned: (sessionId: string) => same<ConversationSession>(commands.toggleSessionPinned(sessionId)),
   contextRecords: (sessionId: string) => same<ContextRecord[]>(commands.contextRecords(sessionId)),
   promptCapabilities: (source?: PromptCapabilitySource) =>
     same<PromptCapabilities>(commands.promptCapabilities(source ?? null)),

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { LocaleProvider } from "@/i18n/locale";
-import type { ApprovalRequest, ConversationSession, ConversationSummary } from "@/lib/generated";
+import type { ApprovalRequest, ConversationSession } from "@/lib/generated";
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
@@ -13,7 +13,6 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 vi.mock("@/lib/api", () => ({
   api: {
-    listSessions: vi.fn(),
     loadSession: vi.fn(),
     pendingApprovals: vi.fn(),
     resolveApproval: vi.fn(),
@@ -33,14 +32,6 @@ vi.mock("@/lib/api", () => ({
 import { api } from "@/lib/api";
 
 import { useConversation } from "./use-conversation";
-
-const summary: ConversationSummary = {
-  id: "s1",
-  title: "会话",
-  pinned: false,
-  updatedAt: "2026-01-01T00:00:00Z",
-  messageCount: 0,
-};
 
 const session: ConversationSession = {
   id: "s1",
@@ -65,7 +56,6 @@ const approval: ApprovalRequest = {
 };
 
 function mockApi() {
-  vi.mocked(api.listSessions).mockResolvedValue([summary]);
   vi.mocked(api.loadSession).mockResolvedValue(session);
   vi.mocked(api.pendingApprovals).mockResolvedValue([approval]);
   vi.mocked(api.contextRecords).mockResolvedValue([]);
@@ -77,7 +67,6 @@ function wrapWithProvider() {
 
 describe("useConversation approvals", () => {
   beforeEach(() => {
-    vi.mocked(api.listSessions).mockReset();
     vi.mocked(api.loadSession).mockReset();
     vi.mocked(api.pendingApprovals).mockReset();
     vi.mocked(api.resolveApproval).mockReset();
@@ -89,6 +78,11 @@ describe("useConversation approvals", () => {
     vi.mocked(api.resolveApproval).mockResolvedValue(null);
     const { result } = renderHook(() => useConversation({ projectDir: "/workspace", disabled: false }), {
       wrapper: wrapWithProvider(),
+    });
+
+    // Open a session first (task click opens its window)
+    await act(async () => {
+      await result.current.openSession("s1");
     });
 
     await waitFor(() => expect(result.current.approvals).toHaveLength(1));
@@ -107,6 +101,10 @@ describe("useConversation approvals", () => {
       wrapper: wrapWithProvider(),
     });
 
+    await act(async () => {
+      await result.current.openSession("s1");
+    });
+
     await waitFor(() => expect(result.current.approvals).toHaveLength(1));
     await act(async () => {
       await result.current.decide("call-1", "deny");
@@ -119,22 +117,20 @@ describe("useConversation approvals", () => {
 
 describe("useConversation boot without a workspace", () => {
   beforeEach(() => {
-    vi.mocked(api.listSessions).mockReset();
     vi.mocked(api.loadSession).mockReset();
     vi.mocked(api.pendingApprovals).mockReset();
   });
 
-  it("does not fetch sessions or report an error when no workspace is selected", async () => {
+  it("starts with no active session and no auto-load", async () => {
     const { result } = renderHook(() => useConversation({ projectDir: null, disabled: false }), {
       wrapper: wrapWithProvider(),
     });
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.active).toBeNull());
 
-    expect(api.listSessions).not.toHaveBeenCalled();
     expect(api.loadSession).not.toHaveBeenCalled();
     expect(api.pendingApprovals).not.toHaveBeenCalled();
     expect(result.current.error).toBeNull();
-    expect(result.current.sessions).toEqual([]);
+    expect(result.current.active).toBeNull();
   });
 });
