@@ -64,7 +64,7 @@ export function ConversationView({
   onSelectEngine: (kind: EngineKind) => void;
   onPrepareEnvironment: () => Promise<string | null>;
   onRunTask: (task: RepeatableTask) => void;
-  onRetryAnalysis: (analysisId: string) => Promise<void>;
+  onRetryAnalysis: (analysisId: string) => void | Promise<void>;
 }) {
   const [tasksRevision, setTasksRevision] = useState(0);
 
@@ -288,6 +288,7 @@ export function ConversationView({
               workbench,
               artifact: sidebar.preview,
               error: sidebar.previewError,
+              loading: sidebar.previewLoading,
               diffArtifact: diffPreview,
               diffError,
               onToggle: sidebar.togglePreview,

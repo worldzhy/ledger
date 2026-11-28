@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
-import { Check, ChevronDown, FolderOpen, Plus, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Plus, Sparkles } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { useDictionary } from "@/i18n/locale";
@@ -20,6 +20,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [parent, setParent] = useState("~");
+  const [pathInput, setPathInput] = useState("~/");
   const [pending, setPending] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,14 +53,31 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
     });
     if (typeof selected === "string") {
       setParent(selected);
+      setPathInput(`${selected.replace(/[\\/]+$/, "")}/${name}`);
+    }
+  }
+
+  function updateName(next: string) {
+    setName(next);
+    setPathInput(`${parent.replace(/[\\/]+$/, "")}/${next}`);
+  }
+
+  function updatePath(next: string) {
+    setPathInput(next);
+    const normalized = next.replace(/\\/g, "/");
+    const idx = normalized.lastIndexOf("/");
+    if (idx >= 0) {
+      const newParent = normalized.slice(0, idx);
+      setParent(newParent || "~");
+      setName(normalized.slice(idx + 1));
+    } else {
+      setName(normalized);
     }
   }
 
   async function submitCreate() {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const targetDir =
-      trimmed.startsWith("/") || trimmed.startsWith("~") ? trimmed : `${parent.replace(/[\\/]+$/, "")}/${trimmed}`;
+    const targetDir = pathInput.trim();
+    if (!targetDir) return;
     setPending(true);
     try {
       await onCreate(targetDir);
@@ -68,6 +86,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
       setCreating(false);
       setName("");
       setParent("~");
+      setPathInput("~/");
       setOpen(false);
     }
   }
@@ -92,7 +111,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
               <Input
                 ref={inputRef}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => updateName(e.target.value)}
                 placeholder={dict.namePlaceholder}
                 disabled={pending}
                 onKeyDown={(e) => {
@@ -100,18 +119,22 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                   if (e.key === "Escape") {
                     setCreating(false);
                     setName("");
+                    setPathInput("~/");
                   }
                 }}
                 className="h-7"
               />
-              <div className="mt-1 flex items-center gap-1 rounded border border-input bg-background px-2 py-1">
-                <FolderOpen className="size-3 shrink-0 text-muted-foreground" />
-                <span className="truncate text-[11px] text-muted-foreground" title={parent}>
-                  {displayParent(parent)}
-                </span>
+              <div className="mt-1 flex items-center gap-1">
+                <Input
+                  value={pathInput}
+                  onChange={(e) => updatePath(e.target.value)}
+                  placeholder={dict.pathPlaceholder}
+                  disabled={pending}
+                  className="h-7 flex-1"
+                />
                 <button
                   type="button"
-                  className="ml-auto shrink-0 text-[11px] text-primary hover:underline disabled:opacity-50"
+                  className="shrink-0 rounded border border-input bg-background px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
                   disabled={pending}
                   onClick={() => void chooseParent()}
                 >
@@ -122,7 +145,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                 <button
                   type="button"
                   className="flex-1 rounded bg-primary px-2 py-1 text-[11px] text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                  disabled={pending || !name.trim()}
+                  disabled={pending || !pathInput.trim()}
                   onClick={() => void submitCreate()}
                 >
                   {dict.confirm}
@@ -134,6 +157,7 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                   onClick={() => {
                     setCreating(false);
                     setName("");
+                    setPathInput("~/");
                   }}
                 >
                   {dict.cancel}
@@ -147,6 +171,8 @@ export function ProjectSelector({ projects, value, disabled, onCreate, onSelect 
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                 onClick={() => {
                   setParent("~");
+                  setName("");
+                  setPathInput("~/");
                   setCreating(true);
                 }}
               >
@@ -201,9 +227,4 @@ function projectName(path: string) {
   const trimmed = path.replace(/[\\/]+$/, "");
   const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
-}
-
-/// Shortens the current user's home prefix to `~` for display.
-function displayParent(path: string) {
-  return path.replace(/^\/(?:Users|home)\/[^/]+/, "~");
 }

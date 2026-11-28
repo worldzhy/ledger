@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useDictionary } from "@/i18n/locale";
 
 const MIN_SIDE = 200;
-const MAX_SIDE = 520;
 const MIN_INSPECTOR = 320;
 
 /**
@@ -24,15 +23,6 @@ export function ViewShell({
   const [sideWidth, setSideWidth] = useState(288);
   const [inspectorWidth, setInspectorWidth] = useState(420);
 
-  // The inspector never exceeds half of the window; a resize can shrink it.
-  useEffect(() => {
-    const clamp = () => {
-      setInspectorWidth((width) => Math.min(width, inspectorLimit()));
-    };
-    window.addEventListener("resize", clamp);
-    return () => window.removeEventListener("resize", clamp);
-  }, []);
-
   return (
     <div className="flex h-full min-h-0 px-2 pb-2">
       {side && (
@@ -45,7 +35,7 @@ export function ViewShell({
           </aside>
           <Splitter
             label={dict.shell.resizeLeft}
-            onResize={(delta) => setSideWidth((width) => Math.min(Math.max(width + delta, MIN_SIDE), MAX_SIDE))}
+            onResize={(delta) => setSideWidth((width) => Math.max(width + delta, MIN_SIDE))}
           />
         </>
       )}
@@ -56,9 +46,7 @@ export function ViewShell({
         <>
           <Splitter
             label={dict.shell.resizeRight}
-            onResize={(delta) =>
-              setInspectorWidth((width) => Math.min(Math.max(width - delta, MIN_INSPECTOR), inspectorLimit()))
-            }
+            onResize={(delta) => setInspectorWidth((width) => Math.max(width - delta, MIN_INSPECTOR))}
           />
           <aside
             style={{ width: inspectorWidth }}
@@ -70,10 +58,6 @@ export function ViewShell({
       )}
     </div>
   );
-}
-
-function inspectorLimit(): number {
-  return Math.max(MIN_INSPECTOR, Math.round(window.innerWidth / 2));
 }
 
 function Splitter({ label, onResize }: { label: string; onResize: (deltaX: number) => void }) {

@@ -38,7 +38,7 @@ export function ReviewPanel({
 }: {
   disabled: boolean;
   onOpenRun: (runId: string) => void;
-  onRetryAnalysis: (analysisId: string) => Promise<void>;
+  onRetryAnalysis: (analysisId: string) => void | Promise<void>;
 }) {
   const labels = useDictionary().labels;
   const dict = useDictionary().data.review;

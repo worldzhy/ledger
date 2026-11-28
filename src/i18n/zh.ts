@@ -184,6 +184,7 @@ export const zh: AppCopy = {
     exitCode: "退出码",
     taskRerun: "任务重跑",
     noPreview: "点击文件、批次、查询或 Diff 结果来预览表格内容。",
+    loadingPreview: "正在加载预览…",
   },
   conversation: {
     tabs: {
@@ -245,7 +246,8 @@ export const zh: AppCopy = {
       noneSelected: "未选择项目",
       chooseTitle: "选择项目位置",
       namePlaceholder: "项目名…",
-      change: "更改",
+      pathPlaceholder: "项目路径…",
+      change: "选择",
       confirm: "确定",
       cancel: "取消",
       createNew: "新建项目",

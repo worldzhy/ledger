@@ -212,6 +212,7 @@ export interface AppCopy {
     taskRerun: string;
     /** Empty state for the preview tab */
     noPreview: string;
+    loadingPreview: string;
   };
   conversation: {
     /** Right panel tab labels */
@@ -287,6 +288,7 @@ export interface AppCopy {
       noneSelected: string;
       chooseTitle: string;
       namePlaceholder: string;
+      pathPlaceholder: string;
       change: string;
       confirm: string;
       cancel: string;

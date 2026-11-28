@@ -1,3 +1,5 @@
+import { Loader2 } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -38,13 +40,14 @@ export type InspectorPanelProps = {
     workbench: DataWorkbench;
     artifact: ArtifactPreview | null;
     error: string | null;
+    loading: boolean;
     diffArtifact: ArtifactPreview | null;
     diffError: string | null;
     onToggle: (path: string) => void;
     onClear: () => void;
     onClearDiff: () => void;
   };
-  review: { onRetryAnalysis: (analysisId: string) => Promise<void> };
+  review: { onRetryAnalysis: (analysisId: string) => void | Promise<void> };
 };
 
 export function InspectorPanel({
@@ -173,6 +176,11 @@ export function InspectorPanel({
               })}
             </div>
           )
+        ) : preview.loading ? (
+          <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" />
+            {dict.inspector.loadingPreview}
+          </div>
         ) : preview.diffArtifact ? (
           <ArtifactPreviewPanel preview={preview.diffArtifact} onClose={preview.onClearDiff} />
         ) : preview.artifact ? (

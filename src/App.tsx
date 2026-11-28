@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -46,7 +47,7 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
   const perform = useCallback(
     async (
       label: string,
-      action: () => Promise<AppSnapshot | RunRecord>,
+      action: () => Promise<AppSnapshot | RunRecord | string | void>,
       options?: { banner?: boolean },
     ): Promise<string | null> => {
       setBusy(label);
@@ -54,10 +55,10 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
       setNotice(null);
       try {
         const result = await action();
-        if (isRunRecord(result)) {
+        if (result && isRunRecord(result)) {
           const next = await api.snapshot();
           setSnapshot(next);
-        } else {
+        } else if (result && typeof result !== "string") {
           setSnapshot(result);
         }
         return null;
@@ -95,6 +96,30 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
       cancelled = true;
     };
   }, [onLocaleChange]);
+
+  // Async task runs push a completion event; refresh the snapshot to reveal
+  // the new run record, and surface a failure message from the event payload.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<{ runId: string; ok: boolean; message: string | null }>("run://finished", (event) => {
+      const { ok, message } = event.payload;
+      void (async () => {
+        try {
+          setSnapshot(await api.snapshot());
+        } catch {
+          // Keep the current snapshot; the next user action reports failures.
+        }
+      })();
+      if (!ok && message) {
+        setError({ code: undefined, message, retryable: false });
+      }
+    }).then((dispose) => {
+      unlisten = dispose;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const disabled = busy !== null;
 
@@ -166,30 +191,10 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
               }
               onRunTask={(task) => {
                 setInspectorTab("runs");
-                void perform(dict.rerunningTask.replace("{name}", task.name), async () => {
-                  const outcome = await api.runTask(task.id);
-                  if (outcome.analysis?.message) {
-                    setError({
-                      code: outcome.analysis.record.errorCode ?? undefined,
-                      message: outcome.analysis.message,
-                      retryable: false,
-                    });
-                  }
-                  return outcome.run;
-                });
+                void perform(dict.rerunningTask.replace("{name}", task.name), () => api.runTask(task.id));
               }}
-              onRetryAnalysis={async (analysisId) => {
-                await perform(dict.retryingAnalysis, async () => {
-                  const outcome = await api.retryAnalysis(analysisId);
-                  if (outcome.analysis?.message) {
-                    setError({
-                      code: outcome.analysis.record.errorCode ?? undefined,
-                      message: outcome.analysis.message,
-                      retryable: false,
-                    });
-                  }
-                  return outcome.run;
-                });
+              onRetryAnalysis={(analysisId) => {
+                void perform(dict.retryingAnalysis, () => api.retryAnalysis(analysisId));
               }}
             />
           )}
@@ -199,6 +204,6 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
   );
 }
 
-function isRunRecord(value: AppSnapshot | RunRecord): value is RunRecord {
-  return "runDirectory" in value;
+function isRunRecord(value: AppSnapshot | RunRecord | string | void): value is RunRecord {
+  return !!value && typeof value !== "string" && "runDirectory" in value;
 }

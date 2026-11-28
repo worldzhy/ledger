@@ -46,6 +46,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   const workbench = useDataWorkbench();
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   useEffect(() => {
     setPreview(null);
@@ -68,11 +69,14 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     // Opening a file also brings the inspector forward on the preview tab.
     options.onInspectorTab("preview");
     setPreviewError(null);
+    setPreviewLoading(true);
     try {
       setPreview(await api.readArtifact(path));
     } catch (error) {
       setPreview(null);
       setPreviewError(errorMessage(error));
+    } finally {
+      setPreviewLoading(false);
     }
   }
 
@@ -134,5 +138,5 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     },
   };
 
-  return { panel, workbench, preview, previewError, togglePreview, clearPreview };
+  return { panel, workbench, preview, previewError, previewLoading, togglePreview, clearPreview };
 }

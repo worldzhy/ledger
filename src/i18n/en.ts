@@ -195,6 +195,7 @@ export const en: AppCopy = {
     exitCode: "Exit code",
     taskRerun: "Task rerun",
     noPreview: "Click a file, batch, query, or diff result to preview its table content.",
+    loadingPreview: "Loading preview…",
   },
   conversation: {
     tabs: {
@@ -260,7 +261,8 @@ export const en: AppCopy = {
       noneSelected: "No project selected",
       chooseTitle: "Choose project location",
       namePlaceholder: "Project name…",
-      change: "Change",
+      pathPlaceholder: "Project path…",
+      change: "Choose",
       confirm: "Confirm",
       cancel: "Cancel",
       createNew: "New project",

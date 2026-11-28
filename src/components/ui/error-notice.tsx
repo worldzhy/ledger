@@ -32,17 +32,19 @@ export function ErrorNotice({ message, retryable, variant = "inline", onRetry, o
     <div
       role="alert"
       className={cn(
-        "pointer-events-auto flex items-start gap-2 text-destructive",
+        "pointer-events-auto flex items-start gap-3 text-destructive",
         variant === "banner"
-          ? "w-full border-b border-destructive/40 bg-destructive/5 px-4 py-2 text-sm"
-          : "rounded-md bg-destructive/10 px-3 py-2 text-sm",
+          ? "mx-3 mt-2 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2.5 text-sm shadow-sm"
+          : "rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2.5 text-sm",
         className,
       )}
     >
-      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-destructive/15">
+        <AlertTriangle className="size-3" />
+      </span>
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="font-medium">{dict.title}</p>
-        <p className="break-words">{message}</p>
+        <p className="font-medium leading-tight">{dict.title}</p>
+        <p className="break-words text-[13px] leading-relaxed text-foreground/80">{message}</p>
         {retryable && <p className="text-xs text-muted-foreground">{dict.retryableHint}</p>}
       </div>
       {onRetry && (
@@ -54,7 +56,7 @@ export function ErrorNotice({ message, retryable, variant = "inline", onRetry, o
         <Button
           size="icon"
           variant="ghost"
-          className="size-6 shrink-0"
+          className="size-6 shrink-0 rounded-full"
           aria-label={dict.dismissAria}
           onClick={onDismiss}
         >
