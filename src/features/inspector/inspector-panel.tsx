@@ -72,13 +72,13 @@ export function InspectorPanel({
             key={t.key}
             size="sm"
             variant={tab === t.key ? "secondary" : "ghost"}
-            className="h-7 gap-1 text-xs"
+            className="relative h-7 w-7 p-0"
+            title={t.label}
             onClick={() => onSelect(t.key)}
           >
             {t.icon}
-            {t.label}
             {t.count !== undefined && t.count > 0 && (
-              <Badge variant="outline" className="h-5 px-1 text-[10px] tabular-nums">
+              <Badge variant="outline" className="absolute -right-1 -top-1 h-3.5 px-1 text-[9px] tabular-nums">
                 {t.count > 99 ? "99+" : t.count}
               </Badge>
             )}
