@@ -27,7 +27,7 @@ pub fn scaffold(example: &str, target_dir: &Path) -> CommandResult<()> {
 
 fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
     fs::create_dir_all(target_dir.join("data")).map_err(|error| error.to_string())?;
-    fs::create_dir_all(target_dir.join("flows")).map_err(|error| error.to_string())?;
+    fs::create_dir_all(target_dir.join("scripts")).map_err(|error| error.to_string())?;
     fs::create_dir_all(target_dir.join(".ledger")).map_err(|error| error.to_string())?;
 
     write(

@@ -78,10 +78,10 @@ To register the run as an analysis result, save the task with:
 | Implementation file | `scripts/resolve_accounts.py` |
 | Requires review | yes |
 
-The result resolves to “结果需要人工复核”, so reviewable rows start as
+The result resolves to "needs human review", so reviewable rows start as
 `pending`. Accepting every row is the sign-off for this run; rejecting a row
 means the classification is wrong and the flow needs a rule change, which the
-review surface flags as “旧版本” after the next run.
+review surface flags as "stale" after the next run.
 
 ## Privacy
 
