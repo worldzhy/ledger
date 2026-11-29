@@ -101,6 +101,61 @@ pub async fn get(pool: &SqlitePool, extraction_id: &str) -> Result<Option<Extrac
     })
 }
 
+/// Lists extraction rows, newest first. Filters optional.
+///
+/// This is the DB-side replacement for directory scanning in
+/// `ledger-parquet-catalog::list_extractions`. The caller still maps
+/// `ExtractionRow` back to `ExtractionRecord` via `serde_json`.
+pub async fn list(
+    pool: &SqlitePool,
+    connection_id: Option<&str>,
+    resource: Option<&str>,
+    limit: usize,
+) -> Result<Vec<ExtractionRow>> {
+    let rows = sqlx::query(
+        "SELECT extraction_id, connection_id, resource, write_mode, status,
+                primary_key, schema, row_count, bytes, content_hash, files,
+                watermark_before, watermark_after, initiated_by, retry_of, run_id,
+                started_at, finished_at
+         FROM extraction
+         WHERE (? IS NULL OR connection_id = ?)
+           AND (? IS NULL OR resource = ?)
+         ORDER BY started_at DESC
+         LIMIT ?",
+    )
+    .bind(connection_id)
+    .bind(connection_id)
+    .bind(resource)
+    .bind(resource)
+    .bind(limit as i64)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        out.push(ExtractionRow {
+            extraction_id: r.try_get("extraction_id")?,
+            connection_id: r.try_get("connection_id")?,
+            resource: r.try_get("resource")?,
+            write_mode: r.try_get("write_mode")?,
+            status: r.try_get("status")?,
+            primary_key: r.try_get("primary_key")?,
+            schema: r.try_get("schema")?,
+            row_count: r.try_get("row_count")?,
+            bytes: r.try_get("bytes")?,
+            content_hash: r.try_get("content_hash")?,
+            files: r.try_get("files")?,
+            watermark_before: r.try_get("watermark_before")?,
+            watermark_after: r.try_get("watermark_after")?,
+            initiated_by: r.try_get("initiated_by")?,
+            retry_of: r.try_get("retry_of")?,
+            run_id: r.try_get("run_id")?,
+            started_at: r.try_get("started_at")?,
+            finished_at: r.try_get("finished_at")?,
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +206,60 @@ mod tests {
         let fetched = fetched.unwrap();
         assert_eq!(fetched.extraction_id, "ext-1");
         assert_eq!(fetched.row_count, 100);
+    }
+
+    #[tokio::test]
+    async fn list_filters_and_orders_newest_first() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        // One connection row.
+        sqlx::query("INSERT INTO connection (connection_id, label, kind, config, created_at, updated_at) VALUES ('conn-a', 'a', 'pg', '{}', datetime('now'), datetime('now'))")
+            .execute(&pool)
+            .await
+            .expect("conn");
+        // Two extractions on resource 'orders', one on 'customers'.
+        for (id, resource, started) in [
+            ("ext-old", "orders", "2026-01-01T00:00:00Z"),
+            ("ext-new", "orders", "2026-06-01T00:00:00Z"),
+            ("ext-cust", "customers", "2026-03-01T00:00:00Z"),
+        ] {
+            let hash = format!("{id}-hash");
+            sqlx::query("INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, 1024, datetime('now'))")
+                .bind(&hash)
+                .execute(&pool).await.expect("parquet");
+            let row = ExtractionRow {
+                extraction_id: id.to_string(),
+                connection_id: "conn-a".to_string(),
+                resource: resource.to_string(),
+                write_mode: "replace".to_string(),
+                status: "committed".to_string(),
+                primary_key: None,
+                schema: serde_json::json!([]),
+                row_count: 10,
+                bytes: 1024,
+                content_hash: hash,
+                files: None,
+                watermark_before: None,
+                watermark_after: None,
+                initiated_by: serde_json::json!({}),
+                retry_of: None,
+                run_id: None,
+                started_at: started.to_string(),
+                finished_at: started.to_string(),
+            };
+            insert(&pool, &row).await.expect("insert");
+        }
+        // Filter to orders: should return ext-new then ext-old.
+        let orders = list(&pool, Some("conn-a"), Some("orders"), 10)
+            .await
+            .expect("list");
+        let ids: Vec<&str> = orders.iter().map(|r| r.extraction_id.as_str()).collect();
+        assert_eq!(ids, vec!["ext-new", "ext-old"]);
+        // Filter to customers.
+        let customers = list(&pool, Some("conn-a"), Some("customers"), 10)
+            .await
+            .expect("list");
+        assert_eq!(customers.len(), 1);
+        assert_eq!(customers[0].extraction_id, "ext-cust");
     }
 }
