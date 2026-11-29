@@ -504,7 +504,9 @@ pub fn source_schema(
                     format!("source batch `{extraction_id}` has no manifest; extract it first"),
                 ));
             }
-            let record = crate::dataset::read_extraction_manifest(&directory)?;
+            // ADR-029: schema source of truth is now ledger.db.
+            let record =
+                crate::extraction::load_blocking(project_dir, extraction_id)?;
             Ok(record.schema)
         }
         TableRef::ProjectFile { .. } | TableRef::QueryResult { .. } => {

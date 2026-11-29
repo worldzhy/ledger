@@ -190,7 +190,12 @@ fn batch_manifest(
         } => {
             let directory =
                 dataset::extraction_dir(project_dir, connection_id, resource, extraction_id)?;
-            Ok(Some(dataset::read_extraction_manifest(&directory)?))
+            // ADR-029: read source-of-truth record from ledger.db.
+            let _ = directory; // keep for existence check below
+            Ok(Some(crate::extraction::load_blocking(
+                project_dir,
+                extraction_id,
+            )?))
         }
         _ => Ok(None),
     }

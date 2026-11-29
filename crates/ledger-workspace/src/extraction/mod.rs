@@ -481,5 +481,92 @@ async fn mirror_to_db(
     Ok(())
 }
 
+/// ADR-029: loads one extraction record from ledger.db. Async version for
+/// async call sites; sync callers use [`load_blocking`].
+pub async fn load(project_dir: &Path, extraction_id: &str) -> Result<ExtractionRecord, DataError> {
+    let pool = ledger_db::open(project_dir)
+        .await
+        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    let row = ledger_db::get_extraction(&pool, extraction_id)
+        .await
+        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::ResourceNotFound,
+                format!("extraction `{extraction_id}` not found"),
+            )
+        })?;
+    row_to_record(&row)
+}
+
+/// Sync wrapper for blocking callers (tauri `blocking`, sync paths like apply).
+pub fn load_blocking(
+    project_dir: &Path,
+    extraction_id: &str,
+) -> Result<ExtractionRecord, DataError> {
+    let extraction_id = extraction_id.to_string();
+    ledger_db::run_sync(project_dir, move |pool| {
+        let extraction_id = extraction_id.clone();
+        Box::pin(async move {
+            let row = ledger_db::get_extraction(&pool, &extraction_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                .ok_or_else(|| {
+                    ledger_db::DbError::Other(format!("extraction `{extraction_id}` not found"))
+                })?;
+            row_to_record(&row)
+                .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+}
+
+fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, DataError> {
+    use ledger_types::{BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode};
+    let write_mode = match row.write_mode.as_str() {
+        "append" => WriteMode::Append,
+        _ => WriteMode::Replace,
+    };
+    let status = match row.status.as_str() {
+        "failed" => ExtractionStatus::Failed,
+        _ => ExtractionStatus::Committed,
+    };
+    let primary_key: Vec<String> = serde_json::from_value(
+        row.primary_key.clone().unwrap_or(serde_json::json!([])),
+    )
+    .unwrap_or_default();
+    let schema: Vec<ColumnSchema> = serde_json::from_value(row.schema.clone())
+        .map_err(|e| data_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
+    let files: Vec<BatchFile> =
+        serde_json::from_value(row.files.clone().unwrap_or(serde_json::json!([])))
+            .unwrap_or_default();
+    let initiated_by: Initiator =
+        serde_json::from_value(row.initiated_by.clone()).unwrap_or(Initiator::Manual);
+    let retry_of: Option<RecordRef> = row
+        .retry_of
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    Ok(ExtractionRecord {
+        extraction_id: row.extraction_id.clone(),
+        connection_id: row.connection_id.clone(),
+        resource: row.resource.clone(),
+        write_mode,
+        status,
+        primary_key,
+        schema,
+        row_count: row.row_count as u64,
+        bytes: row.bytes as u64,
+        files,
+        content_hash: row.content_hash.clone(),
+        watermark_before: row.watermark_before.clone(),
+        watermark_after: row.watermark_after.clone(),
+        initiated_by,
+        retry_of,
+        run_id: row.run_id.clone(),
+        started_at: row.started_at.clone(),
+        finished_at: row.finished_at.clone(),
+    })
+}
+
 #[cfg(test)]
 mod tests;

@@ -79,7 +79,8 @@ fn validate_extraction_retry(
             format!("retry target `{extraction_id}` is not a batch of this resource"),
         ));
     }
-    let record = dataset::read_extraction_manifest(&directory)?;
+    let record =
+        ledger_workspace::extraction::load_blocking(&ctx.project_dir, extraction_id)?;
     if record.connection_id != connection_id || record.resource != resource {
         return Err(data_error(
             ErrorCode::ResourceNotFound,

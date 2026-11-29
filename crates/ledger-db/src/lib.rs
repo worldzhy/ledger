@@ -66,24 +66,31 @@ pub fn run_sync<T>(
 where
     T: Send + 'static,
 {
-    // If we're already inside a tokio runtime, we cannot block_on safely —
-    // a sync caller on a runtime worker would deadlock (worker held by the
-    // blocking call, no thread left to drive the runtime). Mirror callers
-    // are best-effort, so we skip the write instead. True async callers go
-    // through [`open`] directly.
-    if tokio::runtime::Handle::try_current().is_ok() {
-        return Err(DbError::Other(
-            "run_sync called inside an async runtime; use open() + await instead".to_string(),
-        ));
-    }
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .map_err(|error| DbError::Other(format!("runtime build failed: {error}")))?;
+    // Run on a fresh OS thread. If the caller is inside a tokio runtime
+    // (e.g. a sync function invoked from an `async fn` under `#[tokio::test]`),
+    // tokio refuses `block_on` on the current thread regardless of whether
+    // we create a new Runtime — we have to move off the runtime's thread.
     let project_root = project_root.to_path_buf();
-    runtime.block_on(async move {
-        let pool = open(&project_root).await?;
-        op(pool).await
-    })
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(r) => r,
+            Err(error) => {
+                let _ = tx.send(Err(DbError::Other(format!(
+                    "runtime build failed: {error}"
+                ))));
+                return;
+            }
+        };
+        let result = runtime.block_on(async move {
+            let pool = open(&project_root).await?;
+            op(pool).await
+        });
+        let _ = tx.send(result);
+    });
+    rx.recv()
+        .map_err(|error| DbError::Other(format!("handoff join failed: {error}")))?
 }
