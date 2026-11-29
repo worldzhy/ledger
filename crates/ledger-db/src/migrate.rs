@@ -17,6 +17,8 @@ pub static MIGRATIONS: &[&str] = &[
     include_str!("migrations/0003_analysis_run_refs.sql"),
     // 0004: diff_run + query_run records (replace diff/query manifest.json)
     include_str!("migrations/0004_diff_query_runs.sql"),
+    // 0005: task table realigned to RepeatableTask fields
+    include_str!("migrations/0005_task_repeatable.sql"),
 ];
 
 /// Runs every migration that has not been applied yet.

@@ -14,6 +14,7 @@ mod extraction;
 mod migrate;
 mod parquet_store;
 mod query_run;
+mod task;
 mod extraction_watermark;
 
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
@@ -38,6 +39,9 @@ pub use query_run::{
 pub use extraction_watermark::{
     get as get_watermark, list_for_connection as list_watermarks, upsert as upsert_watermark,
     ExtractionWatermarkRow,
+};
+pub use task::{
+    delete as delete_task, insert as insert_task, get as get_task, list as list_tasks, TaskRow,
 };
 
 use std::path::{Path, PathBuf};

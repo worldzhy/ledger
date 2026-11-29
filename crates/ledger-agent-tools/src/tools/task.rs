@@ -112,7 +112,7 @@ impl Tool for TaskCreateTool {
                 .map_err(ToolError::InvalidRequest)?;
         }
         let record = tasks::trusted_run(&ctx.project_dir, &input.run_id)?;
-        let duplicate = tasks::load(&ctx.project_dir)?.tasks.iter().any(|existing| {
+        let duplicate = tasks::list(&ctx.project_dir)?.iter().any(|existing| {
             existing.command == record.command && existing.network == record.network
         });
         if duplicate {
@@ -301,17 +301,17 @@ mod tests {
             .iter()
             .any(|field| field.contains("python3 build.py")));
         assert!(
-            !tasks::path(project_dir).exists(),
+            tasks::list(project_dir).expect("tasks").is_empty(),
             "planning must not write"
         );
 
         let result = plan.execute(&ctx, "call-task").await;
         assert_eq!(result.status, ToolStatus::Succeeded);
-        let stored = tasks::load(project_dir).expect("tasks");
-        assert_eq!(stored.tasks.len(), 1);
-        assert_eq!(stored.tasks[0].name, "月度报表");
-        assert_eq!(stored.tasks[0].origin_run_id, "run-1");
-        assert_eq!(stored.tasks[0].command, "python3 build.py");
+        let stored = tasks::list(project_dir).expect("tasks");
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].name, "月度报表");
+        assert_eq!(stored[0].origin_run_id, "run-1");
+        assert_eq!(stored[0].command, "python3 build.py");
     }
 
     #[tokio::test]
@@ -331,13 +331,13 @@ mod tests {
                 "{run_id} should be rejected"
             );
         }
-        assert!(!tasks::path(project_dir).exists());
+        assert!(tasks::list(project_dir).expect("tasks").is_empty());
 
         record(project_dir, "run-1", Some(0), Some(true));
         let ok = arguments("run-1", "任务");
         let plan = registry.plan("task.create", &ok, &ctx).expect("plan");
         plan.execute(&ctx, "call-task").await;
         assert!(registry.plan("task.create", &ok, &ctx).is_err());
-        assert_eq!(tasks::load(project_dir).expect("tasks").tasks.len(), 1);
+        assert_eq!(tasks::list(project_dir).expect("tasks").len(), 1);
     }
 }

@@ -1,70 +1,70 @@
-//! Repeatable tasks frozen from successful runs.
+//! Repeatable tasks frozen from successful runs (ADR-029: ledger.db).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use ledger_types::{RepeatableTask, RunRecord, TaskAnalysisSpec};
-use serde::{Deserialize, Serialize};
+use ledger_types::{NetworkPolicy, RepeatableTask, RunRecord, TaskAnalysisSpec};
+use serde_json::Value;
 
 use crate::analysis;
-use crate::error::DataError;
+use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
-
-pub const TASKS_FILE: &str = "tasks.json";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct TasksFile {
-    pub version: u32,
-    pub tasks: Vec<RepeatableTask>,
-}
-
-impl Default for TasksFile {
-    fn default() -> Self {
-        Self {
-            version: 1,
-            tasks: Vec::new(),
-        }
-    }
-}
-
-pub fn path(project_dir: &Path) -> PathBuf {
-    store::ledger_dir(project_dir).join(TASKS_FILE)
-}
-
-pub fn load(project_dir: &Path) -> Result<TasksFile, DataError> {
-    store::read_json(&path(project_dir))
-}
-
-pub fn save(project_dir: &Path, file: &TasksFile) -> Result<(), DataError> {
-    store::write_json(&path(project_dir), file)
-}
 
 /// Adds a task, rejecting exact duplicate commands with the same network policy.
 pub fn add(project_dir: &Path, task: RepeatableTask) -> Result<Vec<RepeatableTask>, DataError> {
-    let mut file = load(project_dir)?;
-    let duplicate = file
-        .tasks
+    let existing = list(project_dir)?;
+    let duplicate = existing
         .iter()
-        .any(|existing| existing.command == task.command && existing.network == task.network);
+        .any(|t| t.command == task.command && t.network == task.network);
     if duplicate {
         return Err(DataError::InvalidRequest(String::from(
             "the same command and network policy are already saved",
         )));
     }
-    file.tasks.push(task);
-    save(project_dir, &file)?;
-    Ok(file.tasks)
+
+    let row = repeatable_to_row(&task)?;
+    ledger_db::run_sync(project_dir, move |pool| {
+        let row = row.clone();
+        Box::pin(async move {
+            ledger_db::insert_task(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, e.to_string()))?;
+
+    list(project_dir)
 }
 
 pub fn remove(project_dir: &Path, id: &str) -> Result<Vec<RepeatableTask>, DataError> {
-    let mut file = load(project_dir)?;
-    let before = file.tasks.len();
-    file.tasks.retain(|task| task.id != id);
-    if file.tasks.len() == before {
+    let id_owned = id.to_string();
+    let deleted = ledger_db::run_sync(project_dir, move |pool| {
+        let id = id_owned.clone();
+        Box::pin(async move {
+            ledger_db::delete_task(&pool, &id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, e.to_string()))?;
+
+    if !deleted {
         return Err(DataError::InvalidRequest(format!("task `{id}` not found")));
     }
-    save(project_dir, &file)?;
-    Ok(file.tasks)
+    list(project_dir)
+}
+
+/// Lists all repeatable tasks.
+pub fn list(project_dir: &Path) -> Result<Vec<RepeatableTask>, DataError> {
+    let rows = ledger_db::run_sync(project_dir, |pool| {
+        Box::pin(async move {
+            ledger_db::list_tasks(&pool)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, e.to_string()))?;
+
+    rows.iter().map(row_to_repeatable).collect()
 }
 
 /// Loads one recorded run and rejects runs that cannot be trusted as tasks.
@@ -159,6 +159,60 @@ pub fn create_from_run(
     Ok((task, tasks))
 }
 
+// --- row <-> domain conversion ---
+
+fn repeatable_to_row(task: &RepeatableTask) -> Result<ledger_db::TaskRow, DataError> {
+    let network = match task.network {
+        NetworkPolicy::Enabled => "enabled".to_string(),
+        NetworkPolicy::Disabled => "disabled".to_string(),
+    };
+    let analysis_spec = task
+        .analysis
+        .as_ref()
+        .map(|spec| serde_json::to_value(spec))
+        .transpose()
+        .map_err(|e| data_error(ErrorCode::Internal, format!("serialize analysis spec: {e}")))?;
+    Ok(ledger_db::TaskRow {
+        task_id: task.id.clone(),
+        name: task.name.clone(),
+        command: task.command.clone(),
+        network,
+        origin_run_id: task.origin_run_id.clone(),
+        analysis_spec,
+        created_at: task.created_at.clone(),
+    })
+}
+
+fn row_to_repeatable(row: &ledger_db::TaskRow) -> Result<RepeatableTask, DataError> {
+    let network = match row.network.as_str() {
+        "enabled" => NetworkPolicy::Enabled,
+        "disabled" => NetworkPolicy::Disabled,
+        other => {
+            return Err(data_error(
+                ErrorCode::Internal,
+                format!("unknown network policy `{other}` in task row"),
+            ))
+        }
+    };
+    let analysis = row
+        .analysis_spec
+        .as_ref()
+        .map(|v| {
+            serde_json::from_value::<TaskAnalysisSpec>(v.clone())
+                .map_err(|e| data_error(ErrorCode::Internal, format!("deserialize analysis spec: {e}")))
+        })
+        .transpose()?;
+    Ok(RepeatableTask {
+        id: row.task_id.clone(),
+        name: row.name.clone(),
+        command: row.command.clone(),
+        network,
+        origin_run_id: row.origin_run_id.clone(),
+        created_at: row.created_at.clone(),
+        analysis,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,12 +235,12 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let root = directory.path();
 
-        assert!(load(root).expect("empty").tasks.is_empty());
+        assert!(list(root).expect("empty").is_empty());
         add(root, task("python3 report.py")).expect("add");
-        assert_eq!(load(root).expect("load").tasks.len(), 1);
+        assert_eq!(list(root).expect("load").len(), 1);
         assert!(add(root, task("python3 report.py")).is_err());
 
-        let id = load(root).expect("load").tasks[0].id.clone();
+        let id = list(root).expect("load")[0].id.clone();
         assert_eq!(remove(root, &id).expect("remove").len(), 0);
         assert!(remove(root, &id).is_err());
     }

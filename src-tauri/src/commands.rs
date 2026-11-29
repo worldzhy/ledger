@@ -385,8 +385,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::workbench::tasks::load(Path::new(&project_dir))
-            .map(|file| file.tasks)
+        ledger_workspace::workbench::tasks::list(Path::new(&project_dir))
             .map_err(|error| error.to_string())
     })
     .await?

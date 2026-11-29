@@ -285,9 +285,8 @@ async fn resolve(
 }
 
 fn load_task(project_dir: &Path, id: &str) -> Result<RepeatableTask, Error> {
-    ledger_workspace::workbench::tasks::load(project_dir)
+    ledger_workspace::workbench::tasks::list(project_dir)
         .map_err(|error| Error::internal(error.to_string()))?
-        .tasks
         .into_iter()
         .find(|task| task.id == id)
         .ok_or_else(|| Error::not_found("task not found"))
@@ -308,9 +307,8 @@ fn resolve_retry(
         .task_id
         .clone()
         .ok_or_else(|| Error::invalid_request("this analysis was not produced by a saved task"))?;
-    let task = ledger_workspace::workbench::tasks::load(project_dir)
+    let task = ledger_workspace::workbench::tasks::list(project_dir)
         .map_err(|error| Error::internal(error.to_string()))?
-        .tasks
         .into_iter()
         .find(|task| task.id == task_id)
         .ok_or_else(|| Error::not_found("the task that produced this analysis is gone"))?;
