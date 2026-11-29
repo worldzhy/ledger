@@ -72,15 +72,18 @@ pub async fn load(project_dir: &Path, analysis_id: &str) -> Result<AnalysisRecor
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-    let row = ledger_db::get_analysis_run(&pool, analysis_id)
-        .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?
-        .ok_or_else(|| {
-            data_error(
+    let row = match ledger_db::get_analysis_run(&pool, analysis_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return Err(data_error(
                 ErrorCode::ResourceNotFound,
                 format!("analysis `{analysis_id}` not found"),
-            )
-        })?;
+            ))
+        }
+        Err(e) => {
+            return Err(data_error(ErrorCode::Internal, format!("ledger.db: {e}")));
+        }
+    };
     row_to_record(&row)
 }
 
@@ -90,7 +93,7 @@ pub fn load_blocking(
     analysis_id: &str,
 ) -> Result<AnalysisRecord, DataError> {
     let analysis_id = analysis_id.to_string();
-    ledger_db::run_sync(project_dir, move |pool| {
+    let err = ledger_db::run_sync(project_dir, move |pool| {
         let analysis_id = analysis_id.clone();
         Box::pin(async move {
             let row = ledger_db::get_analysis_run(&pool, &analysis_id)
@@ -103,8 +106,18 @@ pub fn load_blocking(
                 .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))?;
             Ok(record)
         })
-    })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    });
+    match err {
+        Ok(record) => Ok(record),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("not found") {
+                Err(data_error(ErrorCode::ResourceNotFound, msg))
+            } else {
+                Err(data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+            }
+        }
+    }
 }
 
 fn row_to_record(row: &ledger_db::AnalysisRunRow) -> Result<AnalysisRecord, DataError> {

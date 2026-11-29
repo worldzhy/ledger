@@ -9,10 +9,10 @@ use ledger_types::{
 };
 
 use super::dir;
-use super::load_from_manifest;
+use super::load_blocking;
 use super::preview::count_statuses;
 use super::register::{row_id_of, write_table};
-use crate::error::DataError;
+use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
 
 /// Append-only audit log of row-level review actions (ADR-016 decision four).
@@ -42,7 +42,7 @@ pub fn set_review_status(
             "select at least one row",
         )));
     }
-    let mut record = load_from_manifest(project_dir, analysis_id)?;
+    let mut record = load_blocking(project_dir, analysis_id)?;
     if record.status != AnalysisStatus::Succeeded || !record.flow.requires_review {
         return Err(DataError::InvalidRequest(format!(
             "analysis `{analysis_id}` has no reviewable result"
@@ -132,23 +132,17 @@ pub fn set_review_status(
     record.review_counts = Some(count_statuses(&rows, status_index));
     record.row_count = Some(rows.len() as u64);
     record.result_hash = Some(store::hash_file(&result_path)?);
-    const MANIFEST_FILE: &str = "manifest.json";
-    store::write_json(&target.join(MANIFEST_FILE), &record)?;
 
-    // ADR-029: best-effort mirror the review mutation to ledger.db so reads
-    // via `analysis::load` / `analysis::list` see the fresh counts. Failure
-    // here is non-fatal — the manifest.json write above is source of truth
-    // until the read path is fully cut over.
-    if let Err(e) = mirror_review_to_db(project_dir, &record) {
-        eprintln!("warn: ledger.db review mirror failed (non-fatal): {e}");
-    }
+    // ADR-029: DB is the source of truth. Mutation must succeed or the call
+    // returns an error — no best-effort shadow writes.
+    mirror_review_to_db(project_dir, &record)?;
     Ok(record)
 }
 
 fn mirror_review_to_db(
     project_dir: &Path,
     record: &ledger_types::AnalysisRecord,
-) -> Result<(), ledger_db::DbError> {
+) -> Result<(), DataError> {
     let review_counts_json = record
         .review_counts
         .as_ref()
@@ -156,8 +150,29 @@ fn mirror_review_to_db(
     let analysis_id = record.analysis_id.clone();
     let row_count = record.row_count;
     let result_hash = record.result_hash.clone();
-    ledger_db::run_sync(project_dir, move |pool| {
+    let target = dir(project_dir, &analysis_id);
+    let project_dir_owned = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
+        let review_counts_json = review_counts_json.clone();
+        let analysis_id = analysis_id.clone();
+        let result_hash = result_hash.clone();
+        let target = target.clone();
+        let project_dir_owned = project_dir_owned.clone();
         Box::pin(async move {
+            // Review rewrites the result parquet, so the blob index row must
+            // exist before analysis_run.result_hash can reference it.
+            if let (Some(hash), Some(rows)) = (&result_hash, row_count) {
+                let size = std::fs::metadata(target.join("result.parquet"))
+                    .map(|m| m.len() as i64)
+                    .unwrap_or(0);
+                let store = ledger_db::ParquetStore::new(&project_dir_owned, pool.clone())
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
+                store
+                    .touch_index(hash, size, Some(rows as i64))
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
+            }
             ledger_db::update_analysis_run_review(
                 &pool,
                 &analysis_id,
@@ -165,10 +180,12 @@ fn mirror_review_to_db(
                 row_count,
                 result_hash.as_deref(),
             )
-            .await?;
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             Ok(())
         })
     })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Audit log of review actions on one analysis, oldest first.

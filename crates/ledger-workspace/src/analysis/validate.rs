@@ -4,15 +4,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use ledger_types::{
-    AnalysisInput, AnalysisRecord, AnalysisStatus, RecordRef, TableRef, TaskAnalysisSpec,
+    AnalysisInput, AnalysisStatus, RecordRef, TableRef, TaskAnalysisSpec,
 };
 
-use super::dir;
 use super::AnalysisFailure;
 use crate::error::ErrorCode;
 use crate::store;
-
-const MANIFEST_FILE: &str = "manifest.json";
 
 /// Minimal facts needed from a completed run to register its analysis result.
 pub struct RunContext<'a> {
@@ -191,10 +188,9 @@ fn validate_analysis_input(
 ) -> Result<(), AnalysisFailure> {
     store::validate_id(analysis_id)
         .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
-    let manifest = dir(project_dir, analysis_id).join(MANIFEST_FILE);
-    let record: AnalysisRecord = match store::read_json_required(&manifest) {
+    let record = match super::load_blocking(project_dir, analysis_id) {
         Ok(record) => record,
-        Err(_) if !manifest.is_file() => {
+        Err(error) if error.error_code() == ErrorCode::ResourceNotFound => {
             return Err(AnalysisFailure::new(
                 ErrorCode::ResourceNotFound,
                 format!("analysis result not found: {analysis_id}"),

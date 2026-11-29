@@ -1,19 +1,17 @@
 //! Path and record storage for analysis results (ADR-024 decision five).
 //!
-//! Analysis outputs are the fourth kind of parquet artifact under `.ledger/`,
-//! alongside extraction batches, diff results and query results. The storage
-//! layer (paths, manifest load, listing, reference tracking, retention) lives
-//! here so `referenced_by_analysis` matches the same pattern as
-//! `referenced_by_diff` / `referenced_by_query` and the catalog never calls
-//! back into the workbench.
+//! ADR-029: analysis records now live in ledger.db; the on-disk directory
+//! `.ledger/analyses/<id>/` holds only the copied parquet shards
+//! (`result.parquet` / `evidence.parquet`). These helpers thin-wrap the DB
+//! so callers (retention, reference checking) do not need to know about the
+//! split.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ledger_types::{AnalysisInput, AnalysisRecord, TableRef};
 
-use super::{read_json_required, CatalogError, MANIFEST_FILE};
-
+use super::{validate_id, CatalogError};
 pub const ANALYSES_DIR: &str = "analyses";
 pub const EVIDENCE_FILE: &str = "evidence.parquet";
 /// Analysis records kept per project before older ones are pruned.
@@ -23,39 +21,56 @@ fn analyses_root(project_dir: &Path) -> PathBuf {
     super::ledger_dir(project_dir).join(ANALYSES_DIR)
 }
 
-/// Directory holding one analysis record's manifest and copied artifacts.
+/// Directory holding one analysis record's copied parquet artifacts.
 pub fn analysis_dir(project_dir: &Path, analysis_id: &str) -> PathBuf {
     analyses_root(project_dir).join(analysis_id)
 }
 
-/// Loads one analysis record by id, rejecting traversal (ADR-014).
+fn db_error(error: ledger_db::DbError) -> CatalogError {
+    CatalogError::Conflict(format!("ledger.db: {error}"))
+}
+
+/// Loads one analysis record by id from ledger.db, rejecting traversal.
 pub fn load_analysis(
     project_dir: &Path,
     analysis_id: &str,
 ) -> Result<AnalysisRecord, CatalogError> {
-    super::validate_id(analysis_id)?;
-    let manifest = analysis_dir(project_dir, analysis_id).join(MANIFEST_FILE);
-    read_json_required(&manifest)
+    validate_id(analysis_id)?;
+    let analysis_id = analysis_id.to_string();
+    ledger_db::run_sync(project_dir, move |pool| {
+        let analysis_id = analysis_id.clone();
+        Box::pin(async move {
+            let row = ledger_db::get_analysis_run(&pool, &analysis_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                .ok_or_else(|| {
+                    ledger_db::DbError::Other(format!("analysis `{analysis_id}` not found"))
+                })?;
+            row_to_record(&row)
+                .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
+        })
+    })
+    .map_err(db_error)
 }
 
-/// Lists analysis records newest first.
+/// Lists analysis records newest first, sourced from ledger.db.
 pub fn list_analyses(project_dir: &Path) -> Result<Vec<AnalysisRecord>, CatalogError> {
-    let root = analyses_root(project_dir);
-    if !root.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut records = Vec::new();
-    for entry in std::fs::read_dir(&root)? {
-        let manifest = entry?.path().join(MANIFEST_FILE);
-        if !manifest.is_file() {
-            continue;
-        }
-        if let Ok(record) = read_json_required::<AnalysisRecord>(&manifest) {
-            records.push(record);
-        }
-    }
-    records.sort_by(|a, b| b.started_at.cmp(&a.started_at));
-    Ok(records)
+    ledger_db::run_sync(project_dir, |pool| {
+        Box::pin(async move {
+            let rows = ledger_db::list_analysis_runs_db(&pool, RETAINED_ANALYSES_PER_PROJECT * 2)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                out.push(
+                    row_to_record(&row)
+                        .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))?,
+                );
+            }
+            Ok(out)
+        })
+    })
+    .map_err(db_error)
 }
 
 /// Removes analysis records beyond the retention bound.
@@ -76,11 +91,20 @@ pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
             AnalysisInput::Table { .. } => None,
         })
         .collect();
+    // Newest-first ordering (list_analyses already sorts by started_at desc).
     for record in records.iter().skip(RETAINED_ANALYSES_PER_PROJECT) {
         if referenced.contains(record.analysis_id.as_str()) {
             continue;
         }
         let _ = std::fs::remove_dir_all(analysis_dir(project_dir, &record.analysis_id));
+        let id = record.analysis_id.clone();
+        let _ = ledger_db::run_sync(project_dir, move |pool| {
+            let id = id.clone();
+            Box::pin(async move {
+                let _ = ledger_db::delete_analysis_run(&pool, &id).await;
+                Ok(())
+            })
+        });
     }
     Ok(())
 }
@@ -97,4 +121,60 @@ pub fn referenced_by_analysis(project_dir: &Path, table: &TableRef) -> Result<bo
         }
     }
     Ok(false)
+}
+
+/// Converts a ledger.db `analysis_run` row back into the workspace record.
+/// Kept here so the catalog crate can read analyses without pulling the
+/// workspace crate in.
+fn row_to_record(row: &ledger_db::AnalysisRunRow) -> Result<AnalysisRecord, String> {
+    use ledger_types::{AnalysisFlowRef, AnalysisStatus, Initiator, RecordRef, ReviewCounts};
+    let flow = AnalysisFlowRef {
+        name: row.flow_name.clone(),
+        script_hash: row.script_hash.clone(),
+        param_hash: row.param_hash.clone(),
+        requires_review: row.requires_review,
+    };
+    let inputs: Vec<AnalysisInput> =
+        serde_json::from_value(row.inputs.clone()).map_err(|e| e.to_string())?;
+    let status = match row.status.as_str() {
+        "failed" => AnalysisStatus::Failed,
+        _ => AnalysisStatus::Succeeded,
+    };
+    let review_counts: Option<ReviewCounts> = row
+        .review_counts
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let error_code = row
+        .error_code
+        .as_ref()
+        .map(|s| serde_json::from_value(serde_json::json!(s)).unwrap_or(ledger_types::ErrorCode::Internal));
+    let initiated_by: Initiator =
+        serde_json::from_value(row.initiated_by.clone()).unwrap_or(Initiator::Manual);
+    let retry_of: Option<RecordRef> = row
+        .retry_of
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let schema: Option<Vec<ledger_types::ColumnSchema>> = row
+        .schema
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    Ok(AnalysisRecord {
+        analysis_id: row.analysis_run_id.clone(),
+        flow,
+        inputs,
+        schema,
+        row_count: row.row_count.map(|n| n as u64),
+        result_ref: row.result_ref.clone(),
+        result_hash: row.result_hash.clone(),
+        semantic_hash: row.semantic_hash.clone(),
+        evidence_ref: row.evidence_ref.clone(),
+        review_counts,
+        status,
+        error_code,
+        initiated_by,
+        retry_of,
+        run_id: row.run_id.clone(),
+        started_at: row.started_at.clone(),
+        finished_at: row.finished_at.clone(),
+    })
 }

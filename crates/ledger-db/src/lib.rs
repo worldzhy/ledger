@@ -15,8 +15,8 @@ mod parquet_store;
 
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
 pub use analysis_run::{
-    insert as insert_analysis_run, get as get_analysis_run, list as list_analysis_runs_db,
-    update_review as update_analysis_run_review, AnalysisRunRow,
+    delete as delete_analysis_run, insert as insert_analysis_run, get as get_analysis_run,
+    list as list_analysis_runs_db, update_review as update_analysis_run_review, AnalysisRunRow,
 };
 pub use apply_run::{insert as insert_apply_run, get as get_apply_run, ApplyRunRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};

@@ -15,7 +15,6 @@ use super::{dir, prune_analyses, AnalysisFailure, EVIDENCE_FILE};
 use crate::error::{DataError, ErrorCode};
 use crate::store;
 
-const MANIFEST_FILE: &str = "manifest.json";
 const RESULT_FILE: &str = "result.parquet";
 
 fn existing_within(project_dir: &Path, relative: &str) -> Result<Option<PathBuf>, DataError> {
@@ -81,18 +80,16 @@ fn register(
         record.result_hash = Some(store::hash_file(&path)?);
     }
 
-    let manifest = target.join(MANIFEST_FILE);
-    store::write_json(&manifest, &record)?;
-    // ADR-029: best-effort mirror into ledger.db (read path still JSON).
-    if let Err(e) = mirror_to_db(project_dir, &record, &target) {
-        eprintln!("warn: ledger.db mirror failed (non-fatal): {e}");
-    }
+    // ADR-029: no more manifest.json — the record lives in ledger.db.
+    // The parquet shards still live under `.ledger/analyses/<id>/`.
+    mirror_to_db(project_dir, &record, &target)?;
     Ok(AnalysisAttempt { record, message })
 }
 
-/// ADR-029 transitional: mirrors the analysis record into ledger.db.
-/// Best-effort — failures do not block registration.
-fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> Result<(), String> {
+/// ADR-029: mirrors the analysis record into ledger.db. Source of truth.
+/// Failure here is fatal — the registration does not commit without it.
+fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> Result<(), DataError> {
+    use crate::error::data_error;
     let record = record.clone();
     let target = target.to_path_buf();
     let project_dir = project_dir.to_path_buf();
@@ -159,7 +156,7 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
             Ok(())
         })
     })
-    .map_err(|e| format!("ledger.db: {e}"))
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Enforces the reviewable-result contract on the copied files and appends the

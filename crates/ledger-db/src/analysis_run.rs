@@ -178,6 +178,15 @@ pub async fn update_review(
     Ok(())
 }
 
+/// Removes an analysis_run row (retention).
+pub async fn delete(pool: &SqlitePool, analysis_run_id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM analysis_run WHERE analysis_run_id = ?")
+        .bind(analysis_run_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
