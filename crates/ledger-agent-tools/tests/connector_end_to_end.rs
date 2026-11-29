@@ -111,9 +111,7 @@ fn text_of(result: &ToolResult) -> Value {
 }
 
 fn manifest(project_dir: &Path, extraction_id: &str) -> ledger_types::ExtractionRecord {
-    let directory = dataset::extraction_dir(project_dir, CONNECTION, "items", extraction_id)
-        .expect("extraction dir");
-    dataset::read_extraction_manifest(&directory).expect("manifest")
+    ledger_workspace::extraction::load_blocking(project_dir, extraction_id).expect("record")
 }
 
 async fn extract(registry: &Registry, ctx: &ToolContext, call_id: &str) -> String {
@@ -203,13 +201,9 @@ async fn the_workbench_previews_real_extracted_batches() {
     assert_eq!(summary.row_count, 3);
     assert_eq!(summary.files, 1);
 
-    let batches = dataset::list_extractions_from_manifest(
-        project_dir,
-        Some(connection),
-        Some("items"),
-        50,
-    )
-    .expect("list");
+    let batches = dataset::list_extractions(project_dir, Some(connection), Some("items"), 50)
+        .await
+        .expect("list");
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].extraction_id, summary.extraction_id);
 

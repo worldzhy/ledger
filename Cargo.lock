@@ -3792,6 +3792,7 @@ name = "ledger-parquet-catalog"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "ledger-db",
  "ledger-error-codes",
  "ledger-types",
  "serde",

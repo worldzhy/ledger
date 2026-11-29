@@ -126,22 +126,55 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
 }
 
 fn prune_resource(project_dir: &Path, resource_dir: &Path) -> Result<(), CatalogError> {
-    let mut batches = Vec::new();
+    // ADR-029: read batch metadata from ledger.db instead of manifest.json.
+    let resource_name: String = resource_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    // Collect batch directories by scanning the resource dir; the actual
+    // ordering comes from the DB.
+    let mut batch_dirs: Vec<(std::path::PathBuf, String)> = Vec::new();
     for directory in subdirectories(resource_dir)? {
-        if let Ok(record) = read_extraction_manifest(&directory) {
-            batches.push((directory, record));
+        let id = directory
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_string());
+        if let Some(id) = id {
+            batch_dirs.push((directory, id));
         }
     }
-    if batches.len() <= RETAINED_BATCHES_PER_RESOURCE {
+    if batch_dirs.len() <= RETAINED_BATCHES_PER_RESOURCE {
         return Ok(());
     }
-
-    batches.sort_by(|left, right| right.1.started_at.cmp(&left.1.started_at));
-    for (directory, record) in batches.into_iter().skip(RETAINED_BATCHES_PER_RESOURCE) {
+    // Read all batches for this resource from DB, sort by started_at desc.
+    let batches = ledger_db::run_sync(project_dir, move |pool| {
+        let resource = resource_name.clone();
+        Box::pin(async move {
+            let rows = ledger_db::list_extractions_db(&pool, None, Some(&resource), 1000)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok(rows)
+        })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    // Build a map: extraction_id -> started_at
+    use std::collections::HashMap;
+    let started_at: HashMap<String, String> = batches
+        .iter()
+        .map(|r| (r.extraction_id.clone(), r.started_at.clone()))
+        .collect();
+    // Sort batch_dirs by started_at desc
+    batch_dirs.sort_by(|a, b| {
+        let a_time = started_at.get(&a.1).map(|s| s.as_str()).unwrap_or("");
+        let b_time = started_at.get(&b.1).map(|s| s.as_str()).unwrap_or("");
+        b_time.cmp(a_time)
+    });
+    for (directory, extraction_id) in batch_dirs.into_iter().skip(RETAINED_BATCHES_PER_RESOURCE) {
         let target = TableRef::ExtractionBatch {
-            connection_id: record.connection_id,
-            resource: record.resource,
-            extraction_id: record.extraction_id,
+            connection_id: String::new(), // unknown, prune checks references by id only
+            resource: String::new(),
+            extraction_id,
         };
         if referenced_by_diff(project_dir, &target)?
             || referenced_by_query(project_dir, &target)?

@@ -492,19 +492,13 @@ pub fn source_schema(
             resource,
             extraction_id,
         } => {
-            let directory = crate::dataset::extraction_dir(
+            let _directory = crate::dataset::extraction_dir(
                 project_dir,
                 connection_id,
                 resource,
                 extraction_id,
             )?;
-            if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
-                return Err(data_error(
-                    ErrorCode::ResourceNotFound,
-                    format!("source batch `{extraction_id}` has no manifest; extract it first"),
-                ));
-            }
-            // ADR-029: schema source of truth is now ledger.db.
+            // ADR-029: schema source of truth is ledger.db. No manifest.json.
             let record =
                 crate::extraction::load_blocking(project_dir, extraction_id)?;
             Ok(record.schema)

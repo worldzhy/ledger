@@ -402,7 +402,8 @@ async fn write_and_commit(
     extraction_id: &str,
     record: &ExtractionRecord,
 ) -> Result<(), DataError> {
-    dataset::write_extraction_manifest(staging, record)?;
+    // ADR-029: no more manifest.json — the record lives in ledger.db.
+    // Staging still holds the parquet shards; commit_staging moves them.
     let target = dataset::extraction_dir(
         project_dir,
         &record.connection_id,
@@ -410,28 +411,25 @@ async fn write_and_commit(
         extraction_id,
     )?;
     dataset::commit_staging(staging, &target)?;
-    // ADR-029: best-effort mirror into ledger.db (read path still JSON).
-    if let Err(e) = mirror_to_db(project_dir, record).await {
-        eprintln!("warn: ledger.db mirror failed (non-fatal): {e}");
-    }
+    // ADR-029: DB is now the source of truth. Failure here is fatal.
+    mirror_to_db(project_dir, record).await?;
     // Retention is best effort and must not fail an extraction that already
     // committed. The catalog itself checks diff/query/analysis references.
     let _ = dataset::prune_extractions(project_dir);
     Ok(())
 }
 
-/// ADR-029 transitional: mirrors the extraction record into ledger.db.
-/// Best-effort — failures do not block extraction.
+/// ADR-029: writes the extraction record into ledger.db. Source of truth.
 async fn mirror_to_db(
     project_dir: &Path,
     record: &ExtractionRecord,
-) -> Result<(), String> {
+) -> Result<(), DataError> {
     let pool = ledger_db::open(project_dir)
         .await
-        .map_err(|e| format!("open ledger.db: {e}"))?;
+        .map_err(|e| data_error(ErrorCode::Internal, format!("open ledger.db: {e}")))?;
     // Upsert connection FK parent with real metadata from connections.json.
     let connections = ledger_settings::config::load_connections(project_dir)
-        .map_err(|e| format!("load connections: {e}"))?;
+        .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
     let connection_row = match ledger_settings::config::find_connection(
         &connections,
         &record.connection_id,
@@ -454,12 +452,12 @@ async fn mirror_to_db(
     };
     ledger_db::upsert_connection(&pool, &connection_row)
         .await
-        .map_err(|e| format!("upsert connection: {e}"))?;
+        .map_err(|e| data_error(ErrorCode::Internal, format!("upsert connection: {e}")))?;
     // Upsert parquet FK parent via ParquetStore::touch_index (no bytes move
     // during the transition — files still live under `.ledger/...`).
     let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
         .await
-        .map_err(|e| format!("parquet store: {e}"))?;
+        .map_err(|e| data_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
     store
         .touch_index(
             &record.content_hash,
@@ -467,7 +465,7 @@ async fn mirror_to_db(
             Some(record.row_count as i64),
         )
         .await
-        .map_err(|e| format!("touch parquet: {e}"))?;
+        .map_err(|e| data_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
     let row = ledger_db::ExtractionRow {
         extraction_id: record.extraction_id.clone(),
         connection_id: record.connection_id.clone(),
@@ -490,7 +488,7 @@ async fn mirror_to_db(
     };
     ledger_db::insert_extraction(&pool, &row)
         .await
-        .map_err(|e| format!("insert extraction: {e}"))?;
+        .map_err(|e| data_error(ErrorCode::Internal, format!("insert extraction: {e}")))?;
     Ok(())
 }
 
@@ -518,6 +516,7 @@ pub fn load_blocking(
     extraction_id: &str,
 ) -> Result<ExtractionRecord, DataError> {
     let extraction_id = extraction_id.to_string();
+    let extraction_id_clone = extraction_id.clone();
     ledger_db::run_sync(project_dir, move |pool| {
         let extraction_id = extraction_id.clone();
         Box::pin(async move {
@@ -531,7 +530,17 @@ pub fn load_blocking(
                 .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| {
+        // Distinguish "not found" from real DB errors.
+        if e.to_string().contains("not found") {
+            data_error(
+                ErrorCode::ResourceNotFound,
+                format!("extraction `{extraction_id_clone}` not found"),
+            )
+        } else {
+            data_error(ErrorCode::Internal, format!("ledger.db: {e}"))
+        }
+    })
 }
 
 fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, DataError> {

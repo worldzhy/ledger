@@ -71,14 +71,7 @@ fn validate_extraction_retry(
         ));
     }
     let extraction_id = target.id.as_str();
-    let directory =
-        dataset::extraction_dir(&ctx.project_dir, connection_id, resource, extraction_id)?;
-    if !directory.join(dataset::MANIFEST_FILE).is_file() {
-        return Err(data_error(
-            ErrorCode::ResourceNotFound,
-            format!("retry target `{extraction_id}` is not a batch of this resource"),
-        ));
-    }
+    // ADR-029: no manifest.json — check existence via DB.
     let record =
         ledger_workspace::extraction::load_blocking(&ctx.project_dir, extraction_id)?;
     if record.connection_id != connection_id || record.resource != resource {

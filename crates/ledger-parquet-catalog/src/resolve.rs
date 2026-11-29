@@ -48,14 +48,31 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
             extraction_id,
         } => {
             let directory = extraction_dir(project_dir, connection_id, resource, extraction_id)?;
-            let record = read_extraction_manifest(&directory)?;
-            if record.status != ExtractionStatus::Committed {
+            // ADR-029: read record from ledger.db instead of manifest.json.
+            let extraction_id_owned = extraction_id.clone();
+            let record = ledger_db::run_sync(project_dir, move |pool| {
+                let extraction_id = extraction_id_owned.clone();
+                Box::pin(async move {
+                    let row = ledger_db::get_extraction(&pool, &extraction_id)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))?;
+                    // Decode files JSON
+                    let files: Vec<ledger_types::BatchFile> = serde_json::from_value(
+                        row.files.clone().unwrap_or(serde_json::json!([])),
+                    )
+                    .map_err(|e| ledger_db::DbError::Other(format!("files decode: {e}")))?;
+                    Ok((row.status, files))
+                })
+            })
+            .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            if record.0 != "committed" {
                 return Err(CatalogError::Conflict(
                     "extraction batch is not committed".to_string(),
                 ));
             }
             let file = record
-                .files
+                .1
                 .first()
                 .ok_or_else(|| CatalogError::Conflict("batch has no data files".to_string()))?;
             let path = directory.join(&file.path);

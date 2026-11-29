@@ -208,6 +208,11 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     assert_eq!(record.primary_key, vec![String::from("id")]);
     assert_eq!(record.files.len(), 1);
 
+    // ADR-029: visibility is now determined by ledger.db.
+    let visible = load_blocking(project_dir, &record.extraction_id)
+        .expect("db record")
+        .status;
+    assert_eq!(visible, ExtractionStatus::Committed);
     let directory = dataset::extraction_dir(
         project_dir,
         &connection.connection_id,
@@ -215,11 +220,10 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
         &record.extraction_id,
     )
     .expect("dir");
-    assert!(dataset::extraction_is_visible(&directory));
     assert_eq!(
         std::fs::read_dir(&directory).expect("entries").count(),
-        2,
-        "only the manifest and the part file survive"
+        1,
+        "only the part file survives (no manifest.json)"
     );
 
     let watermarks = dataset::read_connection_watermarks(project_dir, &connection.connection_id)
@@ -250,11 +254,11 @@ async fn duplicate_keys_leave_a_failed_manifest_without_data() {
         .expect_err("duplicate");
     assert_eq!(error.error_code(), ErrorCode::DuplicateKey);
 
-    let batch = failed_batch(project_dir, &connection, "orders");
-    let record = dataset::read_extraction_manifest(&batch).expect("manifest");
+    // ADR-029: the failed record lives in ledger.db, not on disk.
+    let failed_id = last_failed_extraction_id(project_dir, &connection.connection_id, "orders");
+    let record = load_blocking(project_dir, &failed_id).expect("failed record in db");
     assert_eq!(record.status, ExtractionStatus::Failed);
     assert!(record.files.is_empty());
-    assert_eq!(std::fs::read_dir(&batch).expect("entries").count(), 1);
 }
 
 #[tokio::test]
@@ -273,10 +277,9 @@ async fn a_host_file_the_response_does_not_list_fails_the_batch() {
         .expect_err("extra file");
     assert_eq!(error.error_code(), ErrorCode::Internal);
 
-    let batch = failed_batch(project_dir, &connection, "orders");
-    let record = dataset::read_extraction_manifest(&batch).expect("manifest");
+    let failed_id = last_failed_extraction_id(project_dir, &connection.connection_id, "orders");
+    let record = load_blocking(project_dir, &failed_id).expect("failed record in db");
     assert_eq!(record.status, ExtractionStatus::Failed);
-    assert_eq!(std::fs::read_dir(&batch).expect("entries").count(), 1);
 }
 
 #[tokio::test]
@@ -295,13 +298,9 @@ async fn a_reported_schema_that_disagrees_with_the_request_fails_the_batch() {
         .expect_err("schema hash");
     assert_eq!(error.error_code(), ErrorCode::SchemaMismatch);
 
-    let batch = failed_batch(project_dir, &connection, "orders");
-    assert_eq!(
-        dataset::read_extraction_manifest(&batch)
-            .expect("manifest")
-            .status,
-        ExtractionStatus::Failed
-    );
+    let failed_id = last_failed_extraction_id(project_dir, &connection.connection_id, "orders");
+    let record = load_blocking(project_dir, &failed_id).expect("failed record in db");
+    assert_eq!(record.status, ExtractionStatus::Failed);
 }
 
 #[tokio::test]
@@ -326,15 +325,25 @@ async fn busy_resource_reports_read_busy() {
     drop(guard);
 }
 
-fn failed_batch(project_dir: &Path, connection: &Connection, resource: &str) -> std::path::PathBuf {
-    std::fs::read_dir(
-        dataset::extractions_root(project_dir)
-            .join(&connection.connection_id)
-            .join(resource),
-    )
-    .expect("entries")
-    .filter_map(Result::ok)
-    .map(|entry| entry.path())
-    .find(|path| path.join(dataset::MANIFEST_FILE).is_file())
-    .expect("failed batch")
+/// ADR-029: find the most recent failed extraction row from ledger.db for the
+/// given connection/resource.
+fn last_failed_extraction_id(project_dir: &Path, connection_id: &str, resource: &str) -> String {
+    let conn = connection_id.to_string();
+    let res = resource.to_string();
+    ledger_db::run_sync(project_dir, move |pool| {
+        let conn = conn.clone();
+        let res = res.clone();
+        Box::pin(async move {
+            let rows = ledger_db::list_extractions_db(&pool, Some(&conn), Some(&res), 50)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            let row = rows
+                .iter()
+                .find(|r| r.status == "failed")
+                .cloned()
+                .ok_or_else(|| ledger_db::DbError::Other("no failed extraction".to_string()))?;
+            Ok(row.extraction_id)
+        })
+    })
+    .expect("failed extraction id")
 }

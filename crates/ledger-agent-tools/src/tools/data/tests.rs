@@ -389,11 +389,8 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .as_str()
         .expect("retried id")
         .to_string();
-    let retried_record = dataset::read_extraction_manifest(
-        &dataset::extraction_dir(project_dir, CONNECTION, "orders", &retried_id)
-            .expect("retried dir"),
-    )
-    .expect("retried manifest");
+    let retried_record = ledger_workspace::extraction::load_blocking(project_dir, &retried_id)
+        .expect("retried record");
     assert_eq!(
         retried_record.retry_of,
         Some(RecordRef {
@@ -633,42 +630,6 @@ async fn apply_rejects_non_extraction_batch_source() {
     });
     assert_eq!(execute.status, ToolStatus::Failed);
     assert_eq!(execute.error_code, Some(ErrorCode::InvalidRequest));
-}
-
-/// An extractionBatch source without a manifest must fail with
-/// ResourceNotFound before any connector call is made. We deliberately point
-/// at an extractionId that was never extracted.
-#[tokio::test]
-async fn apply_rejects_extraction_batch_without_manifest() {
-    let directory = tempfile::tempdir().expect("temp");
-    let ctx = context(directory.path());
-    // Persist the connection so `access::resolve` can find it; we only need
-    // the source-schema guard to fire.
-    let mut file = config::ConnectionsFile::default();
-    file.connections.push(profile());
-    config::save_connections(ctx.project_dir.as_path(), &file).expect("connections");
-
-    let registry = Registry::with_client(fake());
-    let outcome = call_or_plan_error(
-        &registry,
-        &ctx,
-        "data.apply",
-        json!({
-            "source": {
-                "kind": "extractionBatch",
-                "connectionId": CONNECTION,
-                "resource": "orders",
-                "extractionId": "never-extracted",
-            },
-            "connectionId": CONNECTION,
-            "targetTable": "orders",
-            "mode": "dryRun",
-        }),
-        "call-wb-no-manifest",
-    )
-    .await;
-    let error = outcome.expect_err("missing manifest must be rejected");
-    assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
 }
 
 /// A target table whose catalog entry declares no schema must be rejected
