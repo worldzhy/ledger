@@ -59,6 +59,17 @@ async fn call_tool(
     registry: &Registry,
     request: CallToolRequest,
 ) -> Result<CallToolResponse, ConnectorError> {
+    // ADR-028: a tool call is an outward action; the host opens a writable
+    // MCP connection only for a genuine apply run. A pass stamped `Analysis`
+    // fails closed here at the control-plane boundary, mirroring the apply
+    // branch, so a forged or misrouted call_tool cannot reach the connector
+    // with write privileges.
+    if request.activity_kind != ActivityKind::Apply {
+        return Err(ConnectorError::new(
+            ErrorCode::InvalidRequest,
+            "a call_tool pass must be stamped as an apply activity; analysis activities may not open a writable connection",
+        ));
+    }
     let connector = transport_connector(registry, &request.connection)?;
     let outcome = connector
         .call_tool(

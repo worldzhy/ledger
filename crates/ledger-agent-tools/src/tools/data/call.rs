@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::CallToolRequest;
-use ledger_types::{ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ActivityKind, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -144,6 +144,9 @@ impl Tool for DataCallTool {
                 auth: serde_json::Value::String(resolved.auth.clone()),
                 name: input.name.clone(),
                 arguments,
+                // A data.call is an outward action; the host opens a writable
+                // MCP connection for it only when stamped Apply (ADR-028).
+                activity_kind: ActivityKind::Apply,
             })
             .await?;
 

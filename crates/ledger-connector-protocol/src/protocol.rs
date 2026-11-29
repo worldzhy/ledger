@@ -227,6 +227,15 @@ pub struct CallToolRequest {
     /// Tool arguments; empty means the tool takes none.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub arguments: Value,
+    /// The kind of this connector activity (ADR-028).
+    ///
+    /// The control plane stamps a call_tool pass `ActivityKind::Apply` only
+    /// when the task carries a write-back plan; the host fail-closeds any pass
+    /// that arrives as `Analysis`. The field defaults to `Analysis` so a
+    /// request that forgets the stamp fails closed instead of silently gaining
+    /// write access.
+    #[serde(default)]
+    pub activity_kind: ActivityKind,
 }
 
 /// `cancel`: aborts an in-flight request.
