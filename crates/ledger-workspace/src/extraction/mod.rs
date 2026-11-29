@@ -108,7 +108,7 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            );
+            ).await;
         }
     };
 
@@ -125,7 +125,7 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            );
+            ).await;
         }
     };
     let content_hash = match content_hash_rows(&schema, &primary_key, &rows) {
@@ -141,7 +141,7 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error.into(),
-            );
+            ).await;
         }
     };
     drop(rows);
@@ -160,7 +160,7 @@ pub async fn extract(
         outcome.watermark_after.clone(),
         started_at,
     );
-    write_and_commit(project_dir, &staging, &extraction_id, &record)?;
+    write_and_commit(project_dir, &staging, &extraction_id, &record).await?;
 
     if let Some(watermark_after) = outcome.watermark_after {
         dataset::upsert_watermark(
@@ -312,7 +312,7 @@ fn auth_value(auth: &str) -> serde_json::Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn failed(
+async fn failed(
     project_dir: &Path,
     params: &ExtractParams<'_>,
     staging: &Path,
@@ -338,7 +338,7 @@ fn failed(
         None,
         started_at,
     );
-    write_and_commit(project_dir, staging, extraction_id, &record)?;
+    write_and_commit(project_dir, staging, extraction_id, &record).await?;
     Err(error)
 }
 
@@ -396,7 +396,7 @@ fn build_record(
     }
 }
 
-fn write_and_commit(
+async fn write_and_commit(
     project_dir: &Path,
     staging: &Path,
     extraction_id: &str,
@@ -410,9 +410,63 @@ fn write_and_commit(
         extraction_id,
     )?;
     dataset::commit_staging(staging, &target)?;
+    // ADR-029: best-effort mirror into ledger.db (read path still JSON).
+    if let Err(e) = mirror_to_db(project_dir, record).await {
+        eprintln!("warn: ledger.db mirror failed (non-fatal): {e}");
+    }
     // Retention is best effort and must not fail an extraction that already
     // committed. The catalog itself checks diff/query/analysis references.
     let _ = dataset::prune_extractions(project_dir);
+    Ok(())
+}
+
+/// ADR-029 transitional: mirrors the extraction record into ledger.db.
+/// Best-effort — failures do not block extraction.
+async fn mirror_to_db(
+    project_dir: &Path,
+    record: &ExtractionRecord,
+) -> Result<(), String> {
+    let pool = ledger_db::open(project_dir)
+        .await
+        .map_err(|e| format!("open ledger.db: {e}"))?;
+    // Upsert connection FK parent.
+    sqlx::query("INSERT INTO connection (connection_id, label, kind, config, created_at, updated_at) VALUES (?, ?, ?, ?, datetime('now'), datetime('now')) ON CONFLICT(connection_id) DO UPDATE SET updated_at = datetime('now')")
+        .bind(&record.connection_id)
+        .bind(&record.connection_id)
+        .bind("unknown")
+        .bind("{}")
+        .execute(&pool)
+        .await
+        .map_err(|e| format!("upsert connection: {e}"))?;
+    // Upsert parquet FK parent.
+    sqlx::query("INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, ?, datetime('now')) ON CONFLICT(sha256) DO NOTHING")
+        .bind(&record.content_hash)
+        .bind(record.bytes as i64)
+        .execute(&pool)
+        .await
+        .map_err(|e| format!("upsert parquet: {e}"))?;
+    let row = ledger_db::ExtractionRow {
+        extraction_id: record.extraction_id.clone(),
+        connection_id: record.connection_id.clone(),
+        resource: record.resource.clone(),
+        write_mode: format!("{:?}", record.write_mode).to_lowercase(),
+        status: format!("{:?}", record.status).to_lowercase(),
+        primary_key: serde_json::to_value(&record.primary_key).ok(),
+        schema: serde_json::to_value(&record.schema).unwrap_or(serde_json::json!([])),
+        row_count: record.row_count as i64,
+        bytes: record.bytes as i64,
+        content_hash: record.content_hash.clone(),
+        watermark_before: record.watermark_before.clone(),
+        watermark_after: record.watermark_after.clone(),
+        initiated_by: serde_json::to_value(&record.initiated_by).unwrap_or(serde_json::json!({})),
+        retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+        run_id: record.run_id.clone(),
+        started_at: record.started_at.clone(),
+        finished_at: record.finished_at.clone(),
+    };
+    ledger_db::insert_extraction(&pool, &row)
+        .await
+        .map_err(|e| format!("insert extraction: {e}"))?;
     Ok(())
 }
 
