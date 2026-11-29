@@ -16,13 +16,13 @@ mod call;
 mod diff_tool;
 mod discover;
 mod extract;
-mod write_back;
+mod apply;
 
 pub use call::{CallInput, DataCallTool};
 pub use diff_tool::{DataDiffTool, DiffInput};
 pub use discover::{DataDiscoverTool, DiscoverInput};
 pub use extract::{DataExtractTool, ExtractInput};
-pub use write_back::{DataWriteBackTool, WriteBackInput};
+pub use apply::{DataApplyTool, ApplyInput};
 
 /// Upper bound of the JSON summary fed back to the model.
 const MAX_TEXT: usize = 8_000;

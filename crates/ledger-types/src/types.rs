@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::data::{AnalysisAttempt, WriteBackPlan, WriteBackRecord};
+use crate::data::{AnalysisAttempt, ApplyPlan, ApplyRecord};
 
 /// How the user wants the interface to be localized (ADR-017 decision one).
 ///
@@ -290,7 +290,7 @@ pub struct RunRecord {
     pub verification: Option<VerificationResult>,
     /// Outcome of the write-back two-gate chain; analysis-only runs have none.
     #[serde(default)]
-    pub write_back: Option<WriteBackRecord>,
+    pub apply: Option<ApplyRecord>,
 }
 
 /// Outcome of running a saved task: the run plus the analysis attempt the run
@@ -421,7 +421,7 @@ pub struct TaskAnalysisSpec {
     /// recheck → post-execution reconciliation gate — the snapshot never
     /// skips it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub write_back_plan: Option<WriteBackPlan>,
+    pub apply_plan: Option<ApplyPlan>,
 }
 
 /// A successful run saved for repeat use.

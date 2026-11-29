@@ -193,6 +193,116 @@ export type AppSnapshot = {
 	locale: Locale,
 };
 
+/**  Mapping of one processed column onto the target table. */
+export type ApplyColumnMap = {
+	/**  Source column in the processed Parquet batch. */
+	source: string,
+	/**  Target column in the destination table. */
+	target: string,
+};
+
+/**
+ *  Dialect-independent logical plan for writing processed results back to a
+ *  production connection (ADR-019 decision one).
+ * 
+ *  The plan carries no credentials: execution uses the connection resolved by
+ *  `connection_id`, and write access is granted only for a `write-back` run
+ *  (ADR-019 decision three). When attached to a task as
+ *  `TaskAnalysisSpec.apply_plan`, all fields are required — a write-back
+ *  task can never exist with an unresolved target (ADR-019 decision one addendum).
+ */
+export type ApplyPlan = {
+	/**  Target connection the plan writes to. */
+	connectionId: string,
+	/**  Destination table name on the target connection. */
+	targetTable: string,
+	/**  Strategy interpreting the processed batch against the target. */
+	strategy: WriteStrategy,
+	/**
+	 *  Columns joining the processed batch to the target row; required for
+	 *  `UpdateListed`, used as the natural key for `InsertListed`.
+	 */
+	matchKeys: string[],
+	/**  Column mapping from processed batch to target table. */
+	columnMap: ApplyColumnMap[],
+};
+
+/**
+ *  Outcome of one dry-run pass against the target (ADR-019 decision four).
+ * 
+ *  Captured twice per write-back execution: once as the user's approval basis,
+ *  and again automatically right before execution. When the row counts diverge
+ *  the execution is blocked — the approval basis is stale.
+ */
+export type ApplyPreview = {
+	/**  Rows the operation would touch on the target. */
+	affectedRows: number,
+	/**
+	 *  Inserted row count; `None` when the strategy cannot split insert from
+	 *  update (upsert classes), `Some(0)` when the strategy does not insert.
+	 */
+	insertedRows?: number | null,
+	/**
+	 *  Updated row count; `None` when the strategy cannot split insert from
+	 *  update (upsert classes), `Some(0)` when the strategy does not update.
+	 */
+	updatedRows?: number | null,
+	/**
+	 *  Deleted row count; `None` when the strategy cannot report it,
+	 *  `Some(0)` when the strategy does not delete.
+	 */
+	deletedRows?: number | null,
+	/**
+	 *  Workspace-relative path of the before-image snapshot captured during
+	 *  dry-run; `None` for `InsertListed` where restore is batch-level deletion.
+	 */
+	beforeImagePath?: string | null,
+	/**  When this preview was taken (ISO 8601). */
+	takenAt: string,
+};
+
+/**  Outcome of post-execution target row-count reconciliation. */
+export type ApplyReconciliation = {
+	/**  Target table whose row count was re-read. */
+	targetTable: string,
+	/**  Rows the host reported writing (the expected count). */
+	expected: number,
+	/**  Rows the target table actually holds after execution. */
+	actual: number,
+	/**  Whether `actual == expected`. */
+	matched: boolean,
+};
+
+/**
+ *  Persisted outcome of a write-back run (ADR-019 decision four).
+ * 
+ *  Carries the whole two-gate chain for the run record: the approved preview
+ *  N, the execution-time rerun M, whether the gate passed, the rows actually
+ *  written, the before-image path for restore points, and the post-execution
+ *  target reconciliation. An analysis-only run (no write-back plan) leaves
+ *  this `None`.
+ */
+export type ApplyRecord = {
+	/**  The logical plan that was approved and executed. */
+	plan: ApplyPlan,
+	/**  The dry-run preview the user approved (first gate). */
+	approvedPreview: ApplyPreview,
+	/**
+	 *  The dry-run preview the execution-time rerun measured (second gate);
+	 *  `None` when the user approved but never clicked execute.
+	 */
+	rerunPreview?: ApplyPreview | null,
+	/**
+	 *  Whether the second gate passed (breakdown fields all match). `None`
+	 *  when execute never ran.
+	 */
+	secondGatePassed?: boolean | null,
+	/**  Rows the host reported writing; `None` when execute never ran or was blocked. */
+	writtenRows?: number | null,
+	/**  Post-execution target row-count reconciliation. */
+	reconciliation?: ApplyReconciliation | null,
+};
+
 /**  What the user chose on an approval card. */
 export type ApprovalAction = "allowOnce" | "allowProject" | "deny";
 
@@ -219,7 +329,7 @@ export type ApprovalRequest = {
 	 *  (ADR-019 decision four). The approval card edits it in place and
 	 *  re-runs dry-run before execute. `None` for every other tool.
 	 */
-	writeBackPlan?: WriteBackPlan | null,
+	applyPlan?: ApplyPlan | null,
 };
 
 /**  A file produced or changed by one run. */
@@ -898,7 +1008,7 @@ export type RunRecord = {
 	/**  Outcome of the project check list; older records have none. */
 	verification?: VerificationResult | null,
 	/**  Outcome of the write-back two-gate chain; analysis-only runs have none. */
-	writeBack?: WriteBackRecord | null,
+	apply?: ApplyRecord | null,
 };
 
 /**
@@ -1004,7 +1114,7 @@ export type TaskAnalysisSpec = {
 	 *  recheck → post-execution reconciliation gate — the snapshot never
 	 *  skips it.
 	 */
-	writeBackPlan?: WriteBackPlan | null,
+	applyPlan?: ApplyPlan | null,
 };
 
 /**  One declared input parameter of a task-defined analysis flow (ADR-016 decision two). */
@@ -1124,116 +1234,6 @@ export type VerificationResult = {
 	evaluatedAt: string,
 	durationMs: number,
 	rules: CheckRuleResult[],
-};
-
-/**  Mapping of one processed column onto the target table. */
-export type WriteBackColumnMap = {
-	/**  Source column in the processed Parquet batch. */
-	source: string,
-	/**  Target column in the destination table. */
-	target: string,
-};
-
-/**
- *  Dialect-independent logical plan for writing processed results back to a
- *  production connection (ADR-019 decision one).
- * 
- *  The plan carries no credentials: execution uses the connection resolved by
- *  `connection_id`, and write access is granted only for a `write-back` run
- *  (ADR-019 decision three). When attached to a task as
- *  `TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back
- *  task can never exist with an unresolved target (ADR-019 decision one addendum).
- */
-export type WriteBackPlan = {
-	/**  Target connection the plan writes to. */
-	connectionId: string,
-	/**  Destination table name on the target connection. */
-	targetTable: string,
-	/**  Strategy interpreting the processed batch against the target. */
-	strategy: WriteStrategy,
-	/**
-	 *  Columns joining the processed batch to the target row; required for
-	 *  `UpdateListed`, used as the natural key for `InsertListed`.
-	 */
-	matchKeys: string[],
-	/**  Column mapping from processed batch to target table. */
-	columnMap: WriteBackColumnMap[],
-};
-
-/**
- *  Outcome of one dry-run pass against the target (ADR-019 decision four).
- * 
- *  Captured twice per write-back execution: once as the user's approval basis,
- *  and again automatically right before execution. When the row counts diverge
- *  the execution is blocked — the approval basis is stale.
- */
-export type WriteBackPreview = {
-	/**  Rows the operation would touch on the target. */
-	affectedRows: number,
-	/**
-	 *  Inserted row count; `None` when the strategy cannot split insert from
-	 *  update (upsert classes), `Some(0)` when the strategy does not insert.
-	 */
-	insertedRows?: number | null,
-	/**
-	 *  Updated row count; `None` when the strategy cannot split insert from
-	 *  update (upsert classes), `Some(0)` when the strategy does not update.
-	 */
-	updatedRows?: number | null,
-	/**
-	 *  Deleted row count; `None` when the strategy cannot report it,
-	 *  `Some(0)` when the strategy does not delete.
-	 */
-	deletedRows?: number | null,
-	/**
-	 *  Workspace-relative path of the before-image snapshot captured during
-	 *  dry-run; `None` for `InsertListed` where restore is batch-level deletion.
-	 */
-	beforeImagePath?: string | null,
-	/**  When this preview was taken (ISO 8601). */
-	takenAt: string,
-};
-
-/**  Outcome of post-execution target row-count reconciliation. */
-export type WriteBackReconciliation = {
-	/**  Target table whose row count was re-read. */
-	targetTable: string,
-	/**  Rows the host reported writing (the expected count). */
-	expected: number,
-	/**  Rows the target table actually holds after execution. */
-	actual: number,
-	/**  Whether `actual == expected`. */
-	matched: boolean,
-};
-
-/**
- *  Persisted outcome of a write-back run (ADR-019 decision four).
- * 
- *  Carries the whole two-gate chain for the run record: the approved preview
- *  N, the execution-time rerun M, whether the gate passed, the rows actually
- *  written, the before-image path for restore points, and the post-execution
- *  target reconciliation. An analysis-only run (no write-back plan) leaves
- *  this `None`.
- */
-export type WriteBackRecord = {
-	/**  The logical plan that was approved and executed. */
-	plan: WriteBackPlan,
-	/**  The dry-run preview the user approved (first gate). */
-	approvedPreview: WriteBackPreview,
-	/**
-	 *  The dry-run preview the execution-time rerun measured (second gate);
-	 *  `None` when the user approved but never clicked execute.
-	 */
-	rerunPreview?: WriteBackPreview | null,
-	/**
-	 *  Whether the second gate passed (breakdown fields all match). `None`
-	 *  when execute never ran.
-	 */
-	secondGatePassed?: boolean | null,
-	/**  Rows the host reported writing; `None` when execute never ran or was blocked. */
-	writtenRows?: number | null,
-	/**  Post-execution target row-count reconciliation. */
-	reconciliation?: WriteBackReconciliation | null,
 };
 
 /**  Whether a resource receives whole snapshots or incremental rows (ADR-011). */

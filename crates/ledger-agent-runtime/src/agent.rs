@@ -332,7 +332,7 @@ impl AgentRuntime {
             permanent_allowed: true,
             request_hash,
             policy: None,
-            write_back_plan: None,
+            apply_plan: None,
         };
         if !skills.is_empty() {
             let (skill_field, join_sep) = match self.locale {
@@ -559,7 +559,7 @@ impl AgentRuntime {
             reversible: prepared.reversible,
             fields: prepared.fields.clone(),
             permanent_allowed: false,
-            write_back_plan: prepared.write_back_plan.clone(),
+            apply_plan: prepared.apply_plan.clone(),
         };
         let decision = self.approval.decide(session_id, &request).await?;
 
@@ -770,7 +770,7 @@ impl AgentRuntime {
             reversible: prepared.reversible,
             fields: prepared.fields.clone(),
             permanent_allowed: prepared.permanent_allowed,
-            write_back_plan: prepared.write_back_plan.clone(),
+            apply_plan: prepared.apply_plan.clone(),
         };
         let decision = self.approval.decide(session_id, &request).await?;
         if !decision.is_allowed() {
@@ -985,7 +985,7 @@ mod tests {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: scope,
-            write_back_plan: None,
+            apply_plan: None,
         }
     }
 

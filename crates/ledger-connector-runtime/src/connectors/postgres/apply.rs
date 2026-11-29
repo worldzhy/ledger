@@ -10,15 +10,15 @@
 //! restored (ADR-019 decision two).
 
 use futures_util::TryStreamExt;
-use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, ApplyMode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
-use ledger_types::{ActivityKind, ColumnSchema, ScalarValue, WriteBackPlan};
+use ledger_types::{ActivityKind, ColumnSchema, ScalarValue, ApplyPlan};
 use sqlx::postgres::PgConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
 use crate::connector::{
-    batch_failure, read_processed_batch, ResolvedAuth, RowStream, WriteBackOutcome,
-    WriteBackRequest,
+    batch_failure, read_processed_batch, ResolvedAuth, RowStream, ApplyOutcome,
+    ApplyRequest,
 };
 
 use super::connect::connect;
@@ -161,7 +161,7 @@ async fn delete_rows_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
+    plan: &ApplyPlan,
     execute: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
@@ -232,16 +232,16 @@ async fn delete_rows_not_listed(
 }
 
 /// `UpdateListed` semantics (ADR-019 semantics A).
-async fn write_back_update_listed(
+async fn apply_update_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     // Count affected rows on the target.
     let key_columns: Vec<usize> = plan
         .match_keys
@@ -307,8 +307,8 @@ async fn write_back_update_listed(
         None
     };
 
-    if mode == WriteBackMode::DryRun {
-        return Ok(WriteBackOutcome {
+    if mode == ApplyMode::DryRun {
+        return Ok(ApplyOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -359,7 +359,7 @@ async fn write_back_update_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(0),
@@ -370,19 +370,19 @@ async fn write_back_update_listed(
 }
 
 /// `InsertListed` semantics (ADR-019 semantics B).
-async fn write_back_insert_listed(
+async fn apply_insert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     let affected = rows.len() as u64;
 
-    if mode == WriteBackMode::DryRun {
-        return Ok(WriteBackOutcome {
+    if mode == ApplyMode::DryRun {
+        return Ok(ApplyOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(affected),
@@ -420,7 +420,7 @@ async fn write_back_insert_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(written),
@@ -432,16 +432,16 @@ async fn write_back_insert_listed(
 
 /// UpsertListed: INSERT each batch row; on match-key conflict, UPDATE the mapped
 /// columns. PostgreSQL dialect: `INSERT ... ON CONFLICT (keys) DO UPDATE`.
-async fn write_back_upsert_listed(
+async fn apply_upsert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     let targets = plan
         .column_map
         .iter()
@@ -480,7 +480,7 @@ async fn write_back_upsert_listed(
     // On dry-run, pre-count matching rows to split inserted vs updated:
     // matching rows would update; non-matching batch rows would insert.
     // This avoids the ON CONFLICT merged-count ambiguity (ADR-022).
-    if mode == WriteBackMode::DryRun {
+    if mode == ApplyMode::DryRun {
         let key_columns: Vec<usize> = plan
             .match_keys
             .iter()
@@ -516,7 +516,7 @@ async fn write_back_upsert_listed(
         let matched = matched.max(0) as u64;
         let batch_size = rows.len() as u64;
         let inserted = batch_size.saturating_sub(matched);
-        return Ok(WriteBackOutcome {
+        return Ok(ApplyOutcome {
             affected_rows: batch_size,
             written_rows: 0,
             inserted_rows: Some(inserted),
@@ -595,7 +595,7 @@ async fn write_back_upsert_listed(
     // rows_affected() counts 1 per row, so inserted + updated == written.
     let inserted = after_count.saturating_sub(before_count);
     let updated = written.saturating_sub(inserted);
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: written,
         written_rows: written,
         inserted_rows: Some(inserted),
@@ -607,16 +607,16 @@ async fn write_back_upsert_listed(
 
 /// DeleteListed: remove target rows matched by the batch's match keys;
 /// other rows in the table are untouched.
-async fn write_back_delete_listed(
+async fn apply_delete_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     // Rows that would be affected: one per batch row (best estimate).
     let affected: u64 = rows.len() as u64;
 
@@ -659,8 +659,8 @@ async fn write_back_delete_listed(
         None
     };
 
-    if mode == WriteBackMode::DryRun {
-        return Ok(WriteBackOutcome {
+    if mode == ApplyMode::DryRun {
+        return Ok(ApplyOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -698,7 +698,7 @@ async fn write_back_delete_listed(
 
     tx.commit().await.map_err(db_error)?;
 
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: written,
         written_rows: written,
         inserted_rows: Some(0),
@@ -710,13 +710,13 @@ async fn write_back_delete_listed(
 
 /// DeleteAll: remove every row in the target table; the batch is not read
 /// for values.
-async fn write_back_delete_all(
+async fn apply_delete_all(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    mode: WriteBackMode,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     // Count rows that would be affected.
     let count: (i64,) = sqlx::query_as(&format!(
         "SELECT COUNT(*) FROM {}.{}",
@@ -737,8 +737,8 @@ async fn write_back_delete_all(
         None
     };
 
-    if mode == WriteBackMode::DryRun {
-        return Ok(WriteBackOutcome {
+    if mode == ApplyMode::DryRun {
+        return Ok(ApplyOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -757,7 +757,7 @@ async fn write_back_delete_all(
 
     tx.commit().await.map_err(db_error)?;
 
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: written,
         written_rows: written,
         inserted_rows: Some(0),
@@ -768,17 +768,17 @@ async fn write_back_delete_all(
 }
 
 /// Composite: update matched rows, then delete target rows not listed in the batch.
-async fn write_back_update_and_delete_not_listed(
+async fn apply_update_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
-    let base = write_back_update_listed(
+) -> Result<ApplyOutcome, ConnectorError> {
+    let base = apply_update_listed(
         database,
         schema,
         table,
@@ -794,12 +794,12 @@ async fn write_back_update_and_delete_not_listed(
         schema,
         table,
         plan,
-        mode == WriteBackMode::Execute,
+        mode == ApplyMode::Execute,
         rows,
         source_index,
     )
     .await?;
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
         inserted_rows: base.inserted_rows,
@@ -810,28 +810,28 @@ async fn write_back_update_and_delete_not_listed(
 }
 
 /// Composite: insert batch rows, then delete target rows not listed in the batch.
-async fn write_back_insert_and_delete_not_listed(
+async fn apply_insert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     let base =
-        write_back_insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
+        apply_insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
     let deleted_not_listed = delete_rows_not_listed(
         database,
         schema,
         table,
         plan,
-        mode == WriteBackMode::Execute,
+        mode == ApplyMode::Execute,
         rows,
         source_index,
     )
     .await?;
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
         inserted_rows: base.inserted_rows,
@@ -843,17 +843,17 @@ async fn write_back_insert_and_delete_not_listed(
 
 /// Composite: upsert batch rows (insert or update), then delete target rows
 /// not listed in the batch. This is the full target-state sync semantics.
-async fn write_back_upsert_and_delete_not_listed(
+async fn apply_upsert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ApplyPlan,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
-    let base = write_back_upsert_listed(
+) -> Result<ApplyOutcome, ConnectorError> {
+    let base = apply_upsert_listed(
         database,
         schema,
         table,
@@ -869,12 +869,12 @@ async fn write_back_upsert_and_delete_not_listed(
         schema,
         table,
         plan,
-        mode == WriteBackMode::Execute,
+        mode == ApplyMode::Execute,
         rows,
         source_index,
     )
     .await?;
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
         inserted_rows: base.inserted_rows,
@@ -887,9 +887,9 @@ async fn write_back_upsert_and_delete_not_listed(
 /// Dispatches one write-back request to the strategy function selected by
 /// `request.plan.strategy`.
 pub(crate) async fn dispatch(
-    request: &WriteBackRequest<'_>,
+    request: &ApplyRequest<'_>,
     auth: &ResolvedAuth,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     // The control plane already gated the activity-kind stamp before dispatch;
     // passing `ActivityKind::Apply` here tells `connect` to skip the
     // `default_transaction_read_only` guard that read-only Analysis runs get.
@@ -930,7 +930,7 @@ pub(crate) async fn dispatch(
 
     match request.plan.strategy {
         ledger_types::WriteStrategy::UpdateListed => {
-            write_back_update_listed(
+            apply_update_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -943,7 +943,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::UpdateAndDeleteNotListed => {
-            write_back_update_and_delete_not_listed(
+            apply_update_and_delete_not_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -956,7 +956,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::InsertListed => {
-            write_back_insert_listed(
+            apply_insert_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -968,7 +968,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::InsertAndDeleteNotListed => {
-            write_back_insert_and_delete_not_listed(
+            apply_insert_and_delete_not_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -980,7 +980,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::UpsertListed => {
-            write_back_upsert_listed(
+            apply_upsert_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -993,7 +993,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::UpsertAndDeleteNotListed => {
-            write_back_upsert_and_delete_not_listed(
+            apply_upsert_and_delete_not_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -1006,7 +1006,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::DeleteListed => {
-            write_back_delete_listed(
+            apply_delete_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -1019,7 +1019,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::DeleteAll => {
-            write_back_delete_all(
+            apply_delete_all(
                 &mut database,
                 &schema,
                 &table,

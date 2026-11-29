@@ -8,7 +8,7 @@
 //! paired with the wrong body.
 
 use ledger_types::{
-    ActivityKind, BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, WriteBackPlan,
+    ActivityKind, BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, ApplyPlan,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -70,7 +70,7 @@ pub enum Request {
     /// The host only performs actual writes when `mode` is `Execute`;
     /// `DryRun` never mutates the target. Write access is a property of this
     /// command's mode, not of the stored connection's credentials.
-    WriteBack(WriteBackRequest),
+    Apply(ApplyRequest),
     /// Calls one action-style tool of an MCP connection, e.g. post_message
     /// (ADR-020 decision three). First-party connectors refuse it.
     CallTool(CallToolRequest),
@@ -82,7 +82,7 @@ pub enum Request {
 /// Whether a write-back pass mutates the target (ADR-019 decision three).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum WriteBackMode {
+pub enum ApplyMode {
     /// Count affected rows and snapshot the before-image; no mutation.
     DryRun,
     /// Apply the plan to the target.
@@ -92,13 +92,13 @@ pub enum WriteBackMode {
 /// `writeBack`: one pass of a write-back plan against its target connection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackRequest {
+pub struct ApplyRequest {
     pub connection: Connection,
     #[serde(default)]
     pub auth: Value,
     /// The logical plan; dialect-independent, carried verbatim.
-    pub plan: WriteBackPlan,
-    pub mode: WriteBackMode,
+    pub plan: ApplyPlan,
+    pub mode: ApplyMode,
     /// The kind of this connector activity (ADR-028).
     ///
     /// The control plane stamps every apply pass with `ActivityKind::Apply`.
@@ -319,8 +319,8 @@ impl QueryResponse {
 /// compares the two row counts to detect drift between approval and execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackResponse {
-    pub mode: WriteBackMode,
+pub struct ApplyResponse {
+    pub mode: ApplyMode,
     /// Rows the pass touched (or would touch, on dry-run).
     pub affected_rows: u64,
     /// Rows actually persisted; `0` on dry-run.
@@ -422,7 +422,7 @@ pub enum Response {
     Discover(DiscoverResponse),
     Extract(ExtractResponse),
     Query(QueryResponse),
-    WriteBack(WriteBackResponse),
+    Apply(ApplyResponse),
     CallTool(CallToolResponse),
     Health(HealthResponse),
     Cancel(CancelResponse),
@@ -662,13 +662,13 @@ mod tests {
         );
     }
 
-    fn write_back_plan() -> WriteBackPlan {
-        WriteBackPlan {
+    fn apply_plan() -> ApplyPlan {
+        ApplyPlan {
             connection_id: String::from("pg-prod"),
             target_table: String::from("customer"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
-            column_map: vec![ledger_types::WriteBackColumnMap {
+            column_map: vec![ledger_types::ApplyColumnMap {
                 source: String::from("corrected_name"),
                 target: String::from("name"),
             }],
@@ -676,21 +676,21 @@ mod tests {
     }
 
     #[test]
-    fn write_back_dry_run_never_mutates_and_keeps_the_snapshot_path() {
+    fn apply_dry_run_never_mutates_and_keeps_the_snapshot_path() {
         let request = RequestEnvelope::new(
             "req-wb-1",
-            Request::WriteBack(WriteBackRequest {
+            Request::Apply(ApplyRequest {
                 connection: connection(),
                 auth: json!({ "password": "secret" }),
-                plan: write_back_plan(),
-                mode: WriteBackMode::DryRun,
+                plan: apply_plan(),
+                mode: ApplyMode::DryRun,
                 activity_kind: ledger_types::ActivityKind::Apply,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
             }),
         );
         let line = serde_json::to_string(&request).expect("serialized");
-        assert!(line.contains("\"command\":\"writeBack\""));
+        assert!(line.contains("\"command\":\"apply\""));
         assert!(line.contains("\"mode\":\"dryRun\""));
         assert!(line.contains("\"activityKind\":\"apply\""));
         // WriteStrategy serializes as camelCase (ADR-015); the plan uses
@@ -699,25 +699,25 @@ mod tests {
         assert!(line.contains("\"snapshotDir\""));
 
         let parsed: RequestEnvelope = serde_json::from_str(&line).expect("parsed");
-        let Request::WriteBack(req) = &parsed.request else {
-            panic!("expected writeBack request");
+        let Request::Apply(req) = &parsed.request else {
+            panic!("expected apply request");
         };
-        assert_eq!(req.mode, WriteBackMode::DryRun);
-        assert_eq!(req.plan, write_back_plan());
+        assert_eq!(req.mode, ApplyMode::DryRun);
+        assert_eq!(req.plan, apply_plan());
         // Dry-run carries a snapshot directory so the host can capture the
         // before-image; execute does not (the snapshot already exists).
         assert!(req.snapshot_dir.is_some());
     }
 
     #[test]
-    fn write_back_execute_reports_written_rows_and_carries_no_snapshot_dir() {
+    fn apply_execute_reports_written_rows_and_carries_no_snapshot_dir() {
         let request = RequestEnvelope::new(
             "req-wb-2",
-            Request::WriteBack(WriteBackRequest {
+            Request::Apply(ApplyRequest {
                 connection: connection(),
                 auth: json!({}),
-                plan: write_back_plan(),
-                mode: WriteBackMode::Execute,
+                plan: apply_plan(),
+                mode: ApplyMode::Execute,
                 activity_kind: ledger_types::ActivityKind::Apply,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: None,
@@ -730,8 +730,8 @@ mod tests {
 
         let response = ResponseEnvelope::succeeded(
             "req-wb-2",
-            Response::WriteBack(WriteBackResponse {
-                mode: WriteBackMode::Execute,
+            Response::Apply(ApplyResponse {
+                mode: ApplyMode::Execute,
                 affected_rows: 42,
                 written_rows: 42,
                 inserted_rows: None,
@@ -741,12 +741,12 @@ mod tests {
             }),
         );
         let line = serde_json::to_string(&response).expect("serialized");
-        assert!(line.contains("\"command\":\"writeBack\""));
+        assert!(line.contains("\"command\":\"apply\""));
         assert!(line.contains("\"writtenRows\":42"));
 
         let parsed: ResponseEnvelope = serde_json::from_str(&line).expect("parsed");
-        let Response::WriteBack(body) = parsed.body().expect("body") else {
-            panic!("expected writeBack response");
+        let Response::Apply(body) = parsed.body().expect("body") else {
+            panic!("expected apply response");
         };
         assert_eq!(body.affected_rows, 42);
         assert_eq!(body.written_rows, 42);

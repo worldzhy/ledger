@@ -1,22 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WriteBackRecord",
+  "title": "ApplyRecord",
   "description": "Persisted outcome of a write-back run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for restore points, and the post-execution\ntarget reconciliation. An analysis-only run (no write-back plan) leaves\nthis `None`.",
   "type": "object",
   "properties": {
     "approvedPreview": {
       "description": "The dry-run preview the user approved (first gate).",
-      "$ref": "#/$defs/WriteBackPreview"
+      "$ref": "#/$defs/ApplyPreview"
     },
     "plan": {
       "description": "The logical plan that was approved and executed.",
-      "$ref": "#/$defs/WriteBackPlan"
+      "$ref": "#/$defs/ApplyPlan"
     },
     "reconciliation": {
       "description": "Post-execution target row-count reconciliation.",
       "anyOf": [
         {
-          "$ref": "#/$defs/WriteBackReconciliation"
+          "$ref": "#/$defs/ApplyReconciliation"
         },
         {
           "type": "null"
@@ -27,7 +27,7 @@
       "description": "The dry-run preview the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute.",
       "anyOf": [
         {
-          "$ref": "#/$defs/WriteBackPreview"
+          "$ref": "#/$defs/ApplyPreview"
         },
         {
           "type": "null"
@@ -56,7 +56,7 @@
     "approvedPreview"
   ],
   "$defs": {
-    "WriteBackColumnMap": {
+    "ApplyColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
       "properties": {
@@ -74,15 +74,15 @@
         "target"
       ]
     },
-    "WriteBackPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+    "ApplyPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.apply_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {
           "description": "Column mapping from processed batch to target table.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/WriteBackColumnMap"
+            "$ref": "#/$defs/ApplyColumnMap"
           }
         },
         "connectionId": {
@@ -113,7 +113,7 @@
         "columnMap"
       ]
     },
-    "WriteBackPreview": {
+    "ApplyPreview": {
       "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
       "type": "object",
       "properties": {
@@ -167,7 +167,7 @@
         "takenAt"
       ]
     },
-    "WriteBackReconciliation": {
+    "ApplyReconciliation": {
       "description": "Outcome of post-execution target row-count reconciliation.",
       "type": "object",
       "properties": {

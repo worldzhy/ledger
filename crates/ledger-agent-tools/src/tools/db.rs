@@ -82,7 +82,7 @@ impl DbQueryInput {
                 action: ledger_types::PolicyAction::Read,
                 fingerprint: destination,
             }),
-            write_back_plan: None,
+            apply_plan: None,
         })
     }
 }

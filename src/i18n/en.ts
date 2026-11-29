@@ -233,7 +233,7 @@ export const en: AppCopy = {
       targetLabel: "Target: ",
       impactLabel: "Impact: ",
       noPermanentAllow: "This action must be confirmed every time; no permanent allow is offered.",
-      writeBack: {
+      apply: {
         planTitle: "Write-back plan",
         strategyLabel: "Batch strategy",
         strategyAria: "Batch strategy",
@@ -734,7 +734,7 @@ export const en: AppCopy = {
       "db.query": "Database query",
       "data.fetch": "External data fetch",
       "data.call": "Call external action",
-      "data.write_back": "Write back to external table",
+      "data.apply": "Write back to external table",
       "model.infer": "Model analysis",
       "model.chat": "Model chat",
       "project.read": "Read project file",

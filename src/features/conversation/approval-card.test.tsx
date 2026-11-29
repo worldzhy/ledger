@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
-import type { ApprovalRequest, Catalog, WriteBackPlan } from "@/lib/generated";
+import type { ApprovalRequest, ApplyPlan, Catalog } from "@/lib/generated";
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -15,9 +15,9 @@ vi.mock("@/lib/api", () => ({
 import { api } from "@/lib/api";
 
 import { ApprovalCard } from "./approval-card";
-import { WriteBackApprovalSection, type RerunOutcome } from "./write-back-approval-section";
+import { ApplyApprovalSection, type RerunOutcome } from "./write-back-approval-section";
 
-const plan: WriteBackPlan = {
+const plan: ApplyPlan = {
   connectionId: "conn-1",
   targetTable: "customers",
   strategy: "updateListed",
@@ -44,10 +44,10 @@ const catalog: Catalog = {
   ],
 };
 
-function writeBackRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+function applyRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
   return {
-    id: "call-wb",
-    tool: "data.write_back",
+    id: "call-apply",
+    tool: "data.apply",
     target: "postgres://demo/customers",
     category: "outboundWrite",
     summary: "回写预检",
@@ -55,12 +55,12 @@ function writeBackRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalReq
     reversible: true,
     fields: ["目标表：customers"],
     permanentAllowed: false,
-    writeBackPlan: plan,
+    applyPlan: plan,
     ...overrides,
   };
 }
 
-function nonWriteBackRequest(): ApprovalRequest {
+function nonApplyRequest(): ApprovalRequest {
   return {
     id: "call-extract",
     tool: "data.extract",
@@ -71,7 +71,7 @@ function nonWriteBackRequest(): ApprovalRequest {
     reversible: true,
     fields: [],
     permanentAllowed: false,
-    writeBackPlan: null,
+    applyPlan: null,
   };
 }
 
@@ -87,7 +87,7 @@ function approveButton(): HTMLButtonElement {
   return screen.getByRole("button", { name: "允许本次" }) as HTMLButtonElement;
 }
 
-describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
+describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
   beforeEach(() => {
     vi.mocked(api.dataDiscover).mockReset();
     vi.mocked(api.dataDiscover).mockResolvedValue(catalog);
@@ -95,23 +95,23 @@ describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
 
   it("blocks approve while the resident preview is empty, then enables it after a re-run lands", async () => {
     const user = userEvent.setup();
-    setup(writeBackRequest());
+    setup(applyRequest());
 
     // Empty preview: approve disabled.
     expect(approveButton()).toBeDisabled();
-    expect(screen.getByTestId("write-back-preview")).toHaveTextContent("尚未跑预检");
+    expect(screen.getByTestId("apply-preview")).toHaveTextContent("尚未跑预检");
 
     // First re-run lands a stable N.
-    await user.click(screen.getByTestId("write-back-rerun"));
+    await user.click(screen.getByTestId("apply-rerun"));
     await waitFor(() => expect(approveButton()).toBeEnabled());
-    expect(screen.getByTestId("write-back-preview")).toHaveTextContent("预检通过");
+    expect(screen.getByTestId("apply-preview")).toHaveTextContent("预检通过");
   });
 
   it("voids the prior preview and re-blocks approve when the user edits the column map", async () => {
     const user = userEvent.setup();
-    setup(writeBackRequest());
+    setup(applyRequest());
 
-    await user.click(screen.getByTestId("write-back-rerun"));
+    await user.click(screen.getByTestId("apply-rerun"));
     await waitFor(() => expect(approveButton()).toBeEnabled());
 
     // Edit the target column of the draft mapping: value -> email.
@@ -119,16 +119,16 @@ describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
     await user.selectOptions(targetSelect, "email");
 
     await waitFor(() => expect(approveButton()).toBeDisabled());
-    expect(screen.getByTestId("write-back-preview")).toHaveTextContent("待重跑 dry-run");
+    expect(screen.getByTestId("apply-preview")).toHaveTextContent("待重跑 dry-run");
 
     // Re-run restores a stable preview and re-enables approve.
-    await user.click(screen.getByTestId("write-back-rerun"));
+    await user.click(screen.getByTestId("apply-rerun"));
     await waitFor(() => expect(approveButton()).toBeEnabled());
-    expect(screen.getByTestId("write-back-preview")).toHaveTextContent("预检通过");
+    expect(screen.getByTestId("apply-preview")).toHaveTextContent("预检通过");
   });
 
   it("renders the constrained dropdown options from the target table's real schema", async () => {
-    setup(writeBackRequest());
+    setup(applyRequest());
     await waitFor(() => expect(api.dataDiscover).toHaveBeenCalledWith("conn-1"));
 
     const targetSelect = screen.getByLabelText("目标列") as HTMLSelectElement;
@@ -136,10 +136,10 @@ describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
     expect(options).toEqual(["customer_id", "value", "email"]);
   });
 
-  it("keeps approve enabled for ordinary approvals without a write-back plan", () => {
-    setup(nonWriteBackRequest());
+  it("keeps approve enabled for ordinary approvals without an apply plan", () => {
+    setup(nonApplyRequest());
     expect(approveButton()).toBeEnabled();
-    expect(screen.queryByTestId("write-back-preview")).toBeNull();
+    expect(screen.queryByTestId("apply-preview")).toBeNull();
   });
 
   it("renders an approved vs rerun breakdown comparison table when the second gate drifts", async () => {
@@ -163,7 +163,7 @@ describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
     });
 
     render(
-      <WriteBackApprovalSection
+      <ApplyApprovalSection
         plan={plan}
         catalog={catalog}
         catalogLoading={false}
@@ -175,15 +175,15 @@ describe("ApprovalCard write-back state machine (AC-2, AC-6)", () => {
     );
 
     // First rerun: stable preview shows the breakdown rows.
-    await user.click(screen.getByTestId("write-back-rerun"));
-    await waitFor(() => expect(screen.getByTestId("write-back-preview")).toHaveTextContent("预检通过"));
+    await user.click(screen.getByTestId("apply-rerun"));
+    await waitFor(() => expect(screen.getByTestId("apply-preview")).toHaveTextContent("预检通过"));
 
     // Second rerun: drift triggers the comparison table.
-    await user.click(screen.getByTestId("write-back-rerun"));
-    await waitFor(() => expect(screen.getByTestId("write-back-preview")).toHaveTextContent("重新确认"));
+    await user.click(screen.getByTestId("apply-rerun"));
+    await waitFor(() => expect(screen.getByTestId("apply-preview")).toHaveTextContent("重新确认"));
 
     // The drift table shows approved -> rerun for updated and deleted.
-    const preview = screen.getByTestId("write-back-preview");
+    const preview = screen.getByTestId("apply-preview");
     expect(preview).toHaveTextContent("更新");
     expect(preview).toHaveTextContent("12");
     expect(preview).toHaveTextContent("8");

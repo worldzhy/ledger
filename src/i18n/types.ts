@@ -261,8 +261,8 @@ export interface AppCopy {
       targetLabel: string;
       impactLabel: string;
       noPermanentAllow: string;
-      /** Write-back plan constrained-editing section */
-      writeBack: {
+      /** Apply plan constrained-editing section */
+      apply: {
         planTitle: string;
         strategyLabel: string;
         strategyAria: string;

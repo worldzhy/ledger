@@ -3,7 +3,7 @@
 /**
  * Mapping of one processed column onto the target table.
  */
-export type WriteBackColumnMap = { 
+export type ApplyColumnMap = { 
 /**
  * Source column in the processed Parquet batch.
  */

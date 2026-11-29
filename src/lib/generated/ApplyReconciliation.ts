@@ -3,7 +3,7 @@
 /**
  * Outcome of post-execution target row-count reconciliation.
  */
-export type WriteBackReconciliation = { 
+export type ApplyReconciliation = { 
 /**
  * Target table whose row count was re-read.
  */

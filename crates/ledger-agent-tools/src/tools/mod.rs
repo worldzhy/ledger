@@ -103,7 +103,7 @@ pub struct PreparedCall {
     /// The logical write-back plan carried by a `data.write_back` dry-run
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
-    pub write_back_plan: Option<ledger_types::WriteBackPlan>,
+    pub apply_plan: Option<ledger_types::ApplyPlan>,
 }
 
 /// Connection-level authorization binding of one planned call.
@@ -188,7 +188,7 @@ impl Registry {
             Arc::new(model::ModelInferTool),
             Arc::new(data::DataDiscoverTool::new(client.clone())),
             Arc::new(data::DataExtractTool::new(client.clone())),
-            Arc::new(data::DataWriteBackTool::new(client.clone())),
+            Arc::new(data::DataApplyTool::new(client.clone())),
             Arc::new(data::DataCallTool::new(client)),
             Arc::new(data::DataDiffTool),
         ]

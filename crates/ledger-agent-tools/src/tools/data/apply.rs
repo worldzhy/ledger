@@ -20,7 +20,7 @@ use super::*;
 /// control plane re-runs dry-run and only then sends execute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum WriteBackModeInput {
+pub enum ApplyModeInput {
     DryRun,
     Execute,
 }
@@ -34,7 +34,7 @@ pub enum WriteBackModeInput {
 /// basis; `execute` is gated downstream by the control plane.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackInput {
+pub struct ApplyInput {
     /// The processed batch whose rows get written back.
     pub source: TableRef,
     /// Target connection the plan writes to.
@@ -43,10 +43,10 @@ pub struct WriteBackInput {
     /// connection's catalog so the constrained dropdown has real columns).
     pub target_table: String,
     /// Which pass this call initiates.
-    pub mode: WriteBackModeInput,
+    pub mode: ApplyModeInput,
 }
 
-impl WriteBackInput {
+impl ApplyInput {
     pub(super) fn prepare(
         &self,
         ctx: &ToolContext,
@@ -55,16 +55,16 @@ impl WriteBackInput {
         let resolved = resolve(ctx, client, &self.connection_id)?;
         let connection = &resolved.connection;
         let mode_label = match self.mode {
-            WriteBackModeInput::DryRun => String::from("预检（dry-run）"),
-            WriteBackModeInput::Execute => String::from("执行（execute）"),
+            ApplyModeInput::DryRun => String::from("预检（dry-run）"),
+            ApplyModeInput::Execute => String::from("执行（execute）"),
         };
         // The approval card edits the draft plan in place (match keys, column
         // map) before re-running dry-run. Build it at prepare time so the
         // structured plan rides on ApprovalRequest; execute passes stay
         // plan-less because the frozen task snapshot is the source of truth.
-        let write_back_plan = match self.mode {
-            WriteBackModeInput::DryRun => Some(
-                ledger_workspace::write_back::build_plan(
+        let apply_plan = match self.mode {
+            ApplyModeInput::DryRun => Some(
+                ledger_workspace::apply::build_plan(
                     &ctx.project_dir,
                     &self.source,
                     &self.connection_id,
@@ -72,10 +72,10 @@ impl WriteBackInput {
                 )?
                 .0,
             ),
-            WriteBackModeInput::Execute => None,
+            ApplyModeInput::Execute => None,
         };
         Ok(PreparedCall {
-            tool: String::from("data.write_back"),
+            tool: String::from("data.apply"),
             target: destination(connection, &resolved.auth),
             category: ToolCategory::OutboundWrite,
             summary: format!(
@@ -86,10 +86,10 @@ impl WriteBackInput {
                 self.target_table
             ),
             impact: match self.mode {
-                WriteBackModeInput::DryRun => String::from(
+                ApplyModeInput::DryRun => String::from(
                     "仅预检影响行数并生成回写计划草稿，不写入目标表；经审批确认后才进入执行",
                 ),
-                WriteBackModeInput::Execute => {
+                ApplyModeInput::Execute => {
                     String::from("将把处理批次写入目标表；执行前会自动重跑预检，行数漂移即阻断")
                 }
             },
@@ -114,32 +114,32 @@ impl WriteBackInput {
                 action: ledger_types::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
-            write_back_plan,
+            apply_plan,
         })
     }
 }
 
-pub struct DataWriteBackTool {
+pub struct DataApplyTool {
     client: Arc<dyn ConnectorClient>,
 }
 
-impl DataWriteBackTool {
+impl DataApplyTool {
     pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
         Self { client }
     }
 }
 
 #[async_trait]
-impl Tool for DataWriteBackTool {
+impl Tool for DataApplyTool {
     fn name(&self) -> &'static str {
-        "data.write_back"
+        "data.apply"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.write_back",
+                "name": "data.apply",
                 "description": "Push a processed extraction batch back to an external target table (the counterpart of data.extract). On dryRun, returns the logical plan (match keys, column map) and the row-count preview for the approval card; execute runs only after approval and the second-gate N/M check. Nothing is written until execute clears.",
                 "parameters": {
                     "type": "object",
@@ -180,7 +180,7 @@ impl Tool for DataWriteBackTool {
     }
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
-        let input: WriteBackInput = parse_args(args)?;
+        let input: ApplyInput = parse_args(args)?;
         input.prepare(ctx, self.client.as_ref())
     }
 
@@ -190,8 +190,8 @@ impl Tool for DataWriteBackTool {
         ctx: &ToolContext,
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
-        let input: WriteBackInput = parse_args(args)?;
-        let (plan, _source, _target) = ledger_workspace::write_back::build_plan(
+        let input: ApplyInput = parse_args(args)?;
+        let (plan, _source, _target) = ledger_workspace::apply::build_plan(
             &ctx.project_dir,
             &input.source,
             &input.connection_id,
@@ -202,7 +202,7 @@ impl Tool for DataWriteBackTool {
         // host, capture the affected-rows preview, and persist it as the
         // approval snapshot (plan + preview + source batch). The approval
         // card then reads this N to render its resident preview block.
-        if input.mode == WriteBackModeInput::DryRun {
+        if input.mode == ApplyModeInput::DryRun {
             let TableRef::ExtractionBatch {
                 connection_id: src_conn,
                 resource: src_res,
@@ -224,9 +224,9 @@ impl Tool for DataWriteBackTool {
             let batch_dir =
                 dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
             let snapshot_dir = String::from(".ledger/snapshots");
-            let preview = ledger_workspace::write_back::dry_run(
+            let preview = ledger_workspace::apply::dry_run(
                 self.client.as_ref(),
-                &ledger_workspace::write_back::WriteBackParams {
+                &ledger_workspace::apply::ApplyParams {
                     connection: &resolved.connection,
                     auth: &resolved.auth,
                     plan: &plan,
@@ -236,12 +236,12 @@ impl Tool for DataWriteBackTool {
             )
             .await?;
 
-            let pending = ledger_types::WriteBackPending {
+            let pending = ledger_types::ApplyPending {
                 plan: plan.clone(),
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
             };
-            ledger_workspace::write_back::save_pending(&ctx.project_dir, extraction_id, &pending)?;
+            ledger_workspace::apply::save_pending(&ctx.project_dir, extraction_id, &pending)?;
 
             let (text, truncated) = bounded_text(&json!({
                 "plan": plan,
@@ -270,7 +270,7 @@ impl Tool for DataWriteBackTool {
 
         // Execute mode: read the pending snapshot, run the second gate
         // (N == M), and — if it passes — execute and fold the result into
-        // a RunRecord.write_back. This is the real execution path, not a
+        // a RunRecord.apply. This is the real execution path, not a
         // plan-less placeholder anymore.
         let TableRef::ExtractionBatch {
             connection_id: src_conn,
@@ -285,7 +285,7 @@ impl Tool for DataWriteBackTool {
         };
 
         // Read the approval snapshot (the frozen plan + approved N).
-        let pending = ledger_workspace::write_back::read_pending(&ctx.project_dir, extraction_id)?
+        let pending = ledger_workspace::apply::read_pending(&ctx.project_dir, extraction_id)?
             .ok_or_else(|| {
                 data_error(
                     ErrorCode::InvalidRequest,
@@ -304,7 +304,7 @@ impl Tool for DataWriteBackTool {
         let batch_dir =
             dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
         let snapshot_dir = String::from(".ledger/snapshots");
-        let params = ledger_workspace::write_back::WriteBackParams {
+        let params = ledger_workspace::apply::ApplyParams {
             connection: &resolved.connection,
             auth: &resolved.auth,
             plan: &pending.plan,
@@ -313,7 +313,7 @@ impl Tool for DataWriteBackTool {
         };
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
-        let outcome = ledger_workspace::write_back::execute_with_second_gate(
+        let outcome = ledger_workspace::apply::execute_with_second_gate(
             self.client.as_ref(),
             &params,
             &pending.approved_preview,
@@ -321,7 +321,7 @@ impl Tool for DataWriteBackTool {
         .await?;
 
         let (written_rows, rerun_preview) = match outcome {
-            ledger_workspace::write_back::SecondGateOutcome::Blocked {
+            ledger_workspace::apply::SecondGateOutcome::Blocked {
                 approved,
                 rerun,
                 drifted_fields,
@@ -355,7 +355,7 @@ impl Tool for DataWriteBackTool {
                     duration_ms: 0,
                 });
             }
-            ledger_workspace::write_back::SecondGateOutcome::Executed {
+            ledger_workspace::apply::SecondGateOutcome::Executed {
                 written_rows,
                 rerun_preview,
             } => (written_rows, Some(rerun_preview)),
@@ -364,7 +364,7 @@ impl Tool for DataWriteBackTool {
         // Finalize (ADR-023): reconciliation + record construction +
         // persistence + pending cleanup all live in ledger-workspace;
         // the tool adapter only renders the result for the model.
-        let record = ledger_workspace::write_back::finalize_execute(
+        let record = ledger_workspace::apply::finalize_execute(
             self.client.as_ref(),
             &params,
             &pending,
@@ -379,7 +379,7 @@ impl Tool for DataWriteBackTool {
             "mode": "execute",
             "written_rows": written_rows,
             "reconciliation": &record.reconciliation,
-            "record_path": format!(".ledger/write-back-runs/{extraction_id}/run.json"),
+            "record_path": format!(".ledger/apply-runs/{extraction_id}/run.json"),
             "note": match &record.reconciliation {
                 Some(r) if r.matched => "execute completed; row-count reconciliation matched",
                 Some(_r) => "execute completed but row-count reconciliation diverged; review the record",
@@ -409,12 +409,12 @@ impl Tool for DataWriteBackTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_workspace::write_back::{draft_column_map, draft_match_keys};
+    use ledger_workspace::apply::{draft_column_map, draft_match_keys};
 
     #[test]
-    fn write_back_tool_is_registered() {
+    fn apply_tool_is_registered() {
         let builtin = crate::tools::Registry::builtin();
-        assert!(builtin.get("data.write_back").is_some());
+        assert!(builtin.get("data.apply").is_some());
     }
 
     #[test]

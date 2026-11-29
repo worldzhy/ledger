@@ -3,7 +3,7 @@
 //!
 //! This module owns the **data-plane** mechanics — building the wire request,
 //! stamping the pass kind, and mapping the host response onto the control
-//! plane's `WriteBackPreview`. It deliberately does **not** decide *whether*
+//! plane's `ApplyPreview`. It deliberately does **not** decide *whether*
 //! a pass is allowed to write: the `activity_kind` stamp is handed in by the
 //! caller (the control plane), which is the only place that knows whether
 //! the current task actually carries a write-back plan (ADR-028: write access
@@ -12,20 +12,20 @@
 
 use std::path::Path;
 
-use ledger_connector_protocol::{WriteBackMode, WriteBackRequest, WriteBackResponse};
-use ledger_types::{ActivityKind, Connection, WriteBackPlan, WriteBackPreview};
+use ledger_connector_protocol::{ApplyMode, ApplyRequest, ApplyResponse};
+use ledger_types::{ActivityKind, Connection, ApplyPlan, ApplyPreview};
 
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 
 /// Everything the data plane needs to run one write-back pass.
-pub struct WriteBackParams<'a> {
+pub struct ApplyParams<'a> {
     /// The target connection the plan writes to (already resolved).
     pub connection: &'a Connection,
     /// Resolved credential material for the connector call.
     pub auth: &'a str,
     /// The logical plan (dialect-independent).
-    pub plan: &'a WriteBackPlan,
+    pub plan: &'a ApplyPlan,
     /// Absolute directory holding the processed Parquet batch to write from.
     pub batch_dir: &'a Path,
     /// Workspace-relative directory the host may write the before-image into.
@@ -39,10 +39,10 @@ pub struct WriteBackParams<'a> {
 /// produce it.
 pub async fn dry_run(
     client: &dyn ConnectorClient,
-    params: &WriteBackParams<'_>,
-) -> Result<WriteBackPreview, DataError> {
-    let response = send(client, ActivityKind::Apply, WriteBackMode::DryRun, params).await?;
-    Ok(WriteBackPreview {
+    params: &ApplyParams<'_>,
+) -> Result<ApplyPreview, DataError> {
+    let response = send(client, ActivityKind::Apply, ApplyMode::DryRun, params).await?;
+    Ok(ApplyPreview {
         affected_rows: response.affected_rows,
         inserted_rows: response.inserted_rows,
         updated_rows: response.updated_rows,
@@ -57,9 +57,9 @@ pub async fn dry_run(
 /// dry-run is kept by the caller for restore points, not re-read here.
 pub async fn execute(
     client: &dyn ConnectorClient,
-    params: &WriteBackParams<'_>,
+    params: &ApplyParams<'_>,
 ) -> Result<u64, DataError> {
-    let response = send(client, ActivityKind::Apply, WriteBackMode::Execute, params).await?;
+    let response = send(client, ActivityKind::Apply, ApplyMode::Execute, params).await?;
     Ok(response.written_rows)
 }
 
@@ -71,7 +71,7 @@ pub async fn execute(
 ///
 /// `None` fields are strategies that cannot split insert from update; both
 /// sides must agree on `None` vs `Some(_)`.
-pub fn second_gate_passes(approved: &WriteBackPreview, rerun: &WriteBackPreview) -> bool {
+pub fn second_gate_passes(approved: &ApplyPreview, rerun: &ApplyPreview) -> bool {
     approved.inserted_rows == rerun.inserted_rows
         && approved.updated_rows == rerun.updated_rows
         && approved.deleted_rows == rerun.deleted_rows
@@ -84,8 +84,8 @@ pub fn second_gate_passes(approved: &WriteBackPreview, rerun: &WriteBackPreview)
 /// instead of treating it as a hard error.
 pub async fn execute_with_second_gate(
     client: &dyn ConnectorClient,
-    params: &WriteBackParams<'_>,
-    approved: &WriteBackPreview,
+    params: &ApplyParams<'_>,
+    approved: &ApplyPreview,
 ) -> Result<SecondGateOutcome, DataError> {
     let rerun = dry_run(client, params).await?;
     if !second_gate_passes(approved, &rerun) {
@@ -116,8 +116,8 @@ pub async fn execute_with_second_gate(
 pub enum SecondGateOutcome {
     /// The target drifted on one or more breakdown fields; execute did not run.
     Blocked {
-        approved: WriteBackPreview,
-        rerun: WriteBackPreview,
+        approved: ApplyPreview,
+        rerun: ApplyPreview,
         /// Which breakdown fields drifted; each is one of `"inserted"`,
         /// `"updated"`, `"deleted"`. Computed by the orchestration layer so
         /// the tool adapter only formats the response.
@@ -128,7 +128,7 @@ pub enum SecondGateOutcome {
     /// cloning the approved preview.
     Executed {
         written_rows: u64,
-        rerun_preview: WriteBackPreview,
+        rerun_preview: ApplyPreview,
     },
 }
 
@@ -200,9 +200,9 @@ pub enum ReconciliationOutcome {
 async fn send(
     client: &dyn ConnectorClient,
     activity_kind: ActivityKind,
-    mode: WriteBackMode,
-    params: &WriteBackParams<'_>,
-) -> Result<WriteBackResponse, DataError> {
+    mode: ApplyMode,
+    params: &ApplyParams<'_>,
+) -> Result<ApplyResponse, DataError> {
     // The stamp is non-negotiable: a pass that arrives without Apply is
     // rejected by the host anyway, but stamping it here — never defaulting —
     // keeps the fail-closed invariant visible at the call site too.
@@ -212,7 +212,7 @@ async fn send(
             "a write-back pass must be stamped Apply; analysis runs cannot open a writable connection",
         ));
     }
-    let request = WriteBackRequest {
+    let request = ApplyRequest {
         connection: params.connection.clone(),
         auth: if params.auth.is_empty() {
             serde_json::Value::Null
@@ -225,11 +225,11 @@ async fn send(
         batch_dir: params.batch_dir.to_string_lossy().to_string(),
         snapshot_dir: params.snapshot_dir.clone(),
     };
-    client.write_back(&request).await.map_err(Into::into)
+    client.apply(&request).await.map_err(Into::into)
 }
 
 /// Persists the approved dry-run snapshot (plan + preview + source batch) so
-/// a later execute can fold it into the real `RunRecord.write_back` without
+/// a later execute can fold it into the real `RunRecord.apply` without
 /// re-asking the user (ADR-019 decision four, first gate pending).
 ///
 /// Dry-run is an approval-basis pass, not a run, so it never produces a
@@ -239,9 +239,9 @@ async fn send(
 pub fn save_pending(
     project_dir: &Path,
     extraction_id: &str,
-    pending: &ledger_types::WriteBackPending,
+    pending: &ledger_types::ApplyPending,
 ) -> Result<(), DataError> {
-    let path = crate::dataset::write_back_pending_file(project_dir, extraction_id)?;
+    let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
     crate::store::write_json(&path, pending)
 }
 
@@ -250,8 +250,8 @@ pub fn save_pending(
 pub fn read_pending(
     project_dir: &Path,
     extraction_id: &str,
-) -> Result<Option<ledger_types::WriteBackPending>, DataError> {
-    let path = crate::dataset::write_back_pending_file(project_dir, extraction_id)?;
+) -> Result<Option<ledger_types::ApplyPending>, DataError> {
+    let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
     if !path.is_file() {
         return Ok(None);
     }
@@ -260,7 +260,7 @@ pub fn read_pending(
 
 /// Removes the snapshot after execute has folded it into the run record.
 pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), DataError> {
-    let path = crate::dataset::write_back_pending_file(project_dir, extraction_id)?;
+    let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
     if path.is_file() {
         std::fs::remove_file(path)?;
     }
@@ -272,20 +272,20 @@ pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), Dat
 /// layer, not the tool adapter).
 ///
 /// Runs post-execution reconciliation, folds the whole two-gate chain into a
-/// [`WriteBackRecord`], persists it under
-/// `.ledger/write-back-runs/<extraction_id>/run.json`, and removes the
+/// [`ApplyRecord`], persists it under
+/// `.ledger/apply-runs/<extraction_id>/run.json`, and removes the
 /// pending approval snapshot. A reconciliation failure is reported beside the
 /// record (the write already happened) — it does not turn a successful
 /// write-back into an error.
 pub async fn finalize_execute(
     client: &dyn ConnectorClient,
-    params: &WriteBackParams<'_>,
-    pending: &ledger_types::WriteBackPending,
+    params: &ApplyParams<'_>,
+    pending: &ledger_types::ApplyPending,
     written_rows: u64,
-    rerun_preview: WriteBackPreview,
+    rerun_preview: ApplyPreview,
     project_dir: &Path,
     extraction_id: &str,
-) -> Result<ledger_types::WriteBackRecord, DataError> {
+) -> Result<ledger_types::ApplyRecord, DataError> {
     let reconciliation = match reconcile_target_row_count(
         client,
         params.connection,
@@ -299,7 +299,7 @@ pub async fn finalize_execute(
             target_table,
             expected,
             actual,
-        }) => Some(ledger_types::WriteBackReconciliation {
+        }) => Some(ledger_types::ApplyReconciliation {
             target_table,
             expected,
             actual,
@@ -309,7 +309,7 @@ pub async fn finalize_execute(
             target_table,
             expected,
             actual,
-        }) => Some(ledger_types::WriteBackReconciliation {
+        }) => Some(ledger_types::ApplyReconciliation {
             target_table,
             expected,
             actual,
@@ -323,7 +323,7 @@ pub async fn finalize_execute(
         }
     };
 
-    let record = ledger_types::WriteBackRecord {
+    let record = ledger_types::ApplyRecord {
         plan: pending.plan.clone(),
         approved_preview: pending.approved_preview.clone(),
         rerun_preview: Some(rerun_preview),
@@ -333,7 +333,7 @@ pub async fn finalize_execute(
     };
 
     let run_dir = crate::store::ledger_dir(project_dir)
-        .join("write-back-runs")
+        .join("apply-runs")
         .join(extraction_id);
     std::fs::create_dir_all(&run_dir)?;
     crate::store::write_json(&run_dir.join("run.json"), &record)?;
@@ -347,11 +347,11 @@ pub async fn finalize_execute(
 // ---------------------------------------------------------------------------
 //
 // These helpers turn a raw tool input (source batch, target connection,
-// target table) into an unverified draft `WriteBackPlan`. The plan is a
+// target table) into an unverified draft `ApplyPlan`. The plan is a
 // *draft* — the approval card edits match keys / column maps before any
 // dry-run (ADR-019: the plan is not auto-executed truth).
 
-use ledger_types::{ColumnSchema, TableRef, WriteBackColumnMap, WriteStrategy};
+use ledger_types::{ColumnSchema, TableRef, ApplyColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// can be a write-back source today.
@@ -412,14 +412,14 @@ pub fn target_schema(
 pub fn draft_column_map(
     source: &[ColumnSchema],
     target: &[ColumnSchema],
-) -> Vec<WriteBackColumnMap> {
+) -> Vec<ApplyColumnMap> {
     target
         .iter()
         .filter_map(|target_column| {
             source
                 .iter()
                 .find(|source_column| source_column.name == target_column.name)
-                .map(|source_column| WriteBackColumnMap {
+                .map(|source_column| ApplyColumnMap {
                     source: source_column.name.clone(),
                     target: target_column.name.clone(),
                 })
@@ -440,7 +440,7 @@ pub fn build_plan(
     source: &TableRef,
     connection_id: &str,
     target_table: &str,
-) -> Result<(WriteBackPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
+) -> Result<(ApplyPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
     let source = source_schema(project_dir, source)?;
     let target_resource = ledger_connector_client::access::catalog_resource(
         project_dir,
@@ -455,7 +455,7 @@ pub fn build_plan(
     let column_map = draft_column_map(&source, &target);
     let match_keys = draft_match_keys(&target_resource);
 
-    let plan = WriteBackPlan {
+    let plan = ApplyPlan {
         connection_id: connection_id.to_string(),
         target_table: target_table.to_string(),
         strategy,
@@ -485,11 +485,11 @@ mod tests {
 
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
-        response: WriteBackResponse,
+        response: ApplyResponse,
         /// When set, the *first* write_back call returns this instead, so a
         /// second-gate test can simulate drift between the approval dry-run and
         /// the execution-time rerun.
-        second_response: Option<WriteBackResponse>,
+        second_response: Option<ApplyResponse>,
         /// When set, the query call returns this row count (for reconciliation
         /// tests).
         query_row_count: Option<u64>,
@@ -498,7 +498,7 @@ mod tests {
         /// single-slot `captured` so tests can compare two passes byte-for-byte
         /// (TR-4.2: the approval snapshot plan must equal the execute-time
         /// plan).
-        requests: std::sync::Mutex<Vec<WriteBackRequest>>,
+        requests: std::sync::Mutex<Vec<ApplyRequest>>,
     }
 
     #[async_trait]
@@ -533,10 +533,10 @@ mod tests {
         ) -> Result<CallToolResponse, ConnectorClientError> {
             Err(coded(ErrorCode::Internal, "stub"))
         }
-        async fn write_back(
+        async fn apply(
             &self,
-            request: &WriteBackRequest,
-        ) -> Result<WriteBackResponse, ConnectorClientError> {
+            request: &ApplyRequest,
+        ) -> Result<ApplyResponse, ConnectorClientError> {
             let mut calls = self.calls.lock().unwrap();
             *calls += 1;
             let call_number = *calls;
@@ -554,8 +554,8 @@ mod tests {
         }
     }
 
-    fn plan() -> WriteBackPlan {
-        WriteBackPlan {
+    fn plan() -> ApplyPlan {
+        ApplyPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
@@ -564,14 +564,14 @@ mod tests {
         }
     }
 
-    fn params(client_response: WriteBackResponse) -> (StubClient, WriteBackParams<'static>) {
+    fn params(client_response: ApplyResponse) -> (StubClient, ApplyParams<'static>) {
         params_with_second(client_response, None)
     }
 
     fn params_with_second(
-        client_response: WriteBackResponse,
-        second_response: Option<WriteBackResponse>,
-    ) -> (StubClient, WriteBackParams<'static>) {
+        client_response: ApplyResponse,
+        second_response: Option<ApplyResponse>,
+    ) -> (StubClient, ApplyParams<'static>) {
         let client = StubClient {
             response: client_response,
             second_response,
@@ -591,7 +591,7 @@ mod tests {
         let connection = Box::leak(Box::new(connection));
         let plan = Box::leak(Box::new(plan()));
         let batch_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
-        let params = WriteBackParams {
+        let params = ApplyParams {
             connection,
             auth: "",
             plan,
@@ -603,8 +603,8 @@ mod tests {
 
     #[tokio::test]
     async fn dry_run_maps_response_into_preview_and_stamps_apply() {
-        let (client, params) = params(WriteBackResponse {
-            mode: WriteBackMode::DryRun,
+        let (client, params) = params(ApplyResponse {
+            mode: ApplyMode::DryRun,
             affected_rows: 42,
             written_rows: 0,
             inserted_rows: None,
@@ -621,13 +621,13 @@ mod tests {
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
         assert_eq!(captured.activity_kind, ActivityKind::Apply);
-        assert_eq!(captured.mode, WriteBackMode::DryRun);
+        assert_eq!(captured.mode, ApplyMode::DryRun);
     }
 
     #[tokio::test]
     async fn execute_returns_written_rows() {
-        let (client, params) = params(WriteBackResponse {
-            mode: WriteBackMode::Execute,
+        let (client, params) = params(ApplyResponse {
+            mode: ApplyMode::Execute,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: None,
@@ -640,13 +640,13 @@ mod tests {
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
         assert_eq!(captured.activity_kind, ActivityKind::Apply);
-        assert_eq!(captured.mode, WriteBackMode::Execute);
+        assert_eq!(captured.mode, ApplyMode::Execute);
     }
 
     #[tokio::test]
     async fn non_apply_stamp_is_rejected_before_sending() {
-        let (client, params) = params(WriteBackResponse {
-            mode: WriteBackMode::DryRun,
+        let (client, params) = params(ApplyResponse {
+            mode: ApplyMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
@@ -657,7 +657,7 @@ mod tests {
         // Calling send directly with an Analysis stamp must fail closed; the
         // public dry_run/execute helpers never expose this, but the invariant
         // must hold at the shared send boundary.
-        let result = send(&client, ActivityKind::Analysis, WriteBackMode::DryRun, &params).await;
+        let result = send(&client, ActivityKind::Analysis, ApplyMode::DryRun, &params).await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
         assert!(client.requests.lock().unwrap().is_empty());
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn second_gate_passes_only_when_rows_match() {
-        let make = |inserted: Option<u64>| WriteBackPreview {
+        let make = |inserted: Option<u64>| ApplyPreview {
             affected_rows: 0,
             inserted_rows: inserted,
             updated_rows: Some(0),
@@ -681,8 +681,8 @@ mod tests {
     #[tokio::test]
     async fn second_gate_executes_when_rerun_rows_match() {
         // Approval dry-run measured inserted=42; execution-time rerun also measures 42.
-        let (client, params) = params(WriteBackResponse {
-            mode: WriteBackMode::DryRun,
+        let (client, params) = params(ApplyResponse {
+            mode: ApplyMode::DryRun,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: Some(42),
@@ -690,7 +690,7 @@ mod tests {
             deleted_rows: Some(0),
             before_image_path: None,
         });
-        let approved = WriteBackPreview {
+        let approved = ApplyPreview {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
@@ -722,8 +722,8 @@ mod tests {
         // execute_with_second_gate makes) measures inserted=50 — the target
         // changed between approval and execution. Execute must not run.
         let (client, params) = params_with_second(
-            WriteBackResponse {
-                mode: WriteBackMode::Execute,
+            ApplyResponse {
+                mode: ApplyMode::Execute,
                 affected_rows: 50,
                 written_rows: 999,
                 inserted_rows: Some(50),
@@ -731,8 +731,8 @@ mod tests {
                 deleted_rows: Some(0),
                 before_image_path: None,
             },
-            Some(WriteBackResponse {
-                mode: WriteBackMode::DryRun,
+            Some(ApplyResponse {
+                mode: ApplyMode::DryRun,
                 affected_rows: 50,
                 written_rows: 0,
                 inserted_rows: Some(50),
@@ -741,7 +741,7 @@ mod tests {
                 before_image_path: None,
             }),
         );
-        let approved = WriteBackPreview {
+        let approved = ApplyPreview {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
@@ -779,17 +779,17 @@ mod tests {
         // Use a distinctive plan so any drift in match_keys / column_map
         // would show up immediately instead of hiding behind the trivial
         // default `plan()` (empty column map, single id key).
-        let distinctive_plan = WriteBackPlan {
+        let distinctive_plan = ApplyPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("customer_id"), String::from("region")],
             column_map: vec![
-                ledger_types::WriteBackColumnMap {
+                ledger_types::ApplyColumnMap {
                     source: String::from("corrected_value"),
                     target: String::from("value"),
                 },
-                ledger_types::WriteBackColumnMap {
+                ledger_types::ApplyColumnMap {
                     source: String::from("email_norm"),
                     target: String::from("email"),
                 },
@@ -797,8 +797,8 @@ mod tests {
         };
         let distinctive_plan = Box::leak(Box::new(distinctive_plan));
 
-        let (client, mut params) = params(WriteBackResponse {
-            mode: WriteBackMode::Execute,
+        let (client, mut params) = params(ApplyResponse {
+            mode: ApplyMode::Execute,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: None,
@@ -849,15 +849,15 @@ mod tests {
         assert!(requests
             .iter()
             .all(|request| request.activity_kind == ActivityKind::Apply));
-        assert_eq!(requests[0].mode, WriteBackMode::DryRun);
-        assert_eq!(requests[1].mode, WriteBackMode::DryRun);
-        assert_eq!(requests[2].mode, WriteBackMode::Execute);
+        assert_eq!(requests[0].mode, ApplyMode::DryRun);
+        assert_eq!(requests[1].mode, ApplyMode::DryRun);
+        assert_eq!(requests[2].mode, ApplyMode::Execute);
     }
 
     #[tokio::test]
     async fn reconcile_matches_when_target_row_count_equals_written() {
-        let mut setup = params(WriteBackResponse {
-            mode: WriteBackMode::DryRun,
+        let mut setup = params(ApplyResponse {
+            mode: ApplyMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
@@ -882,8 +882,8 @@ mod tests {
 
     #[tokio::test]
     async fn reconcile_flags_divergence_when_target_row_count_differs() {
-        let mut setup = params(WriteBackResponse {
-            mode: WriteBackMode::DryRun,
+        let mut setup = params(ApplyResponse {
+            mode: ApplyMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
@@ -909,15 +909,15 @@ mod tests {
     #[test]
     fn pending_snapshot_survives_save_read_delete_round_trip() {
         let project_dir = tempfile::tempdir().expect("project_dir");
-        let pending = ledger_types::WriteBackPending {
+        let pending = ledger_types::ApplyPending {
             plan: plan(),
-            approved_preview: WriteBackPreview {
+            approved_preview: ApplyPreview {
                 affected_rows: 42,
                 inserted_rows: None,
                 updated_rows: None,
                 deleted_rows: Some(0),
                 before_image_path: Some(String::from(
-                    ".ledger/write-back-snapshots/ext-1/before.parquet",
+                    ".ledger/snapshots/ext-1/before.parquet",
                 )),
                 taken_at: String::from("2026-11-27T00:00:00.000Z"),
             },

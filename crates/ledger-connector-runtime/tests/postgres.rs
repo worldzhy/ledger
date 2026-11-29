@@ -320,7 +320,7 @@ fn write_processed_batch(dir: &std::path::Path, rows: Vec<ledger_parquet_io::Row
 
 #[ignore = "needs Docker and the postgres:16 image"]
 #[tokio::test]
-async fn postgres_write_back_update_dry_run_does_not_mutate() {
+async fn postgres_apply_update_dry_run_does_not_mutate() {
     let database = TestDatabase::open().await;
     let mut admin = sqlx::PgConnection::connect(&database.dsn)
         .await
@@ -353,12 +353,12 @@ async fn postgres_write_back_update_dry_run_does_not_mutate() {
         ]],
     );
 
-    let plan = ledger_types::WriteBackPlan {
+    let plan = ledger_types::ApplyPlan {
         connection_id: String::from("contract"),
         target_table: format!("{SCHEMA}.customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::WriteBackColumnMap {
+        column_map: vec![ledger_types::ApplyColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -369,11 +369,11 @@ async fn postgres_write_back_update_dry_run_does_not_mutate() {
     let auth = ResolvedAuth::none();
 
     let outcome = postgres
-        .write_back(
-            &ledger_connector_runtime::connector::WriteBackRequest {
+        .apply(
+            &ledger_connector_runtime::connector::ApplyRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::WriteBackMode::DryRun,
+                mode: ledger_connector_protocol::ApplyMode::DryRun,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: None,
             },
@@ -399,7 +399,7 @@ async fn postgres_write_back_update_dry_run_does_not_mutate() {
 
 #[ignore = "needs Docker and the postgres:16 image"]
 #[tokio::test]
-async fn postgres_write_back_update_execute_persists() {
+async fn postgres_apply_update_execute_persists() {
     let database = TestDatabase::open().await;
     let mut admin = sqlx::PgConnection::connect(&database.dsn)
         .await
@@ -438,12 +438,12 @@ async fn postgres_write_back_update_execute_persists() {
         ],
     );
 
-    let plan = ledger_types::WriteBackPlan {
+    let plan = ledger_types::ApplyPlan {
         connection_id: String::from("contract"),
         target_table: format!("{SCHEMA}.customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::WriteBackColumnMap {
+        column_map: vec![ledger_types::ApplyColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -454,11 +454,11 @@ async fn postgres_write_back_update_execute_persists() {
     let auth = ResolvedAuth::none();
 
     let outcome = postgres
-        .write_back(
-            &ledger_connector_runtime::connector::WriteBackRequest {
+        .apply(
+            &ledger_connector_runtime::connector::ApplyRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::WriteBackMode::Execute,
+                mode: ledger_connector_protocol::ApplyMode::Execute,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: None,
             },

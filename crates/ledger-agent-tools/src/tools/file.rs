@@ -89,7 +89,7 @@ impl Tool for ProjectReadTool {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: None,
-            write_back_plan: None,
+            apply_plan: None,
         })
     }
 
@@ -211,7 +211,7 @@ impl Tool for ProjectWriteTool {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: None,
-            write_back_plan: None,
+            apply_plan: None,
         })
     }
 

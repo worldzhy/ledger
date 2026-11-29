@@ -150,12 +150,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ChangeType => "ChangeType",
         WriteStrategy => "WriteStrategy",
         ActivityKind => "ActivityKind",
-        WriteBackColumnMap => "WriteBackColumnMap",
-        WriteBackPlan => "WriteBackPlan",
-        WriteBackPreview => "WriteBackPreview",
-        WriteBackRecord => "WriteBackRecord",
-        WriteBackReconciliation => "WriteBackReconciliation",
-        WriteBackPending => "WriteBackPending",
+        ApplyColumnMap => "ApplyColumnMap",
+        ApplyPlan => "ApplyPlan",
+        ApplyPreview => "ApplyPreview",
+        ApplyRecord => "ApplyRecord",
+        ApplyReconciliation => "ApplyReconciliation",
+        ApplyPending => "ApplyPending",
     );
 
     // One barrel line per exported type, kept alphabetical so the generated

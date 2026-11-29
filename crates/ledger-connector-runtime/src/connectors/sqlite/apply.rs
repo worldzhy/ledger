@@ -9,15 +9,15 @@
 
 use futures_util::TryStreamExt;
 
-use ledger_connector_protocol::{ConnectorError, ErrorCode, WriteBackMode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, ApplyMode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
 use ledger_types::{ActivityKind, ColumnSchema, ScalarValue};
 use sqlx::sqlite::SqliteConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
 use crate::connector::{
-    batch_failure, read_processed_batch, ResolvedAuth, RowStream, WriteBackOutcome,
-    WriteBackRequest,
+    batch_failure, read_processed_batch, ResolvedAuth, RowStream, ApplyOutcome,
+    ApplyRequest,
 };
 
 use super::connect::connect;
@@ -26,9 +26,9 @@ use super::encode::{db_error, decode, invalid, quote, schema_of_row};
 /// Dispatches one write-back request to the strategy function selected by
 /// `request.plan.strategy`.
 pub(crate) async fn dispatch(
-    request: &WriteBackRequest<'_>,
+    request: &ApplyRequest<'_>,
     auth: &ResolvedAuth,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     // The control plane already gated the activity-kind stamp before dispatch;
     // passing `ActivityKind::Apply` here tells `connect` to skip the
     // `.read_only(true)` guard that read-only Analysis runs get.
@@ -69,7 +69,7 @@ pub(crate) async fn dispatch(
 
     match request.plan.strategy {
         ledger_types::WriteStrategy::UpdateListed => {
-            write_back_update_listed(
+            apply_update_listed(
                 &mut database,
                 request.plan,
                 request.mode,
@@ -85,7 +85,7 @@ pub(crate) async fn dispatch(
             "updateAndDeleteNotListed is not yet implemented for sqlite",
         )),
         ledger_types::WriteStrategy::InsertListed => {
-            write_back_insert_listed(
+            apply_insert_listed(
                 &mut database,
                 request.plan,
                 request.mode,
@@ -119,7 +119,7 @@ pub(crate) async fn dispatch(
 /// before-image.
 async fn count_and_snapshot(
     database: &mut SqliteConnection,
-    plan: &ledger_types::WriteBackPlan,
+    plan: &ledger_types::ApplyPlan,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
@@ -244,20 +244,20 @@ async fn count_and_snapshot(
 }
 
 /// `UpdateListed` semantics (ADR-019 semantics A).
-async fn write_back_update_listed(
+async fn apply_update_listed(
     database: &mut SqliteConnection,
-    plan: &ledger_types::WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ledger_types::ApplyPlan,
+    mode: ApplyMode,
     snapshot_dir: Option<&str>,
     _schema: &[ColumnSchema],
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     let (affected, before_image_path) =
         count_and_snapshot(database, plan, snapshot_dir, rows, source_index).await?;
 
-    if mode == WriteBackMode::DryRun {
-        return Ok(WriteBackOutcome {
+    if mode == ApplyMode::DryRun {
+        return Ok(ApplyOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -312,7 +312,7 @@ async fn write_back_update_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(0),
@@ -323,19 +323,19 @@ async fn write_back_update_listed(
 }
 
 /// `InsertListed` semantics (ADR-019 semantics B).
-async fn write_back_insert_listed(
+async fn apply_insert_listed(
     database: &mut SqliteConnection,
-    plan: &ledger_types::WriteBackPlan,
-    mode: WriteBackMode,
+    plan: &ledger_types::ApplyPlan,
+    mode: ApplyMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<WriteBackOutcome, ConnectorError> {
+) -> Result<ApplyOutcome, ConnectorError> {
     // For Insert the "affected" count is the number of rows we would append,
     // i.e. the batch size itself — there is nothing to pre-count on the target.
     let affected = rows.len() as u64;
 
-    if mode == WriteBackMode::DryRun {
-        return Ok(WriteBackOutcome {
+    if mode == ApplyMode::DryRun {
+        return Ok(ApplyOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(affected),
@@ -371,7 +371,7 @@ async fn write_back_insert_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(WriteBackOutcome {
+    Ok(ApplyOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(written),

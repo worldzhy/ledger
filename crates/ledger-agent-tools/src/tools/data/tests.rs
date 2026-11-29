@@ -134,10 +134,10 @@ impl ConnectorClient for FakeConnector {
         ))
     }
 
-    async fn write_back(
+    async fn apply(
         &self,
-        _request: &ledger_connector_protocol::WriteBackRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        _request: &ledger_connector_protocol::ApplyRequest,
+    ) -> Result<ledger_connector_protocol::ApplyResponse, ConnectorClientError> {
         Err(coded(
             ErrorCode::Internal,
             "fake connector does not write back",
@@ -591,7 +591,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
 ///   rebuild the plan, so the wrong source kind is rejected **at execute
 ///   time** and surfaces as `ToolStatus::Failed` with `InvalidRequest`.
 #[tokio::test]
-async fn write_back_rejects_non_extraction_batch_source() {
+async fn apply_rejects_non_extraction_batch_source() {
     let directory = tempfile::tempdir().expect("temp");
     let ctx = context(directory.path());
     let registry = Registry::with_client(fake());
@@ -609,7 +609,7 @@ async fn write_back_rejects_non_extraction_batch_source() {
     let dry_run = call_or_plan_error(
         &registry,
         &ctx,
-        "data.write_back",
+        "data.apply",
         dry_run_args,
         "call-wb-source-dryrun",
     )
@@ -623,7 +623,7 @@ async fn write_back_rejects_non_extraction_batch_source() {
     let execute = call_or_plan_error(
         &registry,
         &ctx,
-        "data.write_back",
+        "data.apply",
         execute_args,
         "call-wb-source-execute",
     )
@@ -639,7 +639,7 @@ async fn write_back_rejects_non_extraction_batch_source() {
 /// ResourceNotFound before any connector call is made. We deliberately point
 /// at an extractionId that was never extracted.
 #[tokio::test]
-async fn write_back_rejects_extraction_batch_without_manifest() {
+async fn apply_rejects_extraction_batch_without_manifest() {
     let directory = tempfile::tempdir().expect("temp");
     let ctx = context(directory.path());
     // Persist the connection so `access::resolve` can find it; we only need
@@ -652,7 +652,7 @@ async fn write_back_rejects_extraction_batch_without_manifest() {
     let outcome = call_or_plan_error(
         &registry,
         &ctx,
-        "data.write_back",
+        "data.apply",
         json!({
             "source": {
                 "kind": "extractionBatch",
@@ -676,7 +676,7 @@ async fn write_back_rejects_extraction_batch_without_manifest() {
 /// columns, and building a draft plan against `schema: None` would silently
 /// produce an empty column map.
 #[tokio::test]
-async fn write_back_rejects_target_table_without_schema() {
+async fn apply_rejects_target_table_without_schema() {
     // Use a connection id that does not collide with `CONNECTION` —
     // `data.discover` holds a global lock per connection id, and running
     // this test alongside `discover_extract_and_diff_run_through_the_tools`
@@ -763,7 +763,7 @@ async fn write_back_rejects_target_table_without_schema() {
     let outcome = call_or_plan_error(
         &registry,
         &ctx,
-        "data.write_back",
+        "data.apply",
         json!({
             "source": {
                 "kind": "extractionBatch",

@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WriteBackPlan",
-  "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+  "title": "ApplyPlan",
+  "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.apply_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
   "type": "object",
   "properties": {
     "columnMap": {
       "description": "Column mapping from processed batch to target table.",
       "type": "array",
       "items": {
-        "$ref": "#/$defs/WriteBackColumnMap"
+        "$ref": "#/$defs/ApplyColumnMap"
       }
     },
     "connectionId": {
@@ -39,7 +39,7 @@
     "columnMap"
   ],
   "$defs": {
-    "WriteBackColumnMap": {
+    "ApplyColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
       "properties": {

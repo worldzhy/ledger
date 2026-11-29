@@ -7,7 +7,7 @@
  * and again automatically right before execution. When the row counts diverge
  * the execution is blocked — the approval basis is stale.
  */
-export type WriteBackPreview = { 
+export type ApplyPreview = { 
 /**
  * Rows the operation would touch on the target.
  */

@@ -67,7 +67,7 @@ pub enum ActivityKind {
 /// Mapping of one processed column onto the target table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackColumnMap {
+pub struct ApplyColumnMap {
     /// Source column in the processed Parquet batch.
     pub source: String,
     /// Target column in the destination table.
@@ -80,11 +80,11 @@ pub struct WriteBackColumnMap {
 /// The plan carries no credentials: execution uses the connection resolved by
 /// `connection_id`, and write access is granted only for a `write-back` run
 /// (ADR-019 decision three). When attached to a task as
-/// `TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back
+/// `TaskAnalysisSpec.apply_plan`, all fields are required — a write-back
 /// task can never exist with an unresolved target (ADR-019 decision one addendum).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackPlan {
+pub struct ApplyPlan {
     /// Target connection the plan writes to.
     pub connection_id: String,
     /// Destination table name on the target connection.
@@ -95,7 +95,7 @@ pub struct WriteBackPlan {
     /// `UpdateListed`, used as the natural key for `InsertListed`.
     pub match_keys: Vec<String>,
     /// Column mapping from processed batch to target table.
-    pub column_map: Vec<WriteBackColumnMap>,
+    pub column_map: Vec<ApplyColumnMap>,
 }
 
 /// Outcome of one dry-run pass against the target (ADR-019 decision four).
@@ -105,7 +105,7 @@ pub struct WriteBackPlan {
 /// the execution is blocked — the approval basis is stale.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackPreview {
+pub struct ApplyPreview {
     /// Rows the operation would touch on the target.
     pub affected_rows: u64,
     /// Inserted row count; `None` when the strategy cannot split insert from
@@ -137,15 +137,15 @@ pub struct WriteBackPreview {
 /// this `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackRecord {
+pub struct ApplyRecord {
     /// The logical plan that was approved and executed.
-    pub plan: WriteBackPlan,
+    pub plan: ApplyPlan,
     /// The dry-run preview the user approved (first gate).
-    pub approved_preview: WriteBackPreview,
+    pub approved_preview: ApplyPreview,
     /// The dry-run preview the execution-time rerun measured (second gate);
     /// `None` when the user approved but never clicked execute.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rerun_preview: Option<WriteBackPreview>,
+    pub rerun_preview: Option<ApplyPreview>,
     /// Whether the second gate passed (breakdown fields all match). `None`
     /// when execute never ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,13 +155,13 @@ pub struct WriteBackRecord {
     pub written_rows: Option<u64>,
     /// Post-execution target row-count reconciliation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reconciliation: Option<WriteBackReconciliation>,
+    pub reconciliation: Option<ApplyReconciliation>,
 }
 
 /// Outcome of post-execution target row-count reconciliation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackReconciliation {
+pub struct ApplyReconciliation {
     /// Target table whose row count was re-read.
     pub target_table: String,
     /// Rows the host reported writing (the expected count).
@@ -177,16 +177,16 @@ pub struct WriteBackReconciliation {
 ///
 /// A dry-run is an approval-basis pass, not a run, so it must not produce a
 /// `RunRecord`. Instead the control plane persists the frozen plan plus the
-/// approved `WriteBackPreview` here. When the user later clicks execute, the
+/// approved `ApplyPreview` here. When the user later clicks execute, the
 /// second gate reads this snapshot, re-runs dry-run, and — if N == M — folds
-/// the plan and approved preview into the real `RunRecord.write_back`.
+/// the plan and approved preview into the real `RunRecord.apply`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteBackPending {
+pub struct ApplyPending {
     /// The frozen logical plan the user approved (already edited in the card).
-    pub plan: WriteBackPlan,
+    pub plan: ApplyPlan,
     /// The approved dry-run preview (the first gate / N).
-    pub approved_preview: WriteBackPreview,
+    pub approved_preview: ApplyPreview,
     /// The processed batch the plan writes from (resolved back to a real path
     /// at execution time, never stored as an absolute path).
     pub source: TableRef,

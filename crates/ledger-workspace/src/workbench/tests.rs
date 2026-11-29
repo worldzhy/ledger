@@ -146,10 +146,10 @@ impl ConnectorClient for FakeConnector {
         ))
     }
 
-    async fn write_back(
+    async fn apply(
         &self,
-        _request: &ledger_connector_protocol::WriteBackRequest,
-    ) -> Result<ledger_connector_protocol::WriteBackResponse, ConnectorClientError> {
+        _request: &ledger_connector_protocol::ApplyRequest,
+    ) -> Result<ledger_connector_protocol::ApplyResponse, ConnectorClientError> {
         Err(coded(
             ErrorCode::Internal,
             "fake connector does not write back",

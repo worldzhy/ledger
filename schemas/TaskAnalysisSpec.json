@@ -4,6 +4,17 @@
   "description": "Declares that running a task produces a reviewable analysis result\n(ADR-016 decisions two and three).",
   "type": "object",
   "properties": {
+    "applyPlan": {
+      "description": "When set, running this task also writes processed results back to the\ndeclared production connection (ADR-019 decision one addendum).\n\n`None` is a pure analysis task; `Some` is a write-back task whose\ntarget is fixed at task creation and frozen into the task snapshot.\nEvery execution still runs the full dry-run → approval → pre-execution\nrecheck → post-execution reconciliation gate — the snapshot never\nskips it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApplyPlan"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "evidencePath": {
       "description": "Optional workspace-relative path for per-row evidence.",
       "type": [
@@ -41,17 +52,6 @@
     "resultPath": {
       "description": "Workspace-relative path the run writes its result Parquet to.",
       "type": "string"
-    },
-    "writeBackPlan": {
-      "description": "When set, running this task also writes processed results back to the\ndeclared production connection (ADR-019 decision one addendum).\n\n`None` is a pure analysis task; `Some` is a write-back task whose\ntarget is fixed at task creation and frozen into the task snapshot.\nEvery execution still runs the full dry-run → approval → pre-execution\nrecheck → post-execution reconciliation gate — the snapshot never\nskips it.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/WriteBackPlan"
-        },
-        {
-          "type": "null"
-        }
-      ]
     }
   },
   "required": [
@@ -60,31 +60,7 @@
     "resultPath"
   ],
   "$defs": {
-    "TaskParameter": {
-      "description": "One declared input parameter of a task-defined analysis flow (ADR-016 decision two).",
-      "type": "object",
-      "properties": {
-        "default": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "WriteBackColumnMap": {
+    "ApplyColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
       "properties": {
@@ -102,15 +78,15 @@
         "target"
       ]
     },
-    "WriteBackPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+    "ApplyPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.apply_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {
           "description": "Column mapping from processed batch to target table.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/WriteBackColumnMap"
+            "$ref": "#/$defs/ApplyColumnMap"
           }
         },
         "connectionId": {
@@ -139,6 +115,30 @@
         "strategy",
         "matchKeys",
         "columnMap"
+      ]
+    },
+    "TaskParameter": {
+      "description": "One declared input parameter of a task-defined analysis flow (ADR-016 decision two).",
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ]
     },
     "WriteStrategy": {

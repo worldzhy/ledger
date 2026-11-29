@@ -31,7 +31,7 @@ pub(super) fn task_with_analysis(requires_review: bool) -> RepeatableTask {
             inputs_path: None,
             implementation_paths: Vec::new(),
             params: Vec::new(),
-            write_back_plan: None,
+            apply_plan: None,
         }),
     }
 }
@@ -307,7 +307,7 @@ fn declared_parameter_defaults_become_run_params() {
                 default: None,
             },
         ],
-        write_back_plan: None,
+        apply_plan: None,
     };
 
     let params = params_from_spec(&spec);

@@ -35,7 +35,7 @@ pub use listing::{
 pub use paths::{
     diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,
     extraction_staging_dir, extractions_root, new_record_id, queries_root, query_dir,
-    query_staging_dir, write_back_pending_file, write_back_pending_root,
+    query_staging_dir, apply_pending_file, apply_pending_root,
 };
 pub use records::{
     commit_staging, extraction_is_visible, read_diff_manifest, read_extraction_manifest,

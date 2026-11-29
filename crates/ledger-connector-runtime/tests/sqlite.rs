@@ -294,7 +294,7 @@ fn write_processed_batch(dir: &std::path::Path, rows: Vec<ledger_parquet_io::Row
 }
 
 #[tokio::test]
-async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() {
+async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
     let directory = tempfile::tempdir().expect("workspace");
     let db_path = directory.path().join("prod.db");
     let dsn = db_path.to_string_lossy().into_owned();
@@ -327,12 +327,12 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
     );
     let snapshot_dir = directory.path().join("snapshots");
 
-    let plan = ledger_types::WriteBackPlan {
+    let plan = ledger_types::ApplyPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::WriteBackColumnMap {
+        column_map: vec![ledger_types::ApplyColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -344,11 +344,11 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
 
     // Dry-run: must not mutate, must report affected rows, must snapshot.
     let outcome = sqlite
-        .write_back(
-            &ledger_connector_runtime::connector::WriteBackRequest {
+        .apply(
+            &ledger_connector_runtime::connector::ApplyRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::WriteBackMode::DryRun,
+                mode: ledger_connector_protocol::ApplyMode::DryRun,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: Some(snapshot_dir.to_str().expect("utf8")),
             },
@@ -379,7 +379,7 @@ async fn write_back_update_dry_run_does_not_mutate_and_snapshots_before_image() 
 }
 
 #[tokio::test]
-async fn write_back_update_execute_persists_and_reports_written_rows() {
+async fn apply_update_execute_persists_and_reports_written_rows() {
     let directory = tempfile::tempdir().expect("workspace");
     let db_path = directory.path().join("prod.db");
     let dsn = db_path.to_string_lossy().into_owned();
@@ -416,12 +416,12 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
         ],
     );
 
-    let plan = ledger_types::WriteBackPlan {
+    let plan = ledger_types::ApplyPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::WriteBackColumnMap {
+        column_map: vec![ledger_types::ApplyColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -432,11 +432,11 @@ async fn write_back_update_execute_persists_and_reports_written_rows() {
     let auth = ResolvedAuth::none();
 
     let outcome = sqlite
-        .write_back(
-            &ledger_connector_runtime::connector::WriteBackRequest {
+        .apply(
+            &ledger_connector_runtime::connector::ApplyRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::WriteBackMode::Execute,
+                mode: ledger_connector_protocol::ApplyMode::Execute,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: None,
             },

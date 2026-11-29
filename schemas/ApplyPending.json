@@ -1,16 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WriteBackPending",
-  "description": "Approval snapshot for a dry-run pass that has not yet executed\n(ADR-019 decision four, first gate pending).\n\nA dry-run is an approval-basis pass, not a run, so it must not produce a\n`RunRecord`. Instead the control plane persists the frozen plan plus the\napproved `WriteBackPreview` here. When the user later clicks execute, the\nsecond gate reads this snapshot, re-runs dry-run, and — if N == M — folds\nthe plan and approved preview into the real `RunRecord.write_back`.",
+  "title": "ApplyPending",
+  "description": "Approval snapshot for a dry-run pass that has not yet executed\n(ADR-019 decision four, first gate pending).\n\nA dry-run is an approval-basis pass, not a run, so it must not produce a\n`RunRecord`. Instead the control plane persists the frozen plan plus the\napproved `ApplyPreview` here. When the user later clicks execute, the\nsecond gate reads this snapshot, re-runs dry-run, and — if N == M — folds\nthe plan and approved preview into the real `RunRecord.apply`.",
   "type": "object",
   "properties": {
     "approvedPreview": {
       "description": "The approved dry-run preview (the first gate / N).",
-      "$ref": "#/$defs/WriteBackPreview"
+      "$ref": "#/$defs/ApplyPreview"
     },
     "plan": {
       "description": "The frozen logical plan the user approved (already edited in the card).",
-      "$ref": "#/$defs/WriteBackPlan"
+      "$ref": "#/$defs/ApplyPlan"
     },
     "source": {
       "description": "The processed batch the plan writes from (resolved back to a real path\nat execution time, never stored as an absolute path).",
@@ -23,6 +23,117 @@
     "source"
   ],
   "$defs": {
+    "ApplyColumnMap": {
+      "description": "Mapping of one processed column onto the target table.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Source column in the processed Parquet batch.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Target column in the destination table.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "ApplyPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.apply_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "type": "object",
+      "properties": {
+        "columnMap": {
+          "description": "Column mapping from processed batch to target table.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApplyColumnMap"
+          }
+        },
+        "connectionId": {
+          "description": "Target connection the plan writes to.",
+          "type": "string"
+        },
+        "matchKeys": {
+          "description": "Columns joining the processed batch to the target row; required for\n`UpdateListed`, used as the natural key for `InsertListed`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "strategy": {
+          "description": "Strategy interpreting the processed batch against the target.",
+          "$ref": "#/$defs/WriteStrategy"
+        },
+        "targetTable": {
+          "description": "Destination table name on the target connection.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "targetTable",
+        "strategy",
+        "matchKeys",
+        "columnMap"
+      ]
+    },
+    "ApplyPreview": {
+      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+      "type": "object",
+      "properties": {
+        "affectedRows": {
+          "description": "Rows the operation would touch on the target.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "beforeImagePath": {
+          "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where restore is batch-level deletion.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deletedRows": {
+          "description": "Deleted row count; `None` when the strategy cannot report it,\n`Some(0)` when the strategy does not delete.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "insertedRows": {
+          "description": "Inserted row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not insert.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "takenAt": {
+          "description": "When this preview was taken (ISO 8601).",
+          "type": "string"
+        },
+        "updatedRows": {
+          "description": "Updated row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not update.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "affectedRows",
+        "takenAt"
+      ]
+    },
     "TableRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
@@ -90,117 +201,6 @@
             "sha256"
           ]
         }
-      ]
-    },
-    "WriteBackColumnMap": {
-      "description": "Mapping of one processed column onto the target table.",
-      "type": "object",
-      "properties": {
-        "source": {
-          "description": "Source column in the processed Parquet batch.",
-          "type": "string"
-        },
-        "target": {
-          "description": "Target column in the destination table.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "source",
-        "target"
-      ]
-    },
-    "WriteBackPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
-      "type": "object",
-      "properties": {
-        "columnMap": {
-          "description": "Column mapping from processed batch to target table.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/WriteBackColumnMap"
-          }
-        },
-        "connectionId": {
-          "description": "Target connection the plan writes to.",
-          "type": "string"
-        },
-        "matchKeys": {
-          "description": "Columns joining the processed batch to the target row; required for\n`UpdateListed`, used as the natural key for `InsertListed`.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "strategy": {
-          "description": "Strategy interpreting the processed batch against the target.",
-          "$ref": "#/$defs/WriteStrategy"
-        },
-        "targetTable": {
-          "description": "Destination table name on the target connection.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "connectionId",
-        "targetTable",
-        "strategy",
-        "matchKeys",
-        "columnMap"
-      ]
-    },
-    "WriteBackPreview": {
-      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
-      "type": "object",
-      "properties": {
-        "affectedRows": {
-          "description": "Rows the operation would touch on the target.",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "beforeImagePath": {
-          "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where restore is batch-level deletion.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "deletedRows": {
-          "description": "Deleted row count; `None` when the strategy cannot report it,\n`Some(0)` when the strategy does not delete.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "insertedRows": {
-          "description": "Inserted row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not insert.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "takenAt": {
-          "description": "When this preview was taken (ISO 8601).",
-          "type": "string"
-        },
-        "updatedRows": {
-          "description": "Updated row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not update.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "affectedRows",
-        "takenAt"
       ]
     },
     "WriteStrategy": {

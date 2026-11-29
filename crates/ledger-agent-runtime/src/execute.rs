@@ -218,7 +218,7 @@ pub fn execute(
         snapshot: Some(snapshot),
         dependencies,
         verification,
-        write_back: None,
+        apply: None,
     };
 
     let record_path = run_directory.join("run.json");

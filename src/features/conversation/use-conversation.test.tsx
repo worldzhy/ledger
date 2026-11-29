@@ -52,7 +52,7 @@ const approval: ApprovalRequest = {
   reversible: true,
   fields: [],
   permanentAllowed: false,
-  writeBackPlan: null,
+  applyPlan: null,
 };
 
 function mockApi() {

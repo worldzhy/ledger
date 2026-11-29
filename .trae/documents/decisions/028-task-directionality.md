@@ -106,9 +106,9 @@ ADR-027 把「回滚」设计为 `WriteBackMode::Rollback`——同一个 write_
 
 ```
 Task（用户先立项，有明确目的）
-├── Kind: WriteBack / Restore / ...   // 对客户库的真实操作种类
+├── 业务标签: write_back / restore / ...   // 预填模板名，不是系统层类型
 ├── Analysis（只读探索活动：读客户库、写脚本、试算，产出物料）
-└── Run（真实执行留痕）
+└── Apply（把数据产物作用到客户系统）
       └── 物料输入大概率来自所属 Analysis 的产出（物料血缘可追溯）
 ```
 
@@ -124,9 +124,9 @@ Task（用户先立项，有明确目的）
 | --- | --- | --- |
 | 一次实际执行的留痕 | **`run`**（`RunRecord` 保留） | `execute` 作为动词不升格为类型名；run 与 execute 同义，只留 run |
 | **系统层任务** | **通用任务**——统一生命周期（Analysis → Apply → 固化） | 系统层只有一种任务，不分类型 |
-| **业务层标签** | `write_back` / `restore` / 归档 / ... | 业务标签，预填模板、帮助用户快速建任务；不是系统层类型 |
+| **业务层标签** | `write_back` / `restore` / 归档 / ... | 业务标签，预填模板、帮助用户快速建任务；不是系统层类型。`write_back` 作为业务标签名保留，语义：取出客户数据→处理→写回原表 |
 | Analysis | Task 下的只读探索活动 | 不是与 Task 平级的功能区；连接器访问天然只读 |
-| `write_back` 命名空间 | 保留不动 | 语义精确：取出客户数据→处理→写回原表 |
+| **系统层命令/类型** | **`Apply`**（wire 命令、plan、tool 一律用 Apply） | 系统层写回客户库的通用执行单位；旧名 `WriteBack*` 全部改名归位，不再与业务标签同名 |
 | restore | 业务标签：通用任务的输入是 snapshot 引用（而非 DAG 产物） | 不是独立 task 类型，是通用任务的一种预填模板 |
 
 ### 业务标签推荐写策略（2026-11-29 定稿）
@@ -146,6 +146,21 @@ Task（用户先立项，有明确目的）
 
 旧 `BatchStrategy` 改名为 **`WriteStrategy`**——交接物已从「batch」改为「数据产物（DAG 产出 parquet）」，不再预设输入形态。变体名不动（InsertListed / UpdateListed / UpsertListed / ...）。注释里「batch rows」改为「数据产物行」或「产物行」。
 
+### 改名：WriteBack* → Apply*（2026-11-29 用户拍板定稿）
+
+`write_back` 已固化为业务层标签名（预填模板），系统层不得与之同名。系统层写回客户库的通用执行单位统一命名为 **Apply**：
+
+| 旧（系统层） | 新（系统层） |
+| --- | --- |
+| `Request::WriteBack` | `Request::Apply` |
+| `WriteBackRequest` / `WriteBackResponse`（protocol） | `ApplyRequest` / `ApplyResponse` |
+| `WriteBackPlan` / `WriteBackOutcome` / `WriteBackMode` | `ApplyPlan` / `ApplyOutcome` / `ApplyMode` |
+| `Connector::write_back()` | `Connector::apply()` |
+| `data.write_back` tool / `DataWriteBackTool` | `data.apply` tool / `DataApplyTool` |
+| 类型/模块路径 `write_back.rs` | `apply.rs` |
+
+**保持不变**：业务标签 `write_back`（task 模板预填名）、`ActivityKind::Apply`（活动盖章，已是 Apply）、`WriteStrategy`（已改名完毕）。
+
 ### 旧概念作废清单
 
 | 旧 | 处置 |
@@ -154,11 +169,11 @@ Task（用户先立项，有明确目的）
 | 连接器 fail-closed 旧判定（`run_kind != WriteBack` 即拒开可写连接） | **改为按活动类型判定**：Analysis 活动天然只读、不可写；Apply 活动可写。直接在 wire 请求上携带活动类型（analysis / apply） |
 | `WriteBackMode::Rollback` 枚举变体 | 删除——restore 是通用任务的业务标签，不是 mode |
 | `WriteBackRecord.is_rollback` / `rolls_back_run_id` | 删除——restore 是通用任务，不强制血缘 |
-| `data.write_back` 的 `mode=rollback` 分支 | 删除——restore 作为通用任务，输入是 snapshot 引用 |
+| `data.write_back` 的 `mode=rollback` 分支 | 删除——restore 作为通用任务，输入是 snapshot 引用；工具整体改名为 `data.apply` |
 | `finalize_rollback` 复用 forward.plan | 重写为「读还原点 → 还原目标库」 |
 | `read_last_record` 强制「必须有 forward record」 | 删除前置依赖——restore 任务可独立存在（输入是 snapshot，不是 forward 产物） |
 
-**命名收敛结论**：系统层只有通用任务；业务标签（write_back / restore）只是预填模板，不是系统层类型。重构工作量 = 删错加的 mode 变体/血缘字段 + RunKind 作废改按活动类型判定可写。
+**命名收敛结论**：系统层只有通用任务；业务标签（write_back / restore）只是预填模板，不是系统层类型。重构工作量 = 删错加的 mode 变体/血缘字段 + RunKind 作废改按活动类型判定可写 + 系统层 `WriteBack*` → `Apply*` 全量改名（业务标签名与系统层命令名分离）。
 
 ## Analysis / Apply 建模（2026-11-29 定稿）
 

@@ -15,7 +15,7 @@ mod extraction;
 mod logical;
 mod query;
 mod refs;
-mod write_back;
+mod apply;
 
 pub use analysis::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ReviewCounts,
@@ -36,9 +36,9 @@ pub use extraction::{
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
-pub use write_back::{
-    ActivityKind, WriteBackColumnMap, WriteBackPending, WriteBackPlan, WriteBackPreview,
-    WriteBackReconciliation, WriteBackRecord, WriteStrategy,
+pub use apply::{
+    ActivityKind, ApplyColumnMap, ApplyPending, ApplyPlan, ApplyPreview,
+    ApplyReconciliation, ApplyRecord, WriteStrategy,
 };
 
 #[cfg(test)]

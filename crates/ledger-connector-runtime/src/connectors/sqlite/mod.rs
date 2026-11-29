@@ -20,7 +20,7 @@ mod connect;
 mod encode;
 mod extract;
 mod query;
-mod write_back;
+mod apply;
 
 #[cfg(test)]
 mod tests;
@@ -32,7 +32,7 @@ use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
     Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ResolvedAuth, WriteBackOutcome, WriteBackRequest,
+    ResolvedAuth, ApplyOutcome, ApplyRequest,
 };
 
 /// SQLite table connector.
@@ -70,11 +70,11 @@ impl Connector for Sqlite {
         query::query(request, auth, sink).await
     }
 
-    async fn write_back(
+    async fn apply(
         &self,
-        request: &WriteBackRequest<'_>,
+        request: &ApplyRequest<'_>,
         auth: &ResolvedAuth,
-    ) -> Result<WriteBackOutcome, ConnectorError> {
-        write_back::dispatch(request, auth).await
+    ) -> Result<ApplyOutcome, ConnectorError> {
+        apply::dispatch(request, auth).await
     }
 }

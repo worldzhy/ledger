@@ -1,7 +1,7 @@
 //! Command dispatch: health, cancel, discover, extract, query and write-back.
 
 use ledger_connector_protocol::{
-    CallToolRequest, CallToolResponse, WriteBackRequest, WriteBackResponse,
+    CallToolRequest, CallToolResponse, ApplyRequest, ApplyResponse,
 };
 use ledger_types::ActivityKind;
 
@@ -40,11 +40,11 @@ pub(crate) async fn dispatch(
                 .await?;
             query(registry, request).await.map(Response::Query)
         }
-        Request::WriteBack(request) => {
+        Request::Apply(request) => {
             let _guard = state
                 .lock_connection(&request.connection.connection_id)
                 .await?;
-            write_back(registry, request).await.map(Response::WriteBack)
+            apply(registry, request).await.map(Response::Apply)
         }
         Request::CallTool(request) => {
             let _guard = state
@@ -76,10 +76,10 @@ async fn call_tool(
     })
 }
 
-async fn write_back(
+async fn apply(
     registry: &Registry,
-    request: WriteBackRequest,
-) -> Result<WriteBackResponse, ConnectorError> {
+    request: ApplyRequest,
+) -> Result<ApplyResponse, ConnectorError> {
     // ADR-028: write access is granted only for a genuine apply run. A pass
     // that arrives stamped `Analysis` never opens a writable connection,
     // whatever mode it asks for. Failing closed here — at the control-plane
@@ -93,8 +93,8 @@ async fn write_back(
     }
     let connector = transport_connector(registry, &request.connection)?;
     let outcome = connector
-        .write_back(
-            &crate::connector::WriteBackRequest {
+        .apply(
+            &crate::connector::ApplyRequest {
                 connection: &request.connection,
                 plan: &request.plan,
                 mode: request.mode,
@@ -104,7 +104,7 @@ async fn write_back(
             &auth(&request.auth),
         )
         .await?;
-    Ok(WriteBackResponse {
+    Ok(ApplyResponse {
         mode: request.mode,
         affected_rows: outcome.affected_rows,
         written_rows: outcome.written_rows,

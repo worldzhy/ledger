@@ -429,7 +429,7 @@ mod tests {
             snapshot: None,
             dependencies: None,
             verification: None,
-            write_back: None,
+            apply: None,
         }
     }
 
@@ -478,7 +478,7 @@ mod tests {
                 inputs_path: None,
                 implementation_paths: Vec::new(),
                 params: Vec::new(),
-                write_back_plan: None,
+                apply_plan: None,
             }),
         };
         ledger_workspace::workbench::tasks::add(&project_dir, task).expect("task");

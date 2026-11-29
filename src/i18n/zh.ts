@@ -218,7 +218,7 @@ export const zh: AppCopy = {
       targetLabel: "目标：",
       impactLabel: "影响范围：",
       noPermanentAllow: "该动作必须每次确认，不提供永久允许。",
-      writeBack: {
+      apply: {
         planTitle: "回写计划",
         strategyLabel: "批次策略",
         strategyAria: "批次策略",
@@ -708,7 +708,7 @@ export const zh: AppCopy = {
       "db.query": "数据库查询",
       "data.fetch": "外部数据抓取",
       "data.call": "调用外部动作",
-      "data.write_back": "回写外部表",
+      "data.apply": "回写外部表",
       "model.infer": "模型分析",
       "model.chat": "模型对话",
       "project.read": "读取项目目录文件",

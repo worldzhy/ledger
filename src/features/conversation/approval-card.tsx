@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import type { ApprovalAction, ApprovalRequest, Catalog } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
 
-import { useTargetColumns, WriteBackApprovalSection } from "./write-back-approval-section";
+import { useTargetColumns, ApplyApprovalSection } from "./write-back-approval-section";
 
 export function ApprovalCard({
   request,
@@ -23,16 +23,16 @@ export function ApprovalCard({
   const labels = useDictionary().labels;
 
   const loadCatalog = useCallback(async (): Promise<Catalog | null> => {
-    if (!request.writeBackPlan) return null;
-    return api.dataDiscover(request.writeBackPlan.connectionId);
-  }, [request.writeBackPlan]);
-  const { catalog, loading, error } = useTargetColumns(request.writeBackPlan, loadCatalog);
+    if (!request.applyPlan) return null;
+    return api.dataDiscover(request.applyPlan.connectionId);
+  }, [request.applyPlan]);
+  const { catalog, loading, error } = useTargetColumns(request.applyPlan, loadCatalog);
 
-  // A write-back approval can only be granted while the resident preview is
+  // An apply approval can only be granted while the resident preview is
   // stable (AC-2): an empty, stale or blocked preview keeps approve disabled.
-  const writeBack = request.writeBackPlan;
-  const [writeBackApproveable, setWriteBackApproveable] = useState(false);
-  const approveDisabled = disabled || (writeBack != null && !writeBackApproveable);
+  const apply = request.applyPlan;
+  const [applyApproveable, setApplyApproveable] = useState(false);
+  const approveDisabled = disabled || (apply != null && !applyApproveable);
 
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
@@ -62,13 +62,13 @@ export function ApprovalCard({
         ))}
       </ul>
 
-      {writeBack && (
-        <WriteBackApprovalSection
-          plan={writeBack}
+      {apply && (
+        <ApplyApprovalSection
+          plan={apply}
           catalog={catalog}
           catalogLoading={loading}
           catalogError={error}
-          onApproveableChange={setWriteBackApproveable}
+          onApproveableChange={setApplyApproveable}
         />
       )}
 

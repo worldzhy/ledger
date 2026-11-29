@@ -4,6 +4,17 @@
   "description": "The four mandatory pieces of an approval card (ADR-004).",
   "type": "object",
   "properties": {
+    "applyPlan": {
+      "description": "The logical write-back plan carried by a `data.write_back` dry-run\n(ADR-019 decision four). The approval card edits it in place and\nre-runs dry-run before execute. `None` for every other tool.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApplyPlan"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "category": {
       "$ref": "#/$defs/ToolCategory"
     },
@@ -40,17 +51,6 @@
     },
     "tool": {
       "type": "string"
-    },
-    "writeBackPlan": {
-      "description": "The logical write-back plan carried by a `data.write_back` dry-run\n(ADR-019 decision four). The approval card edits it in place and\nre-runs dry-run before execute. `None` for every other tool.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/WriteBackPlan"
-        },
-        {
-          "type": "null"
-        }
-      ]
     }
   },
   "required": [
@@ -65,37 +65,7 @@
     "permanentAllowed"
   ],
   "$defs": {
-    "ToolCategory": {
-      "description": "Direction of a tool call across the workspace boundary.",
-      "oneOf": [
-        {
-          "description": "Reading from an external system into the workspace.",
-          "type": "string",
-          "const": "inboundRead"
-        },
-        {
-          "description": "Writing to an external system or sending data out.",
-          "type": "string",
-          "const": "outboundWrite"
-        },
-        {
-          "description": "Reading a file that already lives in the workspace.",
-          "type": "string",
-          "const": "localRead"
-        },
-        {
-          "description": "Creating or changing a file inside the workspace.",
-          "type": "string",
-          "const": "localWrite"
-        },
-        {
-          "description": "Running code inside the workspace container.",
-          "type": "string",
-          "const": "execute"
-        }
-      ]
-    },
-    "WriteBackColumnMap": {
+    "ApplyColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
       "properties": {
@@ -113,15 +83,15 @@
         "target"
       ]
     },
-    "WriteBackPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.write_back_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+    "ApplyPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.apply_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {
           "description": "Column mapping from processed batch to target table.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/WriteBackColumnMap"
+            "$ref": "#/$defs/ApplyColumnMap"
           }
         },
         "connectionId": {
@@ -150,6 +120,36 @@
         "strategy",
         "matchKeys",
         "columnMap"
+      ]
+    },
+    "ToolCategory": {
+      "description": "Direction of a tool call across the workspace boundary.",
+      "oneOf": [
+        {
+          "description": "Reading from an external system into the workspace.",
+          "type": "string",
+          "const": "inboundRead"
+        },
+        {
+          "description": "Writing to an external system or sending data out.",
+          "type": "string",
+          "const": "outboundWrite"
+        },
+        {
+          "description": "Reading a file that already lives in the workspace.",
+          "type": "string",
+          "const": "localRead"
+        },
+        {
+          "description": "Creating or changing a file inside the workspace.",
+          "type": "string",
+          "const": "localWrite"
+        },
+        {
+          "description": "Running code inside the workspace container.",
+          "type": "string",
+          "const": "execute"
+        }
       ]
     },
     "WriteStrategy": {
