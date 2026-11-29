@@ -267,6 +267,58 @@ pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), Dat
     Ok(())
 }
 
+/// Verifies a content-addressed snapshot still matches its hash prefix
+/// (ADR-028 decision four: execution前校验).
+///
+/// Snapshots live at `.ledger/snapshots/<sha256前12位>.parquet`. Before a
+/// restore (or any pass that reads a snapshot) runs, re-read the file,
+/// recompute its sha256, and confirm the first 12 hex chars still match the
+/// filename. A mismatch means the file was overwritten, tampered, or replaced
+/// with a different batch — fail-closed rather than silently restoring to
+/// wrong data.
+///
+/// Returns `Ok(())` when the hash matches; returns `Err` when the file is
+/// missing or the hash prefix diverges.
+pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
+    let file_name = snapshot_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::InvalidRequest,
+                "snapshot path has no file name",
+            )
+        })?;
+    // Expected hash prefix = the file name's first 12 chars (before `.parquet`).
+    let expected_prefix = file_name.trim_end_matches(".parquet");
+    if expected_prefix.len() != 12 {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "snapshot file name `{file_name}` is not content-addressed (expected 12-char hash prefix)"
+            ),
+        ));
+    }
+
+    let bytes = std::fs::read(snapshot_path).map_err(|error| {
+        data_error(
+            ErrorCode::ResourceNotFound,
+            format!("cannot read snapshot `{snapshot_path:?}`: {error}"),
+        )
+    })?;
+    let actual_hash = ledger_types::sha256_hex(&bytes);
+    let actual_prefix = &actual_hash[..12];
+    if actual_prefix != expected_prefix {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "snapshot `{snapshot_path:?}` hash mismatch: filename says `{expected_prefix}` but content hashes to `{actual_prefix}`"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Everything the control plane needs to persist one finished execute pass
 /// (ADR-023: record construction + persistence live in the ledger-workspace
 /// layer, not the tool adapter).
@@ -943,5 +995,50 @@ mod tests {
         assert!(read_pending(project_dir.path(), "ext-1")
             .expect("read after delete")
             .is_none());
+    }
+
+    #[test]
+    fn verify_snapshot_hash_accepts_a_content_addressed_file() {
+        let dir = tempfile::tempdir().expect("dir");
+        let content = b"some snapshot bytes";
+        let hash = ledger_types::sha256_hex(content);
+        let prefix = &hash[..12];
+        let path = dir.path().join(format!("{prefix}.parquet"));
+        std::fs::write(&path, content).expect("write");
+
+        verify_snapshot_hash(&path).expect("hash should match");
+    }
+
+    #[test]
+    fn verify_snapshot_hash_rejects_a_tampered_file() {
+        let dir = tempfile::tempdir().expect("dir");
+        let original = b"original snapshot";
+        let hash = ledger_types::sha256_hex(original);
+        let prefix = &hash[..12];
+        let path = dir.path().join(format!("{prefix}.parquet"));
+        // Write different content under the hash-named file.
+        std::fs::write(&path, b"tampered content").expect("write");
+
+        let error = verify_snapshot_hash(&path).expect_err("tampered must fail");
+        assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
+        assert!(error.to_string().contains("hash mismatch"));
+    }
+
+    #[test]
+    fn verify_snapshot_hash_rejects_a_non_content_addressed_name() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("before.parquet");
+        std::fs::write(&path, b"legacy").expect("write");
+
+        let error = verify_snapshot_hash(&path).expect_err("legacy name must fail");
+        assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
+        assert!(error.to_string().contains("not content-addressed"));
+    }
+
+    #[test]
+    fn verify_snapshot_hash_reports_missing_file() {
+        let path = std::path::Path::new(".ledger/snapshots/000000000000.parquet");
+        let error = verify_snapshot_hash(path).expect_err("missing must fail");
+        assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
     }
 }

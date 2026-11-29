@@ -168,14 +168,18 @@ async fn count_and_snapshot(
         .map_err(db_error)?;
 
     let before_image_path = if let Some(dir) = snapshot_dir {
-        // Snapshot the matching rows back to a Parquet file so a bad execute
-        // can be undone.
-        std::fs::create_dir_all(dir).map_err(|error| {
-            ConnectorError::new(
-                ErrorCode::Internal,
-                format!("cannot create snapshot directory: {error}"),
-            )
-        })?;
+        // Snapshot the matching rows to a content-addressed parquet (ADR-028
+        // decision four): write to a temp file first, then move to
+        // `.ledger/snapshots/<sha256前12位>.parquet`. If a snapshot with the
+        // same content already exists, discard the temp file.
+        let temp_path = std::env::temp_dir().join(format!(
+            "ledger-snapshot-{}-{}.parquet",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
         let snapshot_sql =
             format!("SELECT * FROM {target} WHERE ({quoted_keys}) IN ({placeholders})");
         let mut snapshot_query = sqlx::query(&snapshot_sql);
@@ -187,9 +191,8 @@ async fn count_and_snapshot(
         let mut db_rows = snapshot_query.fetch(&mut *database);
         let mut columns: Option<Vec<ColumnSchema>> = None;
         let mut stream: Option<RowStream> = None;
-        let snapshot_path = std::path::Path::new(dir).join("before.parquet");
         let mut sink = BatchSink::create_with_max_rows(
-            &snapshot_path,
+            &temp_path,
             // Placeholder schema; overwritten on first row.
             &[ColumnSchema {
                 name: String::from("placeholder"),
@@ -204,8 +207,8 @@ async fn count_and_snapshot(
                 let declared = schema_of_row(&db_row)?;
                 // Replace the placeholder sink with the real schema.
                 drop(sink);
-                std::fs::remove_file(&snapshot_path).ok();
-                sink = BatchSink::create_with_max_rows(&snapshot_path, &declared, Some(10_000))
+                std::fs::remove_file(&temp_path).ok();
+                sink = BatchSink::create_with_max_rows(&temp_path, &declared, Some(10_000))
                     .map_err(batch_failure)?;
                 stream = Some(RowStream::new());
                 columns = Some(declared);
@@ -235,7 +238,40 @@ async fn count_and_snapshot(
             })?;
         }
         let _ = sink.finish().map_err(batch_failure)?;
-        Some(snapshot_path.to_string_lossy().to_string())
+
+        // Compute sha256 and move into content-addressed path.
+        let bytes = std::fs::read(&temp_path).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot read snapshot temp file: {error}"),
+            )
+        })?;
+        if bytes.is_empty() {
+            let _ = std::fs::remove_file(&temp_path);
+            None
+        } else {
+            let hash = ledger_types::sha256_hex(&bytes);
+            let hash_prefix = &hash[..12];
+            let snapshot_root = std::path::Path::new(dir);
+            let target_path = snapshot_root.join(format!("{hash_prefix}.parquet"));
+            if target_path.exists() {
+                let _ = std::fs::remove_file(&temp_path);
+            } else {
+                std::fs::create_dir_all(snapshot_root).map_err(|error| {
+                    ConnectorError::new(
+                        ErrorCode::Internal,
+                        format!("cannot create snapshots directory: {error}"),
+                    )
+                })?;
+                std::fs::rename(&temp_path, &target_path).map_err(|error| {
+                    ConnectorError::new(
+                        ErrorCode::Internal,
+                        format!("cannot move snapshot into place: {error}"),
+                    )
+                })?;
+            }
+            Some(target_path.to_string_lossy().to_string())
+        }
     } else {
         None
     };

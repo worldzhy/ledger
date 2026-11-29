@@ -5,9 +5,9 @@
 //! then call [`delete_rows_not_listed`] to remove target rows the batch did
 //! not list.
 //!
-//! Every destructive strategy snapshots the matching target rows to
-//! `before.parquet` (when `snapshot_dir` is set) so a failed execute can be
-//! restored (ADR-019 decision two).
+//! Every destructive strategy snapshots the matching target rows to a
+//! content-addressed parquet (when `snapshot_dir` is set) so a failed
+//! execute can be restored (ADR-019 decision two, ADR-028 decision four).
 
 use futures_util::TryStreamExt;
 use ledger_connector_protocol::{ConnectorError, ErrorCode, ApplyMode};
