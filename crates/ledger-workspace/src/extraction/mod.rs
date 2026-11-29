@@ -108,7 +108,7 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            ).await;
+            );
         }
     };
 
@@ -125,7 +125,7 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            ).await;
+            );
         }
     };
     let content_hash = match content_hash_rows(&schema, &primary_key, &rows) {
@@ -141,7 +141,7 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error.into(),
-            ).await;
+            );
         }
     };
     drop(rows);
@@ -160,7 +160,7 @@ pub async fn extract(
         outcome.watermark_after.clone(),
         started_at,
     );
-    write_and_commit(project_dir, &staging, &extraction_id, &record).await?;
+    write_and_commit(project_dir, &staging, &extraction_id, &record)?;
 
     if let Some(watermark_after) = outcome.watermark_after {
         dataset::upsert_watermark(
@@ -312,7 +312,7 @@ fn auth_value(auth: &str) -> serde_json::Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn failed(
+fn failed(
     project_dir: &Path,
     params: &ExtractParams<'_>,
     staging: &Path,
@@ -338,7 +338,7 @@ async fn failed(
         None,
         started_at,
     );
-    write_and_commit(project_dir, staging, extraction_id, &record).await?;
+    write_and_commit(project_dir, staging, extraction_id, &record)?;
     Err(error)
 }
 
@@ -396,39 +396,13 @@ fn build_record(
     }
 }
 
-async fn write_and_commit(
+fn write_and_commit(
     project_dir: &Path,
     staging: &Path,
     extraction_id: &str,
     record: &ExtractionRecord,
 ) -> Result<(), DataError> {
-    // ADR-029: write to ledger.db instead of JSON manifest.
-    let pool = ledger_db::open(project_dir).await.map_err(|e| {
-        data_error(ErrorCode::Internal, format!("cannot open ledger.db: {e}"))
-    })?;
-    let row = ledger_db::ExtractionRow {
-        extraction_id: record.extraction_id.clone(),
-        connection_id: record.connection_id.clone(),
-        resource: record.resource.clone(),
-        write_mode: format!("{:?}", record.write_mode).to_lowercase(),
-        status: format!("{:?}", record.status).to_lowercase(),
-        primary_key: serde_json::to_value(&record.primary_key).ok(),
-        schema: serde_json::to_value(&record.schema).unwrap_or(serde_json::json!([])),
-        row_count: record.row_count as i64,
-        bytes: record.bytes as i64,
-        content_hash: record.content_hash.clone(),
-        watermark_before: record.watermark_before.clone(),
-        watermark_after: record.watermark_after.clone(),
-        initiated_by: serde_json::to_value(&record.initiated_by).unwrap_or(serde_json::json!({})),
-        retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
-        run_id: record.run_id.clone(),
-        started_at: record.started_at.clone(),
-        finished_at: record.finished_at.clone(),
-    };
-    ledger_db::insert_extraction(&pool, &row).await.map_err(|e| {
-        data_error(ErrorCode::Internal, format!("cannot insert extraction row: {e}"))
-    })?;
-    // Still commit staging to disk for now (parquet files stay on disk).
+    dataset::write_extraction_manifest(staging, record)?;
     let target = dataset::extraction_dir(
         project_dir,
         &record.connection_id,
@@ -436,6 +410,8 @@ async fn write_and_commit(
         extraction_id,
     )?;
     dataset::commit_staging(staging, &target)?;
+    // Retention is best effort and must not fail an extraction that already
+    // committed. The catalog itself checks diff/query/analysis references.
     let _ = dataset::prune_extractions(project_dir);
     Ok(())
 }
