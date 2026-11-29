@@ -47,3 +47,28 @@ pub async fn open(project_root: &Path) -> Result<SqlitePool> {
     migrate::run(&pool).await?;
     Ok(pool)
 }
+
+/// Synchronous entry: opens the db on a short-lived dedicated runtime and runs
+/// `op` to completion. Used by legacy sync callers (analysis registration,
+/// workbench) that cannot await. Do **not** call from within an async task —
+/// use [`open`] directly.
+pub fn run_sync<T>(
+    project_root: &Path,
+    op: impl FnOnce(SqlitePool) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send>>
+        + Send
+        + 'static,
+) -> Result<T>
+where
+    T: Send + 'static,
+{
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|error| DbError::Other(format!("runtime build failed: {error}")))?;
+    let project_root = project_root.to_path_buf();
+    runtime.block_on(async move {
+        let pool = open(&project_root).await?;
+        op(pool).await
+    })
+}

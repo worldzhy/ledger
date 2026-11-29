@@ -23,6 +23,9 @@ pub enum DbError {
 
     #[error("not found: {0}")]
     NotFound(String),
+
+    #[error("{0}")]
+    Other(String),
 }
 
 impl From<sqlx::Error> for DbError {

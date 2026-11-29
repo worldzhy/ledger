@@ -83,7 +83,58 @@ fn register(
 
     let manifest = target.join(MANIFEST_FILE);
     store::write_json(&manifest, &record)?;
+    // ADR-029: best-effort mirror into ledger.db (read path still JSON).
+    if let Err(e) = mirror_to_db(project_dir, &record) {
+        eprintln!("warn: ledger.db mirror failed (non-fatal): {e}");
+    }
     Ok(AnalysisAttempt { record, message })
+}
+
+/// ADR-029 transitional: mirrors the analysis record into ledger.db.
+/// Best-effort — failures do not block registration.
+fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord) -> Result<(), String> {
+    let record = record.clone();
+    ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            if let Some(hash) = &record.result_hash {
+                sqlx::query(
+                    "INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, ?, datetime('now')) ON CONFLICT(sha256) DO NOTHING",
+                )
+                .bind(hash)
+                .bind(0i64)
+                .execute(&pool)
+                .await
+                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            }
+            let row = ledger_db::AnalysisRunRow {
+                analysis_run_id: record.analysis_id.clone(),
+                flow_name: record.flow.name.clone(),
+                script_hash: record.flow.script_hash.clone(),
+                param_hash: record.flow.param_hash.clone(),
+                requires_review: record.flow.requires_review,
+                inputs: serde_json::to_value(&record.inputs)?,
+                schema: record.schema.as_ref().and_then(|s| serde_json::to_value(s).ok()),
+                row_count: record.row_count.map(|n| n as i64),
+                result_hash: record.result_hash.clone(),
+                semantic_hash: record.semantic_hash.clone(),
+                evidence_hash: None, // evidence.parquet is not content-hashed yet (ADR-029 follow-up)
+                review_counts: record.review_counts.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+                status: format!("{:?}", record.status).to_lowercase(),
+                error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),
+                initiated_by: serde_json::to_value(&record.initiated_by)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+                run_id: record.run_id.clone(),
+                started_at: record.started_at.clone(),
+                finished_at: record.finished_at.clone(),
+            };
+            ledger_db::insert_analysis_run(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            Ok(())
+        })
+    })
+    .map_err(|e| format!("ledger.db: {e}"))
 }
 
 /// Enforces the reviewable-result contract on the copied files and appends the
