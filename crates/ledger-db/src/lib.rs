@@ -5,10 +5,12 @@
 //! the metadata tables and the blob store's index.
 
 mod error;
+mod extraction;
 mod migrate;
 mod parquet_store;
 
 pub use error::{DbError, Result};
+pub use extraction::{insert as insert_extraction, get as get_extraction, ExtractionRow};
 pub use migrate::MIGRATIONS;
 pub use parquet_store::ParquetStore;
 
