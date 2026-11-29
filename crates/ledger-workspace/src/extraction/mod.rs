@@ -429,19 +429,32 @@ async fn mirror_to_db(
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| format!("open ledger.db: {e}"))?;
-    // Upsert connection FK parent (stub: label=id, kind=unknown until the
-    // catalog migration exposes the real config).
-    ledger_db::upsert_connection(
-        &pool,
-        &ledger_db::ConnectionRow {
+    // Upsert connection FK parent with real metadata from connections.json.
+    let connections = ledger_settings::config::load_connections(project_dir)
+        .map_err(|e| format!("load connections: {e}"))?;
+    let connection_row = match ledger_settings::config::find_connection(
+        &connections,
+        &record.connection_id,
+    ) {
+        Ok(conn) => ledger_db::ConnectionRow {
+            connection_id: conn.connection_id.clone(),
+            label: conn.label.clone(),
+            kind: format!("{:?}", conn.kind),
+            config: serde_json::json!({
+                "endpoint": conn.endpoint,
+                "transport": format!("{:?}", conn.transport),
+            }),
+        },
+        Err(_) => ledger_db::ConnectionRow {
             connection_id: record.connection_id.clone(),
             label: record.connection_id.clone(),
             kind: "unknown".to_string(),
             config: serde_json::json!({}),
         },
-    )
-    .await
-    .map_err(|e| format!("upsert connection: {e}"))?;
+    };
+    ledger_db::upsert_connection(&pool, &connection_row)
+        .await
+        .map_err(|e| format!("upsert connection: {e}"))?;
     // Upsert parquet FK parent via ParquetStore::touch_index (no bytes move
     // during the transition — files still live under `.ledger/...`).
     let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
