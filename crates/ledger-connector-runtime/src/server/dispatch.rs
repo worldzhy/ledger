@@ -1,4 +1,4 @@
-//! Command dispatch: health, cancel, discover, extract, query and write-back.
+//! Command dispatch: health, cancel, discover, extract, query and apply.
 
 use ledger_connector_protocol::{
     CallToolRequest, CallToolResponse, ApplyRequest, ApplyResponse,
@@ -94,7 +94,7 @@ async fn apply(
     // ADR-028: write access is granted only for a genuine apply run. A pass
     // that arrives stamped `Analysis` never opens a writable connection,
     // whatever mode it asks for. Failing closed here — at the control-plane
-    // boundary — so a forged or misrouted writeBack request cannot reach the
+    // boundary — so a forged or misrouted apply request cannot reach the
     // connector with write privileges.
     if request.activity_kind != ActivityKind::Apply {
         return Err(ConnectorError::new(

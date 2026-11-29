@@ -14,7 +14,7 @@
 //! * [`encode`]   — ADR-015 logical type mapping, decode, identifier quoting.
 //! * [`extract`]  — catalog discovery and full-table extraction (ADR-011).
 //! * [`query`]    — ad-hoc query execution with truncation.
-//! * [`write_back`] — the eight [`WriteStrategy`] implementations.
+//! * [`apply`]    — the eight [`WriteStrategy`] implementations.
 //! * [`tests`]    — unit tests for the type/quoting helpers.
 
 mod connect;

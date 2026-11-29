@@ -574,7 +574,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
     ));
 }
 
-// --- TR-1.1: `data.write_back` fail-closed entry branches -----------------
+// --- TR-1.1: `data.apply` fail-closed entry branches -----------------
 //
 // The tool must reject malformed inputs before it ever touches the connector
 // host. These tests pin the three entry guards so a future refactor cannot

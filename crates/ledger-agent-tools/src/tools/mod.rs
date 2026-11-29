@@ -100,7 +100,7 @@ pub struct PreparedCall {
     /// Present when the call is authorized per connection resource
     /// (ADR-011 decision five) instead of by the legacy tool triple.
     pub policy: Option<PolicyScope>,
-    /// The logical write-back plan carried by a `data.write_back` dry-run
+    /// The logical write-back plan carried by a `data.apply` dry-run
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
     pub apply_plan: Option<ledger_types::ApplyPlan>,

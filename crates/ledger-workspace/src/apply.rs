@@ -486,7 +486,7 @@ mod tests {
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
         response: ApplyResponse,
-        /// When set, the *first* write_back call returns this instead, so a
+        /// When set, the *first* apply call returns this instead, so a
         /// second-gate test can simulate drift between the approval dry-run and
         /// the execution-time rerun.
         second_response: Option<ApplyResponse>,
@@ -494,7 +494,7 @@ mod tests {
         /// tests).
         query_row_count: Option<u64>,
         calls: std::sync::Mutex<u32>,
-        /// Every write_back request captured, in call order. Replaces the
+        /// Every apply request captured, in call order. Replaces the
         /// single-slot `captured` so tests can compare two passes byte-for-byte
         /// (TR-4.2: the approval snapshot plan must equal the execute-time
         /// plan).

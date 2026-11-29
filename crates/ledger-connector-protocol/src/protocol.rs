@@ -89,7 +89,7 @@ pub enum ApplyMode {
     Execute,
 }
 
-/// `writeBack`: one pass of a write-back plan against its target connection.
+/// `apply`: one pass of a write-back plan against its target connection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyRequest {
@@ -321,7 +321,7 @@ impl QueryResponse {
     }
 }
 
-/// `writeBack` result of one pass (ADR-019 decision four).
+/// `apply` result of one pass (ADR-019 decision four).
 ///
 /// On `DryRun` the report carries the affected-row count the user approves
 /// against; on `Execute` it reports what actually changed. The control plane

@@ -10,7 +10,7 @@ use ledger_workspace::dataset;
 
 use super::*;
 
-/// Which pass of a write-back run one `data.write_back` call initiates
+/// Which pass of a write-back run one `data.apply` call initiates
 /// (ADR-019 decision four).
 ///
 /// `dryRun` is the first gate: the host reports how many rows the operation
@@ -25,7 +25,7 @@ pub enum ApplyModeInput {
     Execute,
 }
 
-/// Input of `data.write_back` (ADR-019 decision one).
+/// Input of `data.apply` (ADR-019 decision one).
 ///
 /// Symmetric with `data.extract`: extract pulls rows from an external
 /// connection into the workspace; write-back pushes a processed batch from

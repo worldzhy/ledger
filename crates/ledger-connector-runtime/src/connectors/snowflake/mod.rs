@@ -7,7 +7,7 @@
 //!
 //! Snowflake native connector is read-only by construction: write-back runs
 //! through the MCP transport (ADR-020), not the native REST path. This
-//! connector does not implement `write_back`, so a write-back attempt on the
+//! connector does not implement `apply`, so a write-back attempt on the
 //! native transport fails at the trait level with `InvalidRequest`.
 //!
 //! Submodule map:
