@@ -4,10 +4,10 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use ledger_types::{DiffStatus, ExtractionStatus, QueryStatus, TableRef};
+use ledger_types::TableRef;
 
-use super::paths::{diff_dir, diffs_root, extraction_dir, queries_root, query_dir};
-use super::{read_diff_manifest, read_extraction_manifest, read_query_manifest, CatalogError};
+use super::paths::{diff_dir, extraction_dir, query_dir};
+use super::CatalogError;
 
 fn hash_file(path: &Path) -> Result<String, CatalogError> {
     use sha2::{Digest, Sha256};
@@ -108,16 +108,27 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
         }
         TableRef::QueryResult { query_id, sha256 } => {
             let directory = query_dir(project_dir, query_id)?;
-            let record = read_query_manifest(&directory)?;
-            if record.status != QueryStatus::Succeeded {
+            // ADR-029: read record from ledger.db.
+            let query_id_owned = query_id.clone();
+            let row = ledger_db::run_sync(project_dir, move |pool| {
+                let query_id = query_id_owned.clone();
+                Box::pin(async move {
+                    ledger_db::get_query_run(&pool, &query_id)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
+                })
+            })
+            .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            if row.status != "succeeded" {
                 return Err(CatalogError::Conflict(
                     "query did not produce a result".to_string(),
                 ));
             }
-            let result_ref = record.result_ref.as_deref().ok_or_else(|| {
+            let result_ref = row.result_ref.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("query record has no result file".to_string())
             })?;
-            let result_hash = record.result_hash.as_deref().ok_or_else(|| {
+            let result_hash = row.result_hash.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("query record has no result hash".to_string())
             })?;
             let path = resolve_within(&directory, result_ref)?;
@@ -138,46 +149,53 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
 
 /// Whether any diff record references this input.
 pub fn referenced_by_diff(project_dir: &Path, target: &TableRef) -> Result<bool, CatalogError> {
-    let root = diffs_root(project_dir);
-    if !root.is_dir() {
-        return Ok(false);
-    }
-    for entry in fs::read_dir(&root)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() || entry.file_name() == "_staging" {
-            continue;
-        }
-        let record = match read_diff_manifest(&entry.path()) {
-            Ok(record) => record,
-            Err(_) => continue,
-        };
-        if &record.left == target || &record.right == target {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    // ADR-029: read diff records from ledger.db.
+    let target_json = serde_json::to_value(target)
+        .map_err(|e| CatalogError::Conflict(format!("serialize target: {e}")))?;
+    let result = ledger_db::run_sync(project_dir, move |pool| {
+        let target_json = target_json.clone();
+        Box::pin(async move {
+            let rows = ledger_db::list_diff_runs_db(&pool, 1000)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            for row in rows {
+                if row.left == target_json || row.right == target_json {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    })
+    .map_err(|e| CatalogError::Conflict(format!("ledger.db: {e}")))?;
+    Ok(result)
 }
 
 /// Whether a query record still uses the table as an input.
 pub fn referenced_by_query(project_dir: &Path, target: &TableRef) -> Result<bool, CatalogError> {
-    let root = queries_root(project_dir);
-    if !root.is_dir() {
-        return Ok(false);
-    }
-    for entry in fs::read_dir(&root)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() || entry.file_name() == "_staging" {
-            continue;
-        }
-        let record = match read_query_manifest(&entry.path()) {
-            Ok(record) => record,
-            Err(_) => continue,
-        };
-        if record.inputs.iter().any(|input| &input.table == target) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    // ADR-029: read query records from ledger.db.
+    let target_json = serde_json::to_value(target)
+        .map_err(|e| CatalogError::Conflict(format!("serialize target: {e}")))?;
+    let result = ledger_db::run_sync(project_dir, move |pool| {
+        let target_json = target_json.clone();
+        Box::pin(async move {
+            let rows = ledger_db::list_query_runs_db(&pool, 1000)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            for row in rows {
+                let inputs: Vec<ledger_types::QueryInput> =
+                    serde_json::from_value(row.inputs)
+                        .map_err(|e| ledger_db::DbError::Other(format!("decode inputs: {e}")))?;
+                if inputs.iter().any(|input| {
+                    serde_json::to_value(&input.table).ok() == Some(target_json.clone())
+                }) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    })
+    .map_err(|e| CatalogError::Conflict(format!("ledger.db: {e}")))?;
+    Ok(result)
 }
 
 /// Refuses to clean an input that a diff, query or analysis still references.
@@ -203,20 +221,29 @@ pub fn ensure_not_referenced(project_dir: &Path, target: &TableRef) -> Result<()
 /// Resolves the `result.parquet` of a succeeded diff and checks its hash.
 pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
     let directory = diff_dir(project_dir, diff_id)?;
-    let record = read_diff_manifest(&directory)?;
-    if record.status != DiffStatus::Succeeded {
+    // ADR-029: read record from ledger.db.
+    let diff_id_owned = diff_id.to_string();
+    let row = ledger_db::run_sync(project_dir, move |pool| {
+        let diff_id = diff_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::get_diff_run(&pool, &diff_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    if row.status != "succeeded" {
         return Err(CatalogError::Conflict(
             "diff did not produce a result".to_string(),
         ));
     }
-    let result_ref = record
-        .result_ref
-        .as_deref()
-        .ok_or_else(|| CatalogError::Conflict("diff record has no result file".to_string()))?;
-    let result_hash = record
-        .result_hash
-        .as_deref()
-        .ok_or_else(|| CatalogError::Conflict("diff record has no result hash".to_string()))?;
+    let result_ref = row.result_ref.as_deref().ok_or_else(|| {
+        CatalogError::Conflict("diff record has no result file".to_string())
+    })?;
+    let result_hash = row.result_hash.as_deref().ok_or_else(|| {
+        CatalogError::Conflict("diff record has no result hash".to_string())
+    })?;
     let path = resolve_within(&directory, result_ref)?;
     if !path.is_file() {
         return Err(CatalogError::NotFound);

@@ -415,9 +415,9 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .as_str()
         .expect("diff id")
         .to_string();
-    let record =
-        dataset::read_diff_manifest(&dataset::diff_dir(project_dir, &diff_id).expect("diff dir"))
-            .expect("manifest");
+    // ADR-029: read diff record from ledger.db via catalog::list_diffs.
+    let diffs = ledger_parquet_catalog::list_diffs(project_dir, 10).expect("list diffs");
+    let record = diffs.iter().find(|d| d.diff_id == diff_id).expect("diff record");
     assert_eq!(record.status, DiffStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::KeyMismatch));
 
@@ -473,9 +473,9 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .as_str()
         .expect("retried diff id")
         .to_string();
-    let retried_record =
-        dataset::read_diff_manifest(&dataset::diff_dir(project_dir, &retried_id).expect("dir"))
-            .expect("retried manifest");
+    // ADR-029: read retried diff from ledger.db.
+    let diffs = ledger_parquet_catalog::list_diffs(project_dir, 10).expect("list diffs");
+    let retried_record = diffs.iter().find(|d| d.diff_id == retried_id).expect("retried diff");
     assert_eq!(
         retried_record.retry_of,
         Some(RecordRef {

@@ -107,7 +107,10 @@ pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, DataE
                 started_at,
                 finished_at: store::now(),
             };
-            dataset::write_diff_manifest(&staging, &record)?;
+            // ADR-029: no manifest.json — the record lives in ledger.db.
+            // Failed branch: no result.parquet, so pass an empty dir; the
+            // mirror skips touch_index when result_hash is None.
+            mirror_to_db(project_dir, &record, &staging)?;
             let target = dataset::diff_dir(project_dir, &diff_id)?;
             let _ = dataset::commit_staging(&staging, &target);
             Ok(DiffOutcome {
@@ -172,7 +175,10 @@ fn attempt(
         started_at: started_at.to_string(),
         finished_at: store::now(),
     };
-    dataset::write_diff_manifest(staging, &record)?;
+    // ADR-029: no manifest.json — the record lives in ledger.db.
+    // Touch parquet index using the staging path (result.parquet is still
+    // there before commit_staging moves it to target).
+    mirror_to_db(project_dir, &record, staging).map_err(DiffAttemptError::from_error)?;
     let target = dataset::diff_dir(project_dir, diff_id)?;
     dataset::commit_staging(staging, &target)?;
     Ok(record)
@@ -272,4 +278,76 @@ fn resolve_keys(
 
     declared
         .ok_or_else(|| DiffAttemptError::new(ErrorCode::KeyMismatch, "key columns are unresolved"))
+}
+
+/// ADR-029: mirrors the diff record into ledger.db. Source of truth.
+/// Failure here is fatal — the registration does not commit without it.
+/// `result_dir` is the directory containing `result.parquet` (staging pre-commit).
+fn mirror_to_db(project_dir: &Path, record: &DiffRecord, result_dir: &Path) -> Result<(), DataError> {
+    use crate::error::{data_error, ErrorCode};
+    let record = record.clone();
+    let result_dir = result_dir.to_path_buf();
+    let project_dir_owned = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
+        let record = record.clone();
+        let project_dir_owned = project_dir_owned.clone();
+        let result_dir = result_dir.clone();
+        Box::pin(async move {
+            // Touch result.parquet index row before inserting (FK on result_hash).
+            if let (Some(hash), Some(result_ref)) = (&record.result_hash, &record.result_ref) {
+                let size = std::fs::metadata(result_dir.join(result_ref))
+                    .map(|m| m.len() as i64)
+                    .unwrap_or(0);
+                let store = ledger_db::ParquetStore::new(&project_dir_owned, pool.clone())
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
+                let row_count = ledger_parquet_io::num_rows(&result_dir.join(result_ref))
+                    .ok()
+                    .map(|n| n as i64);
+                store
+                    .touch_index(hash, size, row_count)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
+            }
+            let row = ledger_db::DiffRunRow {
+                diff_id: record.diff_id.clone(),
+                left: serde_json::to_value(&record.left)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                right: serde_json::to_value(&record.right)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                key_columns: record
+                    .key_columns
+                    .as_ref()
+                    .and_then(|v| serde_json::to_value(v).ok()),
+                schema_delta: record
+                    .schema_delta
+                    .as_ref()
+                    .and_then(|v| serde_json::to_value(v).ok()),
+                counts: record
+                    .counts
+                    .as_ref()
+                    .and_then(|v| serde_json::to_value(v).ok()),
+                result_ref: record.result_ref.clone(),
+                result_hash: record.result_hash.clone(),
+                output_hash: record.output_hash.clone(),
+                status: format!("{:?}", record.status).to_lowercase(),
+                error_code: record
+                    .error_code
+                    .map(|c| c.as_str().to_string()),
+                initiated_by: serde_json::to_value(&record.initiated_by)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                retry_of: record
+                    .retry_of
+                    .as_ref()
+                    .and_then(|v| serde_json::to_value(v).ok()),
+                started_at: record.started_at.clone(),
+                finished_at: record.finished_at.clone(),
+            };
+            ledger_db::insert_diff_run(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok(())
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }

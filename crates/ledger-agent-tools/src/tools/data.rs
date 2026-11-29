@@ -95,8 +95,19 @@ fn validate_diff_retry(ctx: &ToolContext, retry_of: Option<&RecordRef>) -> Resul
     }
     let diff_id = target.id.as_str();
     store::validate_id(diff_id)?;
-    let directory = dataset::diff_dir(&ctx.project_dir, diff_id)?;
-    if !directory.join(dataset::MANIFEST_FILE).is_file() {
+    // ADR-029: check existence via ledger.db.
+    let diff_id_owned = diff_id.to_string();
+    let exists = ledger_db::run_sync(&ctx.project_dir, move |pool| {
+        let diff_id = diff_id_owned.clone();
+        Box::pin(async move {
+            let row = ledger_db::get_diff_run(&pool, &diff_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok(row.is_some())
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    if !exists {
         return Err(data_error(
             ErrorCode::ResourceNotFound,
             format!("retry target `{diff_id}` is not a diff record"),

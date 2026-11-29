@@ -9,8 +9,7 @@ use ledger_types::{DiffRecord, ExtractionBatchSummary, TableRef};
 use super::paths::{diff_dir, diffs_root, extraction_dir, extractions_root, queries_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
 use super::{
-    analysis::referenced_by_analysis, read_diff_manifest, read_extraction_manifest,
-    read_query_manifest, CatalogError, MANIFEST_FILE,
+    analysis::referenced_by_analysis, read_extraction_manifest, CatalogError, MANIFEST_FILE,
 };
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
@@ -69,16 +68,68 @@ pub fn list_extractions_from_manifest(
 }
 
 /// Lists diff records, newest first.
+///
+/// ADR-029: sourced from ledger.db.
 pub fn list_diffs(project_dir: &Path, limit: usize) -> Result<Vec<DiffRecord>, CatalogError> {
-    let mut diffs = Vec::new();
-    for directory in subdirectories(&diffs_root(project_dir))? {
-        if let Ok(record) = read_diff_manifest(&directory) {
-            diffs.push(record);
-        }
+    let rows = ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::list_diff_runs_db(&pool, limit)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Conflict(format!("ledger.db: {e}")))?;
+    let mut diffs = Vec::with_capacity(rows.len());
+    for row in rows {
+        let record = row_to_diff_record(&row)?;
+        diffs.push(record);
     }
-    diffs.sort_by(|left, right| right.started_at.cmp(&left.started_at));
-    diffs.truncate(limit);
     Ok(diffs)
+}
+
+fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, CatalogError> {
+    use ledger_types::{DiffCounts, DiffStatus, SchemaDelta};
+    let left: ledger_types::TableRef = serde_json::from_value(row.left.clone())
+        .map_err(|e| CatalogError::Conflict(format!("decode left: {e}")))?;
+    let right: ledger_types::TableRef = serde_json::from_value(row.right.clone())
+        .map_err(|e| CatalogError::Conflict(format!("decode right: {e}")))?;
+    let status = match row.status.as_str() {
+        "failed" => DiffStatus::Failed,
+        _ => DiffStatus::Succeeded,
+    };
+    Ok(DiffRecord {
+        diff_id: row.diff_id.clone(),
+        left,
+        right,
+        key_columns: row
+            .key_columns
+            .as_ref()
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        schema_delta: row
+            .schema_delta
+            .as_ref()
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        counts: row
+            .counts
+            .as_ref()
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        result_ref: row.result_ref.clone(),
+        result_hash: row.result_hash.clone(),
+        output_hash: row.output_hash.clone(),
+        status,
+        error_code: row
+            .error_code
+            .as_ref()
+            .map(|s| serde_json::from_value(serde_json::json!(s)).unwrap_or(ledger_types::ErrorCode::Internal)),
+        initiated_by: serde_json::from_value(row.initiated_by.clone())
+            .map_err(|e| CatalogError::Conflict(format!("decode initiated_by: {e}")))?,
+        retry_of: row
+            .retry_of
+            .as_ref()
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        started_at: row.started_at.clone(),
+        finished_at: row.finished_at.clone(),
+    })
 }
 
 /// Deletes one extraction batch that no diff record references.
@@ -188,23 +239,27 @@ fn prune_resource(project_dir: &Path, resource_dir: &Path) -> Result<(), Catalog
 }
 
 /// Removes query results beyond the per-project retention bound.
+///
+/// ADR-029: sourced from ledger.db. Also removes the DB row.
 pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
-    let mut queries = Vec::new();
-    for directory in subdirectories(&queries_root(project_dir))? {
-        if let Ok(record) = read_query_manifest(&directory) {
-            queries.push((directory, record));
-        }
-    }
-    if queries.len() <= RETAINED_QUERIES_PER_PROJECT {
+    let rows = ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::list_query_runs_db(&pool, RETAINED_QUERIES_PER_PROJECT * 2)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Conflict(format!("ledger.db: {e}")))?;
+
+    if rows.len() <= RETAINED_QUERIES_PER_PROJECT {
         return Ok(());
     }
 
-    queries.sort_by(|left, right| right.1.started_at.cmp(&left.1.started_at));
-    for (directory, record) in queries.into_iter().skip(RETAINED_QUERIES_PER_PROJECT) {
-        if let Some(hash) = record.result_hash {
+    for row in rows.iter().skip(RETAINED_QUERIES_PER_PROJECT) {
+        if let Some(hash) = &row.result_hash {
             let target = TableRef::QueryResult {
-                query_id: record.query_id,
-                sha256: hash,
+                query_id: row.query_id.clone(),
+                sha256: hash.clone(),
             };
             if referenced_by_diff(project_dir, &target)?
                 || referenced_by_query(project_dir, &target)?
@@ -213,7 +268,19 @@ pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
                 continue;
             }
         }
+        // Remove on-disk directory.
+        let directory = super::paths::query_dir(project_dir, &row.query_id)?;
         let _ = fs::remove_dir_all(directory);
+        // Remove DB row.
+        let query_id = row.query_id.clone();
+        let project_dir = project_dir.to_path_buf();
+        let _ = ledger_db::run_sync(&project_dir, move |pool| {
+            let query_id = query_id.clone();
+            Box::pin(async move {
+                let _ = ledger_db::delete_query_run(&pool, &query_id).await;
+                Ok(())
+            })
+        });
     }
     Ok(())
 }

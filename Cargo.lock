@@ -3667,6 +3667,7 @@ dependencies = [
  "ledger-agent-context",
  "ledger-connector-client",
  "ledger-connector-protocol",
+ "ledger-db",
  "ledger-error-codes",
  "ledger-parquet-catalog",
  "ledger-parquet-io",

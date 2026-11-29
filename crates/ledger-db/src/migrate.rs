@@ -15,6 +15,8 @@ pub static MIGRATIONS: &[&str] = &[
     include_str!("migrations/0002_extraction_files.sql"),
     // 0003: analysis_run.result_ref / evidence_ref (relative parquet paths)
     include_str!("migrations/0003_analysis_run_refs.sql"),
+    // 0004: diff_run + query_run records (replace diff/query manifest.json)
+    include_str!("migrations/0004_diff_query_runs.sql"),
 ];
 
 /// Runs every migration that has not been applied yet.

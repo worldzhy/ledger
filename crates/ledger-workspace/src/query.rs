@@ -76,7 +76,8 @@ pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, Da
                 started_at,
                 finished_at: store::now(),
             };
-            dataset::write_query_manifest(&staging, &record)?;
+            // ADR-029: no manifest.json — the record lives in ledger.db.
+            mirror_to_db(project_dir, &record, &staging)?;
             let target = dataset::query_dir(project_dir, &query_id)?;
             dataset::commit_staging(&staging, &target)?;
             Ok(QueryOutcome {
@@ -122,7 +123,10 @@ fn attempt(
         started_at: started_at.to_string(),
         finished_at: store::now(),
     };
-    dataset::write_query_manifest(staging, &record)?;
+    // ADR-029: no manifest.json — the record lives in ledger.db.
+    // Touch parquet index using the staging path (result.parquet is still
+    // there before commit_staging moves it to target).
+    mirror_to_db(project_dir, &record, staging).map_err(AttemptError::from_error)?;
     let target = dataset::query_dir(project_dir, query_id)?;
     dataset::commit_staging(staging, &target)?;
     // Retention is best effort and must not fail a query that already
@@ -169,6 +173,66 @@ fn validate_alias(alias: &str) -> Result<(), AttemptError> {
         ));
     }
     Ok(())
+}
+
+/// ADR-029: mirrors the query record into ledger.db. Source of truth.
+/// Failure here is fatal — the registration does not commit without it.
+/// `result_dir` is the directory containing `result.parquet` (staging pre-commit).
+fn mirror_to_db(project_dir: &Path, record: &QueryRecord, result_dir: &Path) -> Result<(), DataError> {
+    let record = record.clone();
+    let result_dir = result_dir.to_path_buf();
+    let project_dir_owned = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
+        let record = record.clone();
+        let project_dir_owned = project_dir_owned.clone();
+        let result_dir = result_dir.clone();
+        Box::pin(async move {
+            // Touch result.parquet index row before inserting (FK on result_hash).
+            if let (Some(hash), Some(result_ref)) = (&record.result_hash, &record.result_ref) {
+                let size = std::fs::metadata(result_dir.join(result_ref))
+                    .map(|m| m.len() as i64)
+                    .unwrap_or(0);
+                let store = ledger_db::ParquetStore::new(&project_dir_owned, pool.clone())
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
+                let row_count = ledger_parquet_io::num_rows(&result_dir.join(result_ref))
+                    .ok()
+                    .map(|n| n as i64);
+                store
+                    .touch_index(hash, size, row_count)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
+            }
+            let row = ledger_db::QueryRunRow {
+                query_id: record.query_id.clone(),
+                sql: record.sql.clone(),
+                inputs: serde_json::to_value(&record.inputs)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                max_rows: record.max_rows as i64,
+                status: format!("{:?}", record.status).to_lowercase(),
+                schema: record
+                    .schema
+                    .as_ref()
+                    .and_then(|v| serde_json::to_value(v).ok()),
+                row_count: record.row_count.map(|n| n as i64),
+                bytes: record.bytes.map(|n| n as i64),
+                result_ref: record.result_ref.clone(),
+                result_hash: record.result_hash.clone(),
+                error_code: record
+                    .error_code
+                    .map(|c| c.as_str().to_string()),
+                initiated_by: serde_json::to_value(&record.initiated_by)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                started_at: record.started_at.clone(),
+                finished_at: record.finished_at.clone(),
+            };
+            ledger_db::insert_query_run(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok(())
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 fn verify_result(
@@ -260,16 +324,26 @@ mod tests {
         assert!(outcome.message.is_some());
         assert!(outcome.record.result_hash.is_none());
         let target = dataset::query_dir(directory.path(), &outcome.record.query_id).expect("dir");
-        assert!(target.join(dataset::MANIFEST_FILE).is_file());
+        // ADR-029: no manifest.json — record lives in ledger.db.
         assert!(!target.join(dataset::RESULT_FILE).exists());
-        assert_eq!(fs::read_dir(&target).expect("entries").count(), 1);
+        assert_eq!(fs::read_dir(&target).expect("entries").count(), 0);
 
-        let stored = dataset::read_query_manifest(&target).expect("manifest");
-        assert_eq!(stored.status, QueryStatus::Failed);
-        let json = serde_json::to_value(stored).expect("json");
-        let object = json.as_object().expect("object");
-        assert!(!object.contains_key("schema"));
-        assert!(!object.contains_key("resultRef"));
-        assert!(!object.contains_key("resultHash"));
+        // Read back from DB.
+        let query_id = outcome.record.query_id.clone();
+        let stored = ledger_db::run_sync(directory.path(), move |pool| {
+            let query_id = query_id.clone();
+            Box::pin(async move {
+                let row = ledger_db::get_query_run(&pool, &query_id)
+                    .await
+                    .expect("get query run")
+                    .expect("query run row exists");
+                Ok(row)
+            })
+        })
+        .expect("db query");
+        assert_eq!(stored.status, "failed");
+        assert!(stored.schema.is_none());
+        assert!(stored.result_ref.is_none());
+        assert!(stored.result_hash.is_none());
     }
 }

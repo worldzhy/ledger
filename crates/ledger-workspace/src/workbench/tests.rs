@@ -425,12 +425,12 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert!(failed.message.is_some());
     assert!(failed.record.result_hash.is_none());
     let failed_dir = dataset::query_dir(project_dir, &failed.record.query_id).expect("failed dir");
-    assert!(failed_dir.join(dataset::MANIFEST_FILE).is_file());
+    // ADR-029: no manifest.json — record lives in ledger.db.
     assert!(!failed_dir.join(dataset::RESULT_FILE).exists());
     assert_eq!(
         std::fs::read_dir(failed_dir)
             .expect("failed entries")
             .count(),
-        1
+        0
     );
 }

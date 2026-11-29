@@ -8,10 +8,12 @@ mod analysis_dag;
 mod analysis_run;
 mod apply_run;
 mod connection;
+mod diff_run;
 mod error;
 mod extraction;
 mod migrate;
 mod parquet_store;
+mod query_run;
 
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
 pub use analysis_run::{
@@ -20,10 +22,18 @@ pub use analysis_run::{
 };
 pub use apply_run::{insert as insert_apply_run, get as get_apply_run, ApplyRunRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
+pub use diff_run::{
+    delete as delete_diff_run, insert as insert_diff_run, get as get_diff_run,
+    list as list_diff_runs_db, DiffRunRow,
+};
 pub use error::{DbError, Result};
 pub use extraction::{insert as insert_extraction, get as get_extraction, list as list_extractions_db, ExtractionRow};
 pub use migrate::MIGRATIONS;
 pub use parquet_store::ParquetStore;
+pub use query_run::{
+    delete as delete_query_run, insert as insert_query_run, get as get_query_run,
+    list as list_query_runs_db, QueryRunRow,
+};
 
 use std::path::{Path, PathBuf};
 
