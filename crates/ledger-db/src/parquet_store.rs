@@ -70,6 +70,29 @@ impl ParquetStore {
             .map_err(|error| DbError::Io(format!("cannot read `{path:?}`: {error}")))
     }
 
+    /// Ensures the `parquet` index row exists for an already-computed hash,
+    /// without moving bytes into the content-addressed store.
+    ///
+    /// Used by the ADR-029 transition period: upstream callers still keep
+    /// parquet files under `.ledger/...`, but child tables reference
+    /// `parquet(sha256)` via FK, so we need a stub index row. When the
+    /// read path is migrated to ledger.db, [`put`](Self::put) replaces this.
+    pub async fn touch_index(&self, sha256: &str, size_bytes: i64, row_count: Option<i64>) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO parquet (sha256, size_bytes, row_count, created_at)
+             VALUES (?, ?, ?, datetime('now'))
+             ON CONFLICT(sha256) DO UPDATE SET
+                size_bytes = MAX(parquet.size_bytes, excluded.size_bytes),
+                row_count = COALESCE(excluded.row_count, parquet.row_count)",
+        )
+        .bind(sha256)
+        .bind(size_bytes)
+        .bind(row_count)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Deletes unreferenced blobs (ref_count = 0). Returns the count of
     /// deleted files.
     pub async fn gc(&self) -> Result<u64> {

@@ -429,22 +429,32 @@ async fn mirror_to_db(
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| format!("open ledger.db: {e}"))?;
-    // Upsert connection FK parent.
-    sqlx::query("INSERT INTO connection (connection_id, label, kind, config, created_at, updated_at) VALUES (?, ?, ?, ?, datetime('now'), datetime('now')) ON CONFLICT(connection_id) DO UPDATE SET updated_at = datetime('now')")
-        .bind(&record.connection_id)
-        .bind(&record.connection_id)
-        .bind("unknown")
-        .bind("{}")
-        .execute(&pool)
+    // Upsert connection FK parent (stub: label=id, kind=unknown until the
+    // catalog migration exposes the real config).
+    ledger_db::upsert_connection(
+        &pool,
+        &ledger_db::ConnectionRow {
+            connection_id: record.connection_id.clone(),
+            label: record.connection_id.clone(),
+            kind: "unknown".to_string(),
+            config: serde_json::json!({}),
+        },
+    )
+    .await
+    .map_err(|e| format!("upsert connection: {e}"))?;
+    // Upsert parquet FK parent via ParquetStore::touch_index (no bytes move
+    // during the transition — files still live under `.ledger/...`).
+    let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
         .await
-        .map_err(|e| format!("upsert connection: {e}"))?;
-    // Upsert parquet FK parent.
-    sqlx::query("INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, ?, datetime('now')) ON CONFLICT(sha256) DO NOTHING")
-        .bind(&record.content_hash)
-        .bind(record.bytes as i64)
-        .execute(&pool)
+        .map_err(|e| format!("parquet store: {e}"))?;
+    store
+        .touch_index(
+            &record.content_hash,
+            record.bytes as i64,
+            Some(record.row_count as i64),
+        )
         .await
-        .map_err(|e| format!("upsert parquet: {e}"))?;
+        .map_err(|e| format!("touch parquet: {e}"))?;
     let row = ledger_db::ExtractionRow {
         extraction_id: record.extraction_id.clone(),
         connection_id: record.connection_id.clone(),

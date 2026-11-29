@@ -84,7 +84,7 @@ fn register(
     let manifest = target.join(MANIFEST_FILE);
     store::write_json(&manifest, &record)?;
     // ADR-029: best-effort mirror into ledger.db (read path still JSON).
-    if let Err(e) = mirror_to_db(project_dir, &record) {
+    if let Err(e) = mirror_to_db(project_dir, &record, &target) {
         eprintln!("warn: ledger.db mirror failed (non-fatal): {e}");
     }
     Ok(AnalysisAttempt { record, message })
@@ -92,20 +92,43 @@ fn register(
 
 /// ADR-029 transitional: mirrors the analysis record into ledger.db.
 /// Best-effort — failures do not block registration.
-fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord) -> Result<(), String> {
+fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> Result<(), String> {
     let record = record.clone();
-    ledger_db::run_sync(project_dir, move |pool| {
+    let target = target.to_path_buf();
+    let project_dir = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
         Box::pin(async move {
-            if let Some(hash) = &record.result_hash {
-                sqlx::query(
-                    "INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, ?, datetime('now')) ON CONFLICT(sha256) DO NOTHING",
-                )
-                .bind(hash)
-                .bind(0i64)
-                .execute(&pool)
+            let store = ledger_db::ParquetStore::new(&project_dir, pool.clone())
                 .await
-                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+                .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
+            // Touch result.parquet index row if present.
+            if let (Some(hash), Some(row_count)) = (&record.result_hash, record.row_count) {
+                let size = std::fs::metadata(target.join("result.parquet"))
+                    .map(|m| m.len() as i64)
+                    .unwrap_or(0);
+                store
+                    .touch_index(hash, size, Some(row_count as i64))
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
             }
+            // Compute evidence.parquet hash + touch its index row if present.
+            let evidence_blob = record.evidence_ref.as_ref().and_then(|rel| {
+                let path = target.join(rel);
+                let bytes = std::fs::read(&path).ok()?;
+                let hash = store::sha256_hex(&bytes);
+                Some((hash, bytes.len() as i64, path))
+            });
+            let evidence_hash_value = match &evidence_blob {
+                Some((hash, size, path)) => {
+                    let row_count = ledger_parquet_io::num_rows(path).ok().map(|n| n as i64);
+                    store
+                        .touch_index(hash, *size, row_count)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(format!("touch evidence: {e}")))?;
+                    Some(hash.clone())
+                }
+                None => None,
+            };
             let row = ledger_db::AnalysisRunRow {
                 analysis_run_id: record.analysis_id.clone(),
                 flow_name: record.flow.name.clone(),
@@ -117,7 +140,7 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord) -> Result<(), Strin
                 row_count: record.row_count.map(|n| n as i64),
                 result_hash: record.result_hash.clone(),
                 semantic_hash: record.semantic_hash.clone(),
-                evidence_hash: None, // evidence.parquet is not content-hashed yet (ADR-029 follow-up)
+                evidence_hash: evidence_hash_value,
                 review_counts: record.review_counts.as_ref().and_then(|r| serde_json::to_value(r).ok()),
                 status: format!("{:?}", record.status).to_lowercase(),
                 error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),

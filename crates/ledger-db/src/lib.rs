@@ -7,6 +7,7 @@
 mod analysis_dag;
 mod analysis_run;
 mod apply_run;
+mod connection;
 mod error;
 mod extraction;
 mod migrate;
@@ -15,6 +16,7 @@ mod parquet_store;
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
 pub use analysis_run::{insert as insert_analysis_run, get as get_analysis_run, AnalysisRunRow};
 pub use apply_run::{insert as insert_apply_run, get as get_apply_run, ApplyRunRow};
+pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use error::{DbError, Result};
 pub use extraction::{insert as insert_extraction, get as get_extraction, ExtractionRow};
 pub use migrate::MIGRATIONS;
