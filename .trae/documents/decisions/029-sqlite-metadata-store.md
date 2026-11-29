@@ -49,42 +49,46 @@
 
 ### 决策三：过程不固化
 
-- **queries**（本地 SQL 查询）：不落地。用户写 SQL 时实时跑，返回前 N 行给用户看。结果被认可、要喂给下一步分析时，blob 进入 `analysis_dags`。
-- **diffs**（两个批次的对比）：不落地。用户点"对比"时实时算，返回前 N 行差异。结果被认可、要写回时，blob 进入 `analysis_dags`。
+- **queries**（本地 SQL 查询）：不落地。用户写 SQL 时实时跑，返回前 N 行给用户看。结果被认可、要喂给下一步分析时，blob 进入 `analysis_dag`。
+- **diffs**（两个批次的对比）：不落地。用户点"对比"时实时算，返回前 N 行差异。结果被认可、要写回时，blob 进入 `analysis_dag`。
 
 ### 决策四：表名对称
 
-- `analyses` → `analysis_runs`（一次分析运行的过程记录）
-- `apply` 从 `RunRecord` 的字段 → 独立的 `apply_runs` 表（一次 Apply 执行）
-- `mirrors` → `analysis_dags`（DAG 定稿产物，不是凭空的"镜像"）
-- `watermarks` → `extraction_watermarks`（明确是增量提取的水位线）
+- `analyses` → `analysis_run`（一次分析运行的过程记录）
+- `apply` 从 `RunRecord` 的字段 → 独立的 `apply_run` 表（一次 Apply 执行）
+- `mirror` → `analysis_dag`（DAG 定稿产物，不是凭空的"镜像"）
+- `watermark` → `extraction_watermark`（明确是增量提取的水位线）
 
-## 表清单（9 张）
+### 决策五：表名单数
+
+表名 = 领域实体名，与 Rust struct 单数风格一一对应（`ExtractionRecord` → `extraction`），不用复数。单数不是 SQL 规定，是"表名 = 领域实体名、无翻译成本"的最标准方式。
+
+## 表清单（9 张，全部单数）
 
 | # | 表名 | 是什么 | 关键外键 |
 |---|---|---|---|
-| 1 | `connections` | 连接配置 | — |
-| 2 | `extraction_watermarks` | 增量提取的水位线 | `connection_id` → `connections` |
-| 3 | `extractions` | 从客户库读出的批次 | `connection_id` → `connections`；`content_hash` → `parquet_blobs` |
-| 4 | `analysis_runs` | 一次分析运行的过程 | `result_hash` / `evidence_hash` → `parquet_blobs` |
-| 5 | `analysis_dags` | DAG 定稿产物 | `blob_hash` → `parquet_blobs`；`source_analysis_run_id` → `analysis_runs` |
-| 6 | `apply_runs` | 一次 Apply 执行（写回） | `source_dag_id` → `analysis_dags` |
-| 7 | `parquet_blobs` | 统一 parquet 内容寻址索引 | —（被所有表引用） |
-| 8 | `references` | 多对多引用关系（替代目录扫描） | 多对多 |
-| 9 | `tasks` | 任务列表 | `derived_from_task_id` → `tasks`（自引用） |
+| 1 | `connection` | 连接配置 | — |
+| 2 | `extraction_watermark` | 增量提取的水位线 | `connection_id` → `connection` |
+| 3 | `extraction` | 从客户库读出的批次 | `connection_id` → `connection`；`content_hash` → `parquet` |
+| 4 | `analysis_run` | 一次分析运行的过程 | `result_hash` / `evidence_hash` → `parquet` |
+| 5 | `analysis_dag` | DAG 定稿产物 | `blob_hash` → `parquet`；`source_analysis_run_id` → `analysis_run` |
+| 6 | `apply_run` | 一次 Apply 执行（写回） | `source_dag_id` → `analysis_dag` |
+| 7 | `parquet` | 统一 parquet 内容寻址索引 | —（被所有表引用） |
+| 8 | `reference` | 多对多引用关系（替代目录扫描） | 多对多 |
+| 9 | `task` | 任务列表 | `derived_from_task_id` → `task`（自引用） |
 
 ## 主链路血缘
 
 ```
 客户库
   │
-  ▼ extractions（从客户库读出）
+  ▼ extraction（从客户库读出）
   │
-  ▼ analysis_runs（分析过程）
+  ▼ analysis_run（分析过程）
   │
-  ▼ analysis_dags（DAG 定稿产物）
+  ▼ analysis_dag（DAG 定稿产物）
   │
-  ▼ apply_runs（写回客户库）
+  ▼ apply_run（写回客户库）
   │
   ▼ 客户库
 ```
@@ -93,13 +97,13 @@
 
 | 实体 | 原形态 | 新定位 |
 |---|---|---|
-| `queries` | `.ledger/queries/<id>/manifest.json` | 不落地，实时算 |
-| `diffs` | `.ledger/diffs/<id>/manifest.json` | 不落地，实时算 |
+| `query` | `.ledger/queries/<id>/manifest.json` | 不落地，实时算 |
+| `diff` | `.ledger/diffs/<id>/manifest.json` | 不落地，实时算 |
 | `.ledger/` 壳层 | 项目目录下的 `.ledger/` 子目录 | 去掉，项目根 = 数据根 |
 
 ## 与 ADR-028 的关系
 
 本 ADR 是 ADR-028 的存储层落地：
-- ADR-028 定义了"数据产物"概念（DAG 产出物）→ 本 ADR 落地为 `analysis_dags` 表
+- ADR-028 定义了"数据产物"概念（DAG 产出物）→ 本 ADR 落地为 `analysis_dag` 表
 - ADR-028 定义了 snapshot 内容寻址 → 本 ADR 把所有 parquet 统一到 `parquet/` blob store
-- ADR-028 定义了 Apply 是独立 task → 本 ADR 把 `apply_runs` 从 `RunRecord` 字段独立成表
+- ADR-028 定义了 Apply 是独立 task → 本 ADR 把 `apply_run` 从 `RunRecord` 字段独立成表
