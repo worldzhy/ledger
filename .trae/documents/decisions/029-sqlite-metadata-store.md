@@ -1,6 +1,6 @@
 # 029 元数据存储：每项目一个 SQLite，parquet 文件按内容寻址统一存放
 
-- 状态：已采纳
+- 状态：已实施（2026-11-30）
 - 日期：2026-11-29
 - 相关：ADR-028（任务单向性、数据产物与 snapshot 的区分）、ADR-014（事件/聚合/记录）、ADR-006（运行留痕）
 - 依据：2026-11-29 用户拍板
@@ -37,7 +37,7 @@
 
 - **全局根目录**：`~/.ledger/`（隐藏目录，与 `.git` / `.npm` / `.cargo` 惯例一致）
 - **项目自动创建**：用户输入项目名，系统自动在 `~/.ledger/projects/<name>/` 下建目录，不手动选路径
-- **去掉 `.ledger` 壳层**：项目数据直接挂在项目根下，不再多一层 `.ledger/`
+- **范围修正**（2026-11-30 用户拍板）：只有 `ledger.db` + parquet blob store 走全局根；policy.json / connections.json / model.json / runs / sessions / skills 仍留在 `project_dir/.ledger/`
 
 ### 决策二：parquet 文件按内容寻址统一存放
 
@@ -47,10 +47,14 @@
 - **垃圾回收**：定期扫描 `parquet/`，删除 `ledger.db` 里没有任何引用的孤儿 blob
 - **db 只存元数据**：manifest 的内容（schema / row_count / status / timestamps）全部进 db 表，不再有 manifest.json 文件
 
-### 决策三：过程不固化
+### 决策三：过程结果落地为表（2026-11-30 修正）
 
-- **queries**（本地 SQL 查询）：不落地。用户写 SQL 时实时跑，返回前 N 行给用户看。结果被认可、要喂给下一步分析时，blob 进入 `analysis_dag`。
-- **diffs**（两个批次的对比）：不落地。用户点"对比"时实时算，返回前 N 行差异。结果被认可、要写回时，blob 进入 `analysis_dag`。
+原决策是 queries / diffs 不落地、实时算。实施时改为落地为 `query_run` / `diff_run` 表，原因：
+- 过程结果需要被引用校验（retry / re-apply 时校验 blob hash）
+- 垃圾回收需要知道哪些 parquet blob 被引用
+
+- **queries**：结果落地为 `query_run` 表 + parquet blob
+- **diffs**：结果落地为 `diff_run` 表 + parquet blob
 
 ### 决策四：表名对称
 
@@ -63,19 +67,21 @@
 
 表名 = 领域实体名，与 Rust struct 单数风格一一对应（`ExtractionRecord` → `extraction`），不用复数。单数不是 SQL 规定，是"表名 = 领域实体名、无翻译成本"的最标准方式。
 
-## 表清单（9 张，全部单数）
+## 表清单（11 张，全部单数）
 
-| # | 表名 | 是什么 | 关键外键 |
-|---|---|---|---|
-| 1 | `connection` | 连接配置 | — |
-| 2 | `extraction_watermark` | 增量提取的水位线 | `connection_id` → `connection` |
-| 3 | `extraction` | 从客户库读出的批次 | `connection_id` → `connection`；`content_hash` → `parquet` |
-| 4 | `analysis_run` | 一次分析运行的过程 | `result_hash` / `evidence_hash` → `parquet` |
-| 5 | `analysis_dag` | DAG 定稿产物 | `blob_hash` → `parquet`；`source_analysis_run_id` → `analysis_run` |
-| 6 | `apply_run` | 一次 Apply 执行（写回） | `source_dag_id` → `analysis_dag` |
-| 7 | `parquet` | 统一 parquet 内容寻址索引 | —（被所有表引用） |
-| 8 | `reference` | 多对多引用关系（替代目录扫描） | 多对多 |
-| 9 | `task` | 任务列表 | `derived_from_task_id` → `task`（自引用） |
+| # | 表名 | 是什么 | 关键外键 | 实现状态 |
+|---|---|---|---|---|
+| 1 | `connection` | 连接配置 | — | ✅ 已实施 |
+| 2 | `extraction_watermark` | 增量提取的水位线 | `connection_id` → `connection` | ✅ 已实施 |
+| 3 | `extraction` | 从客户库读出的批次 | `connection_id` → `connection`；`content_hash` → `parquet` | ✅ 已实施 |
+| 4 | `analysis_run` | 一次分析运行的过程 | `result_hash` / `evidence_hash` → `parquet` | ✅ 已实施 |
+| 5 | `analysis_dag` | DAG 定稿产物 | `blob_hash` → `parquet`；`source_analysis_run_id` → `analysis_run` | ⚠️ 预留 schema，功能待开发 |
+| 6 | `apply_run` | 一次 Apply 执行（写回） | `source_dag_id` → `analysis_dag` | ✅ 已实施 |
+| 7 | `parquet` | 统一 parquet 内容寻址索引 | —（被所有表引用） | ✅ 已实施 |
+| 8 | `reference` | 多对多引用关系（替代目录扫描） | 多对多 | ⚠️ 预留 schema，功能待开发 |
+| 9 | `task` | 可重复执行的冻结任务 | —（自引用 `derived_from_task_id` 已移除） | ✅ 已实施 |
+| 10 | `diff_run` | 两个批次的对比结果 | `result_hash` → `parquet` | ✅ 已实施 |
+| 11 | `query_run` | 本地 SQL 查询结果 | `result_hash` → `parquet` | ✅ 已实施 |
 
 ## 主链路血缘
 
@@ -97,9 +103,9 @@
 
 | 实体 | 原形态 | 新定位 |
 |---|---|---|
-| `query` | `.ledger/queries/<id>/manifest.json` | 不落地，实时算 |
-| `diff` | `.ledger/diffs/<id>/manifest.json` | 不落地，实时算 |
-| `.ledger/` 壳层 | 项目目录下的 `.ledger/` 子目录 | 去掉，项目根 = 数据根 |
+| `query` manifest | `.ledger/queries/<id>/manifest.json` | 落地为 `query_run` 表（见决策三修正） |
+| `diff` manifest | `.ledger/diffs/<id>/manifest.json` | 落地为 `diff_run` 表（见决策三修正） |
+| `.ledger/` 壳层 | 项目目录下的 `.ledger/` 子目录 | 部分保留：只有 ledger.db + parquet 走全局根，其余仍在 `.ledger/`（见决策一修正） |
 
 ## 与 ADR-028 的关系
 
