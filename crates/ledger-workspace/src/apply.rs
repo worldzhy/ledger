@@ -418,8 +418,55 @@ pub async fn finalize_execute(
     std::fs::create_dir_all(&run_dir)?;
     crate::store::write_json(&run_dir.join("run.json"), &record)?;
 
+    // ADR-029: best-effort mirror into ledger.db (read path still JSON).
+    if let Err(e) = mirror_apply_to_db(project_dir, extraction_id, &record) {
+        eprintln!("warn: ledger.db apply_run mirror failed (non-fatal): {e}");
+    }
+
     delete_pending(project_dir, extraction_id)?;
     Ok(record)
+}
+
+/// ADR-029 transitional: mirrors an apply record into ledger.db.
+/// Best-effort — failures do not block finalize.
+fn mirror_apply_to_db(
+    project_dir: &Path,
+    extraction_id: &str,
+    record: &ledger_types::ApplyRecord,
+) -> Result<(), String> {
+    let record = record.clone();
+    let extraction_id = extraction_id.to_string();
+    let project_dir = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+        Box::pin(async move {
+            let row = ledger_db::ApplyRunRow {
+                apply_run_id: extraction_id.clone(),
+                plan: serde_json::to_value(&record.plan)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                approved_preview: serde_json::to_value(&record.approved_preview)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                rerun_preview: record
+                    .rerun_preview
+                    .as_ref()
+                    .and_then(|p| serde_json::to_value(p).ok()),
+                second_gate_passed: record.second_gate_passed,
+                written_rows: record.written_rows.map(|n| n as i64),
+                reconciliation: record
+                    .reconciliation
+                    .as_ref()
+                    .and_then(|r| serde_json::to_value(r).ok()),
+                source_dag_id: None, // ADR-029 follow-up: source extraction linkage not yet modeled
+                status: "executed".to_string(),
+                created_at: crate::store::now(),
+                executed_at: Some(crate::store::now()),
+            };
+            ledger_db::insert_apply_run(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            Ok(())
+        })
+    })
+    .map_err(|e| format!("ledger.db: {e}"))
 }
 
 // ---------------------------------------------------------------------------
