@@ -68,7 +68,7 @@ pub fn write_connection_watermarks(
         let connection_id = connection_id.clone();
         Box::pin(async move {
             for w in &watermarks {
-                ledger_db::upsert_watermark_db(
+                ledger_db::upsert_watermark(
                     &pool,
                     &connection_id,
                     &w.resource,
@@ -96,7 +96,7 @@ pub fn get_watermark(
         let connection_id = connection_id.clone();
         let resource = resource.clone();
         Box::pin(async move {
-            ledger_db::get_watermark_db(&pool, &connection_id, &resource)
+            ledger_db::get_watermark(&pool, &connection_id, &resource)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
@@ -116,7 +116,7 @@ pub fn upsert_watermark(
         let wm = watermark.watermark.clone();
         let last = watermark.last_extraction_id.clone();
         Box::pin(async move {
-            ledger_db::upsert_watermark_db(
+            ledger_db::upsert_watermark(
                 &pool,
                 &connection_id,
                 &resource,

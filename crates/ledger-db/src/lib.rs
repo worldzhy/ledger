@@ -14,7 +14,7 @@ mod extraction;
 mod migrate;
 mod parquet_store;
 mod query_run;
-mod watermark;
+mod extraction_watermark;
 
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
 pub use analysis_run::{
@@ -35,9 +35,9 @@ pub use query_run::{
     delete as delete_query_run, insert as insert_query_run, get as get_query_run,
     list as list_query_runs_db, QueryRunRow,
 };
-pub use watermark::{
-    get as get_watermark_db, list_for_connection as list_watermarks_db, upsert as upsert_watermark_db,
-    WatermarkRow,
+pub use extraction_watermark::{
+    get as get_watermark, list_for_connection as list_watermarks_db, upsert as upsert_watermark,
+    ExtractionWatermarkRow,
 };
 
 use std::path::{Path, PathBuf};

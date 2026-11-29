@@ -9,7 +9,7 @@ use crate::error::Result;
 
 /// One row of the `extraction_watermark` table.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WatermarkRow {
+pub struct ExtractionWatermarkRow {
     pub connection_id: String,
     pub resource: String,
     pub watermark: Value,
@@ -48,7 +48,7 @@ pub async fn get(
     pool: &SqlitePool,
     connection_id: &str,
     resource: &str,
-) -> Result<Option<WatermarkRow>> {
+) -> Result<Option<ExtractionWatermarkRow>> {
     let row = sqlx::query(
         "SELECT connection_id, resource, watermark, updated_at, last_extraction_id
          FROM extraction_watermark WHERE connection_id = ? AND resource = ?",
@@ -64,7 +64,7 @@ pub async fn get(
 pub async fn list_for_connection(
     pool: &SqlitePool,
     connection_id: &str,
-) -> Result<Vec<WatermarkRow>> {
+) -> Result<Vec<ExtractionWatermarkRow>> {
     let rows = sqlx::query(
         "SELECT connection_id, resource, watermark, updated_at, last_extraction_id
          FROM extraction_watermark WHERE connection_id = ?
@@ -80,11 +80,11 @@ pub async fn list_for_connection(
     Ok(out)
 }
 
-fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<WatermarkRow> {
+fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<ExtractionWatermarkRow> {
     let watermark_text: String = r.try_get("watermark")?;
     let watermark: Value = serde_json::from_str(&watermark_text)
         .map_err(|e| crate::error::DbError::Serde(e.to_string()))?;
-    Ok(WatermarkRow {
+    Ok(ExtractionWatermarkRow {
         connection_id: r.try_get("connection_id")?,
         resource: r.try_get("resource")?,
         watermark,
