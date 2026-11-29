@@ -16,14 +16,12 @@ use crate::store;
 use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
-    cleanup_stale_staging, commit_staging, delete_diff, delete_extraction, diff_dir,
-    diff_staging_dir, diffs_root, encode_resource, extraction_dir, extraction_is_visible,
-    extraction_staging_dir, extractions_root, list_diffs, list_extractions_from_manifest,
-    new_record_id, prune_extractions, prune_queries, queries_root, query_dir,
-    query_staging_dir, read_diff_manifest, read_extraction_manifest, read_query_manifest,
-    referenced_by_diff, referenced_by_query, resolve_diff_result, resolve_table_ref,
-    apply_pending_file, apply_pending_root, write_diff_manifest, write_extraction_manifest,
-    write_query_manifest, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
+    apply_pending_file, apply_pending_root, cleanup_stale_staging, commit_staging, delete_diff,
+    delete_extraction, diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,
+    extraction_staging_dir, extractions_root, list_diffs, new_record_id, prune_extractions,
+    prune_queries, queries_root, query_dir, query_staging_dir, referenced_by_diff,
+    referenced_by_query, resolve_diff_result, resolve_table_ref, RETAINED_BATCHES_PER_RESOURCE,
+    RETAINED_QUERIES_PER_PROJECT,
 };
 pub use ledger_connector_client::{catalog_file, connection_dir, connections_root, read_catalog};
 pub use locks::ResourceLocks;
@@ -32,7 +30,6 @@ pub use watermarks::{
     WatermarksFile,
 };
 
-pub const MANIFEST_FILE: &str = "manifest.json";
 pub const RESULT_FILE: &str = "result.parquet";
 
 pub fn watermarks_file(project_dir: &Path, connection_id: &str) -> Result<PathBuf, DataError> {

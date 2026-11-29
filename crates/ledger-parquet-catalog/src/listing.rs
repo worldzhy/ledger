@@ -8,9 +8,7 @@ use ledger_types::{DiffRecord, ExtractionBatchSummary, TableRef};
 
 use super::paths::{diff_dir, diffs_root, extraction_dir, extractions_root, queries_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
-use super::{
-    analysis::referenced_by_analysis, read_extraction_manifest, CatalogError, MANIFEST_FILE,
-};
+use super::{analysis::referenced_by_analysis, CatalogError};
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -19,53 +17,6 @@ pub const RETAINED_BATCHES_PER_RESOURCE: usize = 50;
 
 /// Query results kept for one project before older ones are pruned.
 pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
-
-/// Lists committed or failed batches, newest first.
-///
-/// Filters use the manifest fields, never the encoded directory names.
-///
-/// ADR-029: this is the legacy JSON read. The default read path now goes
-/// through `ledger-workspace::dataset::list_extractions` (ledger.db).
-/// This function is retained for tests that verify manifest writes directly.
-pub fn list_extractions_from_manifest(
-    project_dir: &Path,
-    connection: Option<&str>,
-    resource: Option<&str>,
-    limit: usize,
-) -> Result<Vec<ExtractionBatchSummary>, CatalogError> {
-    let root = extractions_root(project_dir);
-    let connection_dirs = match connection {
-        Some(connection_id) => {
-            let directory = root.join(connection_id);
-            if directory.is_dir() {
-                vec![directory]
-            } else {
-                Vec::new()
-            }
-        }
-        None => subdirectories(&root)?,
-    };
-
-    let mut batches = Vec::new();
-    for connection_dir in connection_dirs {
-        for resource_dir in subdirectories(&connection_dir)? {
-            for batch_dir in subdirectories(&resource_dir)? {
-                let Ok(record) = read_extraction_manifest(&batch_dir) else {
-                    continue;
-                };
-                if connection.is_some_and(|id| record.connection_id != id)
-                    || resource.is_some_and(|name| record.resource != name)
-                {
-                    continue;
-                }
-                batches.push(ExtractionBatchSummary::from_record(&record));
-            }
-        }
-    }
-    batches.sort_by(|left, right| right.started_at.cmp(&left.started_at));
-    batches.truncate(limit);
-    Ok(batches)
-}
 
 /// Lists diff records, newest first.
 ///
@@ -315,7 +266,13 @@ pub fn cleanup_stale_staging(project_dir: &Path) -> Result<(), CatalogError> {
         for entry in fs::read_dir(&root)? {
             let entry = entry?;
             let path = entry.path();
-            if !entry.file_type()?.is_dir() || path.join(MANIFEST_FILE).is_file() {
+            // ADR-029: staging no longer writes manifest.json. Treat any
+            // non-empty staging dir as completed (has parquet shards).
+            if !entry.file_type()?.is_dir()
+                || fs::read_dir(&path)
+                    .map(|mut d| d.next().is_some())
+                    .unwrap_or(false)
+            {
                 continue;
             }
             let modified = entry

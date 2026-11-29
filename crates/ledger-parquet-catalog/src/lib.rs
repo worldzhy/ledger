@@ -29,19 +29,15 @@ pub use analysis::{
     EVIDENCE_FILE, RETAINED_ANALYSES_PER_PROJECT,
 };
 pub use listing::{
-    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs,
-    list_extractions_from_manifest, prune_extractions, prune_queries,
-    RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
+    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, prune_extractions,
+    prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use paths::{
     diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,
     extraction_staging_dir, extractions_root, new_record_id, queries_root, query_dir,
     query_staging_dir, apply_pending_file, apply_pending_root,
 };
-pub use records::{
-    commit_staging, extraction_is_visible, read_diff_manifest, read_extraction_manifest,
-    read_query_manifest, write_diff_manifest, write_extraction_manifest, write_query_manifest,
-};
+pub use records::commit_staging;
 pub use resolve::{
     ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_diff_result,
     resolve_table_ref,
