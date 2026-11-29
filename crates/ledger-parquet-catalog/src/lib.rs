@@ -29,8 +29,9 @@ pub use analysis::{
     EVIDENCE_FILE, RETAINED_ANALYSES_PER_PROJECT,
 };
 pub use listing::{
-    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_extractions,
-    prune_extractions, prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
+    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs,
+    list_extractions_from_manifest, prune_extractions, prune_queries,
+    RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use paths::{
     diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,

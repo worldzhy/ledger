@@ -203,8 +203,13 @@ async fn the_workbench_previews_real_extracted_batches() {
     assert_eq!(summary.row_count, 3);
     assert_eq!(summary.files, 1);
 
-    let batches =
-        dataset::list_extractions(project_dir, Some(connection), Some("items"), 50).expect("list");
+    let batches = dataset::list_extractions_from_manifest(
+        project_dir,
+        Some(connection),
+        Some("items"),
+        50,
+    )
+    .expect("list");
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].extraction_id, summary.extraction_id);
 

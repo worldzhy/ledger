@@ -79,6 +79,7 @@ pub async fn data_batches(
         resource.as_deref(),
         LIST_LIMIT,
     )
+    .await
     .map_err(AppError::from)
 }
 
@@ -168,6 +169,7 @@ pub async fn data_delete_batch(
         Some(&resource),
         LIST_LIMIT,
     )
+    .await
     .map_err(AppError::from)
 }
 

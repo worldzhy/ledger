@@ -63,6 +63,16 @@ pub fn run_sync<T>(
 where
     T: Send + 'static,
 {
+    // If we're already inside a tokio runtime, we cannot block_on safely —
+    // a sync caller on a runtime worker would deadlock (worker held by the
+    // blocking call, no thread left to drive the runtime). Mirror callers
+    // are best-effort, so we skip the write instead. True async callers go
+    // through [`open`] directly.
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return Err(DbError::Other(
+            "run_sync called inside an async runtime; use open() + await instead".to_string(),
+        ));
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()

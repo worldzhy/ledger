@@ -24,7 +24,11 @@ pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
 /// Lists committed or failed batches, newest first.
 ///
 /// Filters use the manifest fields, never the encoded directory names.
-pub fn list_extractions(
+///
+/// ADR-029: this is the legacy JSON read. The default read path now goes
+/// through `ledger-workspace::dataset::list_extractions` (ledger.db).
+/// This function is retained for tests that verify manifest writes directly.
+pub fn list_extractions_from_manifest(
     project_dir: &Path,
     connection: Option<&str>,
     resource: Option<&str>,
