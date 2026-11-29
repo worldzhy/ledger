@@ -134,7 +134,41 @@ pub fn set_review_status(
     record.result_hash = Some(store::hash_file(&result_path)?);
     const MANIFEST_FILE: &str = "manifest.json";
     store::write_json(&target.join(MANIFEST_FILE), &record)?;
+
+    // ADR-029: best-effort mirror the review mutation to ledger.db so reads
+    // via `analysis::load` / `analysis::list` see the fresh counts. Failure
+    // here is non-fatal — the manifest.json write above is source of truth
+    // until the read path is fully cut over.
+    if let Err(e) = mirror_review_to_db(project_dir, &record) {
+        eprintln!("warn: ledger.db review mirror failed (non-fatal): {e}");
+    }
     Ok(record)
+}
+
+fn mirror_review_to_db(
+    project_dir: &Path,
+    record: &ledger_types::AnalysisRecord,
+) -> Result<(), ledger_db::DbError> {
+    let review_counts_json = record
+        .review_counts
+        .as_ref()
+        .and_then(|r| serde_json::to_value(r).ok());
+    let analysis_id = record.analysis_id.clone();
+    let row_count = record.row_count;
+    let result_hash = record.result_hash.clone();
+    ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::update_analysis_run_review(
+                &pool,
+                &analysis_id,
+                review_counts_json.as_ref(),
+                row_count,
+                result_hash.as_deref(),
+            )
+            .await?;
+            Ok(())
+        })
+    })
 }
 
 /// Audit log of review actions on one analysis, oldest first.

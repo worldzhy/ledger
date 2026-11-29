@@ -154,6 +154,30 @@ pub async fn list(pool: &SqlitePool, limit: usize) -> Result<Vec<AnalysisRunRow>
     Ok(out)
 }
 
+/// Updates review-related fields on an existing analysis_run row. Used by
+/// the review workflow after it mutates the result parquet and writes back
+/// the manifest; keeps the DB in sync with the JSON read model.
+pub async fn update_review(
+    pool: &SqlitePool,
+    analysis_run_id: &str,
+    review_counts: Option<&Value>,
+    row_count: Option<u64>,
+    result_hash: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE analysis_run
+         SET review_counts = ?, row_count = ?, result_hash = ?
+         WHERE analysis_run_id = ?",
+    )
+    .bind(review_counts)
+    .bind(row_count.map(|n| n as i64))
+    .bind(result_hash)
+    .bind(analysis_run_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

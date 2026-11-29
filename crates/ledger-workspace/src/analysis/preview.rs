@@ -6,7 +6,7 @@ use ledger_types::{
     ArtifactPreview, ReviewCounts, ReviewStatus, ScalarValue, REVIEW_STATUS_COLUMN,
 };
 
-use super::{dir, load_from_manifest};
+use super::{dir, load_blocking};
 use crate::error::DataError;
 
 /// Rows returned by one review preview (ADR-006: bounded reads only).
@@ -23,7 +23,7 @@ pub fn preview(
     status: Option<ReviewStatus>,
     limit: Option<usize>,
 ) -> Result<ArtifactPreview, DataError> {
-    let record = load_from_manifest(project_dir, analysis_id)?;
+    let record = load_blocking(project_dir, analysis_id)?;
     let result_ref = record.result_ref.clone().ok_or_else(|| {
         DataError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
     })?;
