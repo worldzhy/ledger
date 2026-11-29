@@ -47,10 +47,9 @@ fn capability_root(
 ) -> CommandResult<PathBuf> {
     match source {
         PromptCapabilitySource::Global => crate::storage::config_dir(app).map_err(AppError::from),
-        PromptCapabilitySource::Project => {
-            let project_dir = project::project(state).map_err(AppError::from)?;
-            Ok(ledger_settings::ledger_dir(&project_dir))
-        }
+        PromptCapabilitySource::Project => Ok(project::project(state)
+            .map_err(AppError::from)?
+            .join(".ledger")),
     }
 }
 

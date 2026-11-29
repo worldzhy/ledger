@@ -28,8 +28,7 @@ pub fn scaffold(example: &str, target_dir: &Path) -> CommandResult<()> {
 fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
     fs::create_dir_all(target_dir.join("data")).map_err(|error| error.to_string())?;
     fs::create_dir_all(target_dir.join("scripts")).map_err(|error| error.to_string())?;
-    let ledger_root = ledger_settings::ledger_dir(target_dir);
-    fs::create_dir_all(&ledger_root).map_err(|error| error.to_string())?;
+    fs::create_dir_all(target_dir.join(".ledger")).map_err(|error| error.to_string())?;
 
     write(
         target_dir.join("data/billing_accounts.csv"),
@@ -52,7 +51,7 @@ fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
         include_str!("../../examples/example01/scripts/resolve_accounts.py"),
     )?;
     write(
-        ledger_root.join("tasks.json"),
+        target_dir.join(".ledger/tasks.json"),
         include_str!("../../examples/example01/.ledger/tasks.json"),
     )?;
     write(

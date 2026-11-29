@@ -10,8 +10,10 @@ use walkdir::WalkDir;
 
 use crate::error::DataError;
 
+pub const LEDGER_DIR: &str = ".ledger";
+
 pub fn ledger_dir(project_dir: &Path) -> PathBuf {
-    ledger_settings::ledger_dir(project_dir)
+    project_dir.join(LEDGER_DIR)
 }
 
 pub fn sessions_dir(project_dir: &Path) -> PathBuf {

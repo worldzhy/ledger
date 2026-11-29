@@ -257,9 +257,7 @@ mod tests {
             verification: None,
             apply: None,
         };
-        let directory = ledger_settings::ledger_dir(project_dir)
-            .join("runs")
-            .join(id);
+        let directory = project_dir.join(".ledger/runs").join(id);
         std::fs::create_dir_all(&directory).expect("run directory");
         let mut record = record;
         if let Some(passed) = passed {

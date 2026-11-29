@@ -168,11 +168,11 @@ fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-/// Writes the baseline skeleton every new project needs, so the first
-/// snapshot read of `policy.json` does not surface an io error on a
+/// Writes the baseline `.ledger/` skeleton every new project needs, so the
+/// first snapshot read of `policy.json` does not surface an io error on a
 /// freshly created empty directory.
 fn initialize_project_skeleton(project_dir: &Path) -> CommandResult<()> {
-    let ledger_dir = ledger_settings::ledger_dir(project_dir);
+    let ledger_dir = project_dir.join(".ledger");
     fs::create_dir_all(&ledger_dir).map_err(|error| error.to_string())?;
     let policy_path = ledger_dir.join("policy.json");
     if !policy_path.exists() {
