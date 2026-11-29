@@ -297,7 +297,7 @@ fn resolve_retry(
     project_dir: &Path,
     analysis_id: &str,
 ) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
-    let analysis = ledger_workspace::analysis::load_from_manifest(project_dir, analysis_id)
+    let analysis = ledger_workspace::analysis::load_blocking(project_dir, analysis_id)
         .map_err(|error| Error::not_found(error.to_string()))?;
     let run_id = analysis
         .run_id

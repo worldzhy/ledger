@@ -66,6 +66,47 @@ pub fn list_blocking(project_dir: &Path) -> Result<Vec<AnalysisRecord>, DataErro
     .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
+/// ADR-029: loads one analysis record from ledger.db. Returns
+/// `Err(DataError::NotFound)` when no row exists with this id.
+pub async fn load(project_dir: &Path, analysis_id: &str) -> Result<AnalysisRecord, DataError> {
+    let pool = ledger_db::open(project_dir)
+        .await
+        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    let row = ledger_db::get_analysis_run(&pool, analysis_id)
+        .await
+        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::ResourceNotFound,
+                format!("analysis `{analysis_id}` not found"),
+            )
+        })?;
+    row_to_record(&row)
+}
+
+/// Sync wrapper for blocking callers (tauri `blocking`, sync tests).
+pub fn load_blocking(
+    project_dir: &Path,
+    analysis_id: &str,
+) -> Result<AnalysisRecord, DataError> {
+    let analysis_id = analysis_id.to_string();
+    ledger_db::run_sync(project_dir, move |pool| {
+        let analysis_id = analysis_id.clone();
+        Box::pin(async move {
+            let row = ledger_db::get_analysis_run(&pool, &analysis_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                .ok_or_else(|| {
+                    ledger_db::DbError::Other(format!("analysis `{analysis_id}` not found"))
+                })?;
+            let record = row_to_record(&row)
+                .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))?;
+            Ok(record)
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+}
+
 fn row_to_record(row: &ledger_db::AnalysisRunRow) -> Result<AnalysisRecord, DataError> {
     use ledger_types::{AnalysisFlowRef, AnalysisStatus, Initiator, RecordRef, ReviewCounts};
     let flow = AnalysisFlowRef {
