@@ -28,3 +28,8 @@ edition = "2021"
 
 [profile.dev.package."*"]
 opt-level = 1
+
+# ADR-029: redirect the global ledger root into a tempdir for tests so they
+# never touch the real user home. Production does not set this.
+[env]
+LEDGER_HOME = { value = ".ledger-test-home", relative = true }

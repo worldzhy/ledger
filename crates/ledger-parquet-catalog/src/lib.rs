@@ -50,10 +50,25 @@ pub use resolve::{
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const RESULT_FILE: &str = "result.parquet";
 
-const LEDGER_DIR: &str = ".ledger";
-
 fn ledger_dir(project_dir: &Path) -> PathBuf {
-    project_dir.join(LEDGER_DIR)
+    // ADR-029: global per-project root. Mirrors ledger_settings::ledger_dir.
+    // Kept local to avoid pulling ledger-settings into this crate.
+    let name = project_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("default")
+        .to_string();
+    let root = match std::env::var_os("LEDGER_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => {
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+                .unwrap_or_else(|| PathBuf::from("."));
+            home.join(".ledger")
+        }
+    };
+    root.join("projects").join(name)
 }
 
 fn validate_id(id: &str) -> Result<(), CatalogError> {

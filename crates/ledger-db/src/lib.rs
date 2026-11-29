@@ -25,21 +25,44 @@ pub use extraction::{insert as insert_extraction, get as get_extraction, list as
 pub use migrate::MIGRATIONS;
 pub use parquet_store::ParquetStore;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
+/// Resolves the per-project ledger root (ADR-029). Mirrors
+/// `ledger_settings::ledger_dir` — kept local to avoid pulling that crate
+/// into ledger-db's dependency graph.
+fn project_ledger_root(project_dir: &Path) -> PathBuf {
+    let name = project_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("default")
+        .to_string();
+    let root = match std::env::var_os("LEDGER_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => {
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+                .unwrap_or_else(|| PathBuf::from("."));
+            home.join(".ledger")
+        }
+    };
+    root.join("projects").join(name)
+}
+
 /// Opens (or creates) the project's `ledger.db` and runs pending migrations.
 ///
-/// `project_root` is the project directory itself — ADR-029 removed the
-/// `.ledger/` shell layer, so the db file sits directly at
-/// `<project_root>/ledger.db`.
-pub async fn open(project_root: &Path) -> Result<SqlitePool> {
-    std::fs::create_dir_all(project_root).map_err(|error| {
-        DbError::Io(format!("cannot create project root `{project_root:?}`: {error}"))
+/// `project_dir` is the user-selected project directory. The db file lives
+/// at `~/.ledger/projects/<project-dir-name>/ledger.db` (or under
+/// `$LEDGER_HOME` in tests).
+pub async fn open(project_dir: &Path) -> Result<SqlitePool> {
+    let root = project_ledger_root(project_dir);
+    std::fs::create_dir_all(&root).map_err(|error| {
+        DbError::Io(format!("cannot create ledger root `{root:?}`: {error}"))
     })?;
-    let db_path = project_root.join("ledger.db");
+    let db_path = root.join("ledger.db");
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)

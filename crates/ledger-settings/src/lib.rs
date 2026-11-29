@@ -15,10 +15,41 @@ pub mod config;
 pub mod credentials;
 pub mod policy;
 
+/// ADR-029: hidden global root. All per-project state lives under
+/// `$LEDGER_HOME/projects/<project-dir-name>/` (or `~/.ledger/projects/...`).
+///
+/// `LEDGER_HOME` is a test hook — production does not set it. Tests set it
+/// to a tempdir so they never touch the real user home.
 pub const LEDGER_DIR: &str = ".ledger";
 
+/// Resolves the per-project ledger root.
+///
+/// Rules:
+/// - `$LEDGER_HOME` env var (test override) → `<LEDGER_HOME>/projects/<name>/`
+/// - otherwise → `~/.ledger/projects/<name>/`
+///
+/// `<name>` is the project directory's file name.
 pub fn ledger_dir(project_dir: &Path) -> PathBuf {
-    project_dir.join(LEDGER_DIR)
+    let name = project_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("default")
+        .to_string();
+    let root = match std::env::var_os("LEDGER_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => home_dir().join(LEDGER_DIR),
+    };
+    root.join("projects").join(name)
+}
+
+fn home_dir() -> PathBuf {
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home);
+    }
+    if let Some(userprofile) = std::env::var_os("USERPROFILE") {
+        return PathBuf::from(userprofile);
+    }
+    PathBuf::from(".")
 }
 
 pub fn now() -> String {
