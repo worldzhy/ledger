@@ -14,14 +14,14 @@
 //! * [`encode`]   — ADR-015 logical type mapping, decode, identifier quoting.
 //! * [`extract`]  — catalog discovery and full-table extraction (ADR-011).
 //! * [`query`]    — ad-hoc query execution with truncation.
-//! * [`apply`]    — the eight [`WriteStrategy`] implementations.
+//! * [`mutate`]  — the eight [`WriteStrategy`] implementations.
 //! * [`tests`]    — unit tests for the type/quoting helpers.
 
 mod connect;
 mod encode;
 mod extract;
 mod query;
-mod apply;
+mod mutate;
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +76,6 @@ impl Connector for Postgres {
         request: &ApplyRequest<'_>,
         auth: &ResolvedAuth,
     ) -> Result<ApplyOutcome, ConnectorError> {
-        apply::dispatch(request, auth).await
+        mutate::dispatch(request, auth).await
     }
 }

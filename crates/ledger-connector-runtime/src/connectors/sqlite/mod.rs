@@ -13,14 +13,14 @@
 //! * [`encode`]   — ADR-015 type mapping, cell decoding, driver-error mapping.
 //! * [`extract`]  — catalog discovery and snapshot extraction (ADR-011).
 //! * [`query`]    — ad-hoc SQL execution.
-//! * [`apply`]    — write-back strategies (`UpdateListed` / `InsertListed`
+//! * [`mutate`]   — write-back strategies (`UpdateListed` / `InsertListed`
 //!   implemented; composite and delete strategies return not-implemented).
 
 mod connect;
 mod encode;
 mod extract;
 mod query;
-mod apply;
+mod mutate;
 
 #[cfg(test)]
 mod tests;
@@ -75,6 +75,6 @@ impl Connector for Sqlite {
         request: &ApplyRequest<'_>,
         auth: &ResolvedAuth,
     ) -> Result<ApplyOutcome, ConnectorError> {
-        apply::dispatch(request, auth).await
+        mutate::dispatch(request, auth).await
     }
 }

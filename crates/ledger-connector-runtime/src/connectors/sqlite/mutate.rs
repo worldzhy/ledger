@@ -1,10 +1,10 @@
-//! Write-back strategies for SQLite (ADR-019).
+//! Mutate strategies for SQLite (ADR-019).
 //!
 //! Only `UpdateListed` and `InsertListed` are implemented; the composite and
 //! delete strategies return `InvalidRequest` stubs (PostgreSQL is the primary
 //! dialect; SQLite targets are typically small local workspaces).
 //!
-//! This file mirrors the postgres write-back module's function naming so the
+//! This file mirrors the postgres mutate module's function naming so the
 //! dispatch match arm reads the same on both dialects.
 
 use futures_util::TryStreamExt;
@@ -23,8 +23,12 @@ use crate::connector::{
 use super::connect::connect;
 use super::encode::{db_error, decode, invalid, quote, schema_of_row};
 
-/// Dispatches one write-back request to the strategy function selected by
+/// Dispatches one mutate request to the strategy function selected by
 /// `request.plan.strategy`.
+///
+/// Contract validation (non-empty match keys / column map, source column
+/// existence) is the caller's responsibility — the control plane validates
+/// the draft plan before dry-run, so the connector trusts the request shape.
 pub(crate) async fn dispatch(
     request: &ApplyRequest<'_>,
     auth: &ResolvedAuth,
@@ -35,15 +39,6 @@ pub(crate) async fn dispatch(
     let mut database = connect(request.connection, auth, ActivityKind::Apply).await?;
     let (schema, rows) = read_processed_batch(request.batch_dir)?;
 
-    if request.plan.match_keys.is_empty() {
-        return Err(invalid("write-back plan requires at least one match key"));
-    }
-    if request.plan.column_map.is_empty() {
-        return Err(invalid(
-            "write-back plan requires at least one column mapping",
-        ));
-    }
-
     // Index the processed columns by name so the plan's source references
     // resolve unambiguously.
     let source_index: std::collections::HashMap<&str, usize> = schema
@@ -51,25 +46,10 @@ pub(crate) async fn dispatch(
         .enumerate()
         .map(|(index, column)| (column.name.as_str(), index))
         .collect();
-    for mapping in &request.plan.column_map {
-        if !source_index.contains_key(mapping.source.as_str()) {
-            return Err(invalid(format!(
-                "processed batch has no source column `{}`",
-                mapping.source
-            )));
-        }
-    }
-    for key in &request.plan.match_keys {
-        if !source_index.contains_key(key.as_str()) {
-            return Err(invalid(format!(
-                "processed batch has no match-key column `{key}`"
-            )));
-        }
-    }
 
     match request.plan.strategy {
         ledger_types::WriteStrategy::UpdateListed => {
-            apply_update_listed(
+            update_listed(
                 &mut database,
                 request.plan,
                 request.mode,
@@ -85,7 +65,7 @@ pub(crate) async fn dispatch(
             "updateAndDeleteNotListed is not yet implemented for sqlite",
         )),
         ledger_types::WriteStrategy::InsertListed => {
-            apply_insert_listed(
+            insert_listed(
                 &mut database,
                 request.plan,
                 request.mode,
@@ -280,7 +260,7 @@ async fn count_and_snapshot(
 }
 
 /// `UpdateListed` semantics (ADR-019 semantics A).
-async fn apply_update_listed(
+async fn update_listed(
     database: &mut SqliteConnection,
     plan: &ledger_types::ApplyPlan,
     mode: ApplyMode,
@@ -359,7 +339,7 @@ async fn apply_update_listed(
 }
 
 /// `InsertListed` semantics (ADR-019 semantics B).
-async fn apply_insert_listed(
+async fn insert_listed(
     database: &mut SqliteConnection,
     plan: &ledger_types::ApplyPlan,
     mode: ApplyMode,

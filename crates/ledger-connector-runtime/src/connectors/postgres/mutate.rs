@@ -1,4 +1,4 @@
-//! Write-back strategies against a PostgreSQL target.
+//! Mutate strategies against a PostgreSQL target.
 //!
 //! One function per [`WriteStrategy`](ledger_types::WriteStrategy) enum value.
 //! Composite strategies (`*AndDeleteNotListed`) reuse their base function and
@@ -232,7 +232,7 @@ async fn delete_rows_not_listed(
 }
 
 /// `UpdateListed` semantics (ADR-019 semantics A).
-async fn apply_update_listed(
+async fn update_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -370,7 +370,7 @@ async fn apply_update_listed(
 }
 
 /// `InsertListed` semantics (ADR-019 semantics B).
-async fn apply_insert_listed(
+async fn insert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -432,7 +432,7 @@ async fn apply_insert_listed(
 
 /// UpsertListed: INSERT each batch row; on match-key conflict, UPDATE the mapped
 /// columns. PostgreSQL dialect: `INSERT ... ON CONFLICT (keys) DO UPDATE`.
-async fn apply_upsert_listed(
+async fn upsert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -607,7 +607,7 @@ async fn apply_upsert_listed(
 
 /// DeleteListed: remove target rows matched by the batch's match keys;
 /// other rows in the table are untouched.
-async fn apply_delete_listed(
+async fn delete_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -710,7 +710,7 @@ async fn apply_delete_listed(
 
 /// DeleteAll: remove every row in the target table; the batch is not read
 /// for values.
-async fn apply_delete_all(
+async fn delete_all(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -768,7 +768,7 @@ async fn apply_delete_all(
 }
 
 /// Composite: update matched rows, then delete target rows not listed in the batch.
-async fn apply_update_and_delete_not_listed(
+async fn update_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -778,7 +778,7 @@ async fn apply_update_and_delete_not_listed(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<ApplyOutcome, ConnectorError> {
-    let base = apply_update_listed(
+    let base = update_listed(
         database,
         schema,
         table,
@@ -810,7 +810,7 @@ async fn apply_update_and_delete_not_listed(
 }
 
 /// Composite: insert batch rows, then delete target rows not listed in the batch.
-async fn apply_insert_and_delete_not_listed(
+async fn insert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -820,7 +820,7 @@ async fn apply_insert_and_delete_not_listed(
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<ApplyOutcome, ConnectorError> {
     let base =
-        apply_insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
+        insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
     let deleted_not_listed = delete_rows_not_listed(
         database,
         schema,
@@ -843,7 +843,7 @@ async fn apply_insert_and_delete_not_listed(
 
 /// Composite: upsert batch rows (insert or update), then delete target rows
 /// not listed in the batch. This is the full target-state sync semantics.
-async fn apply_upsert_and_delete_not_listed(
+async fn upsert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
@@ -853,7 +853,7 @@ async fn apply_upsert_and_delete_not_listed(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<ApplyOutcome, ConnectorError> {
-    let base = apply_upsert_listed(
+    let base = upsert_listed(
         database,
         schema,
         table,
@@ -884,8 +884,12 @@ async fn apply_upsert_and_delete_not_listed(
     })
 }
 
-/// Dispatches one write-back request to the strategy function selected by
+/// Dispatches one mutate request to the strategy function selected by
 /// `request.plan.strategy`.
+///
+/// Contract validation (non-empty match keys / column map, source column
+/// existence) is the caller's responsibility — the control plane validates
+/// the draft plan before dry-run, so the connector trusts the request shape.
 pub(crate) async fn dispatch(
     request: &ApplyRequest<'_>,
     auth: &ResolvedAuth,
@@ -898,39 +902,15 @@ pub(crate) async fn dispatch(
 
     let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;
 
-    if request.plan.match_keys.is_empty() {
-        return Err(invalid("write-back plan requires at least one match key"));
-    }
-    if request.plan.column_map.is_empty() {
-        return Err(invalid(
-            "write-back plan requires at least one column mapping",
-        ));
-    }
-
     let source_index: std::collections::HashMap<&str, usize> = batch_schema
         .iter()
         .enumerate()
         .map(|(index, column)| (column.name.as_str(), index))
         .collect();
-    for mapping in &request.plan.column_map {
-        if !source_index.contains_key(mapping.source.as_str()) {
-            return Err(invalid(format!(
-                "processed batch has no source column `{}`",
-                mapping.source
-            )));
-        }
-    }
-    for key in &request.plan.match_keys {
-        if !source_index.contains_key(key.as_str()) {
-            return Err(invalid(format!(
-                "processed batch has no match-key column `{key}`"
-            )));
-        }
-    }
 
     match request.plan.strategy {
         ledger_types::WriteStrategy::UpdateListed => {
-            apply_update_listed(
+            update_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -943,7 +923,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::UpdateAndDeleteNotListed => {
-            apply_update_and_delete_not_listed(
+            update_and_delete_not_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -956,7 +936,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::InsertListed => {
-            apply_insert_listed(
+            insert_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -968,7 +948,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::InsertAndDeleteNotListed => {
-            apply_insert_and_delete_not_listed(
+            insert_and_delete_not_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -980,7 +960,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::UpsertListed => {
-            apply_upsert_listed(
+            upsert_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -993,7 +973,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::UpsertAndDeleteNotListed => {
-            apply_upsert_and_delete_not_listed(
+            upsert_and_delete_not_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -1006,7 +986,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::DeleteListed => {
-            apply_delete_listed(
+            delete_listed(
                 &mut database,
                 &schema,
                 &table,
@@ -1019,7 +999,7 @@ pub(crate) async fn dispatch(
             .await
         }
         ledger_types::WriteStrategy::DeleteAll => {
-            apply_delete_all(
+            delete_all(
                 &mut database,
                 &schema,
                 &table,

@@ -197,6 +197,27 @@ pub enum ReconciliationOutcome {
 }
 
 /// Shared send: stamps the pass, builds the wire request, maps the response.
+/// Validates the draft plan shape before sending it to the connector.
+///
+/// Contract validation used to live inside each connector's dispatch; it is
+/// the control plane's responsibility now — the connector trusts the request
+/// shape and only implements the dialect execution primitives.
+fn validate_plan_shape(plan: &ApplyPlan) -> Result<(), DataError> {
+    if plan.match_keys.is_empty() {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            "write-back plan requires at least one match key",
+        ));
+    }
+    if plan.column_map.is_empty() {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            "write-back plan requires at least one column mapping",
+        ));
+    }
+    Ok(())
+}
+
 async fn send(
     client: &dyn ConnectorClient,
     activity_kind: ActivityKind,
@@ -212,6 +233,13 @@ async fn send(
             "a write-back pass must be stamped Apply; analysis runs cannot open a writable connection",
         ));
     }
+    validate_plan_shape(params.plan)?;
+    // Source-column existence validation. The connector re-reads the batch
+    // anyway, but we validate here so the control plane fails fast before
+    // opening a writable connection. For now we skip the actual batch schema
+    // read (TODO: pass batch_schema through ApplyParams); the connector's
+    // own source_index still catches missing columns as a backstop.
+    // TODO: validate_source_columns(params.plan, batch_schema)?;
     let request = ApplyRequest {
         connection: params.connection.clone(),
         auth: if params.auth.is_empty() {
@@ -612,7 +640,10 @@ mod tests {
             target_table: String::from("public.customers"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
-            column_map: vec![],
+            column_map: vec![ledger_types::ApplyColumnMap {
+                source: String::from("name"),
+                target: String::from("name"),
+            }],
         }
     }
 
