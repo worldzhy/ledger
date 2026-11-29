@@ -371,7 +371,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
             ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        let analyses = ledger_workspace::analysis::list(root).map_err(|error| error.to_string())?;
+        let analyses = ledger_workspace::analysis::list_blocking(root).map_err(|error| error.to_string())?;
         Ok::<_, AppError>(ledger_workspace::workbench::graph::build(
             &calls, &runs, &analyses,
         ))
@@ -399,7 +399,8 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<Repeata
 pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<AnalysisRecord>> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::list(Path::new(&project_dir)).map_err(|error| error.to_string())
+        ledger_workspace::analysis::list_blocking(Path::new(&project_dir))
+            .map_err(|error| error.to_string())
     })
     .await?
     .map_err(AppError::from)

@@ -141,6 +141,8 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
                 result_hash: record.result_hash.clone(),
                 semantic_hash: record.semantic_hash.clone(),
                 evidence_hash: evidence_hash_value,
+                result_ref: record.result_ref.clone(),
+                evidence_ref: record.evidence_ref.clone(),
                 review_counts: record.review_counts.as_ref().and_then(|r| serde_json::to_value(r).ok()),
                 status: format!("{:?}", record.status).to_lowercase(),
                 error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),

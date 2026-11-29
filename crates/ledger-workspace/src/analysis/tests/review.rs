@@ -36,10 +36,10 @@ fn registers_reviewable_result_with_pending_counts() {
         Some(ScalarValue::String(label)) if label == ReviewStatus::Pending.label()
     )));
 
-    let listed = list(project_dir).expect("list");
+    let listed = list_from_manifest(project_dir).expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].analysis_id, record.analysis_id);
-    let loaded = load(project_dir, &record.analysis_id).expect("load");
+    let loaded = load_from_manifest(project_dir, &record.analysis_id).expect("load");
     assert_eq!(loaded.result_ref, record.result_ref);
 
     // Artifacts are copied into the ledger-owned analysis directory.
@@ -154,7 +154,7 @@ fn review_actions_update_status_counts_and_audit() {
     assert_eq!(entries[1].action, ReviewStatus::Deferred);
 
     // The manifest reflects the new counts, and the status column agrees.
-    let reloaded = load(project_dir, &record.analysis_id).expect("reload");
+    let reloaded = load_from_manifest(project_dir, &record.analysis_id).expect("reload");
     assert_eq!(reloaded.review_counts.expect("counts").accepted, 1);
 
     prepare_worker();
@@ -200,7 +200,7 @@ fn review_rejects_pending_and_unknown_rows() {
     )
     .is_err());
     // Failed actions leave the record untouched.
-    let counts = load(project_dir, &record.analysis_id)
+    let counts = load_from_manifest(project_dir, &record.analysis_id)
         .expect("reload")
         .review_counts
         .expect("counts");

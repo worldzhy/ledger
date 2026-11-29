@@ -9,7 +9,7 @@ use ledger_types::{
 };
 
 use super::dir;
-use super::load;
+use super::load_from_manifest;
 use super::preview::count_statuses;
 use super::register::{row_id_of, write_table};
 use crate::error::DataError;
@@ -42,7 +42,7 @@ pub fn set_review_status(
             "select at least one row",
         )));
     }
-    let mut record = load(project_dir, analysis_id)?;
+    let mut record = load_from_manifest(project_dir, analysis_id)?;
     if record.status != AnalysisStatus::Succeeded || !record.flow.requires_review {
         return Err(DataError::InvalidRequest(format!(
             "analysis `{analysis_id}` has no reviewable result"

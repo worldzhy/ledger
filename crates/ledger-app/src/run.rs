@@ -297,7 +297,7 @@ fn resolve_retry(
     project_dir: &Path,
     analysis_id: &str,
 ) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
-    let analysis = ledger_workspace::analysis::load(project_dir, analysis_id)
+    let analysis = ledger_workspace::analysis::load_from_manifest(project_dir, analysis_id)
         .map_err(|error| Error::not_found(error.to_string()))?;
     let run_id = analysis
         .run_id
@@ -506,7 +506,8 @@ mod tests {
             let project_dir = project_dir.clone();
             tokio::spawn(async move {
                 let _guard = lock.lock().await;
-                ledger_workspace::analysis::list(&project_dir).map(|records| records.len())
+                ledger_workspace::analysis::list_from_manifest(&project_dir)
+                    .map(|records| records.len())
             })
         };
 

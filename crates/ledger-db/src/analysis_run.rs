@@ -20,6 +20,10 @@ pub struct AnalysisRunRow {
     pub result_hash: Option<String>,
     pub semantic_hash: Option<String>,
     pub evidence_hash: Option<String>,
+    /// Relative path of result parquet inside the analysis dir (e.g. "result.parquet").
+    pub result_ref: Option<String>,
+    /// Relative path of evidence parquet (e.g. "evidence.parquet").
+    pub evidence_ref: Option<String>,
     pub review_counts: Option<Value>,
     pub status: String,
     pub error_code: Option<String>,
@@ -37,9 +41,9 @@ pub async fn insert(pool: &SqlitePool, row: &AnalysisRunRow) -> Result<()> {
         "INSERT INTO analysis_run (
             analysis_run_id, flow_name, script_hash, param_hash, requires_review,
             inputs, schema, row_count, result_hash, semantic_hash, evidence_hash,
-            review_counts, status, error_code, initiated_by, retry_of, run_id,
-            started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            result_ref, evidence_ref, review_counts, status, error_code, initiated_by,
+            retry_of, run_id, started_at, finished_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.analysis_run_id)
     .bind(&row.flow_name)
@@ -52,6 +56,8 @@ pub async fn insert(pool: &SqlitePool, row: &AnalysisRunRow) -> Result<()> {
     .bind(&row.result_hash)
     .bind(&row.semantic_hash)
     .bind(&row.evidence_hash)
+    .bind(&row.result_ref)
+    .bind(&row.evidence_ref)
     .bind(&row.review_counts)
     .bind(&row.status)
     .bind(&row.error_code)
@@ -70,8 +76,8 @@ pub async fn get(pool: &SqlitePool, analysis_run_id: &str) -> Result<Option<Anal
     let row = sqlx::query(
         "SELECT analysis_run_id, flow_name, script_hash, param_hash, requires_review,
                 inputs, schema, row_count, result_hash, semantic_hash, evidence_hash,
-                review_counts, status, error_code, initiated_by, retry_of, run_id,
-                started_at, finished_at
+                result_ref, evidence_ref, review_counts, status, error_code, initiated_by,
+                retry_of, run_id, started_at, finished_at
          FROM analysis_run WHERE analysis_run_id = ?",
     )
     .bind(analysis_run_id)
@@ -90,6 +96,8 @@ pub async fn get(pool: &SqlitePool, analysis_run_id: &str) -> Result<Option<Anal
             result_hash: r.try_get("result_hash")?,
             semantic_hash: r.try_get("semantic_hash")?,
             evidence_hash: r.try_get("evidence_hash")?,
+            result_ref: r.try_get("result_ref")?,
+            evidence_ref: r.try_get("evidence_ref")?,
             review_counts: r.try_get("review_counts")?,
             status: r.try_get("status")?,
             error_code: r.try_get("error_code")?,
@@ -101,6 +109,49 @@ pub async fn get(pool: &SqlitePool, analysis_run_id: &str) -> Result<Option<Anal
         }),
         None => None,
     })
+}
+
+/// Lists analysis_run rows, newest first.
+pub async fn list(pool: &SqlitePool, limit: usize) -> Result<Vec<AnalysisRunRow>> {
+    let rows = sqlx::query(
+        "SELECT analysis_run_id, flow_name, script_hash, param_hash, requires_review,
+                inputs, schema, row_count, result_hash, semantic_hash, evidence_hash,
+                result_ref, evidence_ref, review_counts, status, error_code, initiated_by,
+                retry_of, run_id, started_at, finished_at
+         FROM analysis_run
+         ORDER BY started_at DESC
+         LIMIT ?",
+    )
+    .bind(limit as i64)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        out.push(AnalysisRunRow {
+            analysis_run_id: r.try_get("analysis_run_id")?,
+            flow_name: r.try_get("flow_name")?,
+            script_hash: r.try_get("script_hash")?,
+            param_hash: r.try_get("param_hash")?,
+            requires_review: r.try_get("requires_review")?,
+            inputs: r.try_get("inputs")?,
+            schema: r.try_get("schema")?,
+            row_count: r.try_get("row_count")?,
+            result_hash: r.try_get("result_hash")?,
+            semantic_hash: r.try_get("semantic_hash")?,
+            evidence_hash: r.try_get("evidence_hash")?,
+            result_ref: r.try_get("result_ref")?,
+            evidence_ref: r.try_get("evidence_ref")?,
+            review_counts: r.try_get("review_counts")?,
+            status: r.try_get("status")?,
+            error_code: r.try_get("error_code")?,
+            initiated_by: r.try_get("initiated_by")?,
+            retry_of: r.try_get("retry_of")?,
+            run_id: r.try_get("run_id")?,
+            started_at: r.try_get("started_at")?,
+            finished_at: r.try_get("finished_at")?,
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -123,6 +174,8 @@ mod tests {
             result_hash: Some("a".repeat(64)),
             semantic_hash: None,
             evidence_hash: None,
+            result_ref: Some("result.parquet".to_string()),
+            evidence_ref: None,
             review_counts: None,
             status: "succeeded".to_string(),
             error_code: None,

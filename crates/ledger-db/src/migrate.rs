@@ -13,6 +13,8 @@ pub static MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_initial.sql"),
     // 0002: extraction.files column (JSON shard manifest)
     include_str!("migrations/0002_extraction_files.sql"),
+    // 0003: analysis_run.result_ref / evidence_ref (relative parquet paths)
+    include_str!("migrations/0003_analysis_run_refs.sql"),
 ];
 
 /// Runs every migration that has not been applied yet.
