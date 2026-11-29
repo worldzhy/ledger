@@ -3747,6 +3747,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledger-db"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "ledger-error-codes"
 version = "0.1.0"
 dependencies = [

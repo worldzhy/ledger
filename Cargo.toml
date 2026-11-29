@@ -19,6 +19,7 @@ members = [
     "crates/ledger-tabular-client",
     "crates/ledger-connector-client",
     "crates/ledger-agent-context",
+    "crates/ledger-db",
 ]
 
 [workspace.package]

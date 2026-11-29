@@ -1,0 +1,58 @@
+//! Schema migrations for the per-project SQLite (ADR-029).
+//!
+//! Table names are singular, aligned with the Rust struct naming
+//! (`ExtractionRecord` -> `extraction`).
+
+use sqlx::SqlitePool;
+
+use crate::error::Result;
+
+/// All migrations in order. Append-only: never edit an applied migration.
+pub static MIGRATIONS: &[&str] = &[
+    // 0001: initial schema (9 tables)
+    include_str!("migrations/0001_initial.sql"),
+];
+
+/// Runs every migration that has not been applied yet.
+pub async fn run(pool: &SqlitePool) -> Result<()> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS _migrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )",
+    )
+    .execute(pool)
+    .await?;
+
+    for (index, sql) in MIGRATIONS.iter().enumerate() {
+        let name = format!("{:04}", index);
+        let applied: Option<(i64,)> =
+            sqlx::query_as("SELECT id FROM _migrations WHERE name = ?")
+                .bind(&name)
+                .fetch_optional(pool)
+                .await?;
+        if applied.is_some() {
+            continue;
+        }
+        sqlx::query(sql).execute(pool).await?;
+        sqlx::query("INSERT INTO _migrations (name) VALUES (?)")
+            .bind(&name)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn migrations_run_cleanly_on_a_fresh_db() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        // Running twice must be idempotent.
+        run(&pool).await.expect("second run");
+    }
+}
