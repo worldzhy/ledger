@@ -65,7 +65,7 @@ pub struct DiffCounts {
     pub unchanged: u64,
 }
 
-/// Record of one record-level diff (`manifest.json` under `.ledger/diffs`).
+/// Record of one record-level diff (ledger.db `diff_run` row).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffRecord {

@@ -31,7 +31,7 @@ pub enum ExtractionStatus {
     Failed,
 }
 
-/// Authority record of one extraction batch (`manifest.json`).
+/// Authority record of one extraction batch (ledger.db `extraction` row).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtractionRecord {

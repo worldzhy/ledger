@@ -16,7 +16,7 @@ mod tests;
 
 pub use ledger_parquet_catalog::{
     analysis_dir as dir, list_analyses as list_from_manifest, load_analysis as load_from_manifest,
-    prune_analyses, referenced_by_analysis, EVIDENCE_FILE, MANIFEST_FILE, RESULT_FILE,
+    prune_analyses, referenced_by_analysis, EVIDENCE_FILE, RESULT_FILE,
     RETAINED_ANALYSES_PER_PROJECT,
 };
 pub use preview::{preview, PREVIEW_ROWS};

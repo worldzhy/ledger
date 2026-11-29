@@ -32,17 +32,7 @@ pub use watermarks::{
 
 pub const RESULT_FILE: &str = "result.parquet";
 
-pub fn watermarks_file(project_dir: &Path, connection_id: &str) -> Result<PathBuf, DataError> {
-    Ok(connection_dir(project_dir, connection_id)?.join("watermarks.json"))
-}
-
-/// ADR-029: lists extraction batches from ledger.db. This is the default
-/// read path; the legacy JSON scan lives at
-/// [`list_extractions_from_manifest`] and is retained for tests that verify
-/// manifest writes directly.
-///
-/// Batches written before the ledger.db mirror existed are invisible here —
-/// the JSON manifest is now write-only and old rows stop appearing.
+/// Lists extraction batches from ledger.db (ADR-029).
 pub async fn list_extractions(
     project_dir: &Path,
     connection_id: Option<&str>,

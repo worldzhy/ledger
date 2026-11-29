@@ -115,8 +115,8 @@ pub enum AnalysisInput {
     },
 }
 
-/// Authority record of one project-defined analysis run (`manifest.json` under
-/// `.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype
+/// Authority record of one project-defined analysis run (ledger.db
+/// `analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype
 /// (ADR-014, ADR-016 decision one).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

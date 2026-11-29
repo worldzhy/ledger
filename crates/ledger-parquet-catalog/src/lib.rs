@@ -43,7 +43,6 @@ pub use resolve::{
     resolve_table_ref,
 };
 
-pub const MANIFEST_FILE: &str = "manifest.json";
 pub const RESULT_FILE: &str = "result.parquet";
 
 const LEDGER_DIR: &str = ".ledger";

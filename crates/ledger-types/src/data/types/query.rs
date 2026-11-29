@@ -31,7 +31,7 @@ pub enum QueryStatus {
     Failed,
 }
 
-/// Authority record of one local SQL query (`manifest.json`).
+/// Authority record of one local SQL query (ledger.db `query_run` row).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryRecord {
