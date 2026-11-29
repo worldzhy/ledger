@@ -19,6 +19,8 @@ pub struct ExtractionRow {
     pub row_count: i64,
     pub bytes: i64,
     pub content_hash: String,
+    /// JSON array of BatchFile shards; None for rows mirrored before 0002.
+    pub files: Option<Value>,
     pub watermark_before: Option<Value>,
     pub watermark_after: Option<Value>,
     pub initiated_by: Value,
@@ -34,10 +36,10 @@ pub async fn insert(pool: &SqlitePool, row: &ExtractionRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO extraction (
             extraction_id, connection_id, resource, write_mode, status,
-            primary_key, schema, row_count, bytes, content_hash,
+            primary_key, schema, row_count, bytes, content_hash, files,
             watermark_before, watermark_after, initiated_by, retry_of, run_id,
             started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.extraction_id)
     .bind(&row.connection_id)
@@ -49,6 +51,7 @@ pub async fn insert(pool: &SqlitePool, row: &ExtractionRow) -> Result<()> {
     .bind(row.row_count)
     .bind(row.bytes)
     .bind(&row.content_hash)
+    .bind(&row.files)
     .bind(&row.watermark_before)
     .bind(&row.watermark_after)
     .bind(&row.initiated_by)
@@ -65,7 +68,7 @@ pub async fn insert(pool: &SqlitePool, row: &ExtractionRow) -> Result<()> {
 pub async fn get(pool: &SqlitePool, extraction_id: &str) -> Result<Option<ExtractionRow>> {
     let row = sqlx::query(
         "SELECT extraction_id, connection_id, resource, write_mode, status,
-                primary_key, schema, row_count, bytes, content_hash,
+                primary_key, schema, row_count, bytes, content_hash, files,
                 watermark_before, watermark_after, initiated_by, retry_of, run_id,
                 started_at, finished_at
          FROM extraction WHERE extraction_id = ?",
@@ -85,6 +88,7 @@ pub async fn get(pool: &SqlitePool, extraction_id: &str) -> Result<Option<Extrac
             row_count: r.try_get("row_count")?,
             bytes: r.try_get("bytes")?,
             content_hash: r.try_get("content_hash")?,
+            files: r.try_get("files")?,
             watermark_before: r.try_get("watermark_before")?,
             watermark_after: r.try_get("watermark_after")?,
             initiated_by: r.try_get("initiated_by")?,
@@ -116,6 +120,7 @@ mod tests {
             row_count: 100,
             bytes: 2048,
             content_hash: "a".repeat(64),
+            files: Some(serde_json::json!([{"path": "shard-0.parquet", "sha256": "b".repeat(64), "rowCount": 100}])),
             watermark_before: None,
             watermark_after: Some(serde_json::json!({"created_at": "2026-01-01"})),
             initiated_by: serde_json::json!({"kind": "user"}),

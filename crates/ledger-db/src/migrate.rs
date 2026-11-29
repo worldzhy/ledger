@@ -11,6 +11,8 @@ use crate::error::Result;
 pub static MIGRATIONS: &[&str] = &[
     // 0001: initial schema (9 tables)
     include_str!("migrations/0001_initial.sql"),
+    // 0002: extraction.files column (JSON shard manifest)
+    include_str!("migrations/0002_extraction_files.sql"),
 ];
 
 /// Runs every migration that has not been applied yet.

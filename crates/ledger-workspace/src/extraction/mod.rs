@@ -466,6 +466,7 @@ async fn mirror_to_db(
         row_count: record.row_count as i64,
         bytes: record.bytes as i64,
         content_hash: record.content_hash.clone(),
+        files: serde_json::to_value(&record.files).ok(),
         watermark_before: record.watermark_before.clone(),
         watermark_after: record.watermark_after.clone(),
         initiated_by: serde_json::to_value(&record.initiated_by).unwrap_or(serde_json::json!({})),
