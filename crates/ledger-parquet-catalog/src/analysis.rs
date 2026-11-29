@@ -57,7 +57,7 @@ pub fn load_analysis(
 pub fn list_analyses(project_dir: &Path) -> Result<Vec<AnalysisRecord>, CatalogError> {
     ledger_db::run_sync(project_dir, |pool| {
         Box::pin(async move {
-            let rows = ledger_db::list_analysis_runs_db(&pool, RETAINED_ANALYSES_PER_PROJECT * 2)
+            let rows = ledger_db::list_analysis_runs(&pool, RETAINED_ANALYSES_PER_PROJECT * 2)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             let mut out = Vec::with_capacity(rows.len());

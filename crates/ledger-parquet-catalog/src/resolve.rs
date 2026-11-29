@@ -155,7 +155,7 @@ pub fn referenced_by_diff(project_dir: &Path, target: &TableRef) -> Result<bool,
     let result = ledger_db::run_sync(project_dir, move |pool| {
         let target_json = target_json.clone();
         Box::pin(async move {
-            let rows = ledger_db::list_diff_runs_db(&pool, 1000)
+            let rows = ledger_db::list_diff_runs(&pool, 1000)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             for row in rows {
@@ -178,7 +178,7 @@ pub fn referenced_by_query(project_dir: &Path, target: &TableRef) -> Result<bool
     let result = ledger_db::run_sync(project_dir, move |pool| {
         let target_json = target_json.clone();
         Box::pin(async move {
-            let rows = ledger_db::list_query_runs_db(&pool, 1000)
+            let rows = ledger_db::list_query_runs(&pool, 1000)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             for row in rows {

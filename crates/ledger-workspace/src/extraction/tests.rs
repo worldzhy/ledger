@@ -334,7 +334,7 @@ fn last_failed_extraction_id(project_dir: &Path, connection_id: &str, resource: 
         let conn = conn.clone();
         let res = res.clone();
         Box::pin(async move {
-            let rows = ledger_db::list_extractions_db(&pool, Some(&conn), Some(&res), 50)
+            let rows = ledger_db::list_extractions(&pool, Some(&conn), Some(&res), 50)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             let row = rows

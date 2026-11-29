@@ -53,7 +53,7 @@ pub async fn list_extractions(
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-    let rows = ledger_db::list_extractions_db(&pool, connection_id, resource, limit)
+    let rows = ledger_db::list_extractions(&pool, connection_id, resource, limit)
         .await
         .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let mut out = Vec::with_capacity(rows.len());

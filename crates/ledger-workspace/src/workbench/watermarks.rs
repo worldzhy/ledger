@@ -33,7 +33,7 @@ pub fn read_connection_watermarks(
     let rows = ledger_db::run_sync(project_dir, move |pool| {
         let connection_id = connection_id.clone();
         Box::pin(async move {
-            ledger_db::list_watermarks_db(&pool, &connection_id)
+            ledger_db::list_watermarks(&pool, &connection_id)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })

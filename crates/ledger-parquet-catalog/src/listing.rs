@@ -24,7 +24,7 @@ pub const RETAINED_QUERIES_PER_PROJECT: usize = 50;
 pub fn list_diffs(project_dir: &Path, limit: usize) -> Result<Vec<DiffRecord>, CatalogError> {
     let rows = ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move {
-            ledger_db::list_diff_runs_db(&pool, limit)
+            ledger_db::list_diff_runs(&pool, limit)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
@@ -153,7 +153,7 @@ fn prune_resource(project_dir: &Path, resource_dir: &Path) -> Result<(), Catalog
     let batches = ledger_db::run_sync(project_dir, move |pool| {
         let resource = resource_name.clone();
         Box::pin(async move {
-            let rows = ledger_db::list_extractions_db(&pool, None, Some(&resource), 1000)
+            let rows = ledger_db::list_extractions(&pool, None, Some(&resource), 1000)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             Ok(rows)
@@ -195,7 +195,7 @@ fn prune_resource(project_dir: &Path, resource_dir: &Path) -> Result<(), Catalog
 pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
     let rows = ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move {
-            ledger_db::list_query_runs_db(&pool, RETAINED_QUERIES_PER_PROJECT * 2)
+            ledger_db::list_query_runs(&pool, RETAINED_QUERIES_PER_PROJECT * 2)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })

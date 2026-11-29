@@ -19,24 +19,24 @@ mod extraction_watermark;
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
 pub use analysis_run::{
     delete as delete_analysis_run, insert as insert_analysis_run, get as get_analysis_run,
-    list as list_analysis_runs_db, update_review as update_analysis_run_review, AnalysisRunRow,
+    list as list_analysis_runs, update_review as update_analysis_run_review, AnalysisRunRow,
 };
 pub use apply_run::{insert as insert_apply_run, get as get_apply_run, ApplyRunRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use diff_run::{
     delete as delete_diff_run, insert as insert_diff_run, get as get_diff_run,
-    list as list_diff_runs_db, DiffRunRow,
+    list as list_diff_runs, DiffRunRow,
 };
 pub use error::{DbError, Result};
-pub use extraction::{insert as insert_extraction, get as get_extraction, list as list_extractions_db, ExtractionRow};
+pub use extraction::{insert as insert_extraction, get as get_extraction, list as list_extractions, ExtractionRow};
 pub use migrate::MIGRATIONS;
 pub use parquet_store::ParquetStore;
 pub use query_run::{
     delete as delete_query_run, insert as insert_query_run, get as get_query_run,
-    list as list_query_runs_db, QueryRunRow,
+    list as list_query_runs, QueryRunRow,
 };
 pub use extraction_watermark::{
-    get as get_watermark, list_for_connection as list_watermarks_db, upsert as upsert_watermark,
+    get as get_watermark, list_for_connection as list_watermarks, upsert as upsert_watermark,
     ExtractionWatermarkRow,
 };
 
