@@ -379,7 +379,7 @@ impl Tool for DataApplyTool {
             "mode": "execute",
             "written_rows": written_rows,
             "reconciliation": &record.reconciliation,
-            "record_path": format!(".ledger/apply-runs/{extraction_id}/run.json"),
+            "record_ref": format!("ledger.db.apply_run:{extraction_id}"),
             "note": match &record.reconciliation {
                 Some(r) if r.matched => "execute completed; row-count reconciliation matched",
                 Some(_r) => "execute completed but row-count reconciliation diverged; review the record",

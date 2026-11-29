@@ -136,12 +136,21 @@ fn validate_table(project_dir: &Path, table: &TableRef) -> Result<(), AnalysisFa
             resource,
             extraction_id,
         } => {
-            let directory =
-                crate::dataset::extraction_dir(project_dir, connection_id, resource, extraction_id)
-                    .map_err(|error| {
-                        AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
-                    })?;
-            if !directory.join(crate::dataset::MANIFEST_FILE).is_file() {
+            // ADR-029: check existence via ledger.db.
+            let extraction_id_owned = extraction_id.to_string();
+            let exists = ledger_db::run_sync(project_dir, move |pool| {
+                let extraction_id = extraction_id_owned.clone();
+                Box::pin(async move {
+                    let row = ledger_db::get_extraction(&pool, &extraction_id)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+                    Ok(row.is_some())
+                })
+            })
+            .map_err(|e| {
+                AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
+            })?;
+            if !exists {
                 return Err(AnalysisFailure::new(
                     ErrorCode::ResourceNotFound,
                     format!(
@@ -152,23 +161,21 @@ fn validate_table(project_dir: &Path, table: &TableRef) -> Result<(), AnalysisFa
             Ok(())
         }
         TableRef::QueryResult { query_id, sha256 } => {
-            let directory = crate::dataset::query_dir(project_dir, query_id).map_err(|error| {
-                AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string())
+            // ADR-029: read query record from ledger.db.
+            let query_id_owned = query_id.to_string();
+            let row = ledger_db::run_sync(project_dir, move |pool| {
+                let query_id = query_id_owned.clone();
+                Box::pin(async move {
+                    ledger_db::get_query_run(&pool, &query_id)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
+                })
+            })
+            .map_err(|e| {
+                AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
             })?;
-            let manifest_path = directory.join(crate::dataset::MANIFEST_FILE);
-            if !manifest_path.is_file() {
-                return Err(AnalysisFailure::new(
-                    ErrorCode::ResourceNotFound,
-                    format!("query result not found: {query_id}"),
-                ));
-            }
-            let manifest = crate::dataset::read_query_manifest(&directory).map_err(|error| {
-                AnalysisFailure::new(
-                    ErrorCode::Internal,
-                    format!("query result {query_id}: {error}"),
-                )
-            })?;
-            if manifest.result_hash.as_deref() != Some(sha256) {
+            if row.result_hash.as_deref() != Some(sha256) {
                 return Err(AnalysisFailure::new(
                     ErrorCode::InputChanged,
                     format!("query result hash mismatch: {query_id}"),

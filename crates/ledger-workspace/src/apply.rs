@@ -412,32 +412,27 @@ pub async fn finalize_execute(
         reconciliation,
     };
 
-    let run_dir = crate::store::ledger_dir(project_dir)
-        .join("apply-runs")
-        .join(extraction_id);
-    std::fs::create_dir_all(&run_dir)?;
-    crate::store::write_json(&run_dir.join("run.json"), &record)?;
-
-    // ADR-029: best-effort mirror into ledger.db (read path still JSON).
-    if let Err(e) = mirror_apply_to_db(project_dir, extraction_id, &record) {
-        eprintln!("warn: ledger.db apply_run mirror failed (non-fatal): {e}");
-    }
+    // ADR-029: no run.json — the apply record lives in ledger.db.
+    mirror_apply_to_db(project_dir, extraction_id, &record)?;
 
     delete_pending(project_dir, extraction_id)?;
     Ok(record)
 }
 
-/// ADR-029 transitional: mirrors an apply record into ledger.db.
-/// Best-effort — failures do not block finalize.
+/// ADR-029: mirrors the apply record into ledger.db. Source of truth.
+/// Failure here is fatal — finalize does not commit without it.
 fn mirror_apply_to_db(
     project_dir: &Path,
     extraction_id: &str,
     record: &ledger_types::ApplyRecord,
-) -> Result<(), String> {
+) -> Result<(), DataError> {
+    use crate::error::{data_error, ErrorCode};
     let record = record.clone();
     let extraction_id = extraction_id.to_string();
-    let project_dir = project_dir.to_path_buf();
-    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+    let project_dir_owned = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
+        let record = record.clone();
+        let extraction_id = extraction_id.clone();
         Box::pin(async move {
             let row = ledger_db::ApplyRunRow {
                 apply_run_id: extraction_id.clone(),
@@ -455,7 +450,7 @@ fn mirror_apply_to_db(
                     .reconciliation
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r).ok()),
-                source_dag_id: None, // ADR-029 follow-up: source extraction linkage not yet modeled
+                source_dag_id: None,
                 status: "executed".to_string(),
                 created_at: crate::store::now(),
                 executed_at: Some(crate::store::now()),
@@ -466,7 +461,7 @@ fn mirror_apply_to_db(
             Ok(())
         })
     })
-    .map_err(|e| format!("ledger.db: {e}"))
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 // ---------------------------------------------------------------------------
