@@ -31,6 +31,9 @@ pub struct DeliverContext<'a> {
     pub plan: &'a DeliverPlan,
     /// Absolute directory holding the Parquet rows to write into the target.
     pub rows_dir: &'a Path,
+    /// Project root: used to locate ledger.db when persisting a backup row
+    /// during dry-run (ADR-032).
+    pub project_dir: &'a Path,
 }
 
 /// Dry-run-only options (ADR-031). `execute` does not take this; backup is
@@ -52,14 +55,57 @@ pub async fn dry_run(
     options: &DryRunOptions,
 ) -> Result<DeliverPreview, DataError> {
     let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, context, Some(options)).await?;
+    // ADR-032: the host returned a content-addressed backup path
+    // (`.ledger/parquet/<hash>.parquet`). Persist a backup row keyed by a new
+    // backup id and rewrite preview.backup_id from the raw path into that id
+    // (the table PK, not a path string). deliver_run_id stays NULL until the
+    // run finalizes — a dry-run backup may never be approved.
+    let backup_id = match response.backup_id {
+        Some(path) => Some(persist_backup(context, &path)?),
+        None => None,
+    };
     Ok(DeliverPreview {
         affected_rows: response.affected_rows,
         inserted_rows: response.inserted_rows,
         updated_rows: response.updated_rows,
         deleted_rows: response.deleted_rows,
-        backup_id: response.backup_id,
+        backup_id,
         taken_at: crate::store::now(),
     })
+}
+
+/// Extracts the hash prefix from a content-addressed backup path, writes a
+/// `backup` row (deliver_run_id = NULL), and returns its new primary key.
+fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<String, DataError> {
+    let file_name = std::path::Path::new(backup_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| data_error(ErrorCode::Internal, "backup path has no file name"))?;
+    let hash = file_name
+        .strip_suffix(".parquet")
+        .ok_or_else(|| data_error(ErrorCode::Internal, format!("backup path `{backup_path}` is not content-addressed")))?
+        .to_string();
+    let backup_id = ledger_parquet_catalog::new_record_id();
+    let target_table = context.plan.target_table.clone();
+    let project_dir = context.project_dir.to_path_buf();
+    let row = ledger_db::BackupRow {
+        backup_id: backup_id.clone(),
+        parquet_hash: hash,
+        deliver_run_id: None,
+        target_table,
+        created_at: crate::store::now(),
+    };
+    ledger_db::run_sync(&project_dir, move |pool| {
+        let row = row.clone();
+        Box::pin(async move {
+            ledger_db::insert_backup(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            Ok(())
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    Ok(backup_id)
 }
 
 /// Runs one execute pass after the second gate (N == M) has been cleared.
@@ -716,11 +762,14 @@ mod tests {
         let connection = Box::leak(Box::new(connection));
         let plan = Box::leak(Box::new(plan()));
         let rows_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
+        let project_dir = Box::leak(Box::new(std::env::temp_dir().join("ledger-deliver-test")));
+        std::fs::create_dir_all(project_dir).ok();
         let context = DeliverContext {
             connection,
             auth: "",
             plan,
             rows_dir,
+            project_dir,
         };
         let options = DryRunOptions { should_backup: true };
         (client, context, options)
@@ -739,10 +788,9 @@ mod tests {
         });
         let preview = dry_run(&client, &context, &options).await.expect("dry run");
         assert_eq!(preview.affected_rows, 42);
-        assert_eq!(
-            preview.backup_id,
-            Some(String::from(".ledger/snapshots/wb-1/before.parquet"))
-        );
+        // ADR-032: backup_id is now the persisted backup table PK (a generated
+        // record id), not the raw host path.
+        assert!(preview.backup_id.is_some());
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
         assert_eq!(captured.activity_kind, ActivityKind::Deliver);

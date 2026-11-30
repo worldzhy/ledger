@@ -13,7 +13,9 @@ use crate::error::Result;
 pub struct BackupRow {
     pub backup_id: String,
     pub parquet_hash: String,
-    pub deliver_run_id: String,
+    /// The deliver run this backup was captured by; `None` until the run
+    /// finalizes — a dry-run backup may never be approved (ADR-032 decision).
+    pub deliver_run_id: Option<String>,
     pub target_table: String,
     pub created_at: String,
 }
@@ -35,6 +37,21 @@ pub async fn insert(pool: &SqlitePool, row: &BackupRow) -> Result<()> {
     .bind(&row.created_at)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+/// Backfills `deliver_run_id` after the run finalizes (the dry-run backup
+/// was written before the deliver_run row existed).
+pub async fn attach_run(
+    pool: &SqlitePool,
+    backup_id: &str,
+    deliver_run_id: &str,
+) -> Result<()> {
+    sqlx::query("UPDATE backup SET deliver_run_id = ? WHERE backup_id = ?")
+        .bind(deliver_run_id)
+        .bind(backup_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

@@ -80,7 +80,7 @@
 | 6 | `apply_run` | 一次 Apply 执行（写回） | `source_dag_id` → `analysis_dag` | ✅ 已实施 |
 | 7 | `parquet` | 统一 parquet 内容寻址索引 | —（被所有表引用） | ✅ 已实施 |
 | 8 | `reference` | 多对多引用关系（替代目录扫描） | 多对多 | ⚠️ 预留 schema，功能待开发 |
-| 9 | `task` | 可重复执行的冻结任务 | —（自引用 `derived_from_task_id` 已移除） | ✅ 已实施 |
+| 9 | `task` | 一次任务立项（会话=任务窗口，ADR-028 定稿）；非「可重复执行的冻结任务」——那是已被 ADR-028 推翻的旧概念，代码里的 `RepeatableTask` 是待重构的旧实体 | —（自引用 `derived_from_task_id` 已移除） | ✅ 已实施 schema，语义待对齐 ADR-028 |
 | 10 | `diff_run` | 两个批次的对比结果 | `result_hash` → `parquet` | ✅ 已实施 |
 | 11 | `query_run` | 本地 SQL 查询结果 | `result_hash` → `parquet` | ✅ 已实施 |
 

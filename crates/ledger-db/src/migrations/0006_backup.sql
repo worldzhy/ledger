@@ -4,7 +4,7 @@
 CREATE TABLE backup (
     backup_id       TEXT PRIMARY KEY,
     parquet_hash    TEXT NOT NULL,          -- FK -> parquet(sha256)
-    deliver_run_id  TEXT NOT NULL,          -- FK -> deliver_run(deliver_run_id)
+    deliver_run_id  TEXT,                   -- FK -> deliver_run(deliver_run_id); NULL until the run finalizes
     target_table    TEXT NOT NULL,
     created_at      TEXT NOT NULL,
     FOREIGN KEY (parquet_hash) REFERENCES parquet(sha256),

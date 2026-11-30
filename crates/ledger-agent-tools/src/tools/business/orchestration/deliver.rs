@@ -206,16 +206,17 @@ impl Tool for DataDeliverTool {
         // approval snapshot (plan + preview + source batch). The approval
         // card then reads this N to render its resident preview block.
         if input.mode == DeliverModeInput::DryRun {
-            let DataSetRef::ExtractionBatch {
-                connection_id: _src_conn,
-                resource: _src_res,
-                extraction_id,
-            } = &input.source
-            else {
-                return Err(data_error(
-                    ErrorCode::InvalidRequest,
-                    "only an extraction batch can be the deliver source today",
-                ));
+            // ADR-032 decision 2: the deliver source may be either a fresh
+            // extraction batch (normal write-back) or a backup blob (restore).
+            // A restore is just a deliver whose input is a previously captured
+            // backup; it still flows through the same channel.
+            match &input.source {
+                DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => {}
+                _ => {
+                    return Err(data_error(
+                        ErrorCode::InvalidRequest,
+                        "only an extraction batch or a backup can be the deliver source",
+                    ));
             };
             let resolved = access::resolve(
                 &ctx.project_dir,
@@ -234,6 +235,7 @@ impl Tool for DataDeliverTool {
                     auth: &resolved.auth,
                     plan: &plan,
                     rows_dir: &rows_dir,
+                    project_dir: &ctx.project_dir,
                 },
                 &ledger_workspace::deliver::DryRunOptions { should_backup: true },
             )
@@ -311,6 +313,7 @@ impl Tool for DataDeliverTool {
             auth: &resolved.auth,
             plan: &pending.plan,
             rows_dir: &rows_dir,
+            project_dir: &ctx.project_dir,
         };
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
