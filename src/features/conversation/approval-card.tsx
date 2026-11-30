@@ -1,14 +1,10 @@
 import { ShieldCheck } from "lucide-react";
-import { useCallback, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
-import { api } from "@/lib/api";
-import type { ApprovalAction, ApprovalRequest, Catalog } from "@/lib/generated";
+import type { ApprovalAction, ApprovalRequest } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
-
-import { useTargetColumns, DeliverApprovalSection } from "./deliver-approval-section";
 
 export function ApprovalCard({
   request,
@@ -22,17 +18,9 @@ export function ApprovalCard({
   const dict = useDictionary().conversation.approval;
   const labels = useDictionary().labels;
 
-  const loadCatalog = useCallback(async (): Promise<Catalog | null> => {
-    if (!request.deliverPlan) return null;
-    return api.dataDiscover(request.deliverPlan.connectionId);
-  }, [request.deliverPlan]);
-  const { catalog, loading, error } = useTargetColumns(request.deliverPlan ?? null, loadCatalog);
-
-  // An apply approval can only be granted while the resident preview is
-  // stable (AC-2): an empty, stale or blocked preview keeps approve disabled.
-  const apply = request.deliverPlan ?? null;
-  const [applyApproveable, setApplyApproveable] = useState(false);
-  const approveDisabled = disabled || (apply != null && !applyApproveable);
+  // Write-back approvals no longer render inside the conversation flow
+  // (2026-12-01 spec): they live on the standalone pending-task page.
+  // This card only handles generic tool approvals.
 
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
@@ -62,20 +50,8 @@ export function ApprovalCard({
         ))}
       </ul>
 
-      {apply && (
-        <DeliverApprovalSection
-          plan={apply}
-          source={request.deliverSource ?? null}
-          taskRunId={request.deliverTaskRunId ?? null}
-          catalog={catalog}
-          catalogLoading={loading}
-          catalogError={error}
-          onApproveableChange={setApplyApproveable}
-        />
-      )}
-
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" disabled={approveDisabled} onClick={() => onDecide("allowOnce")}>
+        <Button size="sm" disabled={disabled} onClick={() => onDecide("allowOnce")}>
           {actionLabel(labels, "allowOnce")}
         </Button>
         {request.permanentAllowed && (

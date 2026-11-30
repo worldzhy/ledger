@@ -105,23 +105,41 @@ export const commands = {
 	dataDeleteBatch: (connectionId: string, resource: string, extractionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }, options),
 	dataDeleteDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_delete_diff", { diffId }, options),
 	/**
-	 *  Re-runs the deliver dry-run with the plan as edited on the approval card
-	 *  (Task 2 / ADR-019 decision four, resident preview block). The approval
-	 *  card passes back the source batch the plan writes from and the edited
-	 *  `DeliverPlan`; we run the dry-run data-plane call and return the new
-	 *  `DeliverPreview` so the card can compare N vs M.
-	 * 
-	 *  This bypasses the approval layer by design: the user is the one clicking
-	 *  "re-run", not an autonomous agent.
+	 *  Lists deliverable task_runs awaiting confirmation
+	 *  (`phase=deliverable & status=awaiting_confirmation`), newest first.
+	 *  The pending-task approval page renders this list; the conversation-flow
+	 *  approval card no longer pushes deliver approvals (2026-12-01 spec).
 	 */
-	dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<RowImpact>("data_deliver_dry_run_rerun", { source, plan }, options),
+	taskRunListPending: (options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto[]>("task_run_list_pending", undefined, options),
 	/**
-	 *  Persists the user-approved (and possibly edited) plan + the re-run M as
-	 *  the new approval basis on the awaiting_confirmation task_run row (ADR-029
-	 *  2026-12-01: pending JSON files retired). The execute path reads the same
-	 *  row back, so without this step the user's edits are discarded.
+	 *  Starts one deliverable task_run for a finalized task and runs its DAG
+	 *  write-back step end-to-end (2026-12-01 spec, `task_run_start`).
+	 * 
+	 *  The user clicks "execute" on the approval page; we insert a task_run row
+	 *  (`phase=deliverable, status=running`), run the DAG executor (second gate
+	 *  → execute → reconciliation), and update the row to `completed` on
+	 *  success. Any error after the row is inserted flips it to `failed` with
+	 *  the error code, so a crash never leaves a `running` row orphaned.
 	 */
-	dataDeliverApprove: (taskRunId: string, source: DataSetRef, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("data_deliver_approve", { taskRunId, source, plan, approvedRowImpact }, options),
+	taskRunStart: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_start", { taskId }, options),
+	/**
+	 *  Previews the finalized DAG's write-back step for an awaiting task_run:
+	 *  re-runs the dry-run with the user-edited plan (if any) and returns the
+	 *  new `RowImpact` without writing anything. Replaces the old
+	 *  `data_deliver_dry_run_rerun` command (2026-12-01 spec).
+	 * 
+	 *  When `edited_plan` is provided it rides the preview instead of the frozen
+	 *  plan; the source batch is always the frozen DAG source.
+	 */
+	taskRunPreview: (taskId: string, editedPlan: DeliverPlan | null, options?: InvokeOptions) => __TAURI_INVOKE<RowImpact>("task_run_preview", { taskId, editedPlan }, options),
+	/**
+	 *  Persists the user-approved (and possibly edited) plan + re-measured row
+	 *  impact as the approval basis on an awaiting task_run row. `task_run_start`
+	 *  replays this row, so without this step the user's edits are discarded.
+	 *  Merges the old `data_deliver_approve` command into the task_run
+	 *  namespace (2026-12-01 spec).
+	 */
+	taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_run_approve", { taskRunId, plan, approvedRowImpact }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -236,24 +254,6 @@ export type ApprovalRequest = {
 	fields: string[],
 	/**  False for actions that must be confirmed every single time. */
 	permanentAllowed: boolean,
-	/**
-	 *  The logical deliver plan carried by a `data.deliver` dry-run
-	 *  (ADR-019 decision four). The approval card edits it in place and
-	 *  re-runs dry-run before execute. `None` for every other tool.
-	 */
-	deliverPlan?: DeliverPlan | null,
-	/**
-	 *  The source batch the deliver plan writes back from (ADR-031). The
-	 *  approval card needs this to re-run dry-run with the edited plan;
-	 *  `None` for every other tool.
-	 */
-	deliverSource?: DataSetRef | null,
-	/**
-	 *  The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
-	 *  The approval card passes it back on approve so execute can replay the
-	 *  same row. `None` for every other tool.
-	 */
-	deliverTaskRunId?: string | null,
 };
 
 /**  A file produced or changed by one run. */
@@ -1168,17 +1168,6 @@ export type TaskAnalysisSpec = {
 	 */
 	implementationPaths?: string[],
 	params?: TaskParameter[],
-	/**
-	 *  When set, running this task also writes processed results back to the
-	 *  declared production connection (ADR-019 decision one addendum).
-	 * 
-	 *  `None` is a pure analysis task; `Some` is a deliver task whose
-	 *  target is fixed at task creation and frozen into the task snapshot.
-	 *  Every execution still runs the full dry-run → approval → pre-execution
-	 *  recheck → post-execution reconciliation gate — the snapshot never
-	 *  skips it.
-	 */
-	deliverPlan?: DeliverPlan | null,
 };
 
 /**  One declared input parameter of a task-defined analysis flow (ADR-016 decision two). */
@@ -1186,6 +1175,23 @@ export type TaskParameter = {
 	name: string,
 	description?: string | null,
 	default?: string | null,
+};
+
+/**
+ *  Specta-visible DTO for one task_run row. The DB row lives in ledger-db
+ *  (no specta derive there); we map it to this shape so the command surface
+ *  stays typed for the frontend.
+ */
+export type TaskRunDto = {
+	taskRunId: string,
+	taskId: string | null,
+	phase: string,
+	status: string,
+	startedAt: string,
+	finishedAt: string | null,
+	errorCode: string | null,
+	writtenRows: number | null,
+	sourceDagId: string | null,
 };
 
 /**  Result of testing an endpoint or a connection. */

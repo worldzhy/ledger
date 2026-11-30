@@ -216,6 +216,21 @@ export interface AppCopy {
     /** aria-label for the right side splitter */
     resizeRight: string;
   };
+  pendingTasks: {
+    title: string;
+    refresh: string;
+    loading: string;
+    empty: string;
+    taskIdLabel: string;
+    dagLabel: string;
+    execute: string;
+    status: {
+      awaiting_confirmation: string;
+      running: string;
+      completed: string;
+      failed: string;
+    };
+  };
   inspector: {
     /** Empty state for the approvals tab */
     noApprovals: string;

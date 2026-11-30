@@ -63,7 +63,6 @@ export type RerunOutcome =
 export function DeliverApprovalSection({
   plan,
   source,
-  taskRunId,
   catalog,
   catalogLoading,
   catalogError,
@@ -75,12 +74,6 @@ export function DeliverApprovalSection({
   plan: DeliverPlan;
   /** The source batch the plan writes back from; required to re-run dry-run. */
   source: DataSetRef | null;
-  /**
-   * The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
-   * The approval card passes it back on approve so execute can replay the
-   * same row. `null` when the agent has not yet run dry-run.
-   */
-  taskRunId: string | null;
   /** Catalog for the plan's connection, used to resolve the target table columns. */
   catalog: Catalog | null;
   catalogLoading: boolean;
@@ -189,7 +182,7 @@ export function DeliverApprovalSection({
     try {
       const outcome = onRerunPreview
         ? await onRerunPreview(approved, approvedBreakdown)
-        : await realRerun(source, editedPlan, approved, approvedBreakdown);
+        : await realRerun(editedPlan, approved, approvedBreakdown);
       // R10-08: drop resolutions that landed after a plan edit invalidated this rerun.
       if (epoch !== rerunEpoch.current) {
         return;
@@ -220,9 +213,7 @@ export function DeliverApprovalSection({
         };
         const persist = onPersistPending
           ? onPersistPending(editedPlan, persistPreview)
-          : source && taskRunId
-            ? api.dataDeliverApprove(taskRunId, source, editedPlan, persistPreview)
-            : Promise.reject(new Error("source batch or task_run id missing; cannot persist pending"));
+          : Promise.reject(new Error("persist callback required; task_run_approve is wired by the standalone page"));
         persist
           .catch((persistError) => {
             // R12-02: drop late persist failures from a superseded rerun.
@@ -503,12 +494,11 @@ function previewAppearance(
  * diverges.
  */
 async function realRerun(
-  source: DataSetRef,
   plan: DeliverPlan,
   approvedRows: number | null,
   approvedBreakdown: RowBreakdown | null,
 ): Promise<RerunOutcome> {
-  const preview = await api.dataDeliverDryRunRerun(source, plan);
+  const preview = await api.taskRunPreview(plan.targetTable, plan);
   const breakdown: RowBreakdown = {
     inserted: preview.insertedRows ?? null,
     updated: preview.updatedRows ?? null,

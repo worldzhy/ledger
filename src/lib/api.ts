@@ -1,4 +1,4 @@
-import { commands, type AuthSnapshot, type StartLoginResult } from "@/lib/bindings";
+import { commands, type AuthSnapshot, type StartLoginResult, type TaskRunDto } from "@/lib/bindings";
 
 import type {
   AnalysisRecord,
@@ -159,11 +159,12 @@ export const api = {
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
   dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
-  dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan) =>
-    same<RowImpact>(commands.dataDeliverDryRunRerun(source, plan)),
-
-  dataDeliverApprove: (taskRunId: string, source: DataSetRef, plan: DeliverPlan, preview: RowImpact) =>
-    same<void>(commands.dataDeliverApprove(taskRunId, source, plan, preview)),
+  taskRunListPending: () => same<TaskRunDto[]>(commands.taskRunListPending()),
+  taskRunStart: (taskId: string) => same<TaskRunDto>(commands.taskRunStart(taskId)),
+  taskRunPreview: (taskId: string, editedPlan: DeliverPlan | null) =>
+    same<RowImpact>(commands.taskRunPreview(taskId, editedPlan)),
+  taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
+    same<void>(commands.taskRunApprove(taskRunId, plan, approvedRowImpact)),
 
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),
   saveContextPolicy: (context: ContextPolicy) => same<ProjectPolicy>(commands.saveContextPolicy(context)),

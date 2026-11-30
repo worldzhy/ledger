@@ -196,6 +196,21 @@ export const zh: AppCopy = {
     resizeLeft: "调整左栏宽度",
     resizeRight: "调整右栏宽度",
   },
+  pendingTasks: {
+    title: "待执行的回写任务",
+    refresh: "刷新",
+    loading: "加载中…",
+    empty: "没有待执行的回写任务。",
+    taskIdLabel: "任务",
+    dagLabel: "DAG",
+    execute: "执行",
+    status: {
+      awaiting_confirmation: "待确认",
+      running: "运行中",
+      completed: "已完成",
+      failed: "已失败",
+    },
+  },
   inspector: {
     noApprovals: "暂无待审批的工具调用。agent 运行需要批准时会出现在这里。",
     allowOnce: "允许一次",

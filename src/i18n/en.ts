@@ -207,6 +207,21 @@ export const en: AppCopy = {
     resizeLeft: "Resize left pane",
     resizeRight: "Resize right pane",
   },
+  pendingTasks: {
+    title: "Pending write-back tasks",
+    refresh: "Refresh",
+    loading: "Loading…",
+    empty: "No pending write-back tasks.",
+    taskIdLabel: "Task",
+    dagLabel: "DAG",
+    execute: "Execute",
+    status: {
+      awaiting_confirmation: "Awaiting",
+      running: "Running",
+      completed: "Completed",
+      failed: "Failed",
+    },
+  },
   inspector: {
     noApprovals: "No tool calls waiting for approval. Agent requests that need approval will appear here.",
     allowOnce: "Allow once",
