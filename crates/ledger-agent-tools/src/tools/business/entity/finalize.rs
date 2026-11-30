@@ -266,8 +266,8 @@ mod tests {
 
     #[test]
     fn draft_column_map_matches_same_named_columns_only() {
-        // Guard: the tool description mirrors the draft rules in deliver.rs;
-        // keep the same-named correspondence honest.
+        // Guard: the draft rules live in ledger-workspace::deliver; keep
+        // the same-named correspondence honest.
         let source = vec![ColumnSchema {
             name: String::from("id"),
             logical_type: LogicalType::Int64,

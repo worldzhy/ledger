@@ -10,18 +10,14 @@ use ledger_workspace::store;
 pub(crate) use super::super::{
     bounded_text, parse_args, PolicyScope, PreparedCall, Tool, ToolContext,
 };
-// Deliver relies on the data-domain helpers defined in primitive/data.
-pub(crate) use crate::tools::primitive::data::{
-    access, agent, dataset, destination, resolve, table_ref_schema, ConnectorClient,
-};
+// diff relies on the data-domain helpers defined in primitive/data.
+pub(crate) use crate::tools::primitive::data::{agent, dataset, table_ref_schema};
 
-mod deliver;
 mod diff;
 
 #[cfg(test)]
 mod tests;
 
-pub use deliver::{DeliverInput, DataDeliverTool};
 pub use diff::{DataDiffTool, DiffInput};
 
 /// Human-readable label for a DataSetRef, used in approval cards and audit.
