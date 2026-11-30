@@ -253,7 +253,50 @@ fn persist_token_set(token_set: &TokenSet) -> Result<(), String> {
     store
         .set(KEYCHAIN_EXPIRES_AT, &expires_ms)
         .map_err(|error| error.to_string())?;
+
+    // The access token is a JWT whose payload carries `userId` (verified
+    // against the nw wire format: {"userId": "...", "sid": ...}). Storing
+    // it lets the account card render the identity without a network call.
+    // A parse failure is non-fatal: the snapshot simply shows "—".
+    if let Some(user_id) = user_id_from_access_token(&token_set.access_token) {
+        let _ = store.set(KEYCHAIN_ACCOUNT_ID, &user_id);
+    }
     Ok(())
+}
+
+/// Extracts the `userId` claim from a JWT's middle segment (base64url JSON).
+fn user_id_from_access_token(token: &str) -> Option<String> {
+    let payload = token.split('.').nth(1)?;
+    let decoded = base64url_decode(payload)?;
+    let json: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
+    json.get("userId")?.as_str().map(|value| value.to_string())
+}
+
+/// Minimal base64url decode (no padding, `-`/`_` alphabet) without pulling
+/// in a base64 crate.
+fn base64url_decode(input: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut lookup = [255u8; 256];
+    for (index, &byte) in ALPHABET.iter().enumerate() {
+        lookup[byte as usize] = index as u8;
+    }
+    let mut output = Vec::with_capacity(input.len() * 3 / 4);
+    let mut accumulator = 0u32;
+    let mut bits = 0;
+    for byte in input.bytes() {
+        let value = *lookup.get(byte as usize)? as u32;
+        if value == 255 {
+            return None;
+        }
+        accumulator = (accumulator << 6) | value;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            output.push((accumulator >> bits) as u8);
+        }
+    }
+    Some(output)
 }
 
 fn clear_token_store() {
