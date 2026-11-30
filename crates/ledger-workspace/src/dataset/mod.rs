@@ -16,7 +16,7 @@ use crate::store;
 use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
-    apply_pending_file, apply_pending_root, cleanup_stale_staging, commit_staging, delete_diff,
+    deliver_pending_file, deliver_pending_root, cleanup_stale_staging, commit_staging, delete_diff,
     delete_extraction, diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,
     extraction_staging_dir, extractions_root, list_diffs, new_record_id, prune_extractions,
     prune_queries, queries_root, query_dir, query_staging_dir, referenced_by_diff,

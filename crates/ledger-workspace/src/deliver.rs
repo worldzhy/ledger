@@ -269,7 +269,7 @@ pub fn save_pending(
     extraction_id: &str,
     pending: &ledger_types::DeliverPending,
 ) -> Result<(), DataError> {
-    let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
+    let path = crate::dataset::deliver_pending_file(project_dir, extraction_id)?;
     crate::store::write_json(&path, pending)
 }
 
@@ -279,7 +279,7 @@ pub fn read_pending(
     project_dir: &Path,
     extraction_id: &str,
 ) -> Result<Option<ledger_types::DeliverPending>, DataError> {
-    let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
+    let path = crate::dataset::deliver_pending_file(project_dir, extraction_id)?;
     if !path.is_file() {
         return Ok(None);
     }
@@ -288,7 +288,7 @@ pub fn read_pending(
 
 /// Removes the snapshot after execute has folded it into the run record.
 pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), DataError> {
-    let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
+    let path = crate::dataset::deliver_pending_file(project_dir, extraction_id)?;
     if path.is_file() {
         std::fs::remove_file(path)?;
     }

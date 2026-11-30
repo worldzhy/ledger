@@ -36,7 +36,7 @@
   - 控制面（ledger-app 或 ledger-tools 编排层）新增 dry-run 编排：批准计划后构造 `DeliverRequest{ mode: DryRun, activity_kind: Deliver }`，经 `ConnectorClient` 下发，拿到 `DeliverPreview{ affected_rows, before_image_path, taken_at }`。
   - `activity_kind` 判定唯一来源 = 任务携带 `Some(deliver_plan)`（FR-6）。
   - 预览结果持久化为审批快照的一部分。
-  - **落地决策（2026-11-27 用户拍板）**：dry-run 不产生 RunRecord；approved preview + 冻结 plan + source 批次持久化为 `.ledger/apply-pending/<call-id>.json` 的 `DeliverPending` 快照，执行时再并入 `RunRecord.deliver`。
+  - **落地决策（2026-11-27 用户拍板）**：dry-run 不产生 RunRecord；approved preview + 冻结 plan + source 批次持久化为 `.ledger/deliver-pending/<call-id>.json` 的 `DeliverPending` 快照，执行时再并入 `RunRecord.deliver`。
 - **Acceptance Criteria Addressed**: AC-3, AC-4
 - **Test Requirements**:
   - `rule` TR-3.1: 编排层单测覆盖「携带 deliver_plan 的 run 下发 activity_kind=Deliver」「不携带的 run 无法构造 deliver pass」。证据：编排层单测（`dry_run_maps_response_into_preview_and_stamps_apply` + `non_apply_stamp_is_rejected_before_sending`）。
