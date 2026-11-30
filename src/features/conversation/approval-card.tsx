@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import type { ApprovalAction, ApprovalRequest, Catalog } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
 
-import { useTargetColumns, ApplyApprovalSection } from "./write-back-approval-section";
+import { useTargetColumns, DeliverApprovalSection } from "./write-back-approval-section";
 
 export function ApprovalCard({
   request,
@@ -23,14 +23,14 @@ export function ApprovalCard({
   const labels = useDictionary().labels;
 
   const loadCatalog = useCallback(async (): Promise<Catalog | null> => {
-    if (!request.applyPlan) return null;
-    return api.dataDiscover(request.applyPlan.connectionId);
-  }, [request.applyPlan]);
-  const { catalog, loading, error } = useTargetColumns(request.applyPlan, loadCatalog);
+    if (!request.deliverPlan) return null;
+    return api.dataDiscover(request.deliverPlan.connectionId);
+  }, [request.deliverPlan]);
+  const { catalog, loading, error } = useTargetColumns(request.deliverPlan, loadCatalog);
 
   // An apply approval can only be granted while the resident preview is
   // stable (AC-2): an empty, stale or blocked preview keeps approve disabled.
-  const apply = request.applyPlan;
+  const apply = request.deliverPlan;
   const [applyApproveable, setApplyApproveable] = useState(false);
   const approveDisabled = disabled || (apply != null && !applyApproveable);
 
@@ -63,7 +63,7 @@ export function ApprovalCard({
       </ul>
 
       {apply && (
-        <ApplyApprovalSection
+        <DeliverApprovalSection
           plan={apply}
           catalog={catalog}
           catalogLoading={loading}

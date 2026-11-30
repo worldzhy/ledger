@@ -3,7 +3,7 @@
 /**
  * Mapping of one processed column onto the target table.
  */
-export type ApplyColumnMap = { 
+export type DeliverColumnMap = { 
 /**
  * Source column in the processed Parquet batch.
  */

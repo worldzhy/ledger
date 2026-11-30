@@ -44,7 +44,7 @@
     "createdAt"
   ],
   "$defs": {
-    "ApplyColumnMap": {
+    "DeliverColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
       "properties": {
@@ -62,15 +62,15 @@
         "target"
       ]
     },
-    "ApplyPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `write-back` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.apply_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+    "DeliverPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {
           "description": "Column mapping from processed batch to target table.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ApplyColumnMap"
+            "$ref": "#/$defs/DeliverColumnMap"
           }
         },
         "connectionId": {
@@ -113,11 +113,11 @@
       "description": "Declares that running a task produces a reviewable analysis result\n(ADR-016 decisions two and three).",
       "type": "object",
       "properties": {
-        "applyPlan": {
+        "deliverPlan": {
           "description": "When set, running this task also writes processed results back to the\ndeclared production connection (ADR-019 decision one addendum).\n\n`None` is a pure analysis task; `Some` is a write-back task whose\ntarget is fixed at task creation and frozen into the task snapshot.\nEvery execution still runs the full dry-run → approval → pre-execution\nrecheck → post-execution reconciliation gate — the snapshot never\nskips it.",
           "anyOf": [
             {
-              "$ref": "#/$defs/ApplyPlan"
+              "$ref": "#/$defs/DeliverPlan"
             },
             {
               "type": "null"

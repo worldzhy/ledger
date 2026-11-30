@@ -4,7 +4,7 @@ import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck, Tar
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
-import type { ApplyColumnMap, ApplyPlan, Catalog, ColumnSchema, WriteStrategy } from "@/lib/generated";
+import type { DeliverColumnMap, DeliverPlan, Catalog, ColumnSchema, WriteStrategy } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on an apply approval card
@@ -50,7 +50,7 @@ export type RerunOutcome =
     };
 
 /**
- * Constrainted editor + resident preview block for a `data.apply` dry-run
+ * Constrainted editor + resident preview block for a `data.deliver` dry-run
  * approval. Column dropdowns are fed by the target table's real schema from a
  * `dataDiscover` catalog; the draft plan edits in place, and any edit voids the
  * prior preview until a re-run lands.
@@ -59,7 +59,7 @@ export type RerunOutcome =
  * local outcome via `rerunPreview`; the control plane wires the real dry-run
  * in Task 3/4.
  */
-export function ApplyApprovalSection({
+export function DeliverApprovalSection({
   plan,
   catalog,
   catalogLoading,
@@ -68,7 +68,7 @@ export function ApplyApprovalSection({
   onEditedPlan,
   onApproveableChange,
 }: {
-  plan: ApplyPlan;
+  plan: DeliverPlan;
   /** Catalog for the plan's connection, used to resolve the target table columns. */
   catalog: Catalog | null;
   catalogLoading: boolean;
@@ -76,7 +76,7 @@ export function ApplyApprovalSection({
   /** Produces the re-run outcome; defaults to a local mock when not provided. */
   onRerunPreview?: (currentApproved: number | null, approvedBreakdown: RowBreakdown | null) => RerunOutcome;
   /** Fired whenever the edited plan diverges from the original draft. */
-  onEditedPlan?: (edited: ApplyPlan) => void;
+  onEditedPlan?: (edited: DeliverPlan) => void;
   /** Reports whether the preview currently allows the approve action. */
   onApproveableChange?: (approveable: boolean) => void;
 }) {
@@ -84,7 +84,7 @@ export function ApplyApprovalSection({
 
   const [strategy, setStrategy] = useState<WriteStrategy>(plan.strategy);
   const [matchKeys, setMatchKeys] = useState<string[]>(plan.matchKeys);
-  const [columnMap, setColumnMap] = useState<ApplyColumnMap[]>(plan.columnMap);
+  const [columnMap, setColumnMap] = useState<DeliverColumnMap[]>(plan.columnMap);
   const [preview, setPreview] = useState<PreviewState>({ kind: "empty" });
   const [rerunning, setRerunning] = useState(false);
 
@@ -92,7 +92,7 @@ export function ApplyApprovalSection({
   const targetColumns: ColumnSchema[] = targetResource?.schema ?? [];
   const targetColumnNames = targetColumns.map((column) => column.name);
 
-  const editedPlan: ApplyPlan = {
+  const editedPlan: DeliverPlan = {
     ...plan,
     strategy,
     matchKeys,
@@ -275,7 +275,7 @@ function renderPreviewBlock(
         ? renderDriftBreakdownRows(dict, preview.approvedBreakdown, preview.rerunBreakdown)
         : null;
   return (
-    <div className={`space-y-2 rounded-md border p-2.5 text-xs ${surface}`} data-testid="apply-preview">
+    <div className={`space-y-2 rounded-md border p-2.5 text-xs ${surface}`} data-testid="deliver-preview">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-medium">
           {rerunning ? <Loader2 className="size-3.5 animate-spin" /> : <Icon className="size-3.5" />}
@@ -284,7 +284,7 @@ function renderPreviewBlock(
         <Button
           size="sm"
           variant="outline"
-          data-testid="apply-rerun"
+          data-testid="deliver-rerun"
           aria-label={dict.rerunAria}
           disabled={rerunning}
           onClick={onRerun}
@@ -433,7 +433,7 @@ const STRATEGY_DESCRIPTIONS: Record<WriteStrategy, string> = {
 };
 
 /** Resolves the target table columns on mount so the dropdowns have real options. */
-export function useTargetColumns(plan: ApplyPlan | null, load: () => Promise<Catalog | null>) {
+export function useTargetColumns(plan: DeliverPlan | null, load: () => Promise<Catalog | null>) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

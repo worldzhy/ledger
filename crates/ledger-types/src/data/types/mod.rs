@@ -10,12 +10,12 @@ pub use ledger_error_codes::ErrorCode;
 mod analysis;
 mod cell_text;
 mod connection;
+mod deliver;
 mod diff;
 mod extraction;
 mod logical;
 mod query;
 mod refs;
-mod apply;
 
 pub use analysis::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ReviewCounts,
@@ -36,7 +36,7 @@ pub use extraction::{
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
-pub use apply::{
+pub use deliver::{
     ActivityKind, DeliverColumnMap, DeliverPending, DeliverPlan, DeliverPreview,
     DeliverReconciliation, DeliverRecord, WriteStrategy,
 };

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeliverPreview",
+  "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+  "type": "object",
+  "properties": {
+    "affectedRows": {
+      "description": "Rows the operation would touch on the target.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "beforeImagePath": {
+      "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where restore is batch-level deletion.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "deletedRows": {
+      "description": "Deleted row count; `None` when the strategy cannot report it,\n`Some(0)` when the strategy does not delete.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "insertedRows": {
+      "description": "Inserted row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not insert.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "takenAt": {
+      "description": "When this preview was taken (ISO 8601).",
+      "type": "string"
+    },
+    "updatedRows": {
+      "description": "Updated row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not update.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "affectedRows",
+    "takenAt"
+  ]
+}

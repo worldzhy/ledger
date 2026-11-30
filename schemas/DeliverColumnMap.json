@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeliverColumnMap",
+  "description": "Mapping of one processed column onto the target table.",
+  "type": "object",
+  "properties": {
+    "source": {
+      "description": "Source column in the processed Parquet batch.",
+      "type": "string"
+    },
+    "target": {
+      "description": "Target column in the destination table.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source",
+    "target"
+  ]
+}
