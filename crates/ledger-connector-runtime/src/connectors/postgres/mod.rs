@@ -33,7 +33,7 @@ use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
     Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ResolvedAuth, ApplyOutcome, ApplyRequest,
+    ResolvedAuth, DeliverOutcome, DeliverRequest,
 };
 
 /// Postgres table connector.
@@ -71,11 +71,11 @@ impl Connector for Postgres {
         query::query(request, auth, sink).await
     }
 
-    async fn apply(
+    async fn deliver(
         &self,
-        request: &ApplyRequest<'_>,
+        request: &DeliverRequest<'_>,
         auth: &ResolvedAuth,
-    ) -> Result<ApplyOutcome, ConnectorError> {
+    ) -> Result<DeliverOutcome, ConnectorError> {
         mutate::dispatch(request, auth).await
     }
 }

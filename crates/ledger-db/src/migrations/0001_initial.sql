@@ -83,9 +83,9 @@ CREATE TABLE analysis_dag (
     FOREIGN KEY (source_analysis_run_id) REFERENCES analysis_run(analysis_run_id)
 );
 
--- 6. apply_run: one Apply execution (write-back).
-CREATE TABLE apply_run (
-    apply_run_id     TEXT PRIMARY KEY,
+-- 6. deliver_run: one Apply execution (write-back).
+CREATE TABLE deliver_run (
+    deliver_run_id     TEXT PRIMARY KEY,
     plan             TEXT NOT NULL,          -- JSON: ApplyPlan
     approved_preview TEXT NOT NULL,          -- JSON: ApplyPreview
     rerun_preview    TEXT,                   -- JSON
@@ -111,7 +111,7 @@ CREATE TABLE parquet (
 -- 8. reference: many-to-many reference index (replaces directory scans).
 CREATE TABLE reference (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_type TEXT NOT NULL,               -- extraction / analysis_run / analysis_dag / apply_run
+    source_type TEXT NOT NULL,               -- extraction / analysis_run / analysis_dag / deliver_run
     source_id   TEXT NOT NULL,
     target_type TEXT NOT NULL,               -- table / extraction / analysis_run / analysis_dag
     target_id   TEXT NOT NULL,

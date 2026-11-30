@@ -10,15 +10,15 @@
 //! execute can be restored (ADR-019 decision two, ADR-028 decision four).
 
 use futures_util::TryStreamExt;
-use ledger_connector_protocol::{ConnectorError, ErrorCode, ApplyMode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, DeliverMode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
-use ledger_types::{ActivityKind, ColumnSchema, ScalarValue, ApplyPlan};
+use ledger_types::{ActivityKind, ColumnSchema, ScalarValue, DeliverPlan};
 use sqlx::postgres::PgConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
 use crate::connector::{
-    batch_failure, read_processed_batch, ResolvedAuth, RowStream, ApplyOutcome,
-    ApplyRequest,
+    batch_failure, read_processed_batch, ResolvedAuth, RowStream, DeliverOutcome,
+    DeliverRequest,
 };
 
 use super::connect::connect;
@@ -161,7 +161,7 @@ async fn delete_rows_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
+    plan: &DeliverPlan,
     execute: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
@@ -236,12 +236,12 @@ async fn update_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     // Count affected rows on the target.
     let key_columns: Vec<usize> = plan
         .match_keys
@@ -307,8 +307,8 @@ async fn update_listed(
         None
     };
 
-    if mode == ApplyMode::DryRun {
-        return Ok(ApplyOutcome {
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -359,7 +359,7 @@ async fn update_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(0),
@@ -374,15 +374,15 @@ async fn insert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     let affected = rows.len() as u64;
 
-    if mode == ApplyMode::DryRun {
-        return Ok(ApplyOutcome {
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(affected),
@@ -420,7 +420,7 @@ async fn insert_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(written),
@@ -436,12 +436,12 @@ async fn upsert_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     let targets = plan
         .column_map
         .iter()
@@ -480,7 +480,7 @@ async fn upsert_listed(
     // On dry-run, pre-count matching rows to split inserted vs updated:
     // matching rows would update; non-matching batch rows would insert.
     // This avoids the ON CONFLICT merged-count ambiguity (ADR-022).
-    if mode == ApplyMode::DryRun {
+    if mode == DeliverMode::DryRun {
         let key_columns: Vec<usize> = plan
             .match_keys
             .iter()
@@ -516,7 +516,7 @@ async fn upsert_listed(
         let matched = matched.max(0) as u64;
         let batch_size = rows.len() as u64;
         let inserted = batch_size.saturating_sub(matched);
-        return Ok(ApplyOutcome {
+        return Ok(DeliverOutcome {
             affected_rows: batch_size,
             written_rows: 0,
             inserted_rows: Some(inserted),
@@ -595,7 +595,7 @@ async fn upsert_listed(
     // rows_affected() counts 1 per row, so inserted + updated == written.
     let inserted = after_count.saturating_sub(before_count);
     let updated = written.saturating_sub(inserted);
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: written,
         written_rows: written,
         inserted_rows: Some(inserted),
@@ -611,12 +611,12 @@ async fn delete_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     // Rows that would be affected: one per batch row (best estimate).
     let affected: u64 = rows.len() as u64;
 
@@ -659,8 +659,8 @@ async fn delete_listed(
         None
     };
 
-    if mode == ApplyMode::DryRun {
-        return Ok(ApplyOutcome {
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -698,7 +698,7 @@ async fn delete_listed(
 
     tx.commit().await.map_err(db_error)?;
 
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: written,
         written_rows: written,
         inserted_rows: Some(0),
@@ -714,9 +714,9 @@ async fn delete_all(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    mode: ApplyMode,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     // Count rows that would be affected.
     let count: (i64,) = sqlx::query_as(&format!(
         "SELECT COUNT(*) FROM {}.{}",
@@ -737,8 +737,8 @@ async fn delete_all(
         None
     };
 
-    if mode == ApplyMode::DryRun {
-        return Ok(ApplyOutcome {
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -757,7 +757,7 @@ async fn delete_all(
 
     tx.commit().await.map_err(db_error)?;
 
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: written,
         written_rows: written,
         inserted_rows: Some(0),
@@ -772,12 +772,12 @@ async fn update_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     let base = update_listed(
         database,
         schema,
@@ -794,12 +794,12 @@ async fn update_and_delete_not_listed(
         schema,
         table,
         plan,
-        mode == ApplyMode::Execute,
+        mode == DeliverMode::Execute,
         rows,
         source_index,
     )
     .await?;
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
         inserted_rows: base.inserted_rows,
@@ -814,11 +814,11 @@ async fn insert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     let base =
         insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
     let deleted_not_listed = delete_rows_not_listed(
@@ -826,12 +826,12 @@ async fn insert_and_delete_not_listed(
         schema,
         table,
         plan,
-        mode == ApplyMode::Execute,
+        mode == DeliverMode::Execute,
         rows,
         source_index,
     )
     .await?;
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
         inserted_rows: base.inserted_rows,
@@ -847,12 +847,12 @@ async fn upsert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
     table: &str,
-    plan: &ApplyPlan,
-    mode: ApplyMode,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     let base = upsert_listed(
         database,
         schema,
@@ -869,12 +869,12 @@ async fn upsert_and_delete_not_listed(
         schema,
         table,
         plan,
-        mode == ApplyMode::Execute,
+        mode == DeliverMode::Execute,
         rows,
         source_index,
     )
     .await?;
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: base.affected_rows + deleted_not_listed,
         written_rows: base.written_rows + deleted_not_listed,
         inserted_rows: base.inserted_rows,
@@ -891,13 +891,13 @@ async fn upsert_and_delete_not_listed(
 /// existence) is the caller's responsibility — the control plane validates
 /// the draft plan before dry-run, so the connector trusts the request shape.
 pub(crate) async fn dispatch(
-    request: &ApplyRequest<'_>,
+    request: &DeliverRequest<'_>,
     auth: &ResolvedAuth,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     // The control plane already gated the activity-kind stamp before dispatch;
-    // passing `ActivityKind::Apply` here tells `connect` to skip the
+    // passing `ActivityKind::Deliver` here tells `connect` to skip the
     // `default_transaction_read_only` guard that read-only Analysis runs get.
-    let mut database = connect(request.connection, auth, ActivityKind::Apply).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Deliver).await?;
     let (schema, table) = split_resource(&request.plan.target_table)?;
 
     let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;

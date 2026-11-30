@@ -1,4 +1,4 @@
-//! Orchestration-tool tests: `data.apply` and `data.diff`.
+//! Orchestration-tool tests: `data.deliver` and `data.diff`.
 //!
 //! Shared fakes and helpers live in `primitive::data::tests`; this module
 //! re-uses them via `pub(crate)`.
@@ -242,7 +242,7 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
     ));
 }
 
-// --- TR-1.1: `data.apply` fail-closed entry branches -----------------
+// --- TR-1.1: `data.deliver` fail-closed entry branches -----------------
 //
 // The tool must reject malformed inputs before it ever touches the connector
 // host. These tests pin the three entry guards so a future refactor cannot
@@ -277,7 +277,7 @@ async fn apply_rejects_non_extraction_batch_source() {
     let dry_run = call_or_plan_error(
         &registry,
         &ctx,
-        "data.apply",
+        "data.deliver",
         dry_run_args,
         "call-wb-source-dryrun",
     )
@@ -291,7 +291,7 @@ async fn apply_rejects_non_extraction_batch_source() {
     let execute = call_or_plan_error(
         &registry,
         &ctx,
-        "data.apply",
+        "data.deliver",
         execute_args,
         "call-wb-source-execute",
     )
@@ -395,7 +395,7 @@ async fn apply_rejects_target_table_without_schema() {
     let outcome = call_or_plan_error(
         &registry,
         &ctx,
-        "data.apply",
+        "data.deliver",
         json!({
             "source": {
                 "kind": "extractionBatch",

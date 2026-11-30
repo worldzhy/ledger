@@ -83,10 +83,10 @@ impl ConnectorClient for FakeConnector {
         Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn apply(
+async fn deliver(
         &self,
-        _request: &ledger_connector_protocol::ApplyRequest,
-    ) -> Result<ledger_connector_protocol::ApplyResponse, ConnectorClientError> {
+        _request: &ledger_connector_protocol::DeliverRequest,
+    ) -> Result<ledger_connector_protocol::DeliverResponse, ConnectorClientError> {
         Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 }
@@ -312,10 +312,10 @@ impl ConnectorClient for DiscoveryConnector {
         Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 
-    async fn apply(
+async fn deliver(
         &self,
-        _request: &ledger_connector_protocol::ApplyRequest,
-    ) -> Result<ledger_connector_protocol::ApplyResponse, ConnectorClientError> {
+        _request: &ledger_connector_protocol::DeliverRequest,
+    ) -> Result<ledger_connector_protocol::DeliverResponse, ConnectorClientError> {
         Err(coded(ErrorCode::ConnectorUnavailable, "not needed"))
     }
 }

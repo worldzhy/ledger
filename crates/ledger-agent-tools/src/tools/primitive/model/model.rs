@@ -197,7 +197,7 @@ impl ModelInferInput {
             permanent_allowed: false,
             request_hash: String::new(),
             policy: None,
-            apply_plan: None,
+            deliver_plan: None,
         })
     }
 }

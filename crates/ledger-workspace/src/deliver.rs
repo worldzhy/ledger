@@ -3,7 +3,7 @@
 //!
 //! This module owns the **data-plane** mechanics — building the wire request,
 //! stamping the pass kind, and mapping the host response onto the control
-//! plane's `ApplyPreview`. It deliberately does **not** decide *whether*
+//! plane's `DeliverPreview`. It deliberately does **not** decide *whether*
 //! a pass is allowed to write: the `activity_kind` stamp is handed in by the
 //! caller (the control plane), which is the only place that knows whether
 //! the current task actually carries a write-back plan (ADR-028: write access
@@ -12,20 +12,20 @@
 
 use std::path::Path;
 
-use ledger_connector_protocol::{ApplyMode, ApplyRequest, ApplyResponse};
-use ledger_types::{ActivityKind, Connection, ApplyPlan, ApplyPreview};
+use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
+use ledger_types::{ActivityKind, Connection, DeliverPlan, DeliverPreview};
 
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 
 /// Everything the data plane needs to run one write-back pass.
-pub struct ApplyParams<'a> {
+pub struct DeliverParams<'a> {
     /// The target connection the plan writes to (already resolved).
     pub connection: &'a Connection,
     /// Resolved credential material for the connector call.
     pub auth: &'a str,
     /// The logical plan (dialect-independent).
-    pub plan: &'a ApplyPlan,
+    pub plan: &'a DeliverPlan,
     /// Absolute directory holding the processed Parquet batch to write from.
     pub batch_dir: &'a Path,
     /// Workspace-relative directory the host may write the before-image into.
@@ -34,15 +34,15 @@ pub struct ApplyParams<'a> {
 }
 
 /// Runs one dry-run pass and returns the approval basis (ADR-019 decision
-/// four, first gate). The caller is responsible for the `ActivityKind::Apply`
+/// four, first gate). The caller is responsible for the `ActivityKind::Deliver`
 /// stamp — the data plane trusts it because only the control plane can
 /// produce it.
 pub async fn dry_run(
     client: &dyn ConnectorClient,
-    params: &ApplyParams<'_>,
-) -> Result<ApplyPreview, DataError> {
-    let response = send(client, ActivityKind::Apply, ApplyMode::DryRun, params).await?;
-    Ok(ApplyPreview {
+    params: &DeliverParams<'_>,
+) -> Result<DeliverPreview, DataError> {
+    let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, params).await?;
+    Ok(DeliverPreview {
         affected_rows: response.affected_rows,
         inserted_rows: response.inserted_rows,
         updated_rows: response.updated_rows,
@@ -57,9 +57,9 @@ pub async fn dry_run(
 /// dry-run is kept by the caller for restore points, not re-read here.
 pub async fn execute(
     client: &dyn ConnectorClient,
-    params: &ApplyParams<'_>,
+    params: &DeliverParams<'_>,
 ) -> Result<u64, DataError> {
-    let response = send(client, ActivityKind::Apply, ApplyMode::Execute, params).await?;
+    let response = send(client, ActivityKind::Deliver, DeliverMode::Execute, params).await?;
     Ok(response.written_rows)
 }
 
@@ -71,7 +71,7 @@ pub async fn execute(
 ///
 /// `None` fields are strategies that cannot split insert from update; both
 /// sides must agree on `None` vs `Some(_)`.
-pub fn second_gate_passes(approved: &ApplyPreview, rerun: &ApplyPreview) -> bool {
+pub fn second_gate_passes(approved: &DeliverPreview, rerun: &DeliverPreview) -> bool {
     approved.inserted_rows == rerun.inserted_rows
         && approved.updated_rows == rerun.updated_rows
         && approved.deleted_rows == rerun.deleted_rows
@@ -84,8 +84,8 @@ pub fn second_gate_passes(approved: &ApplyPreview, rerun: &ApplyPreview) -> bool
 /// instead of treating it as a hard error.
 pub async fn execute_with_second_gate(
     client: &dyn ConnectorClient,
-    params: &ApplyParams<'_>,
-    approved: &ApplyPreview,
+    params: &DeliverParams<'_>,
+    approved: &DeliverPreview,
 ) -> Result<SecondGateOutcome, DataError> {
     let rerun = dry_run(client, params).await?;
     if !second_gate_passes(approved, &rerun) {
@@ -116,8 +116,8 @@ pub async fn execute_with_second_gate(
 pub enum SecondGateOutcome {
     /// The target drifted on one or more breakdown fields; execute did not run.
     Blocked {
-        approved: ApplyPreview,
-        rerun: ApplyPreview,
+        approved: DeliverPreview,
+        rerun: DeliverPreview,
         /// Which breakdown fields drifted; each is one of `"inserted"`,
         /// `"updated"`, `"deleted"`. Computed by the orchestration layer so
         /// the tool adapter only formats the response.
@@ -128,7 +128,7 @@ pub enum SecondGateOutcome {
     /// cloning the approved preview.
     Executed {
         written_rows: u64,
-        rerun_preview: ApplyPreview,
+        rerun_preview: DeliverPreview,
     },
 }
 
@@ -202,7 +202,7 @@ pub enum ReconciliationOutcome {
 /// Contract validation used to live inside each connector's dispatch; it is
 /// the control plane's responsibility now — the connector trusts the request
 /// shape and only implements the dialect execution primitives.
-fn validate_plan_shape(plan: &ApplyPlan) -> Result<(), DataError> {
+fn validate_plan_shape(plan: &DeliverPlan) -> Result<(), DataError> {
     if plan.match_keys.is_empty() {
         return Err(data_error(
             ErrorCode::InvalidRequest,
@@ -221,26 +221,26 @@ fn validate_plan_shape(plan: &ApplyPlan) -> Result<(), DataError> {
 async fn send(
     client: &dyn ConnectorClient,
     activity_kind: ActivityKind,
-    mode: ApplyMode,
-    params: &ApplyParams<'_>,
-) -> Result<ApplyResponse, DataError> {
-    // The stamp is non-negotiable: a pass that arrives without Apply is
+    mode: DeliverMode,
+    params: &DeliverParams<'_>,
+) -> Result<DeliverResponse, DataError> {
+    // The stamp is non-negotiable: a pass that arrives without Deliver is
     // rejected by the host anyway, but stamping it here — never defaulting —
     // keeps the fail-closed invariant visible at the call site too.
-    if activity_kind != ActivityKind::Apply {
+    if activity_kind != ActivityKind::Deliver {
         return Err(data_error(
             ErrorCode::InvalidRequest,
-            "a write-back pass must be stamped Apply; analysis runs cannot open a writable connection",
+            "a write-back pass must be stamped Deliver; analysis runs cannot open a writable connection",
         ));
     }
     validate_plan_shape(params.plan)?;
     // Source-column existence validation. The connector re-reads the batch
     // anyway, but we validate here so the control plane fails fast before
     // opening a writable connection. For now we skip the actual batch schema
-    // read (TODO: pass batch_schema through ApplyParams); the connector's
+    // read (TODO: pass batch_schema through DeliverParams); the connector's
     // own source_index still catches missing columns as a backstop.
     // TODO: validate_source_columns(params.plan, batch_schema)?;
-    let request = ApplyRequest {
+    let request = DeliverRequest {
         connection: params.connection.clone(),
         auth: if params.auth.is_empty() {
             serde_json::Value::Null
@@ -253,7 +253,7 @@ async fn send(
         batch_dir: params.batch_dir.to_string_lossy().to_string(),
         snapshot_dir: params.snapshot_dir.clone(),
     };
-    client.apply(&request).await.map_err(Into::into)
+    client.deliver(&request).await.map_err(Into::into)
 }
 
 /// Persists the approved dry-run snapshot (plan + preview + source batch) so
@@ -267,7 +267,7 @@ async fn send(
 pub fn save_pending(
     project_dir: &Path,
     extraction_id: &str,
-    pending: &ledger_types::ApplyPending,
+    pending: &ledger_types::DeliverPending,
 ) -> Result<(), DataError> {
     let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
     crate::store::write_json(&path, pending)
@@ -278,7 +278,7 @@ pub fn save_pending(
 pub fn read_pending(
     project_dir: &Path,
     extraction_id: &str,
-) -> Result<Option<ledger_types::ApplyPending>, DataError> {
+) -> Result<Option<ledger_types::DeliverPending>, DataError> {
     let path = crate::dataset::apply_pending_file(project_dir, extraction_id)?;
     if !path.is_file() {
         return Ok(None);
@@ -352,20 +352,20 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
 /// layer, not the tool adapter).
 ///
 /// Runs post-execution reconciliation, folds the whole two-gate chain into a
-/// [`ApplyRecord`], persists it under
+/// [`DeliverRecord`], persists it under
 /// `.ledger/apply-runs/<extraction_id>/run.json`, and removes the
 /// pending approval snapshot. A reconciliation failure is reported beside the
 /// record (the write already happened) — it does not turn a successful
 /// write-back into an error.
 pub async fn finalize_execute(
     client: &dyn ConnectorClient,
-    params: &ApplyParams<'_>,
-    pending: &ledger_types::ApplyPending,
+    params: &DeliverParams<'_>,
+    pending: &ledger_types::DeliverPending,
     written_rows: u64,
-    rerun_preview: ApplyPreview,
+    rerun_preview: DeliverPreview,
     project_dir: &Path,
     extraction_id: &str,
-) -> Result<ledger_types::ApplyRecord, DataError> {
+) -> Result<ledger_types::DeliverRecord, DataError> {
     let reconciliation = match reconcile_target_row_count(
         client,
         params.connection,
@@ -379,7 +379,7 @@ pub async fn finalize_execute(
             target_table,
             expected,
             actual,
-        }) => Some(ledger_types::ApplyReconciliation {
+        }) => Some(ledger_types::DeliverReconciliation {
             target_table,
             expected,
             actual,
@@ -389,7 +389,7 @@ pub async fn finalize_execute(
             target_table,
             expected,
             actual,
-        }) => Some(ledger_types::ApplyReconciliation {
+        }) => Some(ledger_types::DeliverReconciliation {
             target_table,
             expected,
             actual,
@@ -403,7 +403,7 @@ pub async fn finalize_execute(
         }
     };
 
-    let record = ledger_types::ApplyRecord {
+    let record = ledger_types::DeliverRecord {
         plan: pending.plan.clone(),
         approved_preview: pending.approved_preview.clone(),
         rerun_preview: Some(rerun_preview),
@@ -424,7 +424,7 @@ pub async fn finalize_execute(
 fn mirror_apply_to_db(
     project_dir: &Path,
     extraction_id: &str,
-    record: &ledger_types::ApplyRecord,
+    record: &ledger_types::DeliverRecord,
 ) -> Result<(), DataError> {
     use crate::error::{data_error, ErrorCode};
     let record = record.clone();
@@ -434,8 +434,8 @@ fn mirror_apply_to_db(
         let record = record.clone();
         let extraction_id = extraction_id.clone();
         Box::pin(async move {
-            let row = ledger_db::ApplyRunRow {
-                apply_run_id: extraction_id.clone(),
+            let row = ledger_db::DeliverRunRow {
+                deliver_run_id: extraction_id.clone(),
                 plan: serde_json::to_value(&record.plan)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 approved_preview: serde_json::to_value(&record.approved_preview)
@@ -455,7 +455,7 @@ fn mirror_apply_to_db(
                 created_at: crate::store::now(),
                 executed_at: Some(crate::store::now()),
             };
-            ledger_db::insert_apply_run(&pool, &row)
+            ledger_db::insert_deliver_run(&pool, &row)
                 .await
                 .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
             Ok(())
@@ -469,11 +469,11 @@ fn mirror_apply_to_db(
 // ---------------------------------------------------------------------------
 //
 // These helpers turn a raw tool input (source batch, target connection,
-// target table) into an unverified draft `ApplyPlan`. The plan is a
+// target table) into an unverified draft `DeliverPlan`. The plan is a
 // *draft* — the approval card edits match keys / column maps before any
 // dry-run (ADR-019: the plan is not auto-executed truth).
 
-use ledger_types::{ColumnSchema, TableRef, ApplyColumnMap, WriteStrategy};
+use ledger_types::{ColumnSchema, TableRef, DeliverColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// can be a write-back source today.
@@ -530,14 +530,14 @@ pub fn target_schema(
 pub fn draft_column_map(
     source: &[ColumnSchema],
     target: &[ColumnSchema],
-) -> Vec<ApplyColumnMap> {
+) -> Vec<DeliverColumnMap> {
     target
         .iter()
         .filter_map(|target_column| {
             source
                 .iter()
                 .find(|source_column| source_column.name == target_column.name)
-                .map(|source_column| ApplyColumnMap {
+                .map(|source_column| DeliverColumnMap {
                     source: source_column.name.clone(),
                     target: target_column.name.clone(),
                 })
@@ -558,7 +558,7 @@ pub fn build_plan(
     source: &TableRef,
     connection_id: &str,
     target_table: &str,
-) -> Result<(ApplyPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
+) -> Result<(DeliverPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
     let source = source_schema(project_dir, source)?;
     let target_resource = ledger_connector_client::access::catalog_resource(
         project_dir,
@@ -573,7 +573,7 @@ pub fn build_plan(
     let column_map = draft_column_map(&source, &target);
     let match_keys = draft_match_keys(&target_resource);
 
-    let plan = ApplyPlan {
+    let plan = DeliverPlan {
         connection_id: connection_id.to_string(),
         target_table: target_table.to_string(),
         strategy,
@@ -603,11 +603,11 @@ mod tests {
 
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
-        response: ApplyResponse,
+        response: DeliverResponse,
         /// When set, the *first* apply call returns this instead, so a
         /// second-gate test can simulate drift between the approval dry-run and
         /// the execution-time rerun.
-        second_response: Option<ApplyResponse>,
+        second_response: Option<DeliverResponse>,
         /// When set, the query call returns this row count (for reconciliation
         /// tests).
         query_row_count: Option<u64>,
@@ -616,7 +616,7 @@ mod tests {
         /// single-slot `captured` so tests can compare two passes byte-for-byte
         /// (TR-4.2: the approval snapshot plan must equal the execute-time
         /// plan).
-        requests: std::sync::Mutex<Vec<ApplyRequest>>,
+        requests: std::sync::Mutex<Vec<DeliverRequest>>,
     }
 
     #[async_trait]
@@ -651,10 +651,10 @@ mod tests {
         ) -> Result<CallToolResponse, ConnectorClientError> {
             Err(coded(ErrorCode::Internal, "stub"))
         }
-        async fn apply(
-            &self,
-            request: &ApplyRequest,
-        ) -> Result<ApplyResponse, ConnectorClientError> {
+            async fn deliver(
+                &self,
+                request: &DeliverRequest,
+            ) -> Result<DeliverResponse, ConnectorClientError> {
             let mut calls = self.calls.lock().unwrap();
             *calls += 1;
             let call_number = *calls;
@@ -672,27 +672,27 @@ mod tests {
         }
     }
 
-    fn plan() -> ApplyPlan {
-        ApplyPlan {
+    fn plan() -> DeliverPlan {
+        DeliverPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
-            column_map: vec![ledger_types::ApplyColumnMap {
+            column_map: vec![ledger_types::DeliverColumnMap {
                 source: String::from("name"),
                 target: String::from("name"),
             }],
         }
     }
 
-    fn params(client_response: ApplyResponse) -> (StubClient, ApplyParams<'static>) {
+    fn params(client_response: DeliverResponse) -> (StubClient, DeliverParams<'static>) {
         params_with_second(client_response, None)
     }
 
     fn params_with_second(
-        client_response: ApplyResponse,
-        second_response: Option<ApplyResponse>,
-    ) -> (StubClient, ApplyParams<'static>) {
+        client_response: DeliverResponse,
+        second_response: Option<DeliverResponse>,
+    ) -> (StubClient, DeliverParams<'static>) {
         let client = StubClient {
             response: client_response,
             second_response,
@@ -712,7 +712,7 @@ mod tests {
         let connection = Box::leak(Box::new(connection));
         let plan = Box::leak(Box::new(plan()));
         let batch_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
-        let params = ApplyParams {
+        let params = DeliverParams {
             connection,
             auth: "",
             plan,
@@ -724,8 +724,8 @@ mod tests {
 
     #[tokio::test]
     async fn dry_run_maps_response_into_preview_and_stamps_apply() {
-        let (client, params) = params(ApplyResponse {
-            mode: ApplyMode::DryRun,
+        let (client, params) = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
             affected_rows: 42,
             written_rows: 0,
             inserted_rows: None,
@@ -741,14 +741,14 @@ mod tests {
         );
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
-        assert_eq!(captured.activity_kind, ActivityKind::Apply);
-        assert_eq!(captured.mode, ApplyMode::DryRun);
+        assert_eq!(captured.activity_kind, ActivityKind::Deliver);
+        assert_eq!(captured.mode, DeliverMode::DryRun);
     }
 
     #[tokio::test]
     async fn execute_returns_written_rows() {
-        let (client, params) = params(ApplyResponse {
-            mode: ApplyMode::Execute,
+        let (client, params) = params(DeliverResponse {
+            mode: DeliverMode::Execute,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: None,
@@ -760,14 +760,14 @@ mod tests {
         assert_eq!(written, 42);
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
-        assert_eq!(captured.activity_kind, ActivityKind::Apply);
-        assert_eq!(captured.mode, ApplyMode::Execute);
+        assert_eq!(captured.activity_kind, ActivityKind::Deliver);
+        assert_eq!(captured.mode, DeliverMode::Execute);
     }
 
     #[tokio::test]
     async fn non_apply_stamp_is_rejected_before_sending() {
-        let (client, params) = params(ApplyResponse {
-            mode: ApplyMode::DryRun,
+        let (client, params) = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
@@ -778,7 +778,7 @@ mod tests {
         // Calling send directly with an Analysis stamp must fail closed; the
         // public dry_run/execute helpers never expose this, but the invariant
         // must hold at the shared send boundary.
-        let result = send(&client, ActivityKind::Analysis, ApplyMode::DryRun, &params).await;
+        let result = send(&client, ActivityKind::Analysis, DeliverMode::DryRun, &params).await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
         assert!(client.requests.lock().unwrap().is_empty());
@@ -786,7 +786,7 @@ mod tests {
 
     #[test]
     fn second_gate_passes_only_when_rows_match() {
-        let make = |inserted: Option<u64>| ApplyPreview {
+        let make = |inserted: Option<u64>| DeliverPreview {
             affected_rows: 0,
             inserted_rows: inserted,
             updated_rows: Some(0),
@@ -802,8 +802,8 @@ mod tests {
     #[tokio::test]
     async fn second_gate_executes_when_rerun_rows_match() {
         // Approval dry-run measured inserted=42; execution-time rerun also measures 42.
-        let (client, params) = params(ApplyResponse {
-            mode: ApplyMode::DryRun,
+        let (client, params) = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: Some(42),
@@ -811,7 +811,7 @@ mod tests {
             deleted_rows: Some(0),
             before_image_path: None,
         });
-        let approved = ApplyPreview {
+        let approved = DeliverPreview {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
@@ -843,8 +843,8 @@ mod tests {
         // execute_with_second_gate makes) measures inserted=50 — the target
         // changed between approval and execution. Execute must not run.
         let (client, params) = params_with_second(
-            ApplyResponse {
-                mode: ApplyMode::Execute,
+            DeliverResponse {
+                mode: DeliverMode::Execute,
                 affected_rows: 50,
                 written_rows: 999,
                 inserted_rows: Some(50),
@@ -852,8 +852,8 @@ mod tests {
                 deleted_rows: Some(0),
                 before_image_path: None,
             },
-            Some(ApplyResponse {
-                mode: ApplyMode::DryRun,
+            Some(DeliverResponse {
+                mode: DeliverMode::DryRun,
                 affected_rows: 50,
                 written_rows: 0,
                 inserted_rows: Some(50),
@@ -862,7 +862,7 @@ mod tests {
                 before_image_path: None,
             }),
         );
-        let approved = ApplyPreview {
+        let approved = DeliverPreview {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
@@ -900,17 +900,17 @@ mod tests {
         // Use a distinctive plan so any drift in match_keys / column_map
         // would show up immediately instead of hiding behind the trivial
         // default `plan()` (empty column map, single id key).
-        let distinctive_plan = ApplyPlan {
+        let distinctive_plan = DeliverPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("customer_id"), String::from("region")],
             column_map: vec![
-                ledger_types::ApplyColumnMap {
+                ledger_types::DeliverColumnMap {
                     source: String::from("corrected_value"),
                     target: String::from("value"),
                 },
-                ledger_types::ApplyColumnMap {
+                ledger_types::DeliverColumnMap {
                     source: String::from("email_norm"),
                     target: String::from("email"),
                 },
@@ -918,8 +918,8 @@ mod tests {
         };
         let distinctive_plan = Box::leak(Box::new(distinctive_plan));
 
-        let (client, mut params) = params(ApplyResponse {
-            mode: ApplyMode::Execute,
+        let (client, mut params) = params(DeliverResponse {
+            mode: DeliverMode::Execute,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: None,
@@ -965,20 +965,20 @@ mod tests {
                 "wire request #{index} plan drifted from the approval snapshot"
             );
         }
-        // And the stamps must be consistent: all three passes are Apply,
+        // And the stamps must be consistent: all three passes are Deliver,
         // with the two dry-runs stamped DryRun and the gated pass Execute.
         assert!(requests
             .iter()
-            .all(|request| request.activity_kind == ActivityKind::Apply));
-        assert_eq!(requests[0].mode, ApplyMode::DryRun);
-        assert_eq!(requests[1].mode, ApplyMode::DryRun);
-        assert_eq!(requests[2].mode, ApplyMode::Execute);
+            .all(|request| request.activity_kind == ActivityKind::Deliver));
+        assert_eq!(requests[0].mode, DeliverMode::DryRun);
+        assert_eq!(requests[1].mode, DeliverMode::DryRun);
+        assert_eq!(requests[2].mode, DeliverMode::Execute);
     }
 
     #[tokio::test]
     async fn reconcile_matches_when_target_row_count_equals_written() {
-        let mut setup = params(ApplyResponse {
-            mode: ApplyMode::DryRun,
+        let mut setup = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
@@ -1003,8 +1003,8 @@ mod tests {
 
     #[tokio::test]
     async fn reconcile_flags_divergence_when_target_row_count_differs() {
-        let mut setup = params(ApplyResponse {
-            mode: ApplyMode::DryRun,
+        let mut setup = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
@@ -1030,9 +1030,9 @@ mod tests {
     #[test]
     fn pending_snapshot_survives_save_read_delete_round_trip() {
         let project_dir = tempfile::tempdir().expect("project_dir");
-        let pending = ledger_types::ApplyPending {
+        let pending = ledger_types::DeliverPending {
             plan: plan(),
-            approved_preview: ApplyPreview {
+            approved_preview: DeliverPreview {
                 affected_rows: 42,
                 inserted_rows: None,
                 updated_rows: None,

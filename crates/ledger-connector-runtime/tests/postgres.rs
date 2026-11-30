@@ -353,12 +353,12 @@ async fn postgres_apply_update_dry_run_does_not_mutate() {
         ]],
     );
 
-    let plan = ledger_types::ApplyPlan {
+    let plan = ledger_types::DeliverPlan {
         connection_id: String::from("contract"),
         target_table: format!("{SCHEMA}.customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::ApplyColumnMap {
+        column_map: vec![ledger_types::DeliverColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -369,11 +369,11 @@ async fn postgres_apply_update_dry_run_does_not_mutate() {
     let auth = ResolvedAuth::none();
 
     let outcome = postgres
-        .apply(
-            &ledger_connector_runtime::connector::ApplyRequest {
+        .deliver(
+            &ledger_connector_runtime::connector::DeliverRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::ApplyMode::DryRun,
+                mode: ledger_connector_protocol::DeliverMode::DryRun,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: None,
             },
@@ -438,12 +438,12 @@ async fn postgres_apply_update_execute_persists() {
         ],
     );
 
-    let plan = ledger_types::ApplyPlan {
+    let plan = ledger_types::DeliverPlan {
         connection_id: String::from("contract"),
         target_table: format!("{SCHEMA}.customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::ApplyColumnMap {
+        column_map: vec![ledger_types::DeliverColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -454,11 +454,11 @@ async fn postgres_apply_update_execute_persists() {
     let auth = ResolvedAuth::none();
 
     let outcome = postgres
-        .apply(
-            &ledger_connector_runtime::connector::ApplyRequest {
+        .deliver(
+            &ledger_connector_runtime::connector::DeliverRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::ApplyMode::Execute,
+                mode: ledger_connector_protocol::DeliverMode::Execute,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: None,
             },

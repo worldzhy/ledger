@@ -9,15 +9,15 @@
 
 use futures_util::TryStreamExt;
 
-use ledger_connector_protocol::{ConnectorError, ErrorCode, ApplyMode};
+use ledger_connector_protocol::{ConnectorError, ErrorCode, DeliverMode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
 use ledger_types::{ActivityKind, ColumnSchema, ScalarValue};
 use sqlx::sqlite::SqliteConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
 use crate::connector::{
-    batch_failure, read_processed_batch, ResolvedAuth, RowStream, ApplyOutcome,
-    ApplyRequest,
+    batch_failure, read_processed_batch, ResolvedAuth, RowStream, DeliverOutcome,
+    DeliverRequest,
 };
 
 use super::connect::connect;
@@ -30,13 +30,13 @@ use super::encode::{db_error, decode, invalid, quote, schema_of_row};
 /// existence) is the caller's responsibility — the control plane validates
 /// the draft plan before dry-run, so the connector trusts the request shape.
 pub(crate) async fn dispatch(
-    request: &ApplyRequest<'_>,
+    request: &DeliverRequest<'_>,
     auth: &ResolvedAuth,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     // The control plane already gated the activity-kind stamp before dispatch;
-    // passing `ActivityKind::Apply` here tells `connect` to skip the
+    // passing `ActivityKind::Deliver` here tells `connect` to skip the
     // `.read_only(true)` guard that read-only Analysis runs get.
-    let mut database = connect(request.connection, auth, ActivityKind::Apply).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Deliver).await?;
     let (schema, rows) = read_processed_batch(request.batch_dir)?;
 
     // Index the processed columns by name so the plan's source references
@@ -99,7 +99,7 @@ pub(crate) async fn dispatch(
 /// before-image.
 async fn count_and_snapshot(
     database: &mut SqliteConnection,
-    plan: &ledger_types::ApplyPlan,
+    plan: &ledger_types::DeliverPlan,
     snapshot_dir: Option<&str>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
@@ -262,18 +262,18 @@ async fn count_and_snapshot(
 /// `UpdateListed` semantics (ADR-019 semantics A).
 async fn update_listed(
     database: &mut SqliteConnection,
-    plan: &ledger_types::ApplyPlan,
-    mode: ApplyMode,
+    plan: &ledger_types::DeliverPlan,
+    mode: DeliverMode,
     snapshot_dir: Option<&str>,
     _schema: &[ColumnSchema],
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     let (affected, before_image_path) =
         count_and_snapshot(database, plan, snapshot_dir, rows, source_index).await?;
 
-    if mode == ApplyMode::DryRun {
-        return Ok(ApplyOutcome {
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(0),
@@ -328,7 +328,7 @@ async fn update_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(0),
@@ -341,17 +341,17 @@ async fn update_listed(
 /// `InsertListed` semantics (ADR-019 semantics B).
 async fn insert_listed(
     database: &mut SqliteConnection,
-    plan: &ledger_types::ApplyPlan,
-    mode: ApplyMode,
+    plan: &ledger_types::DeliverPlan,
+    mode: DeliverMode,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
-) -> Result<ApplyOutcome, ConnectorError> {
+) -> Result<DeliverOutcome, ConnectorError> {
     // For Insert the "affected" count is the number of rows we would append,
     // i.e. the batch size itself — there is nothing to pre-count on the target.
     let affected = rows.len() as u64;
 
-    if mode == ApplyMode::DryRun {
-        return Ok(ApplyOutcome {
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
             affected_rows: affected,
             written_rows: 0,
             inserted_rows: Some(affected),
@@ -387,7 +387,7 @@ async fn insert_listed(
     }
     tx.commit().await.map_err(db_error)?;
 
-    Ok(ApplyOutcome {
+    Ok(DeliverOutcome {
         affected_rows: affected,
         written_rows: written,
         inserted_rows: Some(written),

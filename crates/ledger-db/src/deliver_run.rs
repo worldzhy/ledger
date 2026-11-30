@@ -1,4 +1,4 @@
-//! Apply run persistence (ADR-029).
+//! Deliver run persistence (ADR-029).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -6,10 +6,10 @@ use sqlx::{Row, SqlitePool};
 
 use crate::error::Result;
 
-/// One row of the `apply_run` table.
+/// One row of the `deliver_run` table.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ApplyRunRow {
-    pub apply_run_id: String,
+pub struct DeliverRunRow {
+    pub deliver_run_id: String,
     pub plan: Value,
     pub approved_preview: Value,
     pub rerun_preview: Option<Value>,
@@ -22,16 +22,16 @@ pub struct ApplyRunRow {
     pub executed_at: Option<String>,
 }
 
-/// Inserts an apply_run row.
-pub async fn insert(pool: &SqlitePool, row: &ApplyRunRow) -> Result<()> {
+/// Inserts a deliver_run row.
+pub async fn insert(pool: &SqlitePool, row: &DeliverRunRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO apply_run (
-            apply_run_id, plan, approved_preview, rerun_preview,
+        "INSERT INTO deliver_run (
+            deliver_run_id, plan, approved_preview, rerun_preview,
             second_gate_passed, written_rows, reconciliation, source_dag_id,
             status, created_at, executed_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(&row.apply_run_id)
+    .bind(&row.deliver_run_id)
     .bind(&row.plan)
     .bind(&row.approved_preview)
     .bind(&row.rerun_preview)
@@ -47,20 +47,20 @@ pub async fn insert(pool: &SqlitePool, row: &ApplyRunRow) -> Result<()> {
     Ok(())
 }
 
-/// Fetches an apply_run row by id.
-pub async fn get(pool: &SqlitePool, apply_run_id: &str) -> Result<Option<ApplyRunRow>> {
+/// Fetches a deliver_run row by id.
+pub async fn get(pool: &SqlitePool, deliver_run_id: &str) -> Result<Option<DeliverRunRow>> {
     let row = sqlx::query(
-        "SELECT apply_run_id, plan, approved_preview, rerun_preview,
+        "SELECT deliver_run_id, plan, approved_preview, rerun_preview,
                 second_gate_passed, written_rows, reconciliation, source_dag_id,
                 status, created_at, executed_at
-         FROM apply_run WHERE apply_run_id = ?",
+         FROM deliver_run WHERE deliver_run_id = ?",
     )
-    .bind(apply_run_id)
+    .bind(deliver_run_id)
     .fetch_optional(pool)
     .await?;
     Ok(match row {
-        Some(r) => Some(ApplyRunRow {
-            apply_run_id: r.try_get("apply_run_id")?,
+        Some(r) => Some(DeliverRunRow {
+            deliver_run_id: r.try_get("deliver_run_id")?,
             plan: r.try_get("plan")?,
             approved_preview: r.try_get("approved_preview")?,
             rerun_preview: r.try_get("rerun_preview")?,
@@ -84,8 +84,8 @@ mod tests {
     async fn insert_and_get_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
         let pool = crate::open(dir.path()).await.expect("open");
-        let row = ApplyRunRow {
-            apply_run_id: "ap-1".to_string(),
+        let row = DeliverRunRow {
+            deliver_run_id: "ap-1".to_string(),
             plan: serde_json::json!({"strategy": "updateListed"}),
             approved_preview: serde_json::json!({"affected_rows": 100}),
             rerun_preview: None,
@@ -101,7 +101,7 @@ mod tests {
         let fetched = get(&pool, "ap-1").await.expect("get");
         assert!(fetched.is_some());
         let fetched = fetched.unwrap();
-        assert_eq!(fetched.apply_run_id, "ap-1");
+        assert_eq!(fetched.deliver_run_id, "ap-1");
         assert_eq!(fetched.written_rows, Some(100));
     }
 }

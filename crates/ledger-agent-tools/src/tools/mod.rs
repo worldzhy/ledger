@@ -104,10 +104,10 @@ pub struct PreparedCall {
     /// Present when the call is authorized per connection resource
     /// (ADR-011 decision five) instead of by the legacy tool triple.
     pub policy: Option<PolicyScope>,
-    /// The logical write-back plan carried by a `data.apply` dry-run
+    /// The logical write-back plan carried by a `data.deliver` dry-run
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
-    pub apply_plan: Option<ledger_types::ApplyPlan>,
+    pub deliver_plan: Option<ledger_types::DeliverPlan>,
 }
 
 /// Connection-level authorization binding of one planned call.
@@ -190,7 +190,7 @@ impl Registry {
 
     fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
         use business::entity::{SkillCreateTool, TaskCreateTool};
-        use business::orchestration::{DataApplyTool, DataDiffTool};
+        use business::orchestration::{DataDeliverTool, DataDiffTool};
         use primitive::data::{
             DataCallTool, DataDiscoverTool, DataExtractTool, DataFetchTool, DbQueryTool,
             ProjectReadTool, ProjectWriteTool,
@@ -207,7 +207,7 @@ impl Registry {
             Arc::new(ModelInferTool),
             Arc::new(DataDiscoverTool::new(client.clone())),
             Arc::new(DataExtractTool::new(client.clone())),
-            Arc::new(DataApplyTool::new(client.clone())),
+            Arc::new(DataDeliverTool::new(client.clone())),
             Arc::new(DataCallTool::new(client)),
             Arc::new(DataDiffTool),
         ]

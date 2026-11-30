@@ -5,7 +5,7 @@
 //!
 //! * [`ActivityKind::Analysis`] — read-only runs (`.read_only(true)` +
 //!   `PRAGMA query_only = ON`).
-//! * [`ActivityKind::Apply`] — stamped apply runs only.
+//! * [`ActivityKind::Deliver`] — stamped deliver runs only.
 //!
 //! Same pattern as `postgres::connect`, so callers of both dialects see one
 //! convention (ADR-028: write is a property of the activity).
@@ -31,8 +31,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// * [`ActivityKind::Analysis`] — the database is opened with `.read_only(true)`
 ///   and `PRAGMA query_only = ON` (ADR-028), so any
 ///   connection can safely serve it.
-/// * [`ActivityKind::Apply`] — the database stays read-write; only stamped
-///   apply passes use this variant.
+/// * [`ActivityKind::Deliver`] — the database stays read-write; only stamped
+///   deliver passes use this variant.
 pub(crate) async fn connect(
     connection: &Connection,
     auth: &ResolvedAuth,

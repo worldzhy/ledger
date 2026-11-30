@@ -6,7 +6,7 @@
 
 mod analysis_dag;
 mod analysis_run;
-mod apply_run;
+mod deliver_run;
 mod connection;
 mod diff_run;
 mod error;
@@ -22,7 +22,7 @@ pub use analysis_run::{
     delete as delete_analysis_run, insert as insert_analysis_run, get as get_analysis_run,
     list as list_analysis_runs, update_review as update_analysis_run_review, AnalysisRunRow,
 };
-pub use apply_run::{insert as insert_apply_run, get as get_apply_run, ApplyRunRow};
+pub use deliver_run::{insert as insert_deliver_run, get as get_deliver_run, DeliverRunRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use diff_run::{
     delete as delete_diff_run, insert as insert_diff_run, get as get_diff_run,

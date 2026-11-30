@@ -10,7 +10,7 @@ use ledger_workspace::dataset;
 
 use super::*;
 
-/// Which pass of a write-back run one `data.apply` call initiates
+/// Which pass of a write-back run one `data.deliver` call initiates
 /// (ADR-019 decision four).
 ///
 /// `dryRun` is the first gate: the host reports how many rows the operation
@@ -20,12 +20,12 @@ use super::*;
 /// control plane re-runs dry-run and only then sends execute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ApplyModeInput {
+pub enum DeliverModeInput {
     DryRun,
     Execute,
 }
 
-/// Input of `data.apply` (ADR-019 decision one).
+/// Input of `data.deliver` (ADR-019 decision one).
 ///
 /// Symmetric with `data.extract`: extract pulls rows from an external
 /// connection into the workspace; write-back pushes a processed batch from
@@ -34,7 +34,7 @@ pub enum ApplyModeInput {
 /// basis; `execute` is gated downstream by the control plane.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyInput {
+pub struct DeliverInput {
     /// The processed batch whose rows get written back.
     pub source: TableRef,
     /// Target connection the plan writes to.
@@ -43,10 +43,10 @@ pub struct ApplyInput {
     /// connection's catalog so the constrained dropdown has real columns).
     pub target_table: String,
     /// Which pass this call initiates.
-    pub mode: ApplyModeInput,
+    pub mode: DeliverModeInput,
 }
 
-impl ApplyInput {
+impl DeliverInput {
     pub(super) fn prepare(
         &self,
         ctx: &ToolContext,
@@ -55,16 +55,16 @@ impl ApplyInput {
         let resolved = resolve(ctx, client, &self.connection_id)?;
         let connection = &resolved.connection;
         let mode_label = match self.mode {
-            ApplyModeInput::DryRun => String::from("预检（dry-run）"),
-            ApplyModeInput::Execute => String::from("执行（execute）"),
+            DeliverModeInput::DryRun => String::from("预检（dry-run）"),
+            DeliverModeInput::Execute => String::from("执行（execute）"),
         };
         // The approval card edits the draft plan in place (match keys, column
         // map) before re-running dry-run. Build it at prepare time so the
         // structured plan rides on ApprovalRequest; execute passes stay
         // plan-less because the frozen task snapshot is the source of truth.
-        let apply_plan = match self.mode {
-            ApplyModeInput::DryRun => Some(
-                ledger_workspace::apply::build_plan(
+        let deliver_plan = match self.mode {
+            DeliverModeInput::DryRun => Some(
+                ledger_workspace::deliver::build_plan(
                     &ctx.project_dir,
                     &self.source,
                     &self.connection_id,
@@ -72,10 +72,10 @@ impl ApplyInput {
                 )?
                 .0,
             ),
-            ApplyModeInput::Execute => None,
+            DeliverModeInput::Execute => None,
         };
         Ok(PreparedCall {
-            tool: String::from("data.apply"),
+            tool: String::from("data.deliver"),
             target: destination(connection, &resolved.auth),
             category: ToolCategory::OutboundWrite,
             summary: format!(
@@ -86,10 +86,10 @@ impl ApplyInput {
                 self.target_table
             ),
             impact: match self.mode {
-                ApplyModeInput::DryRun => String::from(
+                DeliverModeInput::DryRun => String::from(
                     "仅预检影响行数并生成回写计划草稿，不写入目标表；经审批确认后才进入执行",
                 ),
-                ApplyModeInput::Execute => {
+                DeliverModeInput::Execute => {
                     String::from("将把处理批次写入目标表；执行前会自动重跑预检，行数漂移即阻断")
                 }
             },
@@ -114,32 +114,32 @@ impl ApplyInput {
                 action: ledger_types::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
-            apply_plan,
+            deliver_plan,
         })
     }
 }
 
-pub struct DataApplyTool {
+pub struct DataDeliverTool {
     client: Arc<dyn ConnectorClient>,
 }
 
-impl DataApplyTool {
+impl DataDeliverTool {
     pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
         Self { client }
     }
 }
 
 #[async_trait]
-impl Tool for DataApplyTool {
+impl Tool for DataDeliverTool {
     fn name(&self) -> &'static str {
-        "data.apply"
+        "data.deliver"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.apply",
+                "name": "data.deliver",
                 "description": "Push a processed extraction batch back to an external target table (the counterpart of data.extract). On dryRun, returns the logical plan (match keys, column map) and the row-count preview for the approval card; execute runs only after approval and the second-gate N/M check. Nothing is written until execute clears.",
                 "parameters": {
                     "type": "object",
@@ -180,7 +180,7 @@ impl Tool for DataApplyTool {
     }
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
-        let input: ApplyInput = parse_args(args)?;
+        let input: DeliverInput = parse_args(args)?;
         input.prepare(ctx, self.client.as_ref())
     }
 
@@ -190,8 +190,8 @@ impl Tool for DataApplyTool {
         ctx: &ToolContext,
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
-        let input: ApplyInput = parse_args(args)?;
-        let (plan, _source, _target) = ledger_workspace::apply::build_plan(
+        let input: DeliverInput = parse_args(args)?;
+        let (plan, _source, _target) = ledger_workspace::deliver::build_plan(
             &ctx.project_dir,
             &input.source,
             &input.connection_id,
@@ -202,7 +202,7 @@ impl Tool for DataApplyTool {
         // host, capture the affected-rows preview, and persist it as the
         // approval snapshot (plan + preview + source batch). The approval
         // card then reads this N to render its resident preview block.
-        if input.mode == ApplyModeInput::DryRun {
+        if input.mode == DeliverModeInput::DryRun {
             let TableRef::ExtractionBatch {
                 connection_id: src_conn,
                 resource: src_res,
@@ -224,9 +224,9 @@ impl Tool for DataApplyTool {
             let batch_dir =
                 dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
             let snapshot_dir = String::from(".ledger/snapshots");
-            let preview = ledger_workspace::apply::dry_run(
+            let preview = ledger_workspace::deliver::dry_run(
                 self.client.as_ref(),
-                &ledger_workspace::apply::ApplyParams {
+                &ledger_workspace::deliver::DeliverParams {
                     connection: &resolved.connection,
                     auth: &resolved.auth,
                     plan: &plan,
@@ -236,12 +236,12 @@ impl Tool for DataApplyTool {
             )
             .await?;
 
-            let pending = ledger_types::ApplyPending {
+            let pending = ledger_types::DeliverPending {
                 plan: plan.clone(),
                 approved_preview: preview.clone(),
                 source: input.source.clone(),
             };
-            ledger_workspace::apply::save_pending(&ctx.project_dir, extraction_id, &pending)?;
+            ledger_workspace::deliver::save_pending(&ctx.project_dir, extraction_id, &pending)?;
 
             let (text, truncated) = bounded_text(&json!({
                 "plan": plan,
@@ -285,7 +285,7 @@ impl Tool for DataApplyTool {
         };
 
         // Read the approval snapshot (the frozen plan + approved N).
-        let pending = ledger_workspace::apply::read_pending(&ctx.project_dir, extraction_id)?
+        let pending = ledger_workspace::deliver::read_pending(&ctx.project_dir, extraction_id)?
             .ok_or_else(|| {
                 data_error(
                     ErrorCode::InvalidRequest,
@@ -304,7 +304,7 @@ impl Tool for DataApplyTool {
         let batch_dir =
             dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
         let snapshot_dir = String::from(".ledger/snapshots");
-        let params = ledger_workspace::apply::ApplyParams {
+        let params = ledger_workspace::deliver::DeliverParams {
             connection: &resolved.connection,
             auth: &resolved.auth,
             plan: &pending.plan,
@@ -313,7 +313,7 @@ impl Tool for DataApplyTool {
         };
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
-        let outcome = ledger_workspace::apply::execute_with_second_gate(
+        let outcome = ledger_workspace::deliver::execute_with_second_gate(
             self.client.as_ref(),
             &params,
             &pending.approved_preview,
@@ -321,7 +321,7 @@ impl Tool for DataApplyTool {
         .await?;
 
         let (written_rows, rerun_preview) = match outcome {
-            ledger_workspace::apply::SecondGateOutcome::Blocked {
+            ledger_workspace::deliver::SecondGateOutcome::Blocked {
                 approved,
                 rerun,
                 drifted_fields,
@@ -355,7 +355,7 @@ impl Tool for DataApplyTool {
                     duration_ms: 0,
                 });
             }
-            ledger_workspace::apply::SecondGateOutcome::Executed {
+            ledger_workspace::deliver::SecondGateOutcome::Executed {
                 written_rows,
                 rerun_preview,
             } => (written_rows, Some(rerun_preview)),
@@ -364,7 +364,7 @@ impl Tool for DataApplyTool {
         // Finalize (ADR-023): reconciliation + record construction +
         // persistence + pending cleanup all live in ledger-workspace;
         // the tool adapter only renders the result for the model.
-        let record = ledger_workspace::apply::finalize_execute(
+        let record = ledger_workspace::deliver::finalize_execute(
             self.client.as_ref(),
             &params,
             &pending,
@@ -409,12 +409,12 @@ impl Tool for DataApplyTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_workspace::apply::{draft_column_map, draft_match_keys};
+    use ledger_workspace::deliver::{draft_column_map, draft_match_keys};
 
     #[test]
     fn apply_tool_is_registered() {
         let builtin = crate::tools::Registry::builtin();
-        assert!(builtin.get("data.apply").is_some());
+        assert!(builtin.get("data.deliver").is_some());
     }
 
     #[test]

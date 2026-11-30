@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use ledger_connector_protocol::{
     CallToolRequest, CallToolResponse, ConnectorError, DiscoverRequest, ExtractRequest,
     ExtractResponse, QueryRequest, QueryResponse, Request, RequestEnvelope, Response,
-    ResponseEnvelope, ApplyRequest, ApplyResponse, PROTOCOL_VERSION,
+    ResponseEnvelope, DeliverRequest, DeliverResponse, PROTOCOL_VERSION,
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{Catalog, Connection, ConnectionKind};
@@ -121,11 +121,11 @@ pub trait ConnectorClient: Send + Sync {
 
     /// One pass of a write-back plan against its target connection
     /// (ADR-019 decision four). The control plane stamps `activity_kind`; the
-    /// host fail-closes on anything but `Apply`.
-    async fn apply(
+    /// host fail-closes on anything but `Deliver`.
+    async fn deliver(
         &self,
-        request: &ApplyRequest,
-    ) -> Result<ApplyResponse, ConnectorClientError>;
+        request: &DeliverRequest,
+    ) -> Result<DeliverResponse, ConnectorClientError>;
 }
 
 /// Client used until the first real connector lands.
@@ -170,10 +170,10 @@ impl ConnectorClient for UnavailableConnectorClient {
         Err(unavailable())
     }
 
-    async fn apply(
+    async fn deliver(
         &self,
-        _request: &ApplyRequest,
-    ) -> Result<ApplyResponse, ConnectorClientError> {
+        _request: &DeliverRequest,
+    ) -> Result<DeliverResponse, ConnectorClientError> {
         Err(unavailable())
     }
 }
@@ -483,15 +483,15 @@ impl ConnectorClient for StdioConnectorClient {
         }
     }
 
-    async fn apply(
+    async fn deliver(
         &self,
-        request: &ApplyRequest,
-    ) -> Result<ApplyResponse, ConnectorClientError> {
+        request: &DeliverRequest,
+    ) -> Result<DeliverResponse, ConnectorClientError> {
         let response = self
-            .call(Request::Apply(request.clone()), Some(QUERY_TIMEOUT_MS))
+            .call(Request::Deliver(request.clone()), Some(QUERY_TIMEOUT_MS))
             .await?;
         match response {
-            Response::Apply(body) => Ok(body),
+            Response::Deliver(body) => Ok(body),
             _ => Err(unexpected_response("a write-back outcome")),
         }
     }

@@ -6,9 +6,9 @@
 use std::path::PathBuf;
 
 use async_trait::async_trait;
-use ledger_connector_protocol::{ConnectorError, ErrorCode, QueryMode, ApplyMode};
+use ledger_connector_protocol::{ConnectorError, DeliverMode, ErrorCode, QueryMode};
 use ledger_parquet_io::{read_table, record_batch, BatchError, BatchSink, BatchSummary, Row};
-use ledger_types::{Catalog, ColumnSchema, Connection, ConnectionKind, ApplyPlan};
+use ledger_types::{Catalog, ColumnSchema, Connection, ConnectionKind, DeliverPlan};
 use serde_json::Value;
 
 /// Credentials resolved for one call; never persisted.
@@ -68,10 +68,10 @@ pub struct QueryOutcome {
 /// resolves the plan against its target, and reports how many rows it would
 /// touch (dry-run) or actually touched (execute).
 #[derive(Debug)]
-pub struct ApplyRequest<'a> {
+pub struct DeliverRequest<'a> {
     pub connection: &'a Connection,
-    pub plan: &'a ApplyPlan,
-    pub mode: ApplyMode,
+    pub plan: &'a DeliverPlan,
+    pub mode: DeliverMode,
     /// Absolute directory holding the processed Parquet batch.
     pub batch_dir: &'a str,
     /// Absolute directory the connector may write the before-image snapshot
@@ -82,7 +82,7 @@ pub struct ApplyRequest<'a> {
 
 /// What one write-back pass reported.
 #[derive(Debug, Clone, Default)]
-pub struct ApplyOutcome {
+pub struct DeliverOutcome {
     /// Rows the pass touched (or would touch, on dry-run).
     pub affected_rows: u64,
     /// Rows actually persisted; `0` on dry-run.
@@ -378,19 +378,19 @@ pub trait Connector: Send + Sync {
         sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError>;
 
-    /// Applies (or previews) a write-back plan against the target (ADR-019).
+    /// Delivers (or previews) a write-back plan against the target (ADR-019).
     ///
     /// `DryRun` must never mutate the target: it counts affected rows and,
     /// for `Update`, captures the before-image into `snapshot_dir`. `Execute`
-    /// applies the plan and reports what actually changed.
+    /// delivers the plan and reports what actually changed.
     ///
     /// The default implementation refuses the pass so connectors that have not
     /// opted into writes fail closed instead of silently no-oping.
-    async fn apply(
+    async fn deliver(
         &self,
-        _request: &ApplyRequest<'_>,
+        _request: &DeliverRequest<'_>,
         _auth: &ResolvedAuth,
-    ) -> Result<ApplyOutcome, ConnectorError> {
+    ) -> Result<DeliverOutcome, ConnectorError> {
         Err(ConnectorError::new(
             ErrorCode::UnsupportedType,
             "this connector does not support write-back",

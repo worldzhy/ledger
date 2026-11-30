@@ -1,7 +1,7 @@
-//! Command dispatch: health, cancel, discover, extract, query and apply.
+//! Command dispatch: health, cancel, discover, extract, query and deliver.
 
 use ledger_connector_protocol::{
-    CallToolRequest, CallToolResponse, ApplyRequest, ApplyResponse,
+    CallToolRequest, CallToolResponse, DeliverRequest, DeliverResponse,
 };
 use ledger_types::ActivityKind;
 
@@ -40,11 +40,11 @@ pub(crate) async fn dispatch(
                 .await?;
             query(registry, request).await.map(Response::Query)
         }
-        Request::Apply(request) => {
+        Request::Deliver(request) => {
             let _guard = state
                 .lock_connection(&request.connection.connection_id)
                 .await?;
-            apply(registry, request).await.map(Response::Apply)
+            deliver(registry, request).await.map(Response::Deliver)
         }
         Request::CallTool(request) => {
             let _guard = state
@@ -60,14 +60,14 @@ async fn call_tool(
     request: CallToolRequest,
 ) -> Result<CallToolResponse, ConnectorError> {
     // ADR-028: a tool call is an outward action; the host opens a writable
-    // MCP connection only for a genuine apply run. A pass stamped `Analysis`
-    // fails closed here at the control-plane boundary, mirroring the apply
+    // MCP connection only for a genuine deliver run. A pass stamped `Analysis`
+    // fails closed here at the control-plane boundary, mirroring the deliver
     // branch, so a forged or misrouted call_tool cannot reach the connector
     // with write privileges.
-    if request.activity_kind != ActivityKind::Apply {
+    if request.activity_kind != ActivityKind::Deliver {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            "a call_tool pass must be stamped as an apply activity; analysis activities may not open a writable connection",
+            "a call_tool pass must be stamped as a deliver activity; analysis activities may not open a writable connection",
         ));
     }
     let connector = transport_connector(registry, &request.connection)?;
@@ -87,25 +87,25 @@ async fn call_tool(
     })
 }
 
-async fn apply(
+async fn deliver(
     registry: &Registry,
-    request: ApplyRequest,
-) -> Result<ApplyResponse, ConnectorError> {
-    // ADR-028: write access is granted only for a genuine apply run. A pass
+    request: DeliverRequest,
+) -> Result<DeliverResponse, ConnectorError> {
+    // ADR-028: write access is granted only for a genuine deliver run. A pass
     // that arrives stamped `Analysis` never opens a writable connection,
     // whatever mode it asks for. Failing closed here — at the control-plane
-    // boundary — so a forged or misrouted apply request cannot reach the
+    // boundary — so a forged or misrouted deliver request cannot reach the
     // connector with write privileges.
-    if request.activity_kind != ActivityKind::Apply {
+    if request.activity_kind != ActivityKind::Deliver {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            "a write-back pass must be stamped as an apply activity; analysis activities may not open a writable connection",
+            "a write-back pass must be stamped as a deliver activity; analysis activities may not open a writable connection",
         ));
     }
     let connector = transport_connector(registry, &request.connection)?;
     let outcome = connector
-        .apply(
-            &crate::connector::ApplyRequest {
+        .deliver(
+            &crate::connector::DeliverRequest {
                 connection: &request.connection,
                 plan: &request.plan,
                 mode: request.mode,
@@ -115,7 +115,7 @@ async fn apply(
             &auth(&request.auth),
         )
         .await?;
-    Ok(ApplyResponse {
+    Ok(DeliverResponse {
         mode: request.mode,
         affected_rows: outcome.affected_rows,
         written_rows: outcome.written_rows,

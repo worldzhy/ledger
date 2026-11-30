@@ -328,7 +328,7 @@ mod tests {
             snapshot: None,
             dependencies: None,
             verification: None,
-            apply: None,
+            deliver: None,
         }
     }
 

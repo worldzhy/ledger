@@ -99,7 +99,7 @@ impl ExtractInput {
                 action: ledger_types::PolicyAction::Read,
                 fingerprint: destination(connection, &resolved.auth),
             }),
-            apply_plan: None,
+            deliver_plan: None,
         })
     }
 }

@@ -154,7 +154,7 @@ impl Tool for TaskCreateTool {
             permanent_allowed: false,
             request_hash: String::new(),
             policy: None,
-            apply_plan: None,
+            deliver_plan: None,
         })
     }
 
@@ -255,7 +255,7 @@ mod tests {
             snapshot: None::<SnapshotInfo>,
             dependencies: None,
             verification: None,
-            apply: None,
+            deliver: None,
         };
         let directory = project_dir.join(".ledger/runs").join(id);
         std::fs::create_dir_all(&directory).expect("run directory");

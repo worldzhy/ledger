@@ -4,7 +4,7 @@
 //! the connection with the matching access mode:
 //!
 //! * [`ActivityKind::Analysis`] — read-only runs (`SET default_transaction_read_only = on`).
-//! * [`ActivityKind::Apply`] — stamped apply runs only; the control plane
+//! * [`ActivityKind::Deliver`] — stamped deliver runs only; the control plane
 //!   gates the activity-kind stamp before dispatch, so this path is never reached
 //!   by an `Analysis`-stamped pass.
 //!
@@ -52,8 +52,8 @@ fn options(
 /// * [`ActivityKind::Analysis`] — the connection runs inside
 ///   `default_transaction_read_only` (ADR-028), so any
 ///   connection can safely serve it.
-/// * [`ActivityKind::Apply`] — the connection stays read-write; only stamped
-///   apply passes use this variant.
+/// * [`ActivityKind::Deliver`] — the connection stays read-write; only stamped
+///   deliver passes use this variant.
 pub(crate) async fn connect(
     connection: &Connection,
     auth: &ResolvedAuth,

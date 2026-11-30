@@ -68,7 +68,7 @@ impl CallInput {
                 action: ledger_types::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
-            apply_plan: None,
+            deliver_plan: None,
         })
     }
 }
@@ -145,8 +145,8 @@ impl Tool for DataCallTool {
                 name: input.name.clone(),
                 arguments,
                 // A data.call is an outward action; the host opens a writable
-                // MCP connection for it only when stamped Apply (ADR-028).
-                activity_kind: ActivityKind::Apply,
+                // MCP connection for it only when stamped Deliver (ADR-028).
+                activity_kind: ActivityKind::Deliver,
             })
             .await?;
 

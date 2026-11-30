@@ -327,12 +327,12 @@ async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
     );
     let snapshot_dir = directory.path().join("snapshots");
 
-    let plan = ledger_types::ApplyPlan {
+    let plan = ledger_types::DeliverPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::ApplyColumnMap {
+        column_map: vec![ledger_types::DeliverColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -344,11 +344,11 @@ async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
 
     // Dry-run: must not mutate, must report affected rows, must snapshot.
     let outcome = sqlite
-        .apply(
-            &ledger_connector_runtime::connector::ApplyRequest {
+        .deliver(
+            &ledger_connector_runtime::connector::DeliverRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::ApplyMode::DryRun,
+                mode: ledger_connector_protocol::DeliverMode::DryRun,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: Some(snapshot_dir.to_str().expect("utf8")),
             },
@@ -416,12 +416,12 @@ async fn apply_update_execute_persists_and_reports_written_rows() {
         ],
     );
 
-    let plan = ledger_types::ApplyPlan {
+    let plan = ledger_types::DeliverPlan {
         connection_id: String::from("contract"),
         target_table: String::from("customer"),
         strategy: ledger_types::WriteStrategy::UpdateListed,
         match_keys: vec![String::from("id")],
-        column_map: vec![ledger_types::ApplyColumnMap {
+        column_map: vec![ledger_types::DeliverColumnMap {
             source: String::from("corrected_name"),
             target: String::from("name"),
         }],
@@ -432,11 +432,11 @@ async fn apply_update_execute_persists_and_reports_written_rows() {
     let auth = ResolvedAuth::none();
 
     let outcome = sqlite
-        .apply(
-            &ledger_connector_runtime::connector::ApplyRequest {
+        .deliver(
+            &ledger_connector_runtime::connector::DeliverRequest {
                 connection: &conn,
                 plan: &plan,
-                mode: ledger_connector_protocol::ApplyMode::Execute,
+                mode: ledger_connector_protocol::DeliverMode::Execute,
                 batch_dir: batch_dir.to_str().expect("utf8"),
                 snapshot_dir: None,
             },
