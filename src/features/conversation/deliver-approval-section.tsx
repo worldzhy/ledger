@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck, Target } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -100,6 +100,9 @@ export function DeliverApprovalSection({
   const [preview, setPreview] = useState<PreviewState>({ kind: "empty" });
   const [rerunning, setRerunning] = useState(false);
   const [rerunError, setRerunError] = useState<string | null>(null);
+  // R10-08: epoch token to drop stale rerun resolutions that land after the
+  // user edited the plan (which would clobber "stale" back to "stable").
+  const rerunEpoch = useRef(0);
 
   const targetResource = catalog?.resources.find((resource) => resource.resource === plan.targetTable);
   const targetColumns: ColumnSchema[] = targetResource?.schema ?? [];
@@ -137,6 +140,7 @@ export function DeliverApprovalSection({
   }
 
   function invalidatePreview() {
+    rerunEpoch.current += 1; // R10-08: invalidate any in-flight rerun.
     setPreview((current) => {
       if (current.kind === "stable" || current.kind === "blocked") {
         return { kind: "stale", priorRows: current.approvedRows };
@@ -154,6 +158,7 @@ export function DeliverApprovalSection({
       setRerunError("source batch missing; cannot re-run dry-run");
       return;
     }
+    const epoch = rerunEpoch.current; // R10-08: capture this rerun's token.
     setRerunning(true);
     setRerunError(null);
     const approved = preview.kind === "stable" || preview.kind === "blocked" ? preview.approvedRows : null;
@@ -163,6 +168,10 @@ export function DeliverApprovalSection({
       const outcome = onRerunPreview
         ? await onRerunPreview(approved, approvedBreakdown)
         : await realRerun(source, editedPlan, approved, approvedBreakdown);
+      // R10-08: drop resolutions that landed after a plan edit invalidated this rerun.
+      if (epoch !== rerunEpoch.current) {
+        return;
+      }
       if (outcome.drifted) {
         setPreview({
           kind: "blocked",
