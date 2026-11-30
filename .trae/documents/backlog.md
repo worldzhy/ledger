@@ -23,13 +23,22 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 已落地：WriteBackOutcome / WriteBackResponse / WriteBackPreview 三契约拆 `inserted_rows`/`updated_rows`/`deleted_rows`（Option&lt;u64&gt;）；upsert 类不可计算字段填 `None`，前端不渲染该行；其余 6 策略填精确分项；postgres 8 策略 + sqlite 2 策略全量填值；snowflake 不实现 write_back。
 
-## 5. Restore task 落地（原"Rollback 触发流程与 UI"）
+## 5. Restore 落地（原"Rollback 触发流程与 UI"）
 
-before-image snapshot 已在 dry-run 落盘（现 `.ledger/snapshots/<sha256前12位>.parquet`，内容寻址）。ADR-028 已把"回滚"推翻为独立的 **restore task** 类型——不是 write_back 的 mode 变体，而是独立 task（输入 = 还原点引用 + 目标库）。
+**最新设计（2026-11-30 用户定稿）**：Restore 不是独立系统层命令，也不是独立 task 类型——它是**业务层预填标签**。系统层只有一个通用执行单位 Deliver；恢复 = 一次 Deliver，只是「输入产物」不是 DAG 产物，而是某次 deliver dry-run 拍的 backup blob。
 
-待回答：restore task 的触发入口（前端是否独立工具/独立 task 模板）、与 deliver task 的视图层松散分组、snapshot 内容寻址校验是否在 deliver dry-run 阶段就强制启用。
+已就绪的地基：
+- backup 在 deliver dry-run 阶段自动拍 before-image（内容寻址 blob）。
+- ADR-032 已定 `backup` 表（`parquet_hash` / `deliver_run_id` / `target_table` / `created_at`）——让「有哪些可用 backup、何时拍、对应哪张表、来自哪次 deliver」可枚举。ADR-032 尚待实施。
 
-启用条件不变：写回链路在真实客户环境跑过一次之后。本条下一轮拍板时按 ADR-028/ADR-030 模型重写，不再沿用"回滚"概念。
+待落地（三条，非新造实体）：
+1. 系统层：Deliver 的输入产物源除 DAG 产物外，能引用一个 backup blob（即 Deliver 通用执行单位多认一种输入来源）。
+2. 数据层：实施 `backup` 表（ADR-032 决策二）。
+3. 前端：一个选 backup 的列表入口（时间 / 来源 deliver / 目标表），选中即当 Deliver 输入；restore 作为预填该选择的业务标签快捷方式（推荐写策略 `UpsertAndDeleteNotListed`）。
+
+不做：不建 `data.restore` 命令、不建 RestoreTask 实体、不建 task 类型标记、不做派生血缘入口。
+
+启用条件：写回链路在真实客户环境跑过一次之后。
 
 ## 6. sqlite upsert / delete 策略的角色定位
 
