@@ -118,7 +118,7 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
 
     // Empty preview: approve disabled.
     expect(approveButton()).toBeDisabled();
-    expect(screen.getByTestId("deliver-preview")).toHaveTextContent("尚未跑预检");
+    expect(screen.getByTestId("deliver-preview")).toHaveTextContent("请确认映射后点预览");
 
     // First re-run lands a stable N.
     await user.click(screen.getByTestId("deliver-rerun"));

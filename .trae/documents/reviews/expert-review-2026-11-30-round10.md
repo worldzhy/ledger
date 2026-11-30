@@ -73,9 +73,10 @@
 
 ### deliver-control-plane
 
-#### R10-07：UI 基线 ≠ Rust 门控基线
-- [tools.rs:81-108](file:///Users/worldzhy/src/ledger/crates/ledger-types/src/tools.rs#L81-L108) `ApprovalRequest` 携带 `deliver_plan` + `deliver_source` 但**不携带原始 `DeliverPreview`**。审批卡从 `preview = "empty"` 开始，`realRerun` 把 `approvedRows === null` 当基线——**第一次用户重跑无论与 agent 原始 dry-run N 如何比较都接受为 stable**。
-- **复现**：agent dry-run N=100 → 目标库在用户审批前变了 → 用户重跑 M=50 → UI 显示 stable 绿 → 批准 → execute 的 Rust 门（[deliver.rs:84-88](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/deliver.rs#L84-L88)）比对 execute-time vs 冻结的原始 N=100 → **阻塞已批准的动作**。
+#### R10-07：UI 基线 ≠ Rust 门控基线（已修复，2026-11-30）
+- **原问题**：审批卡从 `preview = "empty"` 开始，`realRerun` 把 `approvedRows === null` 当基线——第一次用户重跑无条件接受为 stable。
+- **根因**：ADR-019 原流程"agent 先跑 dry-run 再弹审批卡"。agent 用未经验证的映射跑 dry-run，N 没有参考价值。
+- **修复**：ADR-019 决策四已修正（commit `bcf1249`）——agent 不跑 dry-run，第一次 dry-run 由用户在审批卡确认映射后触发。此时 N 是用户验证过映射之后才跑的，前端拿到的 N 就是基线本身。按钮文案同步对齐：empty 状态显示"预览"，之后才显示"重跑"。
 
 #### R10-08：stale 被 in-flight rerun 覆盖
 - 用户在 rerun 在途时编辑 plan → `invalidatePreview()` 设 `"stale"` → in-flight rerun resolve 后 `setPreview({kind:"stable"})`（[deliver-approval-section.tsx:167](file:///Users/worldzhy/src/ledger/src/features/conversation/deliver-approval-section.tsx#L167)）覆盖 `"stale"` → 批准按钮在编辑后仍绿。
@@ -94,11 +95,12 @@
 
 ### 前端状态机
 
-#### R10-11：null source 死胡同
-- `request.deliverSource` 为 null 时 `rerun()` 设错误但 preview 保持 `"empty"` → `approveable=false` → 批准永久禁用，无恢复路径。
-
 #### R10-12：快速双击
 - 按钮 `disabled={rerunning}` 在 `setRerunning(true)` 后才渲染，re-render 前的点击可触发两次。
+- **已修复（2026-11-30）**：加 `rerunningRef` guard，在 `setRerunning(true)` 触发 re-render 前立即挡住第二次点击。
+
+#### R10-11：null source 死胡同（已关闭）
+- **结论**：实际不会触发。deliverSource 唯一非 null 来源是 deliver.rs:120；其他 14 处 tool 都填 None，但前端只对 tool === "deliver" 渲染重跑按钮。项目未上线，无旧版残留。关闭。
 
 ## 6. 误报剔除
 
@@ -128,15 +130,17 @@
 
 ## 9. 修复优先级
 
-| 顺序 | ID | 修复 | 工作量 |
-|------|----|------|--------|
-| 1 | R10-01 | 批准时持久化编辑 plan + 批准 M 到 pending | 中（跨前后端） |
-| 2 | R10-02 | 统一 parquet 路径到 parquet_file()，迁移 diff/query/analysis 三写路径 | 大 |
-| 3 | R10-03/04 | delete/prune 加 dedup-aware 引用检查 | 中 |
-| 4 | R10-07 | ApprovalRequest 携带原始 DeliverPreview 作为基线 | 小 |
-| 5 | R10-05/06 | commit_staging 幂等化 + resolve 预检查 | 小 |
-| 6 | R10-09/10 | ts-rs default 注解 + 删孤儿 schema | 小 |
-| 7 | R10-08/11/12 | 前端状态机边缘 | 小 |
+| 顺序 | ID | 修复 | 工作量 | 状态 |
+|------|----|------|--------|------|
+| 1 | R10-01 | 批准时持久化编辑 plan + 批准 M 到 pending | 中（跨前后端） | 待修 |
+| 2 | R10-02 | 统一 parquet 路径到 parquet_file()，迁移 diff/query/analysis 三写路径 | 大 | 待修 |
+| 3 | R10-03/04 | delete/prune 加 dedup-aware 引用检查 | 中 | 已修（commit `8b592b1`） |
+| 4 | R10-07 | UI 基线对齐 ADR-019 新流程（agent 不预跑 dry-run） | 小 | 已修（commit `bcf1249` + 本批） |
+| 5 | R10-05/06 | commit_staging 幂等化 + resolve 预检查 | 小 | 已修（commit `1eda8a3`） |
+| 6 | R10-09/10 | ts-rs default 注解 + 删孤儿 schema | 小 | 已修（commit `1eda8a3`） |
+| 7 | R10-08 | rerun epoch token 防 stale 覆盖 | 小 | 已修（commit `3abece1`） |
+| 7a | R10-12 | rerunningRef guard 防双击 | 小 | 已修（本批） |
+| — | R10-11 | null source 死胡同 | — | 已关闭（false positive） |
 
 ## 10. 台账指针
 

@@ -306,6 +306,8 @@ export interface AppCopy {
         previewEmpty: string;
         rerun: string;
         rerunAria: string;
+        preview: string;
+        previewAria: string;
         affectedRowsUnit: string;
         driftSuffix: string;
         insertedLabel: string;

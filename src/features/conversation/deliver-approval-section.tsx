@@ -103,6 +103,9 @@ export function DeliverApprovalSection({
   // R10-08: epoch token to drop stale rerun resolutions that land after the
   // user edited the plan (which would clobber "stale" back to "stable").
   const rerunEpoch = useRef(0);
+  // R10-12: ref-based guard so double-clicks within the same frame (before
+  // `disabled={rerunning}` re-renders) do not fire two requests.
+  const rerunningRef = useRef(false);
 
   const targetResource = catalog?.resources.find((resource) => resource.resource === plan.targetTable);
   const targetColumns: ColumnSchema[] = targetResource?.schema ?? [];
@@ -158,6 +161,13 @@ export function DeliverApprovalSection({
       setRerunError("source batch missing; cannot re-run dry-run");
       return;
     }
+    // R10-12: bail out immediately if a rerun is already in flight — this
+    // guards double-clicks in the same frame before `setRerunning(true)`
+    // triggers a re-render that flips `disabled`.
+    if (rerunningRef.current) {
+      return;
+    }
+    rerunningRef.current = true;
     const epoch = rerunEpoch.current; // R10-08: capture this rerun's token.
     setRerunning(true);
     setRerunError(null);
@@ -204,6 +214,7 @@ export function DeliverApprovalSection({
     } catch (caught) {
       setRerunError(commandError(caught).message);
     } finally {
+      rerunningRef.current = false;
       setRerunning(false);
     }
   }
@@ -323,6 +334,12 @@ function renderPreviewBlock(
       : preview.kind === "blocked"
         ? renderDriftBreakdownRows(dict, preview.approvedBreakdown, preview.rerunBreakdown)
         : null;
+  // ADR-019 (2026-11-30): the first dry-run is user-triggered after mapping
+  // verification, so the button reads "Preview" on the empty state and
+  // "Re-run" afterwards.
+  const isFirstPreview = preview.kind === "empty";
+  const buttonLabel = isFirstPreview ? dict.preview : dict.rerun;
+  const buttonAria = isFirstPreview ? dict.previewAria : dict.rerunAria;
   return (
     <div className={`space-y-2 rounded-md border p-2.5 text-xs ${surface}`} data-testid="deliver-preview">
       <div className="flex items-center justify-between gap-2">
@@ -334,12 +351,12 @@ function renderPreviewBlock(
           size="sm"
           variant="outline"
           data-testid="deliver-rerun"
-          aria-label={dict.rerunAria}
+          aria-label={buttonAria}
           disabled={rerunning}
           onClick={onRerun}
         >
           {rerunning ? <Loader2 className="size-3 animate-spin" /> : <FlaskConical className="size-3" />}
-          {dict.rerun}
+          {buttonLabel}
         </Button>
       </div>
       <p>{message}</p>

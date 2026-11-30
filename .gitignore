@@ -19,3 +19,4 @@ __pycache__/
 
 .runs/
 .ledger-test-home/
+**/.ledger/
