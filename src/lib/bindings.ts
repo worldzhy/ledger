@@ -104,6 +104,10 @@ export const commands = {
 	dataPreviewDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview_diff", { diffId }, options),
 	dataDeleteBatch: (connectionId: string, resource: string, extractionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }, options),
 	dataDeleteDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_delete_diff", { diffId }, options),
+	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
+	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
+	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
+	oauthLogout: (options?: InvokeOptions) => __TAURI_INVOKE<null>("oauth_logout", undefined, options),
 };
 
 /* Types */
@@ -353,6 +357,20 @@ export type ArtifactPreview = {
 	text: string | null,
 	headers: string[],
 	rows: string[][],
+};
+
+/**  Snapshot returned to the frontend on every status probe. */
+export type AuthSnapshot = {
+	loggedIn: boolean,
+	/**  Present only when `logged_in` is true. */
+	accountId: string | null,
+	/**  Present only when `logged_in` is true. */
+	scope: string | null,
+	/**
+	 *  True when the access token is already past expiry and a refresh has
+	 *  to run before the next request.
+	 */
+	accessExpired: boolean,
 };
 
 /**  Output of `discover` (ADR-011). */
@@ -1075,6 +1093,15 @@ export type SnapshotInfo = {
 export type SnapshotUsage = {
 	count: number,
 	bytes: number,
+};
+
+/**
+ *  Result of `oauth_start_login`: the URL the frontend should open in the
+ *  system browser, plus the state we will expect back on the callback.
+ */
+export type StartLoginResult = {
+	authorizeUrl: string,
+	state: string,
 };
 
 /**  What a diff reads (ADR-013 decision one). */

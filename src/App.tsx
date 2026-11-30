@@ -4,28 +4,93 @@ import { listen } from "@tauri-apps/api/event";
 import { BrandLogo } from "@/components/brand-logo";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { ConversationView } from "@/features/conversation/conversation-view";
+import { LoginPage } from "@/features/auth/login-page";
 import type { SettingsTab } from "@/features/settings/settings-panel";
 import { useDictionary, LocaleProvider } from "@/i18n/locale";
 import type { AppSnapshot, RunRecord } from "@/lib/generated";
+import type { AuthSnapshot } from "@/lib/bindings";
 import { api, commandError, type CommandError } from "@/lib/api";
 
 export default function App() {
   const [locale, setLocale] = useState<"chinese" | "english">("english");
+  const [auth, setAuth] = useState<AuthSnapshot | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
+  // Auth probe runs once at startup. Until it resolves we render a blank
+  // screen; the gate then decides between LoginPage and the main shell.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         const snapshot = await api.snapshot();
-        if (!cancelled) setLocale(snapshot.locale);
+        if (!cancelled) {
+          setLocale(snapshot.locale);
+        }
       } catch {
         // Fall back to english on any error.
+      }
+      try {
+        const status = await api.oauthStatus();
+        if (!cancelled) {
+          setAuth(status);
+          setAuthChecked(true);
+        }
+      } catch {
+        // Treat a probe failure as unauthenticated; the user can retry from
+        // the login page.
+        if (!cancelled) {
+          setAuth({ loggedIn: false, accountId: null, scope: null, accessExpired: false });
+          setAuthChecked(true);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Refresh probe when the refresher emits an auth-expired event.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen("oauth://auth-expired", () => {
+      void (async () => {
+        try {
+          const status = await api.oauthStatus();
+          setAuth(status);
+        } catch {
+          setAuth({ loggedIn: false, accountId: null, scope: null, accessExpired: false });
+        }
+      })();
+    }).then((dispose) => {
+      unlisten = dispose;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  if (!authChecked) {
+    return null;
+  }
+
+  if (!auth || !auth.loggedIn) {
+    return (
+      <LocaleProvider locale={locale}>
+        <LoginPage
+          showExpiredNotice={auth?.accessExpired ?? false}
+          onAuthenticated={() => {
+            void (async () => {
+              try {
+                setAuth(await api.oauthStatus());
+              } catch {
+                setAuth({ loggedIn: false, accountId: null, scope: null, accessExpired: false });
+              }
+            })();
+          }}
+        />
+      </LocaleProvider>
+    );
+  }
 
   return (
     <LocaleProvider locale={locale}>

@@ -56,7 +56,7 @@ pub struct PendingAuth {
 }
 
 /// Snapshot returned to the frontend on every status probe.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthSnapshot {
     pub logged_in: bool,
@@ -71,7 +71,7 @@ pub struct AuthSnapshot {
 
 /// Result of `oauth_start_login`: the URL the frontend should open in the
 /// system browser, plus the state we will expect back on the callback.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StartLoginResult {
     pub authorize_url: String,

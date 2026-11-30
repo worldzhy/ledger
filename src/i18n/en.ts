@@ -4,6 +4,16 @@ import type { AppCopy } from "./types";
  * English dictionary. Every key must match `AppCopy` in `types.ts`.
  */
 export const en: AppCopy = {
+  login: {
+    title: "Sign in to ledger",
+    description:
+      "ledger verifies your identity through nightwatch. You will be redirected to your browser to approve the access request, then returned here automatically.",
+    action: "Continue with nightwatch",
+    busy: "Opening browser…",
+    waitingForCallback: "Waiting for the browser callback…",
+    callbackFailed: "The login callback did not complete. You can retry, or close this window and try again.",
+    expiredNotice: "Your previous sign-in has expired. Please sign in again to continue.",
+  },
   app: {
     loadingSession: "Loading session…",
     switchingProject: "Switching project",
@@ -48,6 +58,7 @@ export const en: AppCopy = {
         environment: "Runtime environment",
         snapshot: "Workspace snapshots",
         language: "Language",
+        account: "Account",
       },
     },
     sections: {
@@ -77,6 +88,7 @@ export const en: AppCopy = {
       snapshotPlaceholder: "Reading workspace status…",
       languageDescription: "Choose the display language for the application interface.",
       languagePlaceholder: "Reading language preference…",
+      accountDescription: "The nightwatch identity signed in to this device.",
     },
     connections: {
       helper:
@@ -179,6 +191,15 @@ export const en: AppCopy = {
       saving: "Saving…",
       saveOutcome: "saved.",
       deleteOutcome: "deleted.",
+    },
+    account: {
+      title: "Account",
+      description: "The nightwatch identity currently signed in to ledger.",
+      signedInAs: "Signed in as",
+      signedOut: "Not signed in",
+      scopeLabel: "Granted scope",
+      logout: "Sign out",
+      busyLogout: "Signing out…",
     },
   },
   shell: {

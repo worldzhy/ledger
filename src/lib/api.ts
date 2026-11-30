@@ -1,4 +1,4 @@
-import { commands } from "@/lib/bindings";
+import { commands, type AuthSnapshot, type StartLoginResult } from "@/lib/bindings";
 
 import type {
   AnalysisRecord,
@@ -169,4 +169,9 @@ export const api = {
     same<ConversationSession>(commands.runModelInfer(sessionId, endpointId ?? null, inputPath, instruction)),
 
   setLanguage: (preference: LanguagePreference) => same<AppSnapshot>(commands.setLanguage(preference)),
+
+  oauthStatus: () => same<AuthSnapshot>(commands.oauthStatus()),
+  oauthStartLogin: () => same<StartLoginResult>(commands.oauthStartLogin()),
+  oauthHandleCallback: (deepLinkUrl: string) => same<AuthSnapshot>(commands.oauthHandleCallback(deepLinkUrl)),
+  oauthLogout: () => commands.oauthLogout(),
 };

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { EngineCard } from "@/features/run/engine-card";
 import { EnvironmentCard } from "@/features/run/environment-card";
 import { SnapshotUsageCard } from "@/features/run/snapshot-usage-card";
+import { AccountCard } from "@/features/settings/account-card";
 import { ConnectionsCard } from "@/features/settings/connections-card";
 import { ContextPolicyCard } from "@/features/settings/context-policy-card";
 import { GrantsCard } from "@/features/settings/grants-card";
@@ -18,7 +19,7 @@ import type { AppSnapshot, EngineKind, LanguagePreference, ProjectPolicy } from 
 export type SettingsTab = "project" | "system";
 
 type ProjectSection = "connections" | "context" | "capabilities" | "grants";
-type SystemSection = "endpoints" | "capabilities" | "environment" | "snapshot" | "language";
+type SystemSection = "endpoints" | "capabilities" | "environment" | "snapshot" | "language" | "account";
 
 type Props = {
   snapshot: AppSnapshot | null;
@@ -65,6 +66,7 @@ export function SettingsPanel({
     { id: "environment", label: settingsCopy.tabs.system.environment },
     { id: "snapshot", label: settingsCopy.tabs.system.snapshot },
     { id: "language", label: settingsCopy.tabs.system.language },
+    { id: "account", label: settingsCopy.tabs.system.account },
   ];
 
   useEffect(() => {
@@ -252,6 +254,12 @@ export function SettingsPanel({
                 ) : (
                   <Placeholder>{settingsCopy.sections.languagePlaceholder}</Placeholder>
                 )}
+              </Section>
+            )}
+
+            {systemSection === "account" && (
+              <Section description={settingsCopy.sections.accountDescription}>
+                <AccountCard />
               </Section>
             )}
           </div>

@@ -43,6 +43,7 @@ export interface SettingsCopy {
       environment: string;
       snapshot: string;
       language: string;
+      account: string;
     };
   };
   /** Section descriptions and empty states */
@@ -63,6 +64,7 @@ export interface SettingsCopy {
     snapshotPlaceholder: string;
     languageDescription: string;
     languagePlaceholder: string;
+    accountDescription: string;
   };
   /** ConnectionsCard detail dict */
   connections: {
@@ -166,10 +168,30 @@ export interface SettingsCopy {
     saveOutcome: string;
     deleteOutcome: string;
   };
+  /** Account card in the system settings panel */
+  account: {
+    title: string;
+    description: string;
+    signedInAs: string;
+    signedOut: string;
+    scopeLabel: string;
+    logout: string;
+    busyLogout: string;
+  };
 }
 
 export interface AppCopy {
   settings: SettingsCopy;
+  /** Login gate copy (rendered when the user is not authenticated) */
+  login: {
+    title: string;
+    description: string;
+    action: string;
+    busy: string;
+    waitingForCallback: string;
+    callbackFailed: string;
+    expiredNotice: string;
+  };
   /** App-level busy/notice strings */
   app: {
     loadingSession: string;

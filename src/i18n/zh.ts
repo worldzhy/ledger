@@ -4,6 +4,16 @@ import type { AppCopy } from "./types";
  * Chinese dictionary. Every key must match `AppCopy` in `types.ts`.
  */
 export const zh: AppCopy = {
+  login: {
+    title: "登录 ledger",
+    description:
+      "ledger 通过 nightwatch 验证你的身份。你将被跳转到浏览器完成授权，随后自动回到这里。",
+    action: "使用 nightwatch 登录",
+    busy: "正在打开浏览器…",
+    waitingForCallback: "等待浏览器回调…",
+    callbackFailed: "登录回调未完成。你可以重试，或关闭窗口后再试一次。",
+    expiredNotice: "此前的登录已过期，请重新登录后继续。",
+  },
   app: {
     loadingSession: "正在读取会话…",
     switchingProject: "正在切换项目",
@@ -48,6 +58,7 @@ export const zh: AppCopy = {
         environment: "运行环境",
         snapshot: "工作区快照",
         language: "语言",
+        account: "账号",
       },
     },
     sections: {
@@ -70,6 +81,7 @@ export const zh: AppCopy = {
       snapshotPlaceholder: "正在读取工作区状态…",
       languageDescription: "选择应用界面的显示语言。",
       languagePlaceholder: "正在读取语言偏好…",
+      accountDescription: "当前已登录到本设备的 nightwatch 身份。",
     },
     connections: {
       helper: "只支持只读连接；SQL 填 DSN，S3/HTTP 填连接器约定的 JSON。凭证只保存在系统钥匙串。",
@@ -168,6 +180,15 @@ export const zh: AppCopy = {
       saving: "保存中…",
       saveOutcome: "已保存。",
       deleteOutcome: "已删除。",
+    },
+    account: {
+      title: "账号",
+      description: "当前已登录到 ledger 的 nightwatch 身份。",
+      signedInAs: "当前登录",
+      signedOut: "未登录",
+      scopeLabel: "已授予范围",
+      logout: "退出登录",
+      busyLogout: "正在退出…",
     },
   },
   shell: {
