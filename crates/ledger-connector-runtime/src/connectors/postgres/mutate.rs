@@ -6,7 +6,7 @@
 //! not list.
 //!
 //! Every destructive strategy snapshots the matching target rows to a
-//! content-addressed parquet (when `snapshot_dir` is set) so a failed
+//! content-addressed parquet (when `should_backup` is true) so a failed
 //! execute can be restored (ADR-019 decision two, ADR-028 decision four).
 
 use futures_util::TryStreamExt;
@@ -238,7 +238,7 @@ async fn update_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -285,7 +285,7 @@ async fn update_listed(
     let affected = affected.max(0) as u64;
 
     // Snapshot the before-image when asked.
-    let before_image_path = if let Some(dir) = snapshot_dir {
+    let backup_id = if should_backup {
         let snapshot_sql = format!(
             "SELECT * FROM {}.{} WHERE ({}) IN ({})",
             quote(schema),
@@ -302,7 +302,7 @@ async fn update_listed(
         // Materialize the matching target rows to a content-addressed snapshot
         // parquet (ADR-028 decision four). Rows go through the same schema
         // declaration and decode path as `query`.
-        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(dir)).await?
+        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(".ledger/parquet")).await?
     } else {
         None
     };
@@ -314,7 +314,7 @@ async fn update_listed(
             inserted_rows: Some(0),
             updated_rows: Some(affected),
             deleted_rows: Some(0),
-            before_image_path,
+            backup_id,
         });
     }
 
@@ -365,7 +365,7 @@ async fn update_listed(
         inserted_rows: Some(0),
         updated_rows: Some(written),
         deleted_rows: Some(0),
-        before_image_path,
+        backup_id,
     })
 }
 
@@ -388,7 +388,7 @@ async fn insert_listed(
             inserted_rows: Some(affected),
             updated_rows: Some(0),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
     }
 
@@ -426,7 +426,7 @@ async fn insert_listed(
         inserted_rows: Some(written),
         updated_rows: Some(0),
         deleted_rows: Some(0),
-        before_image_path: None,
+        backup_id: None,
     })
 }
 
@@ -438,7 +438,7 @@ async fn upsert_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -522,12 +522,12 @@ async fn upsert_listed(
             inserted_rows: Some(inserted),
             updated_rows: Some(matched),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
     }
 
-    // `snapshot_dir` is reserved for future rollback parity with update/delete.
-    let _ = snapshot_dir;
+    // `should_backup` is false for InsertListed; backup is not needed.
+    let _ = should_backup;
 
     // Execute: wrap in a transaction (small-batch rollback, ADR-019 decision two).
     let mut tx = database.begin().await.map_err(db_error)?;
@@ -601,7 +601,7 @@ async fn upsert_listed(
         inserted_rows: Some(inserted),
         updated_rows: Some(updated),
         deleted_rows: Some(0),
-        before_image_path: None,
+        backup_id: None,
     })
 }
 
@@ -613,7 +613,7 @@ async fn delete_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -621,7 +621,7 @@ async fn delete_listed(
     let affected: u64 = rows.len() as u64;
 
     // Snapshot the before-image when asked (delete is destructive).
-    let before_image_path = if let Some(dir) = snapshot_dir {
+    let backup_id = if should_backup {
         let quoted_keys = plan
             .match_keys
             .iter()
@@ -654,7 +654,7 @@ async fn delete_listed(
                 snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
-        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(dir)).await?
+        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(".ledger/parquet")).await?
     } else {
         None
     };
@@ -666,7 +666,7 @@ async fn delete_listed(
             inserted_rows: Some(0),
             updated_rows: Some(0),
             deleted_rows: Some(affected),
-            before_image_path,
+            backup_id,
         });
     }
 
@@ -704,7 +704,7 @@ async fn delete_listed(
         inserted_rows: Some(0),
         updated_rows: Some(0),
         deleted_rows: Some(written),
-        before_image_path,
+        backup_id,
     })
 }
 
@@ -715,7 +715,7 @@ async fn delete_all(
     schema: &str,
     table: &str,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
 ) -> Result<DeliverOutcome, ConnectorError> {
     // Count rows that would be affected.
     let count: (i64,) = sqlx::query_as(&format!(
@@ -729,10 +729,10 @@ async fn delete_all(
     let affected = count.0 as u64;
 
     // Snapshot the before-image when asked (delete is destructive).
-    let before_image_path = if let Some(dir) = snapshot_dir {
+    let backup_id = if should_backup {
         let snapshot_sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
         let snapshot_query = sqlx::query(&snapshot_sql);
-        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(dir)).await?
+        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(".ledger/parquet")).await?
     } else {
         None
     };
@@ -744,7 +744,7 @@ async fn delete_all(
             inserted_rows: Some(0),
             updated_rows: Some(0),
             deleted_rows: Some(affected),
-            before_image_path,
+            backup_id,
         });
     }
 
@@ -763,7 +763,7 @@ async fn delete_all(
         inserted_rows: Some(0),
         updated_rows: Some(0),
         deleted_rows: Some(written),
-        before_image_path,
+        backup_id,
     })
 }
 
@@ -774,7 +774,7 @@ async fn update_and_delete_not_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -784,7 +784,7 @@ async fn update_and_delete_not_listed(
         table,
         plan,
         mode,
-        snapshot_dir,
+        should_backup,
         rows,
         source_index,
     )
@@ -805,7 +805,7 @@ async fn update_and_delete_not_listed(
         inserted_rows: base.inserted_rows,
         updated_rows: base.updated_rows,
         deleted_rows: base.deleted_rows.map(|value| value + deleted_not_listed),
-        before_image_path: base.before_image_path,
+        backup_id: base.backup_id,
     })
 }
 
@@ -837,7 +837,7 @@ async fn insert_and_delete_not_listed(
         inserted_rows: base.inserted_rows,
         updated_rows: base.updated_rows,
         deleted_rows: base.deleted_rows.map(|value| value + deleted_not_listed),
-        before_image_path: base.before_image_path,
+        backup_id: base.backup_id,
     })
 }
 
@@ -849,7 +849,7 @@ async fn upsert_and_delete_not_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -859,7 +859,7 @@ async fn upsert_and_delete_not_listed(
         table,
         plan,
         mode,
-        snapshot_dir,
+        should_backup,
         rows,
         source_index,
     )
@@ -880,7 +880,7 @@ async fn upsert_and_delete_not_listed(
         inserted_rows: base.inserted_rows,
         updated_rows: base.updated_rows,
         deleted_rows: base.deleted_rows.map(|value| value + deleted_not_listed),
-        before_image_path: base.before_image_path,
+        backup_id: base.backup_id,
     })
 }
 
@@ -900,7 +900,7 @@ pub(crate) async fn dispatch(
     let mut database = connect(request.connection, auth, ActivityKind::Deliver).await?;
     let (schema, table) = split_resource(&request.plan.target_table)?;
 
-    let (batch_schema, rows) = read_processed_batch(request.batch_dir)?;
+    let (batch_schema, rows) = read_processed_batch(request.rows_dir)?;
 
     let source_index: std::collections::HashMap<&str, usize> = batch_schema
         .iter()
@@ -916,7 +916,7 @@ pub(crate) async fn dispatch(
                 &table,
                 request.plan,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
                 &rows,
                 &source_index,
             )
@@ -929,7 +929,7 @@ pub(crate) async fn dispatch(
                 &table,
                 request.plan,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
                 &rows,
                 &source_index,
             )
@@ -966,7 +966,7 @@ pub(crate) async fn dispatch(
                 &table,
                 request.plan,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
                 &rows,
                 &source_index,
             )
@@ -979,7 +979,7 @@ pub(crate) async fn dispatch(
                 &table,
                 request.plan,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
                 &rows,
                 &source_index,
             )
@@ -992,7 +992,7 @@ pub(crate) async fn dispatch(
                 &table,
                 request.plan,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
                 &rows,
                 &source_index,
             )
@@ -1004,7 +1004,7 @@ pub(crate) async fn dispatch(
                 &schema,
                 &table,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
             )
             .await
         }

@@ -18,19 +18,26 @@ use ledger_types::{ActivityKind, Connection, DeliverPlan, DeliverPreview};
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 
-/// Everything the data plane needs to run one write-back pass.
-pub struct DeliverParams<'a> {
+/// Everything the data plane needs to run one write-back pass (ADR-031).
+/// Shared by `dry_run` and `execute`; dry-run-only options live in [`DryRunOptions`].
+pub struct DeliverContext<'a> {
     /// The target connection the plan writes to (already resolved).
     pub connection: &'a Connection,
     /// Resolved credential material for the connector call.
     pub auth: &'a str,
     /// The logical plan (dialect-independent).
     pub plan: &'a DeliverPlan,
-    /// Absolute directory holding the processed Parquet batch to write from.
-    pub batch_dir: &'a Path,
-    /// Workspace-relative directory the host may write the before-image into.
-    /// Required for an `Update` dry-run; `None` lets the host skip snapshotting.
-    pub snapshot_dir: Option<String>,
+    /// Absolute directory holding the Parquet rows to write into the target.
+    pub rows_dir: &'a Path,
+}
+
+/// Dry-run-only options (ADR-031). `execute` does not take this; backup is
+/// captured during dry-run and reused at execute time.
+pub struct DryRunOptions {
+    /// Whether to back up the target rows about to be changed before the
+    /// write-back. The backup directory is a backend convention (ADR-032),
+    /// not a caller-supplied path.
+    pub should_backup: bool,
 }
 
 /// Runs one dry-run pass and returns the approval basis (ADR-019 decision
@@ -39,15 +46,16 @@ pub struct DeliverParams<'a> {
 /// produce it.
 pub async fn dry_run(
     client: &dyn ConnectorClient,
-    params: &DeliverParams<'_>,
+    context: &DeliverContext<'_>,
+    options: &DryRunOptions,
 ) -> Result<DeliverPreview, DataError> {
-    let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, params).await?;
+    let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, context, Some(options)).await?;
     Ok(DeliverPreview {
         affected_rows: response.affected_rows,
         inserted_rows: response.inserted_rows,
         updated_rows: response.updated_rows,
         deleted_rows: response.deleted_rows,
-        before_image_path: response.before_image_path,
+        backup_id: response.backup_id,
         taken_at: crate::store::now(),
     })
 }
@@ -57,9 +65,9 @@ pub async fn dry_run(
 /// dry-run is kept by the caller for restore points, not re-read here.
 pub async fn execute(
     client: &dyn ConnectorClient,
-    params: &DeliverParams<'_>,
+    context: &DeliverContext<'_>,
 ) -> Result<u64, DataError> {
-    let response = send(client, ActivityKind::Deliver, DeliverMode::Execute, params).await?;
+    let response = send(client, ActivityKind::Deliver, DeliverMode::Execute, context, None).await?;
     Ok(response.written_rows)
 }
 
@@ -84,10 +92,11 @@ pub fn second_gate_passes(approved: &DeliverPreview, rerun: &DeliverPreview) -> 
 /// instead of treating it as a hard error.
 pub async fn execute_with_second_gate(
     client: &dyn ConnectorClient,
-    params: &DeliverParams<'_>,
+    context: &DeliverContext<'_>,
+    options: &DryRunOptions,
     approved: &DeliverPreview,
 ) -> Result<SecondGateOutcome, DataError> {
-    let rerun = dry_run(client, params).await?;
+    let rerun = dry_run(client, context, options).await?;
     if !second_gate_passes(approved, &rerun) {
         let drifted_fields: Vec<&'static str> = [
             ("inserted", approved.inserted_rows != rerun.inserted_rows),
@@ -104,7 +113,7 @@ pub async fn execute_with_second_gate(
             drifted_fields,
         });
     }
-    let written = execute(client, params).await?;
+    let written = execute(client, context).await?;
     Ok(SecondGateOutcome::Executed {
         written_rows: written,
         rerun_preview: rerun,
@@ -222,7 +231,8 @@ async fn send(
     client: &dyn ConnectorClient,
     activity_kind: ActivityKind,
     mode: DeliverMode,
-    params: &DeliverParams<'_>,
+    context: &DeliverContext<'_>,
+    options: Option<&DryRunOptions>,
 ) -> Result<DeliverResponse, DataError> {
     // The stamp is non-negotiable: a pass that arrives without Deliver is
     // rejected by the host anyway, but stamping it here — never defaulting —
@@ -233,25 +243,19 @@ async fn send(
             "a write-back pass must be stamped Deliver; analysis runs cannot open a writable connection",
         ));
     }
-    validate_plan_shape(params.plan)?;
-    // Source-column existence validation. The connector re-reads the batch
-    // anyway, but we validate here so the control plane fails fast before
-    // opening a writable connection. For now we skip the actual batch schema
-    // read (TODO: pass batch_schema through DeliverParams); the connector's
-    // own source_index still catches missing columns as a backstop.
-    // TODO: validate_source_columns(params.plan, batch_schema)?;
+    validate_plan_shape(context.plan)?;
     let request = DeliverRequest {
-        connection: params.connection.clone(),
-        auth: if params.auth.is_empty() {
+        connection: context.connection.clone(),
+        auth: if context.auth.is_empty() {
             serde_json::Value::Null
         } else {
-            serde_json::Value::String(params.auth.to_string())
+            serde_json::Value::String(context.auth.to_string())
         },
-        plan: params.plan.clone(),
+        plan: context.plan.clone(),
         mode,
         activity_kind,
-        batch_dir: params.batch_dir.to_string_lossy().to_string(),
-        snapshot_dir: params.snapshot_dir.clone(),
+        rows_dir: context.rows_dir.to_string_lossy().to_string(),
+        should_backup: options.map(|o| o.should_backup).unwrap_or(false),
     };
     client.deliver(&request).await.map_err(Into::into)
 }
@@ -359,7 +363,7 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
 /// write-back into an error.
 pub async fn finalize_execute(
     client: &dyn ConnectorClient,
-    params: &DeliverParams<'_>,
+    context: &DeliverContext<'_>,
     pending: &ledger_types::DeliverPending,
     written_rows: u64,
     rerun_preview: DeliverPreview,
@@ -368,9 +372,9 @@ pub async fn finalize_execute(
 ) -> Result<ledger_types::DeliverRecord, DataError> {
     let reconciliation = match reconcile_target_row_count(
         client,
-        params.connection,
-        params.auth,
-        &params.plan.target_table,
+        context.connection,
+        context.auth,
+        &context.plan.target_table,
         written_rows,
     )
     .await
@@ -685,14 +689,14 @@ mod tests {
         }
     }
 
-    fn params(client_response: DeliverResponse) -> (StubClient, DeliverParams<'static>) {
+    fn params(client_response: DeliverResponse) -> (StubClient, DeliverContext<'static>, DryRunOptions) {
         params_with_second(client_response, None)
     }
 
     fn params_with_second(
         client_response: DeliverResponse,
         second_response: Option<DeliverResponse>,
-    ) -> (StubClient, DeliverParams<'static>) {
+    ) -> (StubClient, DeliverContext<'static>, DryRunOptions) {
         let client = StubClient {
             response: client_response,
             second_response,
@@ -711,32 +715,32 @@ mod tests {
         // Leaked for the 'static lifetime; tests are short-lived.
         let connection = Box::leak(Box::new(connection));
         let plan = Box::leak(Box::new(plan()));
-        let batch_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
-        let params = DeliverParams {
+        let rows_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
+        let context = DeliverContext {
             connection,
             auth: "",
             plan,
-            batch_dir,
-            snapshot_dir: Some(String::from(".ledger/snapshots/wb-1")),
+            rows_dir,
         };
-        (client, params)
+        let options = DryRunOptions { should_backup: true };
+        (client, context, options)
     }
 
     #[tokio::test]
     async fn dry_run_maps_response_into_preview_and_stamps_apply() {
-        let (client, params) = params(DeliverResponse {
+        let (client, context, options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 42,
             written_rows: 0,
             inserted_rows: None,
             updated_rows: None,
             deleted_rows: Some(0),
-            before_image_path: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
+            backup_id: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
         });
-        let preview = dry_run(&client, &params).await.expect("dry run");
+        let preview = dry_run(&client, &context, &options).await.expect("dry run");
         assert_eq!(preview.affected_rows, 42);
         assert_eq!(
-            preview.before_image_path,
+            preview.backup_id,
             Some(String::from(".ledger/snapshots/wb-1/before.parquet"))
         );
         let requests = client.requests.lock().unwrap();
@@ -747,16 +751,16 @@ mod tests {
 
     #[tokio::test]
     async fn execute_returns_written_rows() {
-        let (client, params) = params(DeliverResponse {
+        let (client, context, options) = params(DeliverResponse {
             mode: DeliverMode::Execute,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: None,
             updated_rows: None,
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
-        let written = execute(&client, &params).await.expect("execute");
+        let written = execute(&client, &context).await.expect("execute");
         assert_eq!(written, 42);
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
@@ -766,19 +770,19 @@ mod tests {
 
     #[tokio::test]
     async fn non_apply_stamp_is_rejected_before_sending() {
-        let (client, params) = params(DeliverResponse {
+        let (client, context, options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 0,
             written_rows: 0,
             inserted_rows: None,
             updated_rows: None,
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
         // Calling send directly with an Analysis stamp must fail closed; the
         // public dry_run/execute helpers never expose this, but the invariant
         // must hold at the shared send boundary.
-        let result = send(&client, ActivityKind::Analysis, DeliverMode::DryRun, &params).await;
+        let result = send(&client, ActivityKind::Analysis, DeliverMode::DryRun, &context, None).await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
         assert!(client.requests.lock().unwrap().is_empty());
@@ -791,7 +795,7 @@ mod tests {
             inserted_rows: inserted,
             updated_rows: Some(0),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
             taken_at: String::new(),
         };
         assert!(second_gate_passes(&make(Some(42)), &make(Some(42))));
@@ -802,24 +806,24 @@ mod tests {
     #[tokio::test]
     async fn second_gate_executes_when_rerun_rows_match() {
         // Approval dry-run measured inserted=42; execution-time rerun also measures 42.
-        let (client, params) = params(DeliverResponse {
+        let (client, context, options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
         let approved = DeliverPreview {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
             taken_at: String::from("2026-11-28T00:00:00.000Z"),
         };
-        let outcome = execute_with_second_gate(&client, &params, &approved)
+        let outcome = execute_with_second_gate(&client, &context, &options, &approved)
             .await
             .expect("gate");
         match outcome {
@@ -842,7 +846,7 @@ mod tests {
         // The execution-time rerun dry-run (the only call
         // execute_with_second_gate makes) measures inserted=50 — the target
         // changed between approval and execution. Execute must not run.
-        let (client, params) = params_with_second(
+        let (client, context, options) = params_with_second(
             DeliverResponse {
                 mode: DeliverMode::Execute,
                 affected_rows: 50,
@@ -850,7 +854,7 @@ mod tests {
                 inserted_rows: Some(50),
                 updated_rows: Some(0),
                 deleted_rows: Some(0),
-                before_image_path: None,
+                backup_id: None,
             },
             Some(DeliverResponse {
                 mode: DeliverMode::DryRun,
@@ -859,7 +863,7 @@ mod tests {
                 inserted_rows: Some(50),
                 updated_rows: Some(0),
                 deleted_rows: Some(0),
-                before_image_path: None,
+                backup_id: None,
             }),
         );
         let approved = DeliverPreview {
@@ -867,10 +871,10 @@ mod tests {
             inserted_rows: Some(42),
             updated_rows: Some(0),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
             taken_at: String::from("2026-11-28T00:00:00.000Z"),
         };
-        let outcome = execute_with_second_gate(&client, &params, &approved)
+        let outcome = execute_with_second_gate(&client, &context, &options, &approved)
             .await
             .expect("gate");
         match outcome {
@@ -918,24 +922,24 @@ mod tests {
         };
         let distinctive_plan = Box::leak(Box::new(distinctive_plan));
 
-        let (client, mut params) = params(DeliverResponse {
+        let (client, mut context, options) = params(DeliverResponse {
             mode: DeliverMode::Execute,
             affected_rows: 42,
             written_rows: 42,
             inserted_rows: None,
             updated_rows: None,
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
-        params.plan = distinctive_plan;
+        context.plan = distinctive_plan;
 
         // First pass: the approval dry-run.
-        let preview = dry_run(&client, &params).await.expect("approval dry run");
+        let preview = dry_run(&client, &context, &options).await.expect("approval dry run");
         assert_eq!(preview.affected_rows, 42);
 
         // Second pass: gated execute (the stub's response already says
         // affected_rows=42, so breakdown matches and execute runs).
-        let outcome = execute_with_second_gate(&client, &params, &preview)
+        let outcome = execute_with_second_gate(&client, &context, &options, &preview)
             .await
             .expect("second gate");
         match outcome {
@@ -984,7 +988,7 @@ mod tests {
             inserted_rows: None,
             updated_rows: None,
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
         setup.0.query_row_count = Some(42);
         let outcome =
@@ -1010,7 +1014,7 @@ mod tests {
             inserted_rows: None,
             updated_rows: None,
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
         setup.0.query_row_count = Some(41);
         let outcome =
@@ -1037,7 +1041,7 @@ mod tests {
                 inserted_rows: None,
                 updated_rows: None,
                 deleted_rows: Some(0),
-                before_image_path: Some(String::from(
+                backup_id: Some(String::from(
                     ".ledger/snapshots/ext-1/before.parquet",
                 )),
                 taken_at: String::from("2026-11-27T00:00:00.000Z"),

@@ -72,12 +72,11 @@ pub struct DeliverRequest<'a> {
     pub connection: &'a Connection,
     pub plan: &'a DeliverPlan,
     pub mode: DeliverMode,
-    /// Absolute directory holding the processed Parquet batch.
-    pub batch_dir: &'a str,
-    /// Absolute directory the connector may write the before-image snapshot
-    /// into; `None` when the caller did not ask for one (e.g. execute of
-    /// `Insert`).
-    pub snapshot_dir: Option<&'a str>,
+    /// Absolute directory holding the Parquet rows to write into the target.
+    pub rows_dir: &'a str,
+    /// Whether to back up the target rows about to be changed (ADR-031).
+    /// The backup directory is a backend convention (ADR-032).
+    pub should_backup: bool,
 }
 
 /// What one write-back pass reported.
@@ -97,7 +96,7 @@ pub struct DeliverOutcome {
     /// `Some(0)` when the strategy does not delete.
     pub deleted_rows: Option<u64>,
     /// Workspace-relative path of the before-image snapshot, when captured.
-    pub before_image_path: Option<String>,
+    pub backup_id: Option<String>,
 }
 
 /// One action-style tool invocation (ADR-020 decision one).
@@ -218,20 +217,20 @@ pub fn batch_failure(error: BatchError) -> ConnectorError {
 /// takes the first `.parquet` entry in it. Shared across all connectors so
 /// they do not each re-implement the directory scan.
 pub fn read_processed_batch(
-    batch_dir: &str,
+    rows_dir: &str,
 ) -> Result<(Vec<ColumnSchema>, Vec<Row>), ConnectorError> {
-    let dir = std::path::Path::new(batch_dir);
+    let dir = std::path::Path::new(rows_dir);
     if !dir.is_dir() {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            format!("batch directory `{batch_dir}` does not exist"),
+            format!("rows directory `{rows_dir}` does not exist"),
         ));
     }
     let file = std::fs::read_dir(dir)
         .map_err(|error| {
             ConnectorError::new(
                 ErrorCode::Internal,
-                format!("cannot read batch directory: {error}"),
+                format!("cannot read rows directory: {error}"),
             )
         })?
         .flatten()
@@ -239,7 +238,7 @@ pub fn read_processed_batch(
         .ok_or_else(|| {
             ConnectorError::new(
                 ErrorCode::InvalidRequest,
-                format!("no parquet file in batch directory `{batch_dir}`"),
+                format!("no parquet file in rows directory `{rows_dir}`"),
             )
         })?
         .path();

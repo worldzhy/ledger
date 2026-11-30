@@ -344,9 +344,9 @@ async fn postgres_apply_update_dry_run_does_not_mutate() {
     admin.close().await.expect("close admin");
 
     let workspace = tempfile::tempdir().expect("workspace");
-    let batch_dir = workspace.path().join("batch");
+    let rows_dir = workspace.path().join("batch");
     write_processed_batch(
-        &batch_dir,
+        &rows_dir,
         vec![vec![
             Some(ScalarValue::Int64(1)),
             Some(ScalarValue::String(String::from("new-alpha"))),
@@ -374,8 +374,8 @@ async fn postgres_apply_update_dry_run_does_not_mutate() {
                 connection: &conn,
                 plan: &plan,
                 mode: ledger_connector_protocol::DeliverMode::DryRun,
-                batch_dir: batch_dir.to_str().expect("utf8"),
-                snapshot_dir: None,
+                rows_dir: rows_dir.to_str().expect("utf8"),
+                should_backup: false,
             },
             &auth,
         )
@@ -423,9 +423,9 @@ async fn postgres_apply_update_execute_persists() {
     admin.close().await.expect("close admin");
 
     let workspace = tempfile::tempdir().expect("workspace");
-    let batch_dir = workspace.path().join("batch");
+    let rows_dir = workspace.path().join("batch");
     write_processed_batch(
-        &batch_dir,
+        &rows_dir,
         vec![
             vec![
                 Some(ScalarValue::Int64(1)),
@@ -459,8 +459,8 @@ async fn postgres_apply_update_execute_persists() {
                 connection: &conn,
                 plan: &plan,
                 mode: ledger_connector_protocol::DeliverMode::Execute,
-                batch_dir: batch_dir.to_str().expect("utf8"),
-                snapshot_dir: None,
+                rows_dir: rows_dir.to_str().expect("utf8"),
+                should_backup: false,
             },
             &auth,
         )

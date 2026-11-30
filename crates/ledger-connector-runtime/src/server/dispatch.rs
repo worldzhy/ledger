@@ -109,8 +109,8 @@ async fn deliver(
                 connection: &request.connection,
                 plan: &request.plan,
                 mode: request.mode,
-                batch_dir: &request.batch_dir,
-                snapshot_dir: request.snapshot_dir.as_deref(),
+                rows_dir: &request.rows_dir,
+                should_backup: request.should_backup,
             },
             &auth(&request.auth),
         )
@@ -122,7 +122,7 @@ async fn deliver(
         inserted_rows: outcome.inserted_rows,
         updated_rows: outcome.updated_rows,
         deleted_rows: outcome.deleted_rows,
-        before_image_path: outcome.before_image_path,
+        backup_id: outcome.backup_id,
     })
 }
 

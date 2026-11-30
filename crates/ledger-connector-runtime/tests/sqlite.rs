@@ -317,15 +317,15 @@ async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
     admin.close().await.expect("close admin");
 
     // Processed batch: id=1 corrected to 'new-alpha'.
-    let batch_dir = directory.path().join("batch");
+    let rows_dir = directory.path().join("batch");
     write_processed_batch(
-        &batch_dir,
+        &rows_dir,
         vec![vec![
             Some(ScalarValue::Int64(1)),
             Some(ScalarValue::String(String::from("new-alpha"))),
         ]],
     );
-    let snapshot_dir = directory.path().join("snapshots");
+    let snapshot_dir = directory.path().join("parquet");
 
     let plan = ledger_types::DeliverPlan {
         connection_id: String::from("contract"),
@@ -349,8 +349,8 @@ async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
                 connection: &conn,
                 plan: &plan,
                 mode: ledger_connector_protocol::DeliverMode::DryRun,
-                batch_dir: batch_dir.to_str().expect("utf8"),
-                snapshot_dir: Some(snapshot_dir.to_str().expect("utf8")),
+                rows_dir: rows_dir.to_str().expect("utf8"),
+                should_backup: true,
             },
             &auth,
         )
@@ -359,7 +359,7 @@ async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
 
     assert_eq!(outcome.affected_rows, 1, "one row matches id=1");
     assert_eq!(outcome.written_rows, 0, "dry-run must not write");
-    let snapshot = outcome.before_image_path.expect("before-image snapshot");
+    let snapshot = outcome.backup_id.expect("before-image snapshot");
     assert!(
         std::path::Path::new(&snapshot).exists(),
         "snapshot file exists"
@@ -401,9 +401,9 @@ async fn apply_update_execute_persists_and_reports_written_rows() {
         .expect("seed rows");
     admin.close().await.expect("close admin");
 
-    let batch_dir = directory.path().join("batch");
+    let rows_dir = directory.path().join("batch");
     write_processed_batch(
-        &batch_dir,
+        &rows_dir,
         vec![
             vec![
                 Some(ScalarValue::Int64(1)),
@@ -437,8 +437,8 @@ async fn apply_update_execute_persists_and_reports_written_rows() {
                 connection: &conn,
                 plan: &plan,
                 mode: ledger_connector_protocol::DeliverMode::Execute,
-                batch_dir: batch_dir.to_str().expect("utf8"),
-                snapshot_dir: None,
+                rows_dir: rows_dir.to_str().expect("utf8"),
+                should_backup: false,
             },
             &auth,
         )

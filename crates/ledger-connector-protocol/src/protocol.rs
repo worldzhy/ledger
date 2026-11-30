@@ -107,13 +107,13 @@ pub struct DeliverRequest {
     /// existence. The field is required (no `#[serde(default)]`) so a request
     /// that forgets the stamp fails to decode rather than failing open.
     pub activity_kind: ActivityKind,
-    /// Absolute directory holding the processed Parquet batch to write from.
-    pub batch_dir: String,
-    /// Absolute workspace-relative path the host may write the before-image
-    /// snapshot into; required for `Update` dry-run, ignored for `Execute`
-    /// of `Insert`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot_dir: Option<String>,
+    /// Absolute directory holding the Parquet rows to write into the target.
+    pub rows_dir: String,
+    /// Whether to back up the target rows about to be changed before the
+    /// write-back (ADR-031). The backup directory is a backend convention
+    /// (ADR-032), not a caller-supplied path.
+    #[serde(default)]
+    pub should_backup: bool,
 }
 
 /// `discover`: connection plus per-call credentials.
@@ -347,10 +347,10 @@ pub struct DeliverResponse {
     /// `Some(0)` when the strategy does not delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_rows: Option<u64>,
-    /// Workspace-relative path of the before-image snapshot; `None` on
-    /// `Insert` execute or when the host did not need one.
+    /// Reference to the backup captured during the pass (ADR-032); `None`
+    /// on `Insert` execute or when the host did not need one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_image_path: Option<String>,
+    pub backup_id: Option<String>,
 }
 
 /// `callTool` result of one action-style invocation (ADR-020 decision three).
@@ -694,8 +694,8 @@ mod tests {
                 plan: deliver_plan(),
                 mode: DeliverMode::DryRun,
                 activity_kind: ledger_types::ActivityKind::Deliver,
-                batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
-                snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
+                rows_dir: String::from("/tmp/work/.ledger/results/_batch"),
+                should_backup: true,
             }),
         );
         let line = serde_json::to_string(&request).expect("serialized");
@@ -705,7 +705,7 @@ mod tests {
         // WriteStrategy serializes as camelCase (ADR-015); the plan uses
         // UpdateListed, not a bare "operation":"update".
         assert!(line.contains("\"strategy\":\"updateListed\""));
-        assert!(line.contains("\"snapshotDir\""));
+        assert!(line.contains("\"shouldBackup\":true"));
 
         let parsed: RequestEnvelope = serde_json::from_str(&line).expect("parsed");
         let Request::Deliver(req) = &parsed.request else {
@@ -713,9 +713,9 @@ mod tests {
         };
         assert_eq!(req.mode, DeliverMode::DryRun);
         assert_eq!(req.plan, deliver_plan());
-        // Dry-run carries a snapshot directory so the host can capture the
-        // before-image; execute does not (the snapshot already exists).
-        assert!(req.snapshot_dir.is_some());
+        // Dry-run asks the host to back up the target rows; execute does not
+        // (the backup already exists).
+        assert!(req.should_backup);
     }
 
     #[test]
@@ -728,14 +728,14 @@ mod tests {
                 plan: deliver_plan(),
                 mode: DeliverMode::Execute,
                 activity_kind: ledger_types::ActivityKind::Deliver,
-                batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
-                snapshot_dir: None,
+                rows_dir: String::from("/tmp/work/.ledger/results/_batch"),
+                should_backup: false,
             }),
         );
         let line = serde_json::to_string(&request).expect("serialized");
         assert!(line.contains("\"mode\":\"execute\""));
-        // Execute must not re-snapshot: the field is absent from the line.
-        assert!(!line.contains("snapshotDir"));
+        // Execute must not re-backup: the flag is false in the line.
+        assert!(line.contains("\"shouldBackup\":false"));
 
         let response = ResponseEnvelope::succeeded(
             "req-wb-2",
@@ -746,7 +746,7 @@ mod tests {
                 inserted_rows: None,
                 updated_rows: None,
                 deleted_rows: Some(0),
-                before_image_path: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
+                backup_id: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
             }),
         );
         let line = serde_json::to_string(&response).expect("serialized");

@@ -37,7 +37,7 @@ pub(crate) async fn dispatch(
     // passing `ActivityKind::Deliver` here tells `connect` to skip the
     // `.read_only(true)` guard that read-only Analysis runs get.
     let mut database = connect(request.connection, auth, ActivityKind::Deliver).await?;
-    let (schema, rows) = read_processed_batch(request.batch_dir)?;
+    let (schema, rows) = read_processed_batch(request.rows_dir)?;
 
     // Index the processed columns by name so the plan's source references
     // resolve unambiguously.
@@ -53,7 +53,7 @@ pub(crate) async fn dispatch(
                 &mut database,
                 request.plan,
                 request.mode,
-                request.snapshot_dir,
+                request.should_backup,
                 &schema,
                 &rows,
                 &source_index,
@@ -100,7 +100,7 @@ pub(crate) async fn dispatch(
 async fn count_and_snapshot(
     database: &mut SqliteConnection,
     plan: &ledger_types::DeliverPlan,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<(u64, Option<String>), ConnectorError> {
@@ -147,7 +147,7 @@ async fn count_and_snapshot(
         .try_get(0)
         .map_err(db_error)?;
 
-    let before_image_path = if let Some(dir) = snapshot_dir {
+    let backup_id = if should_backup {
         // Snapshot the matching rows to a content-addressed parquet (ADR-028
         // decision four): write to a temp file first, then move to
         // `.ledger/snapshots/<sha256前12位>.parquet`. If a snapshot with the
@@ -232,7 +232,7 @@ async fn count_and_snapshot(
         } else {
             let hash = ledger_types::sha256_hex(&bytes);
             let hash_prefix = &hash[..12];
-            let snapshot_root = std::path::Path::new(dir);
+            let snapshot_root = std::path::Path::new(".ledger/parquet");
             let target_path = snapshot_root.join(format!("{hash_prefix}.parquet"));
             if target_path.exists() {
                 let _ = std::fs::remove_file(&temp_path);
@@ -256,7 +256,7 @@ async fn count_and_snapshot(
         None
     };
 
-    Ok((count.max(0) as u64, before_image_path))
+    Ok((count.max(0) as u64, backup_id))
 }
 
 /// `UpdateListed` semantics (ADR-019 semantics A).
@@ -264,13 +264,13 @@ async fn update_listed(
     database: &mut SqliteConnection,
     plan: &ledger_types::DeliverPlan,
     mode: DeliverMode,
-    snapshot_dir: Option<&str>,
+    should_backup: bool,
     _schema: &[ColumnSchema],
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
-    let (affected, before_image_path) =
-        count_and_snapshot(database, plan, snapshot_dir, rows, source_index).await?;
+    let (affected, backup_id) =
+        count_and_snapshot(database, plan, should_backup, rows, source_index).await?;
 
     if mode == DeliverMode::DryRun {
         return Ok(DeliverOutcome {
@@ -279,7 +279,7 @@ async fn update_listed(
             inserted_rows: Some(0),
             updated_rows: Some(affected),
             deleted_rows: Some(0),
-            before_image_path,
+            backup_id,
         });
     }
 
@@ -334,7 +334,7 @@ async fn update_listed(
         inserted_rows: Some(0),
         updated_rows: Some(written),
         deleted_rows: Some(0),
-        before_image_path,
+        backup_id,
     })
 }
 
@@ -357,7 +357,7 @@ async fn insert_listed(
             inserted_rows: Some(affected),
             updated_rows: Some(0),
             deleted_rows: Some(0),
-            before_image_path: None,
+            backup_id: None,
         });
     }
 
@@ -393,7 +393,7 @@ async fn insert_listed(
         inserted_rows: Some(written),
         updated_rows: Some(0),
         deleted_rows: Some(0),
-        before_image_path: None,
+        backup_id: None,
     })
 }
 

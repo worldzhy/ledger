@@ -221,18 +221,17 @@ impl Tool for DataDeliverTool {
                 self.client.as_ref(),
                 ctx.credentials.as_ref(),
             )?;
-            let batch_dir =
+            let rows_dir =
                 dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
-            let snapshot_dir = String::from(".ledger/snapshots");
             let preview = ledger_workspace::deliver::dry_run(
                 self.client.as_ref(),
-                &ledger_workspace::deliver::DeliverParams {
+                &ledger_workspace::deliver::DeliverContext {
                     connection: &resolved.connection,
                     auth: &resolved.auth,
                     plan: &plan,
-                    batch_dir: &batch_dir,
-                    snapshot_dir: Some(snapshot_dir),
+                    rows_dir: &rows_dir,
                 },
+                &ledger_workspace::deliver::DryRunOptions { should_backup: true },
             )
             .await?;
 
@@ -301,21 +300,20 @@ impl Tool for DataDeliverTool {
             self.client.as_ref(),
             ctx.credentials.as_ref(),
         )?;
-        let batch_dir =
+        let rows_dir =
             dataset::extraction_dir(&ctx.project_dir, src_conn, src_res, extraction_id)?;
-        let snapshot_dir = String::from(".ledger/snapshots");
-        let params = ledger_workspace::deliver::DeliverParams {
+        let context = ledger_workspace::deliver::DeliverContext {
             connection: &resolved.connection,
             auth: &resolved.auth,
             plan: &pending.plan,
-            batch_dir: &batch_dir,
-            snapshot_dir: Some(snapshot_dir),
+            rows_dir: &rows_dir,
         };
 
         // Second gate: re-run dry-run, compare approved vs rerun breakdown.
         let outcome = ledger_workspace::deliver::execute_with_second_gate(
             self.client.as_ref(),
-            &params,
+            &context,
+            &ledger_workspace::deliver::DryRunOptions { should_backup: true },
             &pending.approved_preview,
         )
         .await?;
@@ -366,7 +364,7 @@ impl Tool for DataDeliverTool {
         // the tool adapter only renders the result for the model.
         let record = ledger_workspace::deliver::finalize_execute(
             self.client.as_ref(),
-            &params,
+            &context,
             &pending,
             written_rows,
             rerun_preview.expect("second gate Executed carries a rerun preview"),

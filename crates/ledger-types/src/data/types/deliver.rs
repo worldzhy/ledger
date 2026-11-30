@@ -120,10 +120,10 @@ pub struct DeliverPreview {
     /// `Some(0)` when the strategy does not delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_rows: Option<u64>,
-    /// Workspace-relative path of the before-image snapshot captured during
-    /// dry-run; `None` for `InsertListed` where restore is batch-level deletion.
+    /// Reference to the backup captured during dry-run (ADR-032).
+    /// `None` for `InsertListed` where restore is batch-level deletion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_image_path: Option<String>,
+    pub backup_id: Option<String>,
     /// When this preview was taken (ISO 8601).
     pub taken_at: String,
 }
