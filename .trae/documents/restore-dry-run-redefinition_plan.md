@@ -92,7 +92,23 @@ pub struct DeliverDryRun {          // = deliver_run 行
 - **task（会话=任务窗口）** 是比 deliver_run 更高一层的实体——一次会话内可能多次 Analysis → 多次 Apply（deliver_run）
 - **deliver_run 是 task 内的一次具体写回执行**——不是 task 本身
 - **cancelled 是 deliver_run 层的状态**（用户放弃了这次写回执行），不是 task 层的状态
-- **task 能否删除/终止**：ADR-028 第 336-362 行已定——task 有硬终点（客户确认成功 → 封存）；修改 = 克隆派生新 task，不继续堆旧会话。task 层的删除/终止不在本轮范围
+- **客户确认成功是某一次 deliver_run 的结果**，不是 task 层的事——task 层不体现「客户确认」
+- **「可重复执行」不是实体化模板**——由同一 task 内反复发起新的 analysis_run + deliver_run 交替迭代实现，不产生 repeatable task 实体
+
+### task 层状态机（2026-11-30 用户拍板，词性统一）
+
+| 状态 | 含义 | 类别 |
+|------|------|------|
+| `analyzing` | 分析期——会话在探索，analysis_run 试算中，DAG 未定稿 | 运行中（现在分词） |
+| `deliverable` | DAG 已定稿——task 可以被交付了，可反复 deliver_run | 处境（形容词） |
+| `archived` | 用户主动归档，历史保留 | 终态（过去分词） |
+
+**轴对齐**：与 deliver_run 层同一套轴——运行中分词（dry_running/analyzing）→ 处境（awaiting_confirmation/deliverable）→ 终态（completed/failed/cancelled/archived）。
+
+**关键不变量**：
+- task 层只看「DAG 定没定稿」——不关心某一次 deliver_run 的客户确认结果
+- DAG 定稿那一刻 = task 从 `analyzing` → `deliverable`
+- 客户确认成功是某一次 deliver_run 的事，不改变 task 状态
 
 ## 六、不变量（同一 deliver_run 内）
 
