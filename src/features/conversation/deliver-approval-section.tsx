@@ -192,10 +192,11 @@ export function DeliverApprovalSection({
         });
       } else {
         setPreview({ kind: "stable", approvedRows: outcome.affectedRows, breakdown: outcome.breakdown });
-        // R10-01: persist the edited plan + approved M to the pending snapshot
+        // R11-02: persist the edited plan + approved M to the pending snapshot
         // so the execute path picks them up instead of the agent's original
-        // draft. Fire-and-forget — failure here leaves the old pending in
-        // place, which the second gate will catch if it diverges.
+        // draft. On failure, roll the preview back to stale and surface the
+        // error — silent swallowing would let execute run against a stale
+        // pending snapshot (same-source N/M compare makes drift invisible).
         const persistPreview: DeliverPreview = {
           affectedRows: outcome.affectedRows,
           insertedRows: outcome.breakdown.inserted,
@@ -207,9 +208,17 @@ export function DeliverApprovalSection({
         const persist = onPersistPending
           ? onPersistPending(editedPlan, persistPreview)
           : source
-            ? api.dataDeliverApprove(source, editedPlan, persistPreview).catch(() => undefined)
-            : Promise.resolve();
-        persist.catch(() => undefined);
+            ? api.dataDeliverApprove(source, editedPlan, persistPreview)
+            : Promise.reject(new Error("source batch missing; cannot persist pending"));
+        persist
+          .catch((persistError) => {
+            setRerunError(`Failed to persist approval snapshot: ${commandError(persistError).message}`);
+            setPreview((current) =>
+              current.kind === "stable"
+                ? { kind: "stale", priorRows: current.approvedRows }
+                : current,
+            );
+          });
       }
     } catch (caught) {
       setRerunError(commandError(caught).message);

@@ -83,18 +83,31 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
     })
 }
 
-/// Deletes one extraction batch that no diff record references.
+/// Deletes one extraction batch that no diff, query or analysis references.
 ///
 /// ADR-032: the parquet blob is content-addressed; we delete by hash.
 pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), CatalogError> {
-    let TableRef::ExtractionBatch { extraction_id, .. } = table else {
+    let TableRef::ExtractionBatch { .. } = table else {
         return Err(CatalogError::Conflict(
             "only extraction batches can be deleted here".to_string(),
         ));
     };
-    let extraction_id_owned = extraction_id.clone();
+    // R11-01: refuse to delete an input that a diff, query or analysis still
+    // references. Same guard as prune_extractions so provenance never dangles.
+    if referenced_by_diff(project_dir, table)?
+        || referenced_by_query(project_dir, table)?
+        || referenced_by_analysis(project_dir, table)?
+    {
+        return Err(CatalogError::Conflict(
+            "extraction batch is still referenced by a diff, query or analysis".to_string(),
+        ));
+    }
+    let extraction_id = match table {
+        TableRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
+        _ => unreachable!("guarded above"),
+    };
     let row = ledger_db::run_sync(project_dir, move |pool| {
-        let extraction_id = extraction_id_owned.clone();
+        let extraction_id = extraction_id.clone();
         Box::pin(async move {
             ledger_db::get_extraction(&pool, &extraction_id)
                 .await
@@ -113,11 +126,9 @@ pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), Cat
     }
     // R10-03: only remove the blob if no other extraction row references the
     // same content hash (content-addressed dedup may share this blob).
-    let extraction_id_for_count = extraction_id.to_string();
     let project_dir_for_count = project_dir.to_path_buf();
     let hash_for_count = hash.to_string();
     let ref_count = ledger_db::run_sync(&project_dir_for_count, move |pool| {
-        let extraction_id = extraction_id_for_count.clone();
         let hash = hash_for_count.clone();
         Box::pin(async move {
             // Subtract 1 because the row we are about to delete still counts.
@@ -125,7 +136,6 @@ pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), Cat
         })
     })
     .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
-    let _ = extraction_id;
     if ref_count == 0 {
         fs::remove_file(path)?;
     }
