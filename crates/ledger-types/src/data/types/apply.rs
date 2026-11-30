@@ -46,7 +46,7 @@ pub enum WriteStrategy {
 /// Write access is a property of the **activity kind**, not of the stored
 /// connection: connections carry no read/write capability (the same
 /// connection can be pulled by one agent and written back by another). The
-/// control plane stamps a pass `Apply` only when the task actually
+/// control plane stamps a pass `Deliver` only when the task actually
 /// carries a write-back plan; the connector host fail-closeds any pass that
 /// arrives as `Analysis`.
 #[derive(
@@ -59,15 +59,15 @@ pub enum ActivityKind {
     /// fails closed instead of silently gaining write access.
     #[default]
     Analysis,
-    /// A genuine apply pass; the host may open a writable connection for
+    /// A genuine deliver pass; the host may open a writable connection for
     /// this one pass.
-    Apply,
+    Deliver,
 }
 
 /// Mapping of one processed column onto the target table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyColumnMap {
+pub struct DeliverColumnMap {
     /// Source column in the processed Parquet batch.
     pub source: String,
     /// Target column in the destination table.
@@ -78,13 +78,13 @@ pub struct ApplyColumnMap {
 /// production connection (ADR-019 decision one).
 ///
 /// The plan carries no credentials: execution uses the connection resolved by
-/// `connection_id`, and write access is granted only for a `write-back` run
+/// `connection_id`, and write access is granted only for a `deliver` run
 /// (ADR-019 decision three). When attached to a task as
-/// `TaskAnalysisSpec.apply_plan`, all fields are required — a write-back
+/// `TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back
 /// task can never exist with an unresolved target (ADR-019 decision one addendum).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyPlan {
+pub struct DeliverPlan {
     /// Target connection the plan writes to.
     pub connection_id: String,
     /// Destination table name on the target connection.
@@ -95,7 +95,7 @@ pub struct ApplyPlan {
     /// `UpdateListed`, used as the natural key for `InsertListed`.
     pub match_keys: Vec<String>,
     /// Column mapping from processed batch to target table.
-    pub column_map: Vec<ApplyColumnMap>,
+    pub column_map: Vec<DeliverColumnMap>,
 }
 
 /// Outcome of one dry-run pass against the target (ADR-019 decision four).
@@ -105,7 +105,7 @@ pub struct ApplyPlan {
 /// the execution is blocked — the approval basis is stale.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyPreview {
+pub struct DeliverPreview {
     /// Rows the operation would touch on the target.
     pub affected_rows: u64,
     /// Inserted row count; `None` when the strategy cannot split insert from
@@ -137,15 +137,15 @@ pub struct ApplyPreview {
 /// this `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyRecord {
+pub struct DeliverRecord {
     /// The logical plan that was approved and executed.
-    pub plan: ApplyPlan,
+    pub plan: DeliverPlan,
     /// The dry-run preview the user approved (first gate).
-    pub approved_preview: ApplyPreview,
+    pub approved_preview: DeliverPreview,
     /// The dry-run preview the execution-time rerun measured (second gate);
     /// `None` when the user approved but never clicked execute.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rerun_preview: Option<ApplyPreview>,
+    pub rerun_preview: Option<DeliverPreview>,
     /// Whether the second gate passed (breakdown fields all match). `None`
     /// when execute never ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,13 +155,13 @@ pub struct ApplyRecord {
     pub written_rows: Option<u64>,
     /// Post-execution target row-count reconciliation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reconciliation: Option<ApplyReconciliation>,
+    pub reconciliation: Option<DeliverReconciliation>,
 }
 
 /// Outcome of post-execution target row-count reconciliation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyReconciliation {
+pub struct DeliverReconciliation {
     /// Target table whose row count was re-read.
     pub target_table: String,
     /// Rows the host reported writing (the expected count).
@@ -177,16 +177,16 @@ pub struct ApplyReconciliation {
 ///
 /// A dry-run is an approval-basis pass, not a run, so it must not produce a
 /// `RunRecord`. Instead the control plane persists the frozen plan plus the
-/// approved `ApplyPreview` here. When the user later clicks execute, the
+/// approved `DeliverPreview` here. When the user later clicks execute, the
 /// second gate reads this snapshot, re-runs dry-run, and — if N == M — folds
-/// the plan and approved preview into the real `RunRecord.apply`.
+/// the plan and approved preview into the real `RunRecord.deliver`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyPending {
+pub struct DeliverPending {
     /// The frozen logical plan the user approved (already edited in the card).
-    pub plan: ApplyPlan,
+    pub plan: DeliverPlan,
     /// The approved dry-run preview (the first gate / N).
-    pub approved_preview: ApplyPreview,
+    pub approved_preview: DeliverPreview,
     /// The processed batch the plan writes from (resolved back to a real path
     /// at execution time, never stored as an absolute path).
     pub source: TableRef,

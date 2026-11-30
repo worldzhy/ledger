@@ -8,7 +8,7 @@
 //! paired with the wrong body.
 
 use ledger_types::{
-    ActivityKind, BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, ApplyPlan,
+    ActivityKind, BatchFile, Catalog, ColumnSchema, Connection, ConnectionKind, DeliverPlan,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -70,7 +70,7 @@ pub enum Request {
     /// The host only performs actual writes when `mode` is `Execute`;
     /// `DryRun` never mutates the target. Write access is a property of this
     /// command's mode, not of the stored connection's credentials.
-    Apply(ApplyRequest),
+    Deliver(DeliverRequest),
     /// Calls one action-style tool of an MCP connection, e.g. post_message
     /// (ADR-020 decision three). First-party connectors refuse it.
     CallTool(CallToolRequest),
@@ -82,28 +82,28 @@ pub enum Request {
 /// Whether a write-back pass mutates the target (ADR-019 decision three).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum ApplyMode {
+pub enum DeliverMode {
     /// Count affected rows and snapshot the before-image; no mutation.
     DryRun,
-    /// Apply the plan to the target.
+    /// Deliver the plan to the target.
     Execute,
 }
 
-/// `apply`: one pass of a write-back plan against its target connection.
+/// `deliver`: one pass of a write-back plan against its target connection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyRequest {
+pub struct DeliverRequest {
     pub connection: Connection,
     #[serde(default)]
     pub auth: Value,
     /// The logical plan; dialect-independent, carried verbatim.
-    pub plan: ApplyPlan,
-    pub mode: ApplyMode,
+    pub plan: DeliverPlan,
+    pub mode: DeliverMode,
     /// The kind of this connector activity (ADR-028).
     ///
-    /// The control plane stamps every apply pass with `ActivityKind::Apply`.
+    /// The control plane stamps every deliver pass with `ActivityKind::Deliver`.
     /// The host rejects a pass stamped `Analysis`: write access is granted
-    /// only for a genuine apply run, never inferred from the request's
+    /// only for a genuine deliver run, never inferred from the request's
     /// existence. The field is required (no `#[serde(default)]`) so a request
     /// that forgets the stamp fails to decode rather than failing open.
     pub activity_kind: ActivityKind,
@@ -229,7 +229,7 @@ pub struct CallToolRequest {
     pub arguments: Value,
     /// The kind of this connector activity (ADR-028).
     ///
-    /// The control plane stamps a call_tool pass `ActivityKind::Apply` only
+    /// The control plane stamps a call_tool pass `ActivityKind::Deliver` only
     /// when the task carries a write-back plan; the host fail-closeds any pass
     /// that arrives as `Analysis`. The field defaults to `Analysis` so a
     /// request that forgets the stamp fails closed instead of silently gaining
@@ -321,15 +321,15 @@ impl QueryResponse {
     }
 }
 
-/// `apply` result of one pass (ADR-019 decision four).
+/// `deliver` result of one pass (ADR-019 decision four).
 ///
 /// On `DryRun` the report carries the affected-row count the user approves
 /// against; on `Execute` it reports what actually changed. The control plane
 /// compares the two row counts to detect drift between approval and execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyResponse {
-    pub mode: ApplyMode,
+pub struct DeliverResponse {
+    pub mode: DeliverMode,
     /// Rows the pass touched (or would touch, on dry-run).
     pub affected_rows: u64,
     /// Rows actually persisted; `0` on dry-run.
@@ -431,7 +431,7 @@ pub enum Response {
     Discover(DiscoverResponse),
     Extract(ExtractResponse),
     Query(QueryResponse),
-    Apply(ApplyResponse),
+    Deliver(DeliverResponse),
     CallTool(CallToolResponse),
     Health(HealthResponse),
     Cancel(CancelResponse),
@@ -671,13 +671,13 @@ mod tests {
         );
     }
 
-    fn apply_plan() -> ApplyPlan {
-        ApplyPlan {
+    fn deliver_plan() -> ledger_types::DeliverPlan {
+        ledger_types::DeliverPlan {
             connection_id: String::from("pg-prod"),
             target_table: String::from("customer"),
             strategy: ledger_types::WriteStrategy::UpdateListed,
             match_keys: vec![String::from("id")],
-            column_map: vec![ledger_types::ApplyColumnMap {
+            column_map: vec![ledger_types::DeliverColumnMap {
                 source: String::from("corrected_name"),
                 target: String::from("name"),
             }],
@@ -685,49 +685,49 @@ mod tests {
     }
 
     #[test]
-    fn apply_dry_run_never_mutates_and_keeps_the_snapshot_path() {
+    fn deliver_dry_run_never_mutates_and_keeps_the_snapshot_path() {
         let request = RequestEnvelope::new(
             "req-wb-1",
-            Request::Apply(ApplyRequest {
+            Request::Deliver(DeliverRequest {
                 connection: connection(),
                 auth: json!({ "password": "secret" }),
-                plan: apply_plan(),
-                mode: ApplyMode::DryRun,
-                activity_kind: ledger_types::ActivityKind::Apply,
+                plan: deliver_plan(),
+                mode: DeliverMode::DryRun,
+                activity_kind: ledger_types::ActivityKind::Deliver,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: Some(String::from("/tmp/work/.ledger/snapshots/wb-1")),
             }),
         );
         let line = serde_json::to_string(&request).expect("serialized");
-        assert!(line.contains("\"command\":\"apply\""));
+        assert!(line.contains("\"command\":\"deliver\""));
         assert!(line.contains("\"mode\":\"dryRun\""));
-        assert!(line.contains("\"activityKind\":\"apply\""));
+        assert!(line.contains("\"activityKind\":\"deliver\""));
         // WriteStrategy serializes as camelCase (ADR-015); the plan uses
         // UpdateListed, not a bare "operation":"update".
         assert!(line.contains("\"strategy\":\"updateListed\""));
         assert!(line.contains("\"snapshotDir\""));
 
         let parsed: RequestEnvelope = serde_json::from_str(&line).expect("parsed");
-        let Request::Apply(req) = &parsed.request else {
-            panic!("expected apply request");
+        let Request::Deliver(req) = &parsed.request else {
+            panic!("expected deliver request");
         };
-        assert_eq!(req.mode, ApplyMode::DryRun);
-        assert_eq!(req.plan, apply_plan());
+        assert_eq!(req.mode, DeliverMode::DryRun);
+        assert_eq!(req.plan, deliver_plan());
         // Dry-run carries a snapshot directory so the host can capture the
         // before-image; execute does not (the snapshot already exists).
         assert!(req.snapshot_dir.is_some());
     }
 
     #[test]
-    fn apply_execute_reports_written_rows_and_carries_no_snapshot_dir() {
+    fn deliver_execute_reports_written_rows_and_carries_no_snapshot_dir() {
         let request = RequestEnvelope::new(
             "req-wb-2",
-            Request::Apply(ApplyRequest {
+            Request::Deliver(DeliverRequest {
                 connection: connection(),
                 auth: json!({}),
-                plan: apply_plan(),
-                mode: ApplyMode::Execute,
-                activity_kind: ledger_types::ActivityKind::Apply,
+                plan: deliver_plan(),
+                mode: DeliverMode::Execute,
+                activity_kind: ledger_types::ActivityKind::Deliver,
                 batch_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 snapshot_dir: None,
             }),
@@ -739,8 +739,8 @@ mod tests {
 
         let response = ResponseEnvelope::succeeded(
             "req-wb-2",
-            Response::Apply(ApplyResponse {
-                mode: ApplyMode::Execute,
+            Response::Deliver(DeliverResponse {
+                mode: DeliverMode::Execute,
                 affected_rows: 42,
                 written_rows: 42,
                 inserted_rows: None,
@@ -750,12 +750,12 @@ mod tests {
             }),
         );
         let line = serde_json::to_string(&response).expect("serialized");
-        assert!(line.contains("\"command\":\"apply\""));
+        assert!(line.contains("\"command\":\"deliver\""));
         assert!(line.contains("\"writtenRows\":42"));
 
         let parsed: ResponseEnvelope = serde_json::from_str(&line).expect("parsed");
-        let Response::Apply(body) = parsed.body().expect("body") else {
-            panic!("expected apply response");
+        let Response::Deliver(body) = parsed.body().expect("body") else {
+            panic!("expected deliver response");
         };
         assert_eq!(body.affected_rows, 42);
         assert_eq!(body.written_rows, 42);

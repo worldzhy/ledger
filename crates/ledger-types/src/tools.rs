@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::data::ApplyPlan;
+use crate::data::DeliverPlan;
 
 /// Version of the host-side tool request/response contract (ADR-007).
 pub const TOOL_PROTOCOL: &str = "1";
@@ -95,11 +95,11 @@ pub struct ApprovalRequest {
     pub fields: Vec<String>,
     /// False for actions that must be confirmed every single time.
     pub permanent_allowed: bool,
-    /// The logical write-back plan carried by a `data.apply` dry-run
+    /// The logical write-back plan carried by a `data.deliver` dry-run
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub apply_plan: Option<ApplyPlan>,
+    pub deliver_plan: Option<DeliverPlan>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
