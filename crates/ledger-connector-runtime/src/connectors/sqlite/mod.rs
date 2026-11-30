@@ -13,14 +13,15 @@
 //! * [`encode`]   — ADR-015 type mapping, cell decoding, driver-error mapping.
 //! * [`extract`]  — catalog discovery and snapshot extraction (ADR-011).
 //! * [`query`]    — ad-hoc SQL execution.
-//! * [`mutate`]   — deliver strategies (`UpdateListed` / `InsertListed`
-//!   implemented; composite and delete strategies return not-implemented).
+//!
+//! SQLite is a **read-only** source: real customer systems never use SQLite as
+//! a write-back target (2026-12-01 decision). `deliver` falls through to the
+//! trait default, which fails closed with `UnsupportedType`.
 
 mod connect;
 mod encode;
 mod extract;
 mod query;
-mod mutate;
 
 #[cfg(test)]
 mod tests;
@@ -32,7 +33,7 @@ use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
     Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ResolvedAuth, DeliverOutcome, DeliverRequest,
+    ResolvedAuth,
 };
 
 /// SQLite table connector.
@@ -70,11 +71,6 @@ impl Connector for Sqlite {
         query::query(request, auth, sink).await
     }
 
-    async fn deliver(
-        &self,
-        request: &DeliverRequest<'_>,
-        auth: &ResolvedAuth,
-    ) -> Result<DeliverOutcome, ConnectorError> {
-        mutate::dispatch(request, auth).await
-    }
+    // `deliver` intentionally not overridden: SQLite is read-only. The trait
+    // default fails closed with `UnsupportedType`.
 }

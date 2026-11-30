@@ -4,6 +4,7 @@
 - 日期：2026-11-27
 - 修订：2026-11-28（决策二由"先做 A"更新为 8 策略矩阵；决策四引用 `RunKind` 与 connector 模块结构对齐）
 - 修订：2026-11-30（决策四流程修正：agent 不跑 dry-run，第一次 dry-run 由用户在审批卡确认映射后触发。原流程"agent 先跑 dry-run 再弹审批卡"导致 N 基于未经验证的映射，无参考价值）
+- 修订：2026-12-01（sqlite 连接器收回写入能力——真实客户系统不会使用 sqlite 作为写回目标；sqlite 保留为只读数据源。原 `UpdateListed` / `InsertListed` 实现与 6 个 stub 一并删除，deliver 走 trait 默认的 `UnsupportedType` 拒绝路径）
 - **部分被取代（2026-11-30）**：决策二 `BatchStrategy` 已改名为 `WriteStrategy`（ADR-028）；决策三"按 run 类型放开写"已废 `RunKind`、改按 `ActivityKind::Deliver` 判定（ADR-028 + ADR-030）；系统层命令名 `WriteBack*` 已全改 `Deliver*`（ADR-030）。本 ADR 的两道闸门、dry-run/审批/N-M 比对、before-image 落盘等机制仍然有效。
 - 相关：ADR-000、ADR-004、ADR-007、ADR-009、ADR-011、ADR-012、ADR-028、ADR-030
 - 依据：2026-11-27 产品边界讨论（外包业务数据处理后的生产回写需求）
@@ -64,7 +65,7 @@ C（双向对账同步）明确排除：生产系统持续自行写入，ledger 
 
 - 命名规则：`Listed`（批次行）/ `NotListed`（批次外行）为反义对；连接符统一用 `And`，不用 `Then`（后者暴露执行顺序）。
 - N/M 预检（决策四）对所有策略生效，但**必须是三数字全相等**：insert / update / delete 三个影响行数都要在审批前后保持一致，任一漂移即阻断。
-- 8 个策略已在 PostgreSQL connector 全部实现；sqlite 仅实现 `UpdateListed` / `InsertListed`，其余返回 `InvalidRequest` stub（sqlite 目标通常是本地工作区，非生产）。
+- 8 个策略已在 PostgreSQL connector 全部实现；sqlite 连接器**不实现任何写入策略**（2026-12-01 修订：真实客户系统不会使用 sqlite 作为写回目标；sqlite 仅作只读数据源）。
 
 回滚按批次规模分档：
 

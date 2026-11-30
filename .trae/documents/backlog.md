@@ -46,23 +46,17 @@ task_run 单表合并（commit `1cfbbe4`）已落地，但有三处衔接未闭�
 
 启用条件：写回链路在真实客户环境跑过一次之后。
 
-## 6. sqlite upsert / delete 策略的角色定位
-
-`sqlite/write_back.rs` 只实现 `UpdateListed` / `InsertListed`，其余 6 个策略返回 `InvalidRequest` stub。
-
-为什么不能随便补：sqlite 目标的角色未拍板——如果只是本地工作区，永久 stub 是对的；如果用户真的会从 sqlite 做回写（导出到本地 sqlite 再分发），6 个 stub 都要补。这是产品决策，不是代码补全。
-
-## 7. 类型映射抽共享
+## 6. 类型映射抽共享
 
 postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射。decode 路径无法统一（driver 类型不同：`PgRow` / `SqliteRow` / HTTP JSON），只有"类型集合是否支持"这种元数据可集中到 `ledger-core`。抽错粒度会引入跨 crate 共享耦合。
 
 启用条件：新增 ADR-015 类型时（如 Decimal 扩展）。
 
-## 8. Declarative SQL transform channel（未立项）
+## 7. Declarative SQL transform channel（未立项）
 
 跨 row 聚合场景的声明式 SQL transform 通道，与 write-back 无关的独立 milestone。未立项，待排期。
 
-## 9. task_run 审批撤销通道（原 R13-P2-01，2026-12-01 重写）
+## 8. task_run 审批撤销通道（原 R13-P2-01，2026-12-01 重写）
 
 pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task_run` 行（`status=awaiting_confirmation`）。当前撤销通道是：审批卡点 Deny 时调用 agent 拒绝，agent 不执行；但如果用户**关闭卡片后再也不回来**，那行 task_run 永远停在 `awaiting_confirmation`，没有"我不要了"的撤销入口。需要：审批卡或待审批列表上提供"撤销此 deliver"动作，把 task_run 状态改为 `cancelled`。启用条件：出现真实卡死案例或进入外测。
 
@@ -80,4 +74,5 @@ pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task
 - 快照粒度全量：整工作区复制到 `.ledger/snapshots/<run-id>`，跳过 `.ledger` 与 `.git`，容器对 `.ledger` 只读挂载。（ADR-004）
 - 无产物的运行不执行校验，记为「不适用」，仍可固化为可重复任务。（ADR-009 补充）
 - 运行面只有 Python：基础镜像只带 Python/uv 与预装数据依赖，Node 运行时及其包管理器已移除。
-- 前端审批卡按 WriteStrategy 渲染数字子集（ADR-022，原 backlog #4）：RowImpact 拆 `inserted_rows` / `updated_rows` / `deleted_rows`（Option<u64>）；upsert 类不可计算字段填 `None`，前端不渲染该行；其余 6 策略填精确分项；postgres 8 策略 + sqlite 2 策略全量填值；snowflake 不实现 write_back。原 `BatchStrategy` 命名已于 ADR-028 改为 `WriteStrategy`。
+- 前端审批卡按 WriteStrategy 渲染数字子集（ADR-022，原 backlog #4）：RowImpact 拆 `inserted_rows` / `updated_rows` / `deleted_rows`（Option<u64>）；upsert 类不可计算字段填 `None`，前端不渲染该行；其余 6 策略填精确分项；postgres 8 策略全量填值；snowflake 不实现 write_back。原 `BatchStrategy` 命名已于 ADR-028 改为 `WriteStrategy`。
+- sqlite 连接器收回写入能力（ADR-019 2026-12-01 修订，原 backlog #6）：真实客户系统不会使用 sqlite 作为写回目标。删除 `sqlite/mutate.rs`（原 UpdateListed/InsertListed 实现 + 6 个 stub），deliver 走 trait 默认的 `UnsupportedType` 拒绝路径。sqlite 保留为只读数据源（query/extract/discover 不变）。
