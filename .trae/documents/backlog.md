@@ -47,6 +47,10 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 
 跨 row 聚合场景的声明式 SQL transform 通道，与 write-back 无关的独立 milestone。未立项，待排期。
 
+## 9. Deliver pending 撤销通道（R13-P2-01）
+
+finalize_execute 崩溃在 `delete_pending` 之前时，`deliver-pending/<extraction_id>.json` 残留，delete/prune 守卫会永久拒绝该 batch（无 revoke/cancel 通道）。未上线系统可手工删文件，属已知遗留。启用条件：出现真实卡死案例或进入外测。
+
 ## 已定
 
 - 上下文装配分层（ADR-008）：L0+L1+L2 结构发送；L3 样本列白名单 + 内容敏感识别（邮箱/手机号/身份证/银行卡/地址/密钥，命中整列剔除只记列名）；L4 仅本机/私网端点，公网拒绝；token 预算默认 12000（`0` 不限），超限按完整 L2→仅列名→L1 路径→目录聚合→未列出五级降级；PDF/DOCX 只记结构计数不抽正文；JSON/JSONL 已补齐 schema 与样本。规则版本 `context-v1`。**摘要式上下文压缩（LLM 重写）明确不做**，预算裁剪为最终口径。

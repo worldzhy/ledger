@@ -106,6 +106,10 @@ export function DeliverApprovalSection({
   // R10-12: ref-based guard so double-clicks within the same frame (before
   // `disabled={rerunning}` re-renders) do not fire two requests.
   const rerunningRef = useRef(false);
+  // R13-P2-02: tracks the affected rows of the current stable preview so a
+  // late persist failure can tell whether the stable it would roll back
+  // still belongs to its own rerun or was already superseded by a later one.
+  const stableRowsRef = useRef<number | null>(null);
 
   const targetResource = catalog?.resources.find((resource) => resource.resource === plan.targetTable);
   const targetColumns: ColumnSchema[] = targetResource?.schema ?? [];
@@ -144,6 +148,7 @@ export function DeliverApprovalSection({
 
   function invalidatePreview() {
     rerunEpoch.current += 1; // R10-08: invalidate any in-flight rerun.
+    stableRowsRef.current = null;
     setPreview((current) => {
       if (current.kind === "stable" || current.kind === "blocked") {
         return { kind: "stale", priorRows: current.approvedRows };
@@ -191,6 +196,7 @@ export function DeliverApprovalSection({
           rerunBreakdown: outcome.rerunBreakdown,
         });
       } else {
+        stableRowsRef.current = outcome.affectedRows;
         setPreview({ kind: "stable", approvedRows: outcome.affectedRows, breakdown: outcome.breakdown });
         // R11-02: persist the edited plan + approved M to the pending snapshot
         // so the execute path picks them up instead of the agent's original
@@ -213,11 +219,17 @@ export function DeliverApprovalSection({
         persist
           .catch((persistError) => {
             // R12-02: drop late persist failures from a superseded rerun.
-            // Without this, rerun#1's rejected persist could clobber the
-            // stable preview landed by a later rerun#2 (no epoch guard here).
             if (epoch !== rerunEpoch.current) {
               return;
             }
+            // R13-P2-02: consecutive reruns without an edit share an epoch.
+            // Only roll back if the current stable still shows THIS rerun's
+            // affected rows; a later rerun#2 landing different rows means the
+            // stable was already superseded and this failure is stale.
+            if (stableRowsRef.current !== outcome.affectedRows) {
+              return;
+            }
+            stableRowsRef.current = null;
             setRerunError(`Failed to persist approval snapshot: ${commandError(persistError).message}`);
             setPreview((current) =>
               current.kind === "stable"

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     dataDiscover: vi.fn(),
     dataDeliverDryRunRerun: vi.fn(),
+    dataDeliverApprove: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
   commandError: (value: unknown) =>
@@ -110,6 +111,8 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
       backupId: null,
       takenAt: "2026-01-01T00:00:00Z",
     });
+    vi.mocked(api.dataDeliverApprove).mockReset();
+    vi.mocked(api.dataDeliverApprove).mockResolvedValue(undefined);
   });
 
   it("blocks approve while the resident preview is empty, then enables it after a re-run lands", async () => {
@@ -214,5 +217,68 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
     expect(preview).toHaveTextContent("8");
     expect(preview).toHaveTextContent("删除");
     expect(preview).toHaveTextContent("2");
+  });
+
+  it("R11-02: rolls preview back to stale and surfaces an error when persist fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.dataDeliverApprove).mockRejectedValue(new Error("disk full"));
+    setup(deliverRequest());
+
+    // Rerun resolves stable, but persist rejects; the preview settles back
+    // to stale with the error surfaced (approve stays disabled).
+    await user.click(screen.getByTestId("deliver-rerun"));
+    await waitFor(() => expect(approveButton()).toBeDisabled());
+    expect(screen.getByTestId("deliver-preview")).toHaveTextContent("待重跑 dry-run");
+    expect(screen.getByTestId("deliver-preview")).toHaveTextContent("disk full");
+  });
+
+  it("R13-P2-02: a late persist failure from a superseded rerun does not clobber the newer stable", async () => {
+    const user = userEvent.setup();
+    // rerun#1's persist rejects late; rerun#2's persist resolves. Rerun
+    // outcomes differ in affected rows (as two real dry-runs would in a
+    // drifting time window), so stableRowsRef can tell them apart.
+    let dryRunCall = 0;
+    vi.mocked(api.dataDeliverDryRunRerun).mockImplementation(async () => {
+      dryRunCall += 1;
+      // Breakdown fields stay equal across the two reruns (so realRerun does
+      // not flag drift), but the overall affected rows differ — the scenario
+      // stableRowsRef must distinguish.
+      return {
+        affectedRows: dryRunCall === 1 ? 12 : 10,
+        insertedRows: null,
+        updatedRows: 12,
+        deletedRows: 0,
+        backupId: null,
+        takenAt: "2026-01-01T00:00:00Z",
+      };
+    });
+    let approveCall = 0;
+    vi.mocked(api.dataDeliverApprove).mockImplementation(async () => {
+      approveCall += 1;
+      if (approveCall === 1) {
+        // Keep rerun#1's persist pending until rerun#2 has landed.
+        return await new Promise((_resolve, reject) =>
+          setTimeout(() => reject(new Error("late")), 50),
+        );
+      }
+      return undefined;
+    });
+    setup(deliverRequest());
+
+    // rerun#1: stable(12) lands, persist#1 in flight.
+    await user.click(screen.getByTestId("deliver-rerun"));
+    await waitFor(() => expect(approveButton()).toBeEnabled());
+
+    // rerun#2 (no edit, same epoch): stable(10) lands, persist#2 resolves.
+    await user.click(screen.getByTestId("deliver-rerun"));
+    await waitFor(() => expect(approveButton()).toBeEnabled());
+
+    // Let persist#1's late rejection fire inside act; it must NOT roll back
+    // stable(10) — stableRowsRef (10) !== persist#1's rows (12) => discarded.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(approveButton()).toBeEnabled();
+    expect(screen.getByTestId("deliver-preview")).toHaveTextContent("预检通过");
   });
 });
