@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use ledger_types::{DiffRecord, TableRef};
 
-use super::paths::{parquet_file, tmp_root};
+use super::paths::{deliver_pending_file, parquet_file, tmp_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
 use super::{analysis::referenced_by_analysis, CatalogError};
 
@@ -106,6 +106,15 @@ pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), Cat
         TableRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
         _ => unreachable!("guarded above"),
     };
+    // R12-01: a pending deliver approval snapshot still references this batch
+    // as its source. Deleting the batch would leave the pending snapshot with
+    // no readable input; refuse until the deliver pass executes or is revoked.
+    let pending_path = deliver_pending_file(project_dir, &extraction_id)?;
+    if pending_path.is_file() {
+        return Err(CatalogError::Conflict(
+            "extraction batch is the source of a pending deliver approval".to_string(),
+        ));
+    }
     let row = ledger_db::run_sync(project_dir, move |pool| {
         let extraction_id = extraction_id.clone();
         Box::pin(async move {

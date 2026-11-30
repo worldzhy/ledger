@@ -212,6 +212,12 @@ export function DeliverApprovalSection({
             : Promise.reject(new Error("source batch missing; cannot persist pending"));
         persist
           .catch((persistError) => {
+            // R12-02: drop late persist failures from a superseded rerun.
+            // Without this, rerun#1's rejected persist could clobber the
+            // stable preview landed by a later rerun#2 (no epoch guard here).
+            if (epoch !== rerunEpoch.current) {
+              return;
+            }
             setRerunError(`Failed to persist approval snapshot: ${commandError(persistError).message}`);
             setPreview((current) =>
               current.kind === "stable"
