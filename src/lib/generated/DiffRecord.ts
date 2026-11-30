@@ -8,7 +8,7 @@ import type { SchemaDelta } from "./SchemaDelta";
 import type { TableRef } from "./TableRef";
 
 /**
- * Record of one record-level diff (`manifest.json` under `.ledger/diffs`).
+ * Record of one record-level diff (ledger.db `diff_run` row).
  */
 export type DiffRecord = { diffId: string, left: TableRef, right: TableRef, 
 /**

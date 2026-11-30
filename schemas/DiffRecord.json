@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DiffRecord",
-  "description": "Record of one record-level diff (`manifest.json` under `.ledger/diffs`).",
+  "description": "Record of one record-level diff (ledger.db `diff_run` row).",
   "type": "object",
   "properties": {
     "counts": {

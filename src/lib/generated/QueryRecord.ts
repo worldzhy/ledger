@@ -6,7 +6,7 @@ import type { QueryInput } from "./QueryInput";
 import type { QueryStatus } from "./QueryStatus";
 
 /**
- * Authority record of one local SQL query (`manifest.json`).
+ * Authority record of one local SQL query (ledger.db `query_run` row).
  */
 export type QueryRecord = { queryId: string, sql: string, inputs: Array<QueryInput>, maxRows: number, status: QueryStatus, schema?: Array<ColumnSchema> | null, rowCount?: number | null, bytes?: number | null, 
 /**

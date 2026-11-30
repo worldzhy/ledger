@@ -129,8 +129,8 @@ export type AnalysisInput =
 { kind: "analysisResult"; analysisId: string; semanticHash: string };
 
 /**
- *  Authority record of one project-defined analysis run (`manifest.json` under
- *  `.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype
+ *  Authority record of one project-defined analysis run (ledger.db
+ *  `analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype
  *  (ADR-014, ADR-016 decision one).
  */
 export type AnalysisRecord = {
@@ -325,7 +325,7 @@ export type ApprovalRequest = {
 	/**  False for actions that must be confirmed every single time. */
 	permanentAllowed: boolean,
 	/**
-	 *  The logical write-back plan carried by a `data.write_back` dry-run
+	 *  The logical write-back plan carried by a `data.apply` dry-run
 	 *  (ADR-019 decision four). The approval card edits it in place and
 	 *  re-runs dry-run before execute. `None` for every other tool.
 	 */
@@ -589,7 +589,7 @@ export type DiffCounts = {
 	unchanged: number,
 };
 
-/**  Record of one record-level diff (`manifest.json` under `.ledger/diffs`). */
+/**  Record of one record-level diff (ledger.db `diff_run` row). */
 export type DiffRecord = {
 	diffId: string,
 	left: TableRef,
@@ -857,7 +857,7 @@ export type QueryInput = {
 	table: TableRef,
 };
 
-/**  Authority record of one local SQL query (`manifest.json`). */
+/**  Authority record of one local SQL query (ledger.db `query_run` row). */
 export type QueryRecord = {
 	queryId: string,
 	sql: string,

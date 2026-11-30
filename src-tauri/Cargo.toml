@@ -13,7 +13,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-deep-link = "2"
 tauri-plugin-os = "2"
+tracing = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
@@ -28,6 +30,7 @@ ledger-agent-tools = { path = "../crates/ledger-agent-tools" }
 ledger-settings = { path = "../crates/ledger-settings" }
 ledger-workspace = { path = "../crates/ledger-workspace" }
 ledger-connector-client = { path = "../crates/ledger-connector-client" }
+ledger-oauth = { path = "../crates/ledger-oauth" }
 ledger-parquet-catalog = { path = "../crates/ledger-parquet-catalog" }
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }

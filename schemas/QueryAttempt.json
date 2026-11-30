@@ -290,7 +290,7 @@
       ]
     },
     "QueryRecord": {
-      "description": "Authority record of one local SQL query (`manifest.json`).",
+      "description": "Authority record of one local SQL query (ledger.db `query_run` row).",
       "type": "object",
       "properties": {
         "bytes": {

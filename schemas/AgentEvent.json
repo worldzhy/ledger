@@ -163,7 +163,7 @@
       "type": "object",
       "properties": {
         "applyPlan": {
-          "description": "The logical write-back plan carried by a `data.write_back` dry-run\n(ADR-019 decision four). The approval card edits it in place and\nre-runs dry-run before execute. `None` for every other tool.",
+          "description": "The logical write-back plan carried by a `data.apply` dry-run\n(ADR-019 decision four). The approval card edits it in place and\nre-runs dry-run before execute. `None` for every other tool.",
           "anyOf": [
             {
               "$ref": "#/$defs/ApplyPlan"

@@ -9,8 +9,8 @@ import type { RecordRef } from "./RecordRef";
 import type { ReviewCounts } from "./ReviewCounts";
 
 /**
- * Authority record of one project-defined analysis run (`manifest.json` under
- * `.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype
+ * Authority record of one project-defined analysis run (ledger.db
+ * `analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype
  * (ADR-014, ADR-016 decision one).
  */
 export type AnalysisRecord = { analysisId: string, flow: AnalysisFlowRef, 

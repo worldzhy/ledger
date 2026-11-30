@@ -35,7 +35,7 @@ fields: Array<string>,
  */
 permanentAllowed: boolean, 
 /**
- * The logical write-back plan carried by a `data.write_back` dry-run
+ * The logical write-back plan carried by a `data.apply` dry-run
  * (ADR-019 decision four). The approval card edits it in place and
  * re-runs dry-run before execute. `None` for every other tool.
  */

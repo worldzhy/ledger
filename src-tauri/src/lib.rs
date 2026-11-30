@@ -8,6 +8,7 @@ mod data;
 mod error;
 mod example_project;
 mod model;
+mod oauth;
 mod policy;
 mod project;
 mod runner;
@@ -18,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use ledger_types::{EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport};
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::Mutex as AsyncMutex;
 
 pub struct AppState {
@@ -36,6 +37,9 @@ pub struct AppState {
     /// Resolved effective locale, re-computed whenever the user switches
     /// language in-app (ADR-017 decision three).
     pub locale: Mutex<Locale>,
+    /// Pending OAuth authorize flow (verifier + state), held in memory only.
+    /// Cleared on callback or overwritten by a fresh login attempt.
+    pub pending_oauth: Mutex<Option<oauth::PendingAuth>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -55,6 +59,7 @@ pub struct AppConfig {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_os::init())
         .setup(|app| {
             let mut config = storage::load(app.handle()).unwrap_or_default();
@@ -117,7 +122,32 @@ pub fn run() {
                     .build()
                     .expect("failed to build http client"),
                 locale: Mutex::new(locale),
+                pending_oauth: Mutex::new(None),
             });
+
+            // Wire deep-link events from the OS into the frontend. The
+            // frontend then routes the URL into `oauth_handle_callback`.
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let deep_link_handle = app.handle().clone();
+                let deep_link = app.deep_link();
+                // If the app was launched by a deep link, forward that URL now
+                // so the callback flow can complete.
+                if let Some(urls) = deep_link.get_current().unwrap_or(None) {
+                    if let Some(url) = urls.first() {
+                        let _ = deep_link_handle.emit(oauth::EVENT_DEEP_LINK, url.as_str());
+                    }
+                }
+                deep_link.on_open_url(move |event| {
+                    if let Some(url) = event.urls().first() {
+                        let _ = deep_link_handle.emit(oauth::EVENT_DEEP_LINK, url.as_str());
+                    }
+                });
+            }
+
+            // Start the background OAuth token refresher.
+            oauth::spawn_refresher(app.handle().clone());
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -179,6 +209,10 @@ pub fn run() {
             data::data_delete_batch,
             data::data_delete_diff,
             commands::set_language,
+            oauth::oauth_start_login,
+            oauth::oauth_handle_callback,
+            oauth::oauth_status,
+            oauth::oauth_logout,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ledger");

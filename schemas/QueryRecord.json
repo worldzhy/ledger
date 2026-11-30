@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "QueryRecord",
-  "description": "Authority record of one local SQL query (`manifest.json`).",
+  "description": "Authority record of one local SQL query (ledger.db `query_run` row).",
   "type": "object",
   "properties": {
     "bytes": {

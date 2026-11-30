@@ -89,7 +89,7 @@
       ]
     },
     "AnalysisRecord": {
-      "description": "Authority record of one project-defined analysis run (`manifest.json` under\n`.ledger/analyses`). A sibling aggregate of `DiffRecord`, not a subtype\n(ADR-014, ADR-016 decision one).",
+      "description": "Authority record of one project-defined analysis run (ledger.db\n`analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype\n(ADR-014, ADR-016 decision one).",
       "type": "object",
       "properties": {
         "analysisId": {
