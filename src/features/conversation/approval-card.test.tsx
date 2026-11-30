@@ -18,7 +18,7 @@ vi.mock("@/lib/api", () => ({
 import { api } from "@/lib/api";
 
 import { ApprovalCard } from "./approval-card";
-import { DeliverApprovalSection, type RerunOutcome } from "./write-back-approval-section";
+import { DeliverApprovalSection, type RerunOutcome } from "./deliver-approval-section";
 
 const plan: DeliverPlan = {
   connectionId: "conn-1",
@@ -107,7 +107,8 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
       insertedRows: null,
       updatedRows: 12,
       deletedRows: 0,
-      backupSnapshot: null,
+      backupId: null,
+      takenAt: "2026-01-01T00:00:00Z",
     });
   });
 

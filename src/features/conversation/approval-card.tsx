@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import type { ApprovalAction, ApprovalRequest, Catalog } from "@/lib/generated";
 import { actionLabel, categoryLabel, toolLabel } from "@/lib/labels";
 
-import { useTargetColumns, DeliverApprovalSection } from "./write-back-approval-section";
+import { useTargetColumns, DeliverApprovalSection } from "./deliver-approval-section";
 
 export function ApprovalCard({
   request,
