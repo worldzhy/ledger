@@ -95,7 +95,4 @@ deliverable 期（DAG 已定稿，全部真运行）：
 | deliver tool 入口放行 ExtractionBatch\|Backup | 上一会话 `473b669` 之前已就绪 | ✅ |
 | 前端审批卡改读 task_run 表 | `1cfbbe4`（`ApprovalRequest.deliverTaskRunId` 字段 + 审批卡透传） | ⚠️ 部分——Tauri 查询命令（`data_list_pending_delivers`）尚未提供；前端卡片只从 agent 推送事件触发 |
 
-**遗留尾巴**（下一会话）：
-- Tauri 命令查询 `phase=deliverable & status=awaiting_confirmation` 的 task_run 列表
-- agent 路由层 task_run_id 回填（`PreparedCall.deliver_task_run_id` 当前恒 None）
-- `backup.task_run_id` 在 finalize_execute 时通过 `attach_run` 回填
+**遗留尾巴**：已落入 [backlog #5](file:///Users/worldzhy/src/ledger/.trae/documents/backlog.md)（task_run 合并遗留尾巴，三条衔接未闭环）。
