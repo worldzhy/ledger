@@ -170,7 +170,7 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
     const onRerunPreview = vi.fn(async (): Promise<RerunOutcome> => {
       callCount += 1;
       if (callCount === 1) {
-        return { drifted: false, affectedRows: 12, breakdown: stableBreakdown };
+        return { drifted: false, affectedRows: 12, breakdown: stableBreakdown, backupId: null, takenAt: "2026-01-01T00:00:00Z" };
       }
       return {
         drifted: true,

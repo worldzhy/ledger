@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
 import { api, commandError } from "@/lib/api";
-import type { DeliverColumnMap, DeliverPlan, Catalog, ColumnSchema, TableRef, WriteStrategy } from "@/lib/generated";
+import type { DeliverColumnMap, DeliverPlan, DeliverPreview, Catalog, ColumnSchema, TableRef, WriteStrategy } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on an apply approval card
@@ -41,7 +41,7 @@ export type RowBreakdown = {
 };
 
 export type RerunOutcome =
-  | { drifted: false; affectedRows: number; breakdown: RowBreakdown }
+  | { drifted: false; affectedRows: number; breakdown: RowBreakdown; backupId: string | null; takenAt: string }
   | {
       drifted: true;
       approvedRows: number;
@@ -69,6 +69,7 @@ export function DeliverApprovalSection({
   onRerunPreview,
   onEditedPlan,
   onApproveableChange,
+  onPersistPending,
 }: {
   plan: DeliverPlan;
   /** The source batch the plan writes back from; required to re-run dry-run. */
@@ -83,6 +84,13 @@ export function DeliverApprovalSection({
   onEditedPlan?: (edited: DeliverPlan) => void;
   /** Reports whether the preview currently allows the approve action. */
   onApproveableChange?: (approveable: boolean) => void;
+  /**
+   * Injects the persist-to-pending call (R10-01). When omitted the section
+   * auto-persists via the real `data_deliver_approve` API whenever a stable
+   * re-run lands — the execute path reads that pending snapshot, so the
+   * edited plan + approved M must reach it before the user clicks approve.
+   */
+  onPersistPending?: (editedPlan: DeliverPlan, approvedPreview: DeliverPreview) => Promise<void>;
 }) {
   const dict = useDictionary().conversation.approval.apply;
 
@@ -165,6 +173,24 @@ export function DeliverApprovalSection({
         });
       } else {
         setPreview({ kind: "stable", approvedRows: outcome.affectedRows, breakdown: outcome.breakdown });
+        // R10-01: persist the edited plan + approved M to the pending snapshot
+        // so the execute path picks them up instead of the agent's original
+        // draft. Fire-and-forget — failure here leaves the old pending in
+        // place, which the second gate will catch if it diverges.
+        const persistPreview: DeliverPreview = {
+          affectedRows: outcome.affectedRows,
+          insertedRows: outcome.breakdown.inserted,
+          updatedRows: outcome.breakdown.updated,
+          deletedRows: outcome.breakdown.deleted,
+          backupId: outcome.backupId,
+          takenAt: outcome.takenAt,
+        };
+        const persist = onPersistPending
+          ? onPersistPending(editedPlan, persistPreview)
+          : source
+            ? api.dataDeliverApprove(source, editedPlan, persistPreview).catch(() => undefined)
+            : Promise.resolve();
+        persist.catch(() => undefined);
       }
     } catch (caught) {
       setRerunError(commandError(caught).message);
@@ -430,7 +456,13 @@ async function realRerun(
   };
   // First dry-run: nothing to compare against; accept as stable.
   if (approvedRows === null || approvedBreakdown === null) {
-    return { drifted: false, affectedRows: preview.affectedRows, breakdown };
+    return {
+      drifted: false,
+      affectedRows: preview.affectedRows,
+      breakdown,
+      backupId: preview.backupId ?? null,
+      takenAt: preview.takenAt,
+    };
   }
   // Second gate: every computable field must agree (ADR-019 decision four).
   const drifted =
@@ -446,7 +478,13 @@ async function realRerun(
       rerunBreakdown: breakdown,
     };
   }
-  return { drifted: false, affectedRows: preview.affectedRows, breakdown };
+  return {
+    drifted: false,
+    affectedRows: preview.affectedRows,
+    breakdown,
+    backupId: preview.backupId ?? null,
+    takenAt: preview.takenAt,
+  };
 }
 
 const STRATEGY_OPTIONS: { value: WriteStrategy; label: string }[] = [

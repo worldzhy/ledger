@@ -210,6 +210,7 @@ pub fn run() {
             data::data_delete_batch,
             data::data_delete_diff,
             data::data_deliver_dry_run_rerun,
+            data::data_deliver_approve,
             commands::set_language,
             oauth::oauth_start_login,
             oauth::oauth_handle_callback,

@@ -115,6 +115,16 @@ export const commands = {
 	 *  "re-run", not an autonomous agent.
 	 */
 	dataDeliverDryRunRerun: (source: TableRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<DeliverPreview>("data_deliver_dry_run_rerun", { source, plan }, options),
+	/**
+	 *  Persists the user-approved (and possibly edited) plan + the re-run M as
+	 *  the new pending snapshot before the execute pass runs. This closes the
+	 *  loop the approval card relies on: the agent's first dry-run wrote the
+	 *  original draft; the user may have edited the plan and re-run dry-run
+	 *  N times. The execute path reads `pending.plan` and
+	 *  `pending.approved_preview`, so without this step the edits are discarded
+	 *  (R10-01 / round10 P0).
+	 */
+	dataDeliverApprove: (source: TableRef, plan: DeliverPlan, approvedPreview: DeliverPreview, options?: InvokeOptions) => __TAURI_INVOKE<null>("data_deliver_approve", { source, plan, approvedPreview }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),

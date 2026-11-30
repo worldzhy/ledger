@@ -5,7 +5,7 @@
 //! the per-resource locks in `ledger-agent-tools`; deletions take the project_dir lock.
 
 use ledger_types::{
-    ArtifactPreview, Catalog, DeliverPlan, DeliverPreview, DiffAttempt, DiffRecord,
+    ArtifactPreview, Catalog, DeliverPending, DeliverPlan, DeliverPreview, DiffAttempt, DiffRecord,
     ExtractionBatchSummary, QueryAttempt, QueryInput, TableRef,
 };
 use ledger_workspace::credentials::KeychainStore;
@@ -232,4 +232,40 @@ pub async fn data_deliver_dry_run_rerun(
     .await
     .map_err(AppError::from)?;
     Ok(preview)
+}
+
+/// Persists the user-approved (and possibly edited) plan + the re-run M as
+/// the new pending snapshot before the execute pass runs. This closes the
+/// loop the approval card relies on: the agent's first dry-run wrote the
+/// original draft; the user may have edited the plan and re-run dry-run
+/// N times. The execute path reads `pending.plan` and
+/// `pending.approved_preview`, so without this step the edits are discarded
+/// (R10-01 / round10 P0).
+#[tauri::command]
+#[specta::specta]
+pub async fn data_deliver_approve(
+    state: State<'_, AppState>,
+    source: TableRef,
+    plan: DeliverPlan,
+    approved_preview: DeliverPreview,
+) -> CommandResult<()> {
+    let project_dir = project(&state)?;
+    let _guard = state.project_dir_lock.lock().await;
+    let extraction_id = match &source {
+        TableRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
+        _ => {
+            return Err(AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                "only an extraction batch can be the deliver source today",
+            )));
+        }
+    };
+    let pending = DeliverPending {
+        plan,
+        approved_preview,
+        source,
+    };
+    ledger_workspace::deliver::save_pending(&project_dir, &extraction_id, &pending)
+        .map_err(AppError::from)?;
+    Ok(())
 }

@@ -162,6 +162,9 @@ export const api = {
   dataDeliverDryRunRerun: (source: TableRef, plan: DeliverPlan) =>
     same<DeliverPreview>(commands.dataDeliverDryRunRerun(source, plan)),
 
+  dataDeliverApprove: (source: TableRef, plan: DeliverPlan, preview: DeliverPreview) =>
+    same<void>(commands.dataDeliverApprove(source, plan, preview)),
+
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),
   saveContextPolicy: (context: ContextPolicy) => same<ProjectPolicy>(commands.saveContextPolicy(context)),
   revokeGrant: (tool: string, target: string, category: ToolCategory) =>
