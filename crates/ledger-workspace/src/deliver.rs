@@ -6,7 +6,7 @@
 //! plane's `DeliverPreview`. It deliberately does **not** decide *whether*
 //! a pass is allowed to write: the `activity_kind` stamp is handed in by the
 //! caller (the control plane), which is the only place that knows whether
-//! the current task actually carries a write-back plan (ADR-028: write access
+//! the current task actually carries a deliver plan (ADR-028: write access
 //! is an activity-kind property, never inferred from the request's
 //! existence).
 
@@ -18,7 +18,7 @@ use ledger_types::{ActivityKind, Connection, DeliverPlan, DeliverPreview};
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 
-/// Everything the data plane needs to run one write-back pass (ADR-031).
+/// Everything the data plane needs to run one deliver pass (ADR-031).
 /// Shared by `dry_run` and `execute`; dry-run-only options live in [`DryRunOptions`].
 pub struct DeliverContext<'a> {
     /// The target connection the plan writes to (already resolved).
@@ -35,7 +35,7 @@ pub struct DeliverContext<'a> {
 /// captured during dry-run and reused at execute time.
 pub struct DryRunOptions {
     /// Whether to back up the target rows about to be changed before the
-    /// write-back. The backup directory is a backend convention (ADR-032),
+    /// deliver. The backup directory is a backend convention (ADR-032),
     /// not a caller-supplied path.
     pub should_backup: bool,
 }
@@ -215,13 +215,13 @@ fn validate_plan_shape(plan: &DeliverPlan) -> Result<(), DataError> {
     if plan.match_keys.is_empty() {
         return Err(data_error(
             ErrorCode::InvalidRequest,
-            "write-back plan requires at least one match key",
+            "deliver plan requires at least one match key",
         ));
     }
     if plan.column_map.is_empty() {
         return Err(data_error(
             ErrorCode::InvalidRequest,
-            "write-back plan requires at least one column mapping",
+            "deliver plan requires at least one column mapping",
         ));
     }
     Ok(())
@@ -240,7 +240,7 @@ async fn send(
     if activity_kind != ActivityKind::Deliver {
         return Err(data_error(
             ErrorCode::InvalidRequest,
-            "a write-back pass must be stamped Deliver; analysis runs cannot open a writable connection",
+            "a deliver pass must be stamped Deliver; analysis runs cannot open a writable connection",
         ));
     }
     validate_plan_shape(context.plan)?;
@@ -360,7 +360,7 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
 /// `.ledger/apply-runs/<extraction_id>/run.json`, and removes the
 /// pending approval snapshot. A reconciliation failure is reported beside the
 /// record (the write already happened) — it does not turn a successful
-/// write-back into an error.
+/// deliver into an error.
 pub async fn finalize_execute(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
@@ -401,7 +401,7 @@ pub async fn finalize_execute(
         }),
         Err(error) => {
             eprintln!(
-                "write-back reconciliation failed for extraction `{extraction_id}`: {error}"
+                "deliver reconciliation failed for extraction `{extraction_id}`: {error}"
             );
             None
         }
@@ -480,7 +480,7 @@ fn mirror_apply_to_db(
 use ledger_types::{ColumnSchema, TableRef, DeliverColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
-/// can be a write-back source today.
+/// can be a deliver source today.
 pub fn source_schema(
     project_dir: &Path,
     source: &TableRef,
@@ -494,7 +494,7 @@ pub fn source_schema(
         }
         TableRef::ProjectFile { .. } | TableRef::QueryResult { .. } => {
             Err(DataError::InvalidRequest(
-                "only an extraction batch can be the write-back source today".to_string(),
+                "only an extraction batch can be the deliver source today".to_string(),
             ))
         }
     }
@@ -561,7 +561,7 @@ pub fn build_plan(
     )?;
     let target = target_schema(project_dir, connection_id, target_table)?;
 
-    // Default to UpdateListed (repair write-back) until the approval card
+    // Default to UpdateListed (repair deliver) until the approval card
     // lets the user pick from the full WriteStrategy enum.
     let strategy = WriteStrategy::UpdateListed;
     let column_map = draft_column_map(&source, &target);

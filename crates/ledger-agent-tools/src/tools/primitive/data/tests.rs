@@ -201,7 +201,7 @@ pub(crate) async fn call(
 
 /// Drives `registry.plan(...).execute(...)` but tolerates a plan-time
 /// rejection: returns `Err(ToolError)` when `prepare()` refuses the input,
-/// otherwise `Ok(ToolResult)`. Used by write-back guards that fire during
+/// otherwise `Ok(ToolResult)`. Used by deliver guards that fire during
 /// planning (source-schema / target-schema validation happen in `prepare`).
 pub(crate) async fn call_or_plan_error(
     registry: &Registry,

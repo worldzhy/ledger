@@ -1,5 +1,5 @@
 //! ADR-015 logical type system: column types, scalar values, and the
-//! canonical equality/order used by the row-diff and write-back paths.
+//! canonical equality/order used by the row-diff and deliver paths.
 
 use std::cmp::Ordering;
 

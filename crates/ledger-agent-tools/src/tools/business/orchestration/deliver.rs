@@ -10,7 +10,7 @@ use ledger_workspace::dataset;
 
 use super::*;
 
-/// Which pass of a write-back run one `data.deliver` call initiates
+/// Which pass of a deliver run one `data.deliver` call initiates
 /// (ADR-019 decision four).
 ///
 /// `dryRun` is the first gate: the host reports how many rows the operation
@@ -28,7 +28,7 @@ pub enum DeliverModeInput {
 /// Input of `data.deliver` (ADR-019 decision one).
 ///
 /// Symmetric with `data.extract`: extract pulls rows from an external
-/// connection into the workspace; write-back pushes a processed batch from
+/// connection into the workspace; deliver pushes a processed batch from
 /// the workspace back to an external target table. The tool builds the logical
 /// plan (match keys, column map) and — on `dryRun` — returns it as the approval
 /// basis; `execute` is gated downstream by the control plane.
@@ -103,7 +103,7 @@ impl DeliverInput {
                 format!("目标表：{}", self.target_table),
                 String::from("操作类型：update（修复回写）"),
             ],
-            // Every write-back pass is an outbound mutation; the approval gate
+            // Every deliver pass is an outbound mutation; the approval gate
             // (dry-run preview → two-gate chain) decides whether it actually
             // runs. Never permanently allowed.
             permanent_allowed: false,
@@ -212,7 +212,7 @@ impl Tool for DataDeliverTool {
             else {
                 return Err(data_error(
                     ErrorCode::InvalidRequest,
-                    "only an extraction batch can be the write-back source today",
+                    "only an extraction batch can be the deliver source today",
                 ));
             };
             let resolved = access::resolve(
@@ -281,7 +281,7 @@ impl Tool for DataDeliverTool {
         else {
             return Err(data_error(
                 ErrorCode::InvalidRequest,
-                "only an extraction batch can be the write-back source today",
+                "only an extraction batch can be the deliver source today",
             ));
         };
 

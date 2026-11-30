@@ -1,7 +1,7 @@
 //! PostgreSQL value/type encoding helpers shared across the connector.
 //!
 //! Every read (discover, extract, query, snapshot) and every write
-//! (write-back bind) funnels values through the ADR-015 logical type set
+//! (deliver bind) funnels values through the ADR-015 logical type set
 //! here. Keeping these in one module means the host never has to convert
 //! logical values — the dialect does it once, at the boundary.
 

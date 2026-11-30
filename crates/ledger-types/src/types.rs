@@ -288,7 +288,7 @@ pub struct RunRecord {
     /// Outcome of the project check list; older records have none.
     #[serde(default)]
     pub verification: Option<VerificationResult>,
-    /// Outcome of the write-back two-gate chain; analysis-only runs have none.
+    /// Outcome of the deliver two-gate chain; analysis-only runs have none.
     #[serde(default)]
     pub deliver: Option<DeliverRecord>,
 }
@@ -415,7 +415,7 @@ pub struct TaskAnalysisSpec {
     /// When set, running this task also writes processed results back to the
     /// declared production connection (ADR-019 decision one addendum).
     ///
-    /// `None` is a pure analysis task; `Some` is a write-back task whose
+    /// `None` is a pure analysis task; `Some` is a deliver task whose
     /// target is fixed at task creation and frozen into the task snapshot.
     /// Every execution still runs the full dry-run → approval → pre-execution
     /// recheck → post-execution reconciliation gate — the snapshot never

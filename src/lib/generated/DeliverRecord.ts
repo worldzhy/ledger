@@ -4,12 +4,12 @@ import type { DeliverPreview } from "./DeliverPreview";
 import type { DeliverReconciliation } from "./DeliverReconciliation";
 
 /**
- * Persisted outcome of a write-back run (ADR-019 decision four).
+ * Persisted outcome of a deliver run (ADR-019 decision four).
  *
  * Carries the whole two-gate chain for the run record: the approved preview
  * N, the execution-time rerun M, whether the gate passed, the rows actually
  * written, the before-image path for restore points, and the post-execution
- * target reconciliation. An analysis-only run (no write-back plan) leaves
+ * target reconciliation. An analysis-only run (no deliver plan) leaves
  * this `None`.
  */
 export type DeliverRecord = { 

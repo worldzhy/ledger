@@ -296,7 +296,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
     assert_eq!(denied.code, ErrorCode::Unauthorized);
 }
 
-/// Writes a processed Parquet batch the write-back plan reads from.
+/// Writes a processed Parquet batch the deliver plan reads from.
 fn write_processed_batch(dir: &std::path::Path, rows: Vec<ledger_parquet_io::Row>) {
     std::fs::create_dir_all(dir).expect("batch dir");
     let schema = vec![

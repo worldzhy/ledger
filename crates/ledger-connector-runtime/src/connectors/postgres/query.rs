@@ -24,7 +24,7 @@ use super::encode::{db_error, decode, invalid, schema_of_definition, schema_of_r
 /// native type; arrays and objects travel as JSONB and null as text NULL,
 /// which mirrors the previous in-process behavior.
 ///
-/// For the write-back path that binds already-typed [`ScalarValue`]s
+/// For the deliver path that binds already-typed [`ScalarValue`]s
 /// without a JSON round-trip, see [`super::apply::bind_scalar`].
 fn bind_param<'q>(
     query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,

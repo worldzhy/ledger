@@ -8,7 +8,7 @@
       "$ref": "#/$defs/ToolCategory"
     },
     "deliverPlan": {
-      "description": "The logical write-back plan carried by a `data.deliver` dry-run\n(ADR-019 decision four). The approval card edits it in place and\nre-runs dry-run before execute. `None` for every other tool.",
+      "description": "The logical deliver plan carried by a `data.deliver` dry-run\n(ADR-019 decision four). The approval card edits it in place and\nre-runs dry-run before execute. `None` for every other tool.",
       "anyOf": [
         {
           "$ref": "#/$defs/DeliverPlan"
@@ -95,7 +95,7 @@
       ]
     },
     "DeliverPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {

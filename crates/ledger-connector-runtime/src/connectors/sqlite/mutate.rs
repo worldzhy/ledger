@@ -399,7 +399,7 @@ async fn insert_listed(
 
 /// Binds one optional scalar value to a prepared statement.
 ///
-/// This is the write-back path: values already carry their ADR-015 logical
+/// This is the deliver path: values already carry their ADR-015 logical
 /// type, so no JSON round-trip is needed. For the ad-hoc query path that
 /// receives raw [`serde_json::Value`] parameters, see
 /// [`super::query::bind_param`].

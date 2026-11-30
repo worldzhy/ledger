@@ -57,7 +57,7 @@
       ]
     },
     "ConnectionTransport": {
-      "description": "How one connection reaches its external system (ADR-020 decision two).\n\nThe transport is chosen per connection, never per resource or per action:\nevery read, query, write-back and tool call of one connection travels the\nsame path. `Direct` is the ledger-first driver (REST SQL API, native\nclient); `Mcp` delegates the whole connection to a Model Context\nProtocol server whose URL replaces the `endpoint`.",
+      "description": "How one connection reaches its external system (ADR-020 decision two).\n\nThe transport is chosen per connection, never per resource or per action:\nevery read, query, deliver and tool call of one connection travels the\nsame path. `Direct` is the ledger-first driver (REST SQL API, native\nclient); `Mcp` delegates the whole connection to a Model Context\nProtocol server whose URL replaces the `endpoint`.",
       "oneOf": [
         {
           "description": "Ledger-first driver implementation.",

@@ -47,7 +47,7 @@ pub enum WriteStrategy {
 /// connection: connections carry no read/write capability (the same
 /// connection can be pulled by one agent and written back by another). The
 /// control plane stamps a pass `Deliver` only when the task actually
-/// carries a write-back plan; the connector host fail-closeds any pass that
+/// carries a deliver plan; the connector host fail-closeds any pass that
 /// arrives as `Analysis`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
@@ -80,7 +80,7 @@ pub struct DeliverColumnMap {
 /// The plan carries no credentials: execution uses the connection resolved by
 /// `connection_id`, and write access is granted only for a `deliver` run
 /// (ADR-019 decision three). When attached to a task as
-/// `TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back
+/// `TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver
 /// task can never exist with an unresolved target (ADR-019 decision one addendum).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -100,7 +100,7 @@ pub struct DeliverPlan {
 
 /// Outcome of one dry-run pass against the target (ADR-019 decision four).
 ///
-/// Captured twice per write-back execution: once as the user's approval basis,
+/// Captured twice per deliver execution: once as the user's approval basis,
 /// and again automatically right before execution. When the row counts diverge
 /// the execution is blocked — the approval basis is stale.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
@@ -128,12 +128,12 @@ pub struct DeliverPreview {
     pub taken_at: String,
 }
 
-/// Persisted outcome of a write-back run (ADR-019 decision four).
+/// Persisted outcome of a deliver run (ADR-019 decision four).
 ///
 /// Carries the whole two-gate chain for the run record: the approved preview
 /// N, the execution-time rerun M, whether the gate passed, the rows actually
 /// written, the before-image path for restore points, and the post-execution
-/// target reconciliation. An analysis-only run (no write-back plan) leaves
+/// target reconciliation. An analysis-only run (no deliver plan) leaves
 /// this `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

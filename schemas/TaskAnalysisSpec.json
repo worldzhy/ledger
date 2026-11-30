@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "deliverPlan": {
-      "description": "When set, running this task also writes processed results back to the\ndeclared production connection (ADR-019 decision one addendum).\n\n`None` is a pure analysis task; `Some` is a write-back task whose\ntarget is fixed at task creation and frozen into the task snapshot.\nEvery execution still runs the full dry-run → approval → pre-execution\nrecheck → post-execution reconciliation gate — the snapshot never\nskips it.",
+      "description": "When set, running this task also writes processed results back to the\ndeclared production connection (ADR-019 decision one addendum).\n\n`None` is a pure analysis task; `Some` is a deliver task whose\ntarget is fixed at task creation and frozen into the task snapshot.\nEvery execution still runs the full dry-run → approval → pre-execution\nrecheck → post-execution reconciliation gate — the snapshot never\nskips it.",
       "anyOf": [
         {
           "$ref": "#/$defs/DeliverPlan"
@@ -79,7 +79,7 @@
       ]
     },
     "DeliverPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {

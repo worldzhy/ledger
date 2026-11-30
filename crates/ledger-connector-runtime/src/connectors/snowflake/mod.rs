@@ -5,9 +5,9 @@
 //! results are downloaded partition by partition. Authentication is a
 //! programmatic access token (PAT); no native driver is involved.
 //!
-//! Snowflake native connector is read-only by construction: write-back runs
+//! Snowflake native connector is read-only by construction: deliver runs
 //! through the MCP transport (ADR-020), not the native REST path. This
-//! connector does not implement `apply`, so a write-back attempt on the
+//! connector does not implement `apply`, so a deliver attempt on the
 //! native transport fails at the trait level with `InvalidRequest`.
 //!
 //! Submodule map:

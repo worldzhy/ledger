@@ -42,7 +42,7 @@
       ]
     },
     "DeliverPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {
@@ -81,7 +81,7 @@
       ]
     },
     "DeliverPreview": {
-      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per deliver execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
       "type": "object",
       "properties": {
         "affectedRows": {

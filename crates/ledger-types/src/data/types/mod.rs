@@ -1,7 +1,7 @@
 //! Dataset records shared by the control plane and the query plane
 //! (ADR-011, ADR-013, ADR-014, ADR-015, ADR-016, ADR-019, ADR-020).
 //!
-//! The module is split by domain so a reader looking for write-back types
+//! The module is split by domain so a reader looking for deliver types
 //! does not wade through extraction / analysis definitions. The public
 //! surface is unchanged: `data::types::*` re-exports everything.
 

@@ -119,7 +119,7 @@ pub trait ConnectorClient: Send + Sync {
         request: &CallToolRequest,
     ) -> Result<CallToolResponse, ConnectorClientError>;
 
-    /// One pass of a write-back plan against its target connection
+    /// One pass of a deliver plan against its target connection
     /// (ADR-019 decision four). The control plane stamps `activity_kind`; the
     /// host fail-closes on anything but `Deliver`.
     async fn deliver(
@@ -492,7 +492,7 @@ impl ConnectorClient for StdioConnectorClient {
             .await?;
         match response {
             Response::Deliver(body) => Ok(body),
-            _ => Err(unexpected_response("a write-back outcome")),
+            _ => Err(unexpected_response("a deliver outcome")),
         }
     }
 }

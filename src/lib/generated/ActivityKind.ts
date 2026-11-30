@@ -7,7 +7,7 @@
  * connection: connections carry no read/write capability (the same
  * connection can be pulled by one agent and written back by another). The
  * control plane stamps a pass `Deliver` only when the task actually
- * carries a write-back plan; the connector host fail-closeds any pass that
+ * carries a deliver plan; the connector host fail-closeds any pass that
  * arrives as `Analysis`.
  */
 export type ActivityKind = "analysis" | "deliver";

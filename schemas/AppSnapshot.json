@@ -190,7 +190,7 @@
       ]
     },
     "DeliverPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
       "type": "object",
       "properties": {
         "columnMap": {
@@ -229,7 +229,7 @@
       ]
     },
     "DeliverPreview": {
-      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per write-back execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per deliver execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
       "type": "object",
       "properties": {
         "affectedRows": {
@@ -315,7 +315,7 @@
       ]
     },
     "DeliverRecord": {
-      "description": "Persisted outcome of a write-back run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for restore points, and the post-execution\ntarget reconciliation. An analysis-only run (no write-back plan) leaves\nthis `None`.",
+      "description": "Persisted outcome of a deliver run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for restore points, and the post-execution\ntarget reconciliation. An analysis-only run (no deliver plan) leaves\nthis `None`.",
       "type": "object",
       "properties": {
         "approvedPreview": {
@@ -622,7 +622,7 @@
           "type": "string"
         },
         "deliver": {
-          "description": "Outcome of the write-back two-gate chain; analysis-only runs have none.",
+          "description": "Outcome of the deliver two-gate chain; analysis-only runs have none.",
           "anyOf": [
             {
               "$ref": "#/$defs/DeliverRecord"

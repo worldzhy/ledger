@@ -40,7 +40,7 @@ impl DbQueryInput {
         // Read-only queries are allowed on every connection: the connector
         // opens them inside a read-only transaction (ADR-019 decision three).
         // Connections carry no read/write capability; write access is granted
-        // only for a genuine write-back run stamped by the control plane.
+        // only for a genuine deliver run stamped by the control plane.
         let sql = self.sql.trim();
         if sql.is_empty() {
             return Err(ToolError::InvalidRequest(String::from(

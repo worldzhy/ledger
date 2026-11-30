@@ -3,7 +3,7 @@
 /**
  * Outcome of one dry-run pass against the target (ADR-019 decision four).
  *
- * Captured twice per write-back execution: once as the user's approval basis,
+ * Captured twice per deliver execution: once as the user's approval basis,
  * and again automatically right before execution. When the row counts diverge
  * the execution is blocked — the approval basis is stale.
  */

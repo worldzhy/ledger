@@ -79,7 +79,7 @@ pub enum Request {
     Cancel(CancelRequest),
 }
 
-/// Whether a write-back pass mutates the target (ADR-019 decision three).
+/// Whether a deliver pass mutates the target (ADR-019 decision three).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DeliverMode {
@@ -89,7 +89,7 @@ pub enum DeliverMode {
     Execute,
 }
 
-/// `deliver`: one pass of a write-back plan against its target connection.
+/// `deliver`: one pass of a deliver plan against its target connection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliverRequest {
@@ -110,7 +110,7 @@ pub struct DeliverRequest {
     /// Absolute directory holding the Parquet rows to write into the target.
     pub rows_dir: String,
     /// Whether to back up the target rows about to be changed before the
-    /// write-back (ADR-031). The backup directory is a backend convention
+    /// deliver (ADR-031). The backup directory is a backend convention
     /// (ADR-032), not a caller-supplied path.
     #[serde(default)]
     pub should_backup: bool,
@@ -230,7 +230,7 @@ pub struct CallToolRequest {
     /// The kind of this connector activity (ADR-028).
     ///
     /// The control plane stamps a call_tool pass `ActivityKind::Deliver` only
-    /// when the task carries a write-back plan; the host fail-closeds any pass
+    /// when the task carries a deliver plan; the host fail-closeds any pass
     /// that arrives as `Analysis`. The field defaults to `Analysis` so a
     /// request that forgets the stamp fails closed instead of silently gaining
     /// write access.

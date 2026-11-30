@@ -230,7 +230,7 @@ export type ApprovalRequest = {
 	/**  False for actions that must be confirmed every single time. */
 	permanentAllowed: boolean,
 	/**
-	 *  The logical write-back plan carried by a `data.deliver` dry-run
+	 *  The logical deliver plan carried by a `data.deliver` dry-run
 	 *  (ADR-019 decision four). The approval card edits it in place and
 	 *  re-runs dry-run before execute. `None` for every other tool.
 	 */
@@ -390,7 +390,7 @@ export type ConnectionKind = "postgres" | "sqlite" | "s3" | "http" | "snowflake"
  *  How one connection reaches its external system (ADR-020 decision two).
  * 
  *  The transport is chosen per connection, never per resource or per action:
- *  every read, query, write-back and tool call of one connection travels the
+ *  every read, query, deliver and tool call of one connection travels the
  *  same path. `Direct` is the ledger-first driver (REST SQL API, native
  *  client); `Mcp` delegates the whole connection to a Model Context
  *  Protocol server whose URL replaces the `endpoint`.
@@ -485,7 +485,7 @@ export type DeliverColumnMap = {
  *  The plan carries no credentials: execution uses the connection resolved by
  *  `connection_id`, and write access is granted only for a `deliver` run
  *  (ADR-019 decision three). When attached to a task as
- *  `TaskAnalysisSpec.deliver_plan`, all fields are required — a write-back
+ *  `TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver
  *  task can never exist with an unresolved target (ADR-019 decision one addendum).
  */
 export type DeliverPlan = {
@@ -507,7 +507,7 @@ export type DeliverPlan = {
 /**
  *  Outcome of one dry-run pass against the target (ADR-019 decision four).
  * 
- *  Captured twice per write-back execution: once as the user's approval basis,
+ *  Captured twice per deliver execution: once as the user's approval basis,
  *  and again automatically right before execution. When the row counts diverge
  *  the execution is blocked — the approval basis is stale.
  */
@@ -551,12 +551,12 @@ export type DeliverReconciliation = {
 };
 
 /**
- *  Persisted outcome of a write-back run (ADR-019 decision four).
+ *  Persisted outcome of a deliver run (ADR-019 decision four).
  * 
  *  Carries the whole two-gate chain for the run record: the approved preview
  *  N, the execution-time rerun M, whether the gate passed, the rows actually
  *  written, the before-image path for restore points, and the post-execution
- *  target reconciliation. An analysis-only run (no write-back plan) leaves
+ *  target reconciliation. An analysis-only run (no deliver plan) leaves
  *  this `None`.
  */
 export type DeliverRecord = {
@@ -1042,7 +1042,7 @@ export type RunRecord = {
 	dependencies?: DependencyInfo | null,
 	/**  Outcome of the project check list; older records have none. */
 	verification?: VerificationResult | null,
-	/**  Outcome of the write-back two-gate chain; analysis-only runs have none. */
+	/**  Outcome of the deliver two-gate chain; analysis-only runs have none. */
 	deliver?: DeliverRecord | null,
 };
 
@@ -1152,7 +1152,7 @@ export type TaskAnalysisSpec = {
 	 *  When set, running this task also writes processed results back to the
 	 *  declared production connection (ADR-019 decision one addendum).
 	 * 
-	 *  `None` is a pure analysis task; `Some` is a write-back task whose
+	 *  `None` is a pure analysis task; `Some` is a deliver task whose
 	 *  target is fixed at task creation and frozen into the task snapshot.
 	 *  Every execution still runs the full dry-run → approval → pre-execution
 	 *  recheck → post-execution reconciliation gate — the snapshot never

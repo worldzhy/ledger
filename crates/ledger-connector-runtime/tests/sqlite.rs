@@ -271,7 +271,7 @@ async fn sqlite_discovery_reflects_an_added_column() {
     assert_value(&rows[0][2], ScalarValue::String(String::from("kept")));
 }
 
-/// Writes a processed Parquet batch the write-back plan reads from.
+/// Writes a processed Parquet batch the deliver plan reads from.
 fn write_processed_batch(dir: &std::path::Path, rows: Vec<ledger_parquet_io::Row>) {
     std::fs::create_dir_all(dir).expect("batch dir");
     let schema = vec![

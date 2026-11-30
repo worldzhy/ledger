@@ -62,7 +62,7 @@ pub struct QueryOutcome {
     pub truncated: bool,
 }
 
-/// One write-back pass the host asks a connector to perform (ADR-019).
+/// One deliver pass the host asks a connector to perform (ADR-019).
 ///
 /// The processed Parquet batch lives on the host; the connector reads it,
 /// resolves the plan against its target, and reports how many rows it would
@@ -79,7 +79,7 @@ pub struct DeliverRequest<'a> {
     pub should_backup: bool,
 }
 
-/// What one write-back pass reported.
+/// What one deliver pass reported.
 #[derive(Debug, Clone, Default)]
 pub struct DeliverOutcome {
     /// Rows the pass touched (or would touch, on dry-run).
@@ -211,7 +211,7 @@ pub fn batch_failure(error: BatchError) -> ConnectorError {
     }
 }
 
-/// Reads the processed Parquet batch a write-back plan writes from.
+/// Reads the processed Parquet batch a deliver plan writes from.
 ///
 /// The control plane stages one batch directory per extraction; this helper
 /// takes the first `.parquet` entry in it. Shared across all connectors so
@@ -377,7 +377,7 @@ pub trait Connector: Send + Sync {
         sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError>;
 
-    /// Delivers (or previews) a write-back plan against the target (ADR-019).
+    /// Delivers (or previews) a deliver plan against the target (ADR-019).
     ///
     /// `DryRun` must never mutate the target: it counts affected rows and,
     /// for `Update`, captures the before-image into `snapshot_dir`. `Execute`
@@ -392,7 +392,7 @@ pub trait Connector: Send + Sync {
     ) -> Result<DeliverOutcome, ConnectorError> {
         Err(ConnectorError::new(
             ErrorCode::UnsupportedType,
-            "this connector does not support write-back",
+            "this connector does not support deliver",
         ))
     }
 

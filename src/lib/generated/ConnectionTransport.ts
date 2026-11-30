@@ -4,7 +4,7 @@
  * How one connection reaches its external system (ADR-020 decision two).
  *
  * The transport is chosen per connection, never per resource or per action:
- * every read, query, write-back and tool call of one connection travels the
+ * every read, query, deliver and tool call of one connection travels the
  * same path. `Direct` is the ledger-first driver (REST SQL API, native
  * client); `Mcp` delegates the whole connection to a Model Context
  * Protocol server whose URL replaces the `endpoint`.

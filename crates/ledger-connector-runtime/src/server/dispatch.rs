@@ -99,7 +99,7 @@ async fn deliver(
     if request.activity_kind != ActivityKind::Deliver {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            "a write-back pass must be stamped as a deliver activity; analysis activities may not open a writable connection",
+            "a deliver pass must be stamped as a deliver activity; analysis activities may not open a writable connection",
         ));
     }
     let connector = transport_connector(registry, &request.connection)?;

@@ -13,7 +13,7 @@
 //! * [`encode`]   — ADR-015 type mapping, cell decoding, driver-error mapping.
 //! * [`extract`]  — catalog discovery and snapshot extraction (ADR-011).
 //! * [`query`]    — ad-hoc SQL execution.
-//! * [`mutate`]   — write-back strategies (`UpdateListed` / `InsertListed`
+//! * [`mutate`]   — deliver strategies (`UpdateListed` / `InsertListed`
 //!   implemented; composite and delete strategies return not-implemented).
 
 mod connect;
