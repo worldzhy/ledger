@@ -384,6 +384,48 @@ mod tests {
         assert!(finalize(project_dir, "missing", &sample_dag()).is_err());
     }
 
+    /// Restore template scenario: a DagWriteBack whose source is a backup
+    /// blob, with UpsertAndDeleteNotListed strategy, must finalize cleanly.
+    /// Mirrors what `restore_create_task` builds in the Tauri layer.
+    #[test]
+    fn finalize_accepts_backup_source_for_restore() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "restore-task-1");
+
+        let restore_dag = DagWriteBack {
+            source: DataSetRef::Backup {
+                backup_id: String::from("bak-abc123"),
+                sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
+            },
+            connection_id: String::from("conn-target"),
+            target_table: String::from("public.customers"),
+            plan: ledger_types::DeliverPlan {
+                connection_id: String::from("conn-target"),
+                target_table: String::from("public.customers"),
+                strategy: WriteStrategy::UpsertAndDeleteNotListed,
+                match_keys: Vec::new(),
+                column_map: Vec::new(),
+            },
+        };
+
+        let finalized = finalize(project_dir, "restore-task-1", &restore_dag).expect("finalize restore dag");
+        assert_eq!(finalized.task.status, "deliverable");
+
+        let loaded = load_finalized(project_dir, "restore-task-1")
+            .expect("load")
+            .expect("dag present");
+        match &loaded.source {
+            DataSetRef::Backup { backup_id, sha256 } => {
+                assert_eq!(backup_id, "bak-abc123");
+                assert!(sha256.starts_with("deadbeef"));
+            }
+            other => panic!("expected Backup source, got {other:?}"),
+        }
+        assert_eq!(loaded.plan.strategy, WriteStrategy::UpsertAndDeleteNotListed);
+        assert_eq!(loaded.target_table, "public.customers");
+    }
+
     /// End-to-end smoke: task.finalize (exploring → deliverable + DAG row)
     /// → DAG executor preview + execute → task_run row persisted.
     ///

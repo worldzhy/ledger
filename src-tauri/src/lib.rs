@@ -213,6 +213,7 @@ pub fn run() {
             data::task_run_start,
             data::task_run_preview,
             data::task_run_approve,
+            data::restore_create_task,
             commands::set_language,
             oauth::oauth_start_login,
             oauth::oauth_handle_callback,

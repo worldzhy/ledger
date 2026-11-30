@@ -1,4 +1,4 @@
-import { commands, type AuthSnapshot, type StartLoginResult, type TaskRunDto } from "@/lib/bindings";
+import { commands, type AuthSnapshot, type StartLoginResult, type RestoreTaskDto, type TaskRunDto } from "@/lib/bindings";
 
 import type {
   AnalysisRecord,
@@ -165,6 +165,8 @@ export const api = {
     same<RowImpact>(commands.taskRunPreview(taskId, editedPlan)),
   taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
     same<void>(commands.taskRunApprove(taskRunId, plan, approvedRowImpact)),
+  restoreCreateTask: (backupId: string, connectionId: string) =>
+    same<RestoreTaskDto>(commands.restoreCreateTask(backupId, connectionId)),
 
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),
   saveContextPolicy: (context: ContextPolicy) => same<ProjectPolicy>(commands.saveContextPolicy(context)),

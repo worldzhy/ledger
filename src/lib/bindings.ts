@@ -140,6 +140,21 @@ export const commands = {
 	 *  namespace (2026-12-01 spec).
 	 */
 	taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_run_approve", { taskRunId, plan, approvedRowImpact }, options),
+	/**
+	 *  Restore template: turns a captured backup blob into a deliverable task.
+	 * 
+	 *  This is the "prefill" shortcut described in backlog #5 — it does not
+	 *  create a new execution path. It:
+	 *  1. Reads the backup row (parquet hash + target table).
+	 *  2. Seeds a task row tagged `command = "restore"`, status `exploring`.
+	 *  3. Freezes a DagWriteBack whose source is `DataSetRef::Backup` and whose
+	 *     strategy is `UpsertAndDeleteNotListed`.
+	 *  4. Calls `dag::finalize` to move the task to `deliverable`.
+	 * 
+	 *  The frontend then drives the existing `task_run_start(task_id)` flow for
+	 *  preview + second-gate approval.
+	 */
+	restoreCreateTask: (backupId: string, connectionId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("restore_create_task", { backupId, connectionId }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -949,6 +964,13 @@ export type ResourceLimits = {
 	memoryBytes: number,
 	cpuCount: number,
 	timeLimitSeconds: number,
+};
+
+/**  Specta-visible DTO for the task produced by a restore template. */
+export type RestoreTaskDto = {
+	taskId: string,
+	status: string,
+	targetTable: string,
 };
 
 /**  Row counts by review state; present only when the flow requires review. */
