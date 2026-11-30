@@ -59,12 +59,8 @@ impl ExtractInput {
             target: destination(connection, &resolved.auth),
             category: ToolCategory::InboundRead,
             summary: format!("从 {} 抽取资源 {}", connection.label, resource.resource),
-            impact: format!(
-                "写入 .ledger/extractions/{}/{}/{}/，行数未知（完成后回填），不改动源端",
-                connection.connection_id,
-                dataset::encode_resource(&resource.resource).unwrap_or_default(),
-                "<extractionId>"
-            ),
+            impact: "写入 .ledger/parquet/（内容寻址），行数未知（完成后回填），不改动源端"
+                .to_string(),
             reversible: true,
             fields: vec![
                 format!(
@@ -203,22 +199,15 @@ impl Tool for DataExtractTool {
         )
         .await?;
 
-        let directory = dataset::extraction_dir(
-            &ctx.project_dir,
-            &record.connection_id,
-            &record.resource,
-            &record.extraction_id,
-        )?;
-        let artifact = record
-            .files
-            .first()
-            .map(|file| ctx.relative(&directory.join(&file.path)));
-        let sha256 = record.files.first().map(|file| file.sha256.clone());
+        // ADR-032: resolve the content-addressed blob via the catalog.
         let dataset_ref = TableRef::ExtractionBatch {
             connection_id: record.connection_id.clone(),
             resource: record.resource.clone(),
             extraction_id: record.extraction_id.clone(),
         };
+        let path = dataset::resolve_table_ref(&ctx.project_dir, &dataset_ref)?;
+        let artifact = Some(ctx.relative(&path));
+        let sha256 = record.file_hash.clone();
         let columns = record
             .schema
             .iter()
@@ -232,7 +221,7 @@ impl Tool for DataExtractTool {
             "rowCount": record.row_count,
             "bytes": record.bytes,
             "sha256": sha256,
-            "contentHash": record.content_hash,
+            "fileHash": record.file_hash,
             "dataset": dataset_ref,
         }));
 

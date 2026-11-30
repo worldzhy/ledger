@@ -111,8 +111,8 @@ pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, DataE
             // Failed branch: no result.parquet, so pass an empty dir; the
             // mirror skips touch_index when result_hash is None.
             mirror_to_db(project_dir, &record, &staging)?;
-            let target = dataset::diff_dir(project_dir, &diff_id)?;
-            let _ = dataset::commit_staging(&staging, &target);
+            // Failed branch: no result_hash, skip commit (staging cleaned up
+            // by cleanup_stale_staging).
             Ok(DiffOutcome {
                 record,
                 message: Some(message),
@@ -176,11 +176,10 @@ fn attempt(
         finished_at: store::now(),
     };
     // ADR-029: no manifest.json — the record lives in ledger.db.
-    // Touch parquet index using the staging path (result.parquet is still
-    // there before commit_staging moves it to target).
     mirror_to_db(project_dir, &record, staging).map_err(DiffAttemptError::from_error)?;
-    let target = dataset::diff_dir(project_dir, diff_id)?;
-    dataset::commit_staging(staging, &target)?;
+    // ADR-032: staging parquet moves into content-addressed blob store.
+    let result_hash = record.result_hash.clone().unwrap_or_default();
+    dataset::commit_staging(project_dir, staging, &result_hash)?;
     Ok(record)
 }
 
@@ -190,14 +189,9 @@ fn batch_manifest(
 ) -> Result<Option<ExtractionRecord>, DataError> {
     match table {
         TableRef::ExtractionBatch {
-            connection_id,
-            resource,
             extraction_id,
+            ..
         } => {
-            let directory =
-                dataset::extraction_dir(project_dir, connection_id, resource, extraction_id)?;
-            // ADR-029: read source-of-truth record from ledger.db.
-            let _ = directory; // keep for existence check below
             Ok(Some(crate::extraction::load_blocking(
                 project_dir,
                 extraction_id,

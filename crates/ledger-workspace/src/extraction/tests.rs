@@ -204,7 +204,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     .expect("extract");
     assert_eq!(record.status, ExtractionStatus::Committed);
     assert_eq!(record.row_count, 2);
-    assert_eq!(record.content_hash.len(), 64);
+    assert_eq!(record.file_hash.as_ref().expect("file_hash").len(), 64);
     assert_eq!(record.primary_key, vec![String::from("id")]);
     assert_eq!(record.files.len(), 1);
 
@@ -213,17 +213,14 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
         .expect("db record")
         .status;
     assert_eq!(visible, ExtractionStatus::Committed);
-    let directory = dataset::extraction_dir(
-        project_dir,
-        &connection.connection_id,
-        &resource.resource,
-        &record.extraction_id,
-    )
-    .expect("dir");
+    // ADR-032: the blob lives at `.ledger/parquet/<file_hash>.parquet`.
+    let blob = dataset::parquet_file(project_dir, record.file_hash.as_deref().expect("file_hash"))
+        .expect("blob");
+    assert!(blob.is_file(), "content-addressed parquet blob exists");
     assert_eq!(
-        std::fs::read_dir(&directory).expect("entries").count(),
-        1,
-        "only the part file survives (no manifest.json)"
+        blob.extension().and_then(|e| e.to_str()),
+        Some("parquet"),
+        "blob is a .parquet file"
     );
 
     let watermarks = dataset::read_connection_watermarks(project_dir, &connection.connection_id)

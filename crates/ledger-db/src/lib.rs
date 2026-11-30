@@ -29,7 +29,7 @@ pub use diff_run::{
     list as list_diff_runs, DiffRunRow,
 };
 pub use error::{DbError, Result};
-pub use extraction::{insert as insert_extraction, get as get_extraction, list as list_extractions, ExtractionRow};
+pub use extraction::{delete as delete_extraction, insert as insert_extraction, get as get_extraction, list as list_extractions, ExtractionRow};
 pub use migrate::MIGRATIONS;
 pub use parquet_store::ParquetStore;
 pub use query_run::{

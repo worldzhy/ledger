@@ -1,12 +1,12 @@
 //! Listing and retention of parquet artifacts.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use ledger_types::{DiffRecord, ExtractionBatchSummary, TableRef};
+use ledger_types::{DiffRecord, TableRef};
 
-use super::paths::{diff_dir, diffs_root, extraction_dir, extractions_root, queries_root};
+use super::paths::{parquet_file, tmp_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
 use super::{analysis::referenced_by_analysis, CatalogError};
 
@@ -39,7 +39,7 @@ pub fn list_diffs(project_dir: &Path, limit: usize) -> Result<Vec<DiffRecord>, C
 }
 
 fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, CatalogError> {
-    use ledger_types::{DiffCounts, DiffStatus, SchemaDelta};
+    use ledger_types::DiffStatus;
     let left: ledger_types::TableRef = serde_json::from_value(row.left.clone())
         .map_err(|e| CatalogError::Conflict(format!("decode left: {e}")))?;
     let right: ledger_types::TableRef = serde_json::from_value(row.right.clone())
@@ -84,107 +84,114 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
 }
 
 /// Deletes one extraction batch that no diff record references.
+///
+/// ADR-032: the parquet blob is content-addressed; we delete by hash.
 pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), CatalogError> {
-    let TableRef::ExtractionBatch {
-        connection_id,
-        resource,
-        extraction_id,
-    } = table
-    else {
+    let TableRef::ExtractionBatch { extraction_id, .. } = table else {
         return Err(CatalogError::Conflict(
             "only extraction batches can be deleted here".to_string(),
         ));
     };
-    let directory = extraction_dir(project_dir, connection_id, resource, extraction_id)?;
-    if !directory.is_dir() {
+    let extraction_id_owned = extraction_id.clone();
+    let row = ledger_db::run_sync(project_dir, move |pool| {
+        let extraction_id = extraction_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::get_extraction(&pool, &extraction_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?
+    .ok_or_else(|| CatalogError::NotFound)?;
+    let hash = row
+        .file_hash
+        .as_deref()
+        .ok_or_else(|| CatalogError::NotFound)?;
+    let path = parquet_file(project_dir, hash)?;
+    if !path.is_file() {
         return Err(CatalogError::NotFound);
     }
-    fs::remove_dir_all(directory)?;
+    fs::remove_file(path)?;
     Ok(())
 }
 
-/// Deletes one diff directory; its inputs are left untouched.
+/// Deletes one diff's result blob; its inputs are left untouched.
 pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError> {
-    let directory = diff_dir(project_dir, diff_id)?;
-    if !directory.is_dir() {
+    let diff_id_owned = diff_id.to_string();
+    let row = ledger_db::run_sync(project_dir, move |pool| {
+        let diff_id = diff_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::get_diff_run(&pool, &diff_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?
+    .ok_or_else(|| CatalogError::NotFound)?;
+    let Some(hash) = row.result_hash else {
+        return Err(CatalogError::NotFound);
+    };
+    let path = parquet_file(project_dir, &hash)?;
+    if !path.is_file() {
         return Err(CatalogError::NotFound);
     }
-    fs::remove_dir_all(directory)?;
+    fs::remove_file(path)?;
     Ok(())
 }
 
 /// Removes extraction batches beyond the per-resource retention bound.
 ///
-/// Records still referenced by a diff, query or analysis result are kept so
-/// provenance never dangles. Failures are ignored: retention must not fail a
-/// completed run.
+/// ADR-032: source of truth is ledger.db; we delete the content-addressed
+/// blob by hash. Records still referenced by a diff, query or analysis
+/// result are kept so provenance never dangles. Failures are ignored.
 pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
-    for connection_dir in subdirectories(&extractions_root(project_dir))? {
-        for resource_dir in subdirectories(&connection_dir)? {
-            prune_resource(project_dir, &resource_dir)?;
-        }
-    }
-    Ok(())
-}
-
-fn prune_resource(project_dir: &Path, resource_dir: &Path) -> Result<(), CatalogError> {
-    // ADR-029: read batch metadata from ledger.db instead of manifest.json.
-    let resource_name: String = resource_dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_string();
-    // Collect batch directories by scanning the resource dir; the actual
-    // ordering comes from the DB.
-    let mut batch_dirs: Vec<(std::path::PathBuf, String)> = Vec::new();
-    for directory in subdirectories(resource_dir)? {
-        let id = directory
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|s| s.to_string());
-        if let Some(id) = id {
-            batch_dirs.push((directory, id));
-        }
-    }
-    if batch_dirs.len() <= RETAINED_BATCHES_PER_RESOURCE {
-        return Ok(());
-    }
-    // Read all batches for this resource from DB, sort by started_at desc.
-    let batches = ledger_db::run_sync(project_dir, move |pool| {
-        let resource = resource_name.clone();
+    let rows = ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move {
-            let rows = ledger_db::list_extractions(&pool, None, Some(&resource), 1000)
+            ledger_db::list_extractions(&pool, None, None, 1000)
                 .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            Ok(rows)
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
     .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
-    // Build a map: extraction_id -> started_at
+
+    // Group by resource, sort each group by started_at desc, prune beyond bound.
     use std::collections::HashMap;
-    let started_at: HashMap<String, String> = batches
-        .iter()
-        .map(|r| (r.extraction_id.clone(), r.started_at.clone()))
-        .collect();
-    // Sort batch_dirs by started_at desc
-    batch_dirs.sort_by(|a, b| {
-        let a_time = started_at.get(&a.1).map(|s| s.as_str()).unwrap_or("");
-        let b_time = started_at.get(&b.1).map(|s| s.as_str()).unwrap_or("");
-        b_time.cmp(a_time)
-    });
-    for (directory, extraction_id) in batch_dirs.into_iter().skip(RETAINED_BATCHES_PER_RESOURCE) {
-        let target = TableRef::ExtractionBatch {
-            connection_id: String::new(), // unknown, prune checks references by id only
-            resource: String::new(),
-            extraction_id,
-        };
-        if referenced_by_diff(project_dir, &target)?
-            || referenced_by_query(project_dir, &target)?
-            || referenced_by_analysis(project_dir, &target)?
-        {
+    let mut by_resource: HashMap<String, Vec<ledger_db::ExtractionRow>> = HashMap::new();
+    for row in rows {
+        by_resource.entry(row.resource.clone()).or_default().push(row);
+    }
+    for (_resource, mut batches) in by_resource {
+        if batches.len() <= RETAINED_BATCHES_PER_RESOURCE {
             continue;
         }
-        let _ = fs::remove_dir_all(directory);
+        batches.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        for batch in batches.into_iter().skip(RETAINED_BATCHES_PER_RESOURCE) {
+            let target = TableRef::ExtractionBatch {
+                connection_id: batch.connection_id.clone(),
+                resource: batch.resource.clone(),
+                extraction_id: batch.extraction_id.clone(),
+            };
+            if referenced_by_diff(project_dir, &target)?
+                || referenced_by_query(project_dir, &target)?
+                || referenced_by_analysis(project_dir, &target)?
+            {
+                continue;
+            }
+            if let Some(hash) = batch.file_hash.as_deref() {
+                if let Ok(path) = parquet_file(project_dir, hash) {
+                    let _ = fs::remove_file(path);
+                }
+            }
+            let extraction_id = batch.extraction_id.clone();
+            let project_dir = project_dir.to_path_buf();
+            let _ = ledger_db::run_sync(&project_dir, move |pool| {
+                let extraction_id = extraction_id.clone();
+                Box::pin(async move {
+                    let _ = ledger_db::delete_extraction(&pool, &extraction_id).await;
+                    Ok(())
+                })
+            });
+        }
     }
     Ok(())
 }
@@ -207,21 +214,23 @@ pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
     }
 
     for row in rows.iter().skip(RETAINED_QUERIES_PER_PROJECT) {
-        if let Some(hash) = &row.result_hash {
-            let target = TableRef::QueryResult {
-                query_id: row.query_id.clone(),
-                sha256: hash.clone(),
-            };
-            if referenced_by_diff(project_dir, &target)?
-                || referenced_by_query(project_dir, &target)?
-                || referenced_by_analysis(project_dir, &target)?
-            {
-                continue;
-            }
+        let Some(hash) = &row.result_hash else {
+            continue;
+        };
+        let target = TableRef::QueryResult {
+            query_id: row.query_id.clone(),
+            sha256: hash.clone(),
+        };
+        if referenced_by_diff(project_dir, &target)?
+            || referenced_by_query(project_dir, &target)?
+            || referenced_by_analysis(project_dir, &target)?
+        {
+            continue;
         }
-        // Remove on-disk directory.
-        let directory = super::paths::query_dir(project_dir, &row.query_id)?;
-        let _ = fs::remove_dir_all(directory);
+        // Remove on-disk blob.
+        if let Ok(path) = parquet_file(project_dir, hash) {
+            let _ = fs::remove_file(path);
+        }
         // Remove DB row.
         let query_id = row.query_id.clone();
         let project_dir = project_dir.to_path_buf();
@@ -236,27 +245,14 @@ pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// Immediate subdirectories of `root`, excluding the staging area.
-fn subdirectories(root: &Path) -> Result<Vec<PathBuf>, CatalogError> {
-    if !root.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut directories = Vec::new();
-    for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() && entry.file_name() != "_staging" {
-            directories.push(entry.path());
-        }
-    }
-    Ok(directories)
-}
-
 /// Removes staging directories older than 24 hours that never committed.
+///
+/// ADR-032: staging lives under `.ledger/tmp/`.
 pub fn cleanup_stale_staging(project_dir: &Path) -> Result<(), CatalogError> {
     let roots = [
-        extractions_root(project_dir).join("_staging"),
-        diffs_root(project_dir).join("_staging"),
-        queries_root(project_dir).join("_staging"),
+        tmp_root(project_dir).join("extractions"),
+        tmp_root(project_dir).join("diffs"),
+        tmp_root(project_dir).join("queries"),
     ];
     let now = SystemTime::now();
     for root in roots {

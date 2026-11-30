@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use ledger_types::TableRef;
 
-use super::paths::{diff_dir, extraction_dir, query_dir};
+use super::paths::parquet_file;
 use super::CatalogError;
 
 fn hash_file(path: &Path) -> Result<String, CatalogError> {
@@ -43,12 +43,12 @@ fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, CatalogError> 
 pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf, CatalogError> {
     let path = match table {
         TableRef::ExtractionBatch {
-            connection_id,
-            resource,
+            connection_id: _,
+            resource: _,
             extraction_id,
         } => {
-            let directory = extraction_dir(project_dir, connection_id, resource, extraction_id)?;
-            // ADR-029: read record from ledger.db instead of manifest.json.
+            // ADR-032: the artifact lives at `.ledger/parquet/<hash>.parquet`;
+            // ledger.db is the source of truth for which hash.
             let extraction_id_owned = extraction_id.clone();
             let record = ledger_db::run_sync(project_dir, move |pool| {
                 let extraction_id = extraction_id_owned.clone();
@@ -57,12 +57,7 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
                         .await
                         .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))?;
-                    // Decode files JSON
-                    let files: Vec<ledger_types::BatchFile> = serde_json::from_value(
-                        row.files.clone().unwrap_or(serde_json::json!([])),
-                    )
-                    .map_err(|e| ledger_db::DbError::Other(format!("files decode: {e}")))?;
-                    Ok((row.status, files))
+                    Ok((row.status, row.file_hash))
                 })
             })
             .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
@@ -71,12 +66,12 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
                     "extraction batch is not committed".to_string(),
                 ));
             }
-            let file = record
+            let file_hash = record
                 .1
-                .first()
-                .ok_or_else(|| CatalogError::Conflict("batch has no data files".to_string()))?;
-            let path = directory.join(&file.path);
-            if hash_file(&path)? != file.sha256 {
+                .as_deref()
+                .ok_or_else(|| CatalogError::Conflict("extraction record has no file hash".to_string()))?;
+            let path = parquet_file(project_dir, file_hash)?;
+            if hash_file(&path)? != file_hash {
                 return Err(CatalogError::InputChanged(
                     "batch file no longer matches its manifest".to_string(),
                 ));
@@ -107,8 +102,7 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
             path
         }
         TableRef::QueryResult { query_id, sha256 } => {
-            let directory = query_dir(project_dir, query_id)?;
-            // ADR-029: read record from ledger.db.
+            // ADR-032: artifact lives at `.ledger/parquet/<hash>.parquet`.
             let query_id_owned = query_id.clone();
             let row = ledger_db::run_sync(project_dir, move |pool| {
                 let query_id = query_id_owned.clone();
@@ -125,13 +119,10 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
                     "query did not produce a result".to_string(),
                 ));
             }
-            let result_ref = row.result_ref.as_deref().ok_or_else(|| {
-                CatalogError::Conflict("query record has no result file".to_string())
-            })?;
             let result_hash = row.result_hash.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("query record has no result hash".to_string())
             })?;
-            let path = resolve_within(&directory, result_ref)?;
+            let path = parquet_file(project_dir, result_hash)?;
             if !path.is_file() {
                 return Err(CatalogError::NotFound);
             }
@@ -218,10 +209,9 @@ pub fn ensure_not_referenced(project_dir: &Path, target: &TableRef) -> Result<()
     Ok(())
 }
 
-/// Resolves the `result.parquet` of a succeeded diff and checks its hash.
+/// Resolves the result parquet of a succeeded diff and checks its hash.
 pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
-    let directory = diff_dir(project_dir, diff_id)?;
-    // ADR-029: read record from ledger.db.
+    // ADR-032: artifact lives at `.ledger/parquet/<hash>.parquet`.
     let diff_id_owned = diff_id.to_string();
     let row = ledger_db::run_sync(project_dir, move |pool| {
         let diff_id = diff_id_owned.clone();
@@ -238,13 +228,10 @@ pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf,
             "diff did not produce a result".to_string(),
         ));
     }
-    let result_ref = row.result_ref.as_deref().ok_or_else(|| {
-        CatalogError::Conflict("diff record has no result file".to_string())
-    })?;
     let result_hash = row.result_hash.as_deref().ok_or_else(|| {
         CatalogError::Conflict("diff record has no result hash".to_string())
     })?;
-    let path = resolve_within(&directory, result_ref)?;
+    let path = parquet_file(project_dir, result_hash)?;
     if !path.is_file() {
         return Err(CatalogError::NotFound);
     }

@@ -33,7 +33,8 @@ CREATE TABLE extraction (
     schema           TEXT NOT NULL,       -- JSON array of column schemas
     row_count        INTEGER NOT NULL,
     bytes            INTEGER NOT NULL,
-    content_hash      TEXT NOT NULL,       -- FK -> parquet(sha256)
+    file_hash        TEXT,                -- FK -> parquet(sha256); blob address + integrity. NULL for failed rows.
+    rows_hash        TEXT,                -- logical rows hash (schema+primary_key+rows); dedup only, no FK
     watermark_before TEXT,                -- JSON
     watermark_after  TEXT,                -- JSON
     initiated_by     TEXT NOT NULL,       -- JSON
@@ -42,7 +43,7 @@ CREATE TABLE extraction (
     started_at       TEXT NOT NULL,
     finished_at      TEXT NOT NULL,
     FOREIGN KEY (connection_id) REFERENCES connection(connection_id),
-    FOREIGN KEY (content_hash) REFERENCES parquet(sha256)
+    FOREIGN KEY (file_hash) REFERENCES parquet(sha256)
 );
 
 -- 4. analysis_run: one analysis execution (process record).

@@ -132,16 +132,10 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
     match record.status {
         DiffStatus::Succeeded => {
             let counts = record.counts.unwrap_or_default();
-            let path = record
-                .result_ref
-                .clone()
-                .map(|name| {
-                    dataset::diff_dir(&ctx.project_dir, &record.diff_id)
-                        .map(|directory| ctx.relative(&directory.join(name)))
-                })
-                .transpose()
+            // ADR-032: resolve the content-addressed result via the catalog.
+            let path = dataset::resolve_diff_result(&ctx.project_dir, &record.diff_id)
                 .ok()
-                .flatten();
+                .map(|p| ctx.relative(&p));
             let rows = counts
                 .added
                 .saturating_add(counts.removed)

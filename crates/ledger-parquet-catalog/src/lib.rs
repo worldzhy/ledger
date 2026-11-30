@@ -33,9 +33,8 @@ pub use listing::{
     prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use paths::{
-    diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,
-    extraction_staging_dir, extractions_root, new_record_id, queries_root, query_dir,
-    query_staging_dir, deliver_pending_file, deliver_pending_root,
+    diff_staging_dir, extraction_staging_dir, new_record_id, parquet_file, parquet_root,
+    query_staging_dir, tmp_root, deliver_pending_file, deliver_pending_root,
 };
 pub use records::commit_staging;
 pub use resolve::{

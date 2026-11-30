@@ -268,7 +268,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     assert_eq!(first_manifest.files.len(), 1);
     assert_eq!(first_manifest.files[0].sha256.len(), 64);
     assert_eq!(
-        first_manifest.content_hash, second_manifest.content_hash,
+        first_manifest.rows_hash, second_manifest.rows_hash,
         "the same source data must hash the same on a rerun"
     );
     assert!(dataset::cleanup_stale_staging(project_dir).is_ok());

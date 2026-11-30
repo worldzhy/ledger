@@ -486,17 +486,7 @@ pub fn source_schema(
     source: &TableRef,
 ) -> Result<Vec<ColumnSchema>, DataError> {
     match source {
-        TableRef::ExtractionBatch {
-            connection_id,
-            resource,
-            extraction_id,
-        } => {
-            let _directory = crate::dataset::extraction_dir(
-                project_dir,
-                connection_id,
-                resource,
-                extraction_id,
-            )?;
+        TableRef::ExtractionBatch { extraction_id, .. } => {
             // ADR-029: schema source of truth is ledger.db. No manifest.json.
             let record =
                 crate::extraction::load_blocking(project_dir, extraction_id)?;

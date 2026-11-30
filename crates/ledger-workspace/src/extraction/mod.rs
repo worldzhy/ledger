@@ -128,7 +128,7 @@ pub async fn extract(
             ).await;
         }
     };
-    let content_hash = match content_hash_rows(&schema, &primary_key, &rows) {
+    let rows_hash = match content_hash_rows(&schema, &primary_key, &rows) {
         Ok(hash) => hash,
         Err(error) => {
             return failed(
@@ -146,6 +146,30 @@ pub async fn extract(
     };
     drop(rows);
 
+    // ADR-032 dual-hash: rows_hash is logical dedup; the file hash is the
+    // blob address. Compute the file hash from the committed staging file.
+    let file_path = outcome
+        .files
+        .first()
+        .map(|f| staging.join(&f.path))
+        .ok_or_else(|| DataError::InvalidRequest("extraction produced no parquet file".to_string()))?;
+    let file_hash = match store::hash_file(&file_path) {
+        Ok(hash) => hash,
+        Err(error) => {
+            return failed(
+                project_dir,
+                params,
+                &staging,
+                &extraction_id,
+                &schema,
+                &primary_key,
+                watermark_before,
+                started_at,
+                error,
+            ).await;
+        }
+    };
+
     let record = build_record(
         &extraction_id,
         params,
@@ -155,7 +179,8 @@ pub async fn extract(
         outcome.files,
         outcome.row_count,
         outcome.bytes,
-        content_hash,
+        Some(file_hash),
+        Some(rows_hash),
         watermark_before,
         outcome.watermark_after.clone(),
         started_at,
@@ -333,7 +358,8 @@ async fn failed(
         Vec::new(),
         0,
         0,
-        String::new(),
+        None,
+        None,
         watermark_before,
         None,
         started_at,
@@ -369,7 +395,8 @@ fn build_record(
     files: Vec<ledger_types::BatchFile>,
     row_count: u64,
     bytes: u64,
-    content_hash: String,
+    file_hash: Option<String>,
+    rows_hash: Option<String>,
     watermark_before: Option<serde_json::Value>,
     watermark_after: Option<serde_json::Value>,
     started_at: String,
@@ -385,7 +412,8 @@ fn build_record(
         row_count,
         bytes,
         files,
-        content_hash,
+        file_hash,
+        rows_hash,
         watermark_before,
         watermark_after,
         initiated_by: params.initiator.clone(),
@@ -402,15 +430,11 @@ async fn write_and_commit(
     extraction_id: &str,
     record: &ExtractionRecord,
 ) -> Result<(), DataError> {
-    // ADR-029: no more manifest.json — the record lives in ledger.db.
-    // Staging still holds the parquet shards; commit_staging moves them.
-    let target = dataset::extraction_dir(
-        project_dir,
-        &record.connection_id,
-        &record.resource,
-        extraction_id,
-    )?;
-    dataset::commit_staging(staging, &target)?;
+    // ADR-032: staging parquet moves into the content-addressed blob store
+    // at `.ledger/parquet/<file_hash>.parquet`.
+    if let Some(hash) = record.file_hash.as_deref() {
+        dataset::commit_staging(project_dir, staging, hash)?;
+    }
     // ADR-029: DB is now the source of truth. Failure here is fatal.
     mirror_to_db(project_dir, record).await?;
     // Retention is best effort and must not fail an extraction that already
@@ -453,19 +477,21 @@ async fn mirror_to_db(
     ledger_db::upsert_connection(&pool, &connection_row)
         .await
         .map_err(|e| data_error(ErrorCode::Internal, format!("upsert connection: {e}")))?;
-    // Upsert parquet FK parent via ParquetStore::touch_index (no bytes move
-    // during the transition — files still live under `.ledger/...`).
-    let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
-        .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
-    store
-        .touch_index(
-            &record.content_hash,
-            record.bytes as i64,
-            Some(record.row_count as i64),
-        )
-        .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
+    // Upsert parquet FK parent only for committed extractions (file_hash
+    // present). Failed rows have no blob; skip the FK touch.
+    if let Some(hash) = record.file_hash.as_deref() {
+        let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
+            .await
+            .map_err(|e| data_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
+        store
+            .touch_index(
+                hash,
+                record.bytes as i64,
+                Some(record.row_count as i64),
+            )
+            .await
+            .map_err(|e| data_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
+    }
     let row = ledger_db::ExtractionRow {
         extraction_id: record.extraction_id.clone(),
         connection_id: record.connection_id.clone(),
@@ -476,7 +502,8 @@ async fn mirror_to_db(
         schema: serde_json::to_value(&record.schema).unwrap_or(serde_json::json!([])),
         row_count: record.row_count as i64,
         bytes: record.bytes as i64,
-        content_hash: record.content_hash.clone(),
+        file_hash: record.file_hash.clone(),
+        rows_hash: record.rows_hash.clone(),
         files: serde_json::to_value(&record.files).ok(),
         watermark_before: record.watermark_before.clone(),
         watermark_after: record.watermark_after.clone(),
@@ -579,7 +606,8 @@ fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, Dat
         row_count: row.row_count as u64,
         bytes: row.bytes as u64,
         files,
-        content_hash: row.content_hash.clone(),
+        file_hash: row.file_hash.clone(),
+        rows_hash: row.rows_hash.clone(),
         watermark_before: row.watermark_before.clone(),
         watermark_after: row.watermark_after.clone(),
         initiated_by,

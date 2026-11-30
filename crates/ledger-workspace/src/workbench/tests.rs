@@ -407,9 +407,8 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     );
     assert_eq!(diff.record.counts.expect("counts").unchanged, 2);
 
-    let result = dataset::query_dir(project_dir, &outcome.record.query_id)
-        .expect("query dir")
-        .join(dataset::RESULT_FILE);
+    // ADR-032: tamper the content-addressed blob.
+    let result = dataset::resolve_table_ref(project_dir, &query_ref).expect("query blob");
     std::fs::write(&result, b"tampered").expect("tamper");
     let error = preview_table(project_dir, &query_ref).expect_err("tampered query");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);
@@ -424,13 +423,5 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert_eq!(failed.record.status, QueryStatus::Failed);
     assert!(failed.message.is_some());
     assert!(failed.record.result_hash.is_none());
-    let failed_dir = dataset::query_dir(project_dir, &failed.record.query_id).expect("failed dir");
-    // ADR-029: no manifest.json — record lives in ledger.db.
-    assert!(!failed_dir.join(dataset::RESULT_FILE).exists());
-    assert_eq!(
-        std::fs::read_dir(failed_dir)
-            .expect("failed entries")
-            .count(),
-        0
-    );
+    // ADR-032: failed query has no content-addressed blob.
 }

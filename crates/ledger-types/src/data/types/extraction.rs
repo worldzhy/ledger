@@ -48,8 +48,14 @@ pub struct ExtractionRecord {
     pub row_count: u64,
     pub bytes: u64,
     pub files: Vec<BatchFile>,
-    /// Hash of the canonical row stream (ADR-011).
-    pub content_hash: String,
+    /// Parquet file hash: blob address + integrity (ADR-032, dual-hash).
+    /// None for failed rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_hash: Option<String>,
+    /// Logical rows hash (schema + primary_key + rows): dedup only.
+    /// None for failed rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark_before: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,7 +121,8 @@ pub struct ExtractionBatchSummary {
     pub bytes: u64,
     pub primary_key: Vec<String>,
     pub files: u64,
-    pub content_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_hash: Option<String>,
     pub started_at: String,
     pub finished_at: String,
     pub table: TableRef,
@@ -133,7 +140,7 @@ impl ExtractionBatchSummary {
             bytes: record.bytes,
             primary_key: record.primary_key.clone(),
             files: record.files.len() as u64,
-            content_hash: record.content_hash.clone(),
+            file_hash: record.file_hash.clone(),
             started_at: record.started_at.clone(),
             finished_at: record.finished_at.clone(),
             table: TableRef::ExtractionBatch {

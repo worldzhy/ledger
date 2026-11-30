@@ -17,11 +17,10 @@ use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
     deliver_pending_file, deliver_pending_root, cleanup_stale_staging, commit_staging, delete_diff,
-    delete_extraction, diff_dir, diff_staging_dir, diffs_root, encode_resource, extraction_dir,
-    extraction_staging_dir, extractions_root, list_diffs, new_record_id, prune_extractions,
-    prune_queries, queries_root, query_dir, query_staging_dir, referenced_by_diff,
-    referenced_by_query, resolve_diff_result, resolve_table_ref, RETAINED_BATCHES_PER_RESOURCE,
-    RETAINED_QUERIES_PER_PROJECT,
+    delete_extraction, diff_staging_dir, extraction_staging_dir, list_diffs, new_record_id,
+    parquet_file, parquet_root, prune_extractions, prune_queries, query_staging_dir,
+    referenced_by_diff, referenced_by_query, resolve_diff_result, resolve_table_ref, tmp_root,
+    RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use ledger_connector_client::{catalog_file, connection_dir, connections_root, read_catalog};
 pub use locks::ResourceLocks;
@@ -87,7 +86,8 @@ fn row_to_record(
         row_count: row.row_count as u64,
         bytes: row.bytes as u64,
         files,
-        content_hash: row.content_hash.clone(),
+        file_hash: row.file_hash.clone(),
+        rows_hash: row.rows_hash.clone(),
         watermark_before: row.watermark_before.clone(),
         watermark_after: row.watermark_after.clone(),
         initiated_by,

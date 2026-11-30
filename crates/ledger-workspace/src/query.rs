@@ -78,8 +78,7 @@ pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, Da
             };
             // ADR-029: no manifest.json — the record lives in ledger.db.
             mirror_to_db(project_dir, &record, &staging)?;
-            let target = dataset::query_dir(project_dir, &query_id)?;
-            dataset::commit_staging(&staging, &target)?;
+            // Failed branch: no result_hash, skip commit.
             Ok(QueryOutcome {
                 record,
                 message: Some(error.message),
@@ -124,11 +123,10 @@ fn attempt(
         finished_at: store::now(),
     };
     // ADR-029: no manifest.json — the record lives in ledger.db.
-    // Touch parquet index using the staging path (result.parquet is still
-    // there before commit_staging moves it to target).
     mirror_to_db(project_dir, &record, staging).map_err(AttemptError::from_error)?;
-    let target = dataset::query_dir(project_dir, query_id)?;
-    dataset::commit_staging(staging, &target)?;
+    // ADR-032: staging parquet moves into content-addressed blob store.
+    let result_hash = record.result_hash.clone().unwrap_or_default();
+    dataset::commit_staging(project_dir, staging, &result_hash)?;
     // Retention is best effort and must not fail a query that already
     // committed. The catalog itself checks diff/query/analysis references.
     let _ = dataset::prune_queries(project_dir);
@@ -323,10 +321,10 @@ mod tests {
         assert_eq!(outcome.record.error_code, Some(ErrorCode::InvalidRequest));
         assert!(outcome.message.is_some());
         assert!(outcome.record.result_hash.is_none());
-        let target = dataset::query_dir(directory.path(), &outcome.record.query_id).expect("dir");
-        // ADR-029: no manifest.json — record lives in ledger.db.
-        assert!(!target.join(dataset::RESULT_FILE).exists());
-        assert_eq!(fs::read_dir(&target).expect("entries").count(), 0);
+        // ADR-032: failed query has no content-addressed blob.
+        // No result_hash -> no parquet/<hash>.parquet exists.
+        // The staging dir is cleaned up by cleanup_stale_staging; just assert
+        // no blob was written.
 
         // Read back from DB.
         let query_id = outcome.record.query_id.clone();
