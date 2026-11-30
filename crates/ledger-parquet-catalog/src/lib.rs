@@ -36,7 +36,7 @@ pub use paths::{
 pub use records::commit_staging;
 pub use resolve::{
     ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_diff_result,
-    resolve_table_ref,
+    resolve_data_set_ref,
 };
 
 pub const RESULT_FILE: &str = "result.parquet";

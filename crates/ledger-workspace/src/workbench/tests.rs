@@ -408,7 +408,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert_eq!(diff.record.counts.expect("counts").unchanged, 2);
 
     // ADR-032: tamper the content-addressed blob.
-    let result = dataset::resolve_table_ref(project_dir, &query_ref).expect("query blob");
+    let result = dataset::resolve_data_set_ref(project_dir, &query_ref).expect("query blob");
     std::fs::write(&result, b"tampered").expect("tamper");
     let error = preview_table(project_dir, &query_ref).expect_err("tampered query");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);

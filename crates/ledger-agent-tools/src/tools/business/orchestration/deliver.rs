@@ -226,7 +226,7 @@ impl Tool for DataDeliverTool {
             )?;
             // ADR-032: resolve the extraction batch via the catalog; the blob
             // store is content-addressed and the catalog owns the layout.
-            let rows_dir = dataset::resolve_table_ref(&ctx.project_dir, &input.source)?;
+            let rows_dir = dataset::resolve_data_set_ref(&ctx.project_dir, &input.source)?;
             let preview = ledger_workspace::deliver::dry_run(
                 self.client.as_ref(),
                 &ledger_workspace::deliver::DeliverContext {
@@ -305,7 +305,7 @@ impl Tool for DataDeliverTool {
             ctx.credentials.as_ref(),
         )?;
         // ADR-032: resolve the extraction batch via the catalog.
-        let rows_dir = dataset::resolve_table_ref(&ctx.project_dir, &input.source)?;
+        let rows_dir = dataset::resolve_data_set_ref(&ctx.project_dir, &input.source)?;
         let context = ledger_workspace::deliver::DeliverContext {
             connection: &resolved.connection,
             auth: &resolved.auth,

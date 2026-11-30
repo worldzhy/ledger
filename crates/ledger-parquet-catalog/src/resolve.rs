@@ -40,7 +40,7 @@ fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, CatalogError> 
 
 /// Resolves an input to a concrete file, checking that its content still
 /// matches the recorded hash (ADR-013 decision one).
-pub fn resolve_table_ref(project_dir: &Path, table: &DataSetRef) -> Result<PathBuf, CatalogError> {
+pub fn resolve_data_set_ref(project_dir: &Path, table: &DataSetRef) -> Result<PathBuf, CatalogError> {
     let path = match table {
         DataSetRef::ExtractionBatch {
             connection_id: _,

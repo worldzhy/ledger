@@ -145,8 +145,8 @@ fn attempt(
         }
     }
 
-    let left_path = dataset::resolve_table_ref(project_dir, &params.left)?;
-    let right_path = dataset::resolve_table_ref(project_dir, &params.right)?;
+    let left_path = dataset::resolve_data_set_ref(project_dir, &params.left)?;
+    let right_path = dataset::resolve_data_set_ref(project_dir, &params.right)?;
     let result_path = staging.join(dataset::RESULT_FILE);
 
     let request = WorkerDiffRequest {

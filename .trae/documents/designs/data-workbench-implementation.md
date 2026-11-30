@@ -75,7 +75,7 @@ pub struct ExtractionBatchSummary {
   - `extraction::extract`，`Initiator::Manual`、`retry_of = None`、`run_id = None`
 - `pub fn diff(workspace, left: DataSetRef, right: DataSetRef, key_columns: Option<Vec<String>>) -> Result<DiffOutcome, ToolError>`
   - `diff::diff`，`Initiator::Manual`
-- `pub fn preview_table(workspace, table: &DataSetRef) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_table_ref` → `preview::read_parquet`（200 行，显示名为工作区相对路径）
+- `pub fn preview_table(workspace, table: &DataSetRef) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_data_set_ref` → `preview::read_parquet`（200 行，显示名为工作区相对路径）
 - `pub fn preview_diff(workspace, diff_id) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_diff_result` → `preview::read_parquet`
 - 列表与删除直接转调 `dataset::*`。
 

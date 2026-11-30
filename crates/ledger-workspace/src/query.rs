@@ -148,7 +148,7 @@ fn resolve_inputs(
                     format!("duplicate input alias `{}`", input.alias),
                 ));
             }
-            let path = dataset::resolve_table_ref(project_dir, &input.table)?;
+            let path = dataset::resolve_data_set_ref(project_dir, &input.table)?;
             Ok(WorkerQueryInput {
                 alias: input.alias.clone(),
                 path: path.display().to_string(),

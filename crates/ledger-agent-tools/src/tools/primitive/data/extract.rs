@@ -206,7 +206,7 @@ impl Tool for DataExtractTool {
             resource: record.resource.clone(),
             extraction_id: record.extraction_id.clone(),
         };
-        let path = dataset::resolve_table_ref(&ctx.project_dir, &dataset_ref)?;
+        let path = dataset::resolve_data_set_ref(&ctx.project_dir, &dataset_ref)?;
         let artifact = Some(ctx.relative(&path));
         let sha256 = record.file_hash.clone();
         let columns = record

@@ -128,7 +128,7 @@ pub fn diff(
 
 /// Resolves a batch through its manifest and previews the file it names.
 pub fn preview_table(project_dir: &Path, table: &DataSetRef) -> Result<ArtifactPreview, DataError> {
-    let path = dataset::resolve_table_ref(project_dir, table)?;
+    let path = dataset::resolve_data_set_ref(project_dir, table)?;
     let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }

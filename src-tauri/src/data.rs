@@ -218,7 +218,7 @@ pub async fn data_deliver_dry_run_rerun(
         &KeychainStore::new(),
     )
     .map_err(AppError::from)?;
-    let rows_dir = dataset::resolve_table_ref(&project_dir, &source).map_err(AppError::from)?;
+    let rows_dir = dataset::resolve_data_set_ref(&project_dir, &source).map_err(AppError::from)?;
     let preview = ledger_workspace::deliver::dry_run(
         state.connector.as_ref(),
         &ledger_workspace::deliver::DeliverContext {

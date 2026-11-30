@@ -60,7 +60,7 @@
 
 #### R10-03：delete_extraction 硬删共享 blob
 - [listing.rs:114](file:///Users/worldzhy/src/ledger/crates/ledger-parquet-catalog/src/listing.rs#L114) 直接 `fs::remove_file(path)`，不检查其它 extraction 行或 analysis_run 是否引用同一 `file_hash`。content-addressed 下两个 extraction 可能共享 blob（byte-identical parquet）。
-- **复现**：两个 extraction 返回相同 parquet → 用户删旧 batch → blob 删除 → 新 batch 的 DB 行指向已删文件 → `resolve_table_ref` 返回 Io error。
+- **复现**：两个 extraction 返回相同 parquet → 用户删旧 batch → blob 删除 → 新 batch 的 DB 行指向已删文件 → `resolve_data_set_ref` 返回 Io error。
 
 #### R10-04：prune_extractions 不做 dedup-aware 引用检查
 - [listing.rs:168-194](file:///Users/worldzhy/src/ledger/crates/ledger-parquet-catalog/src/listing.rs#L168-L194) 检查 referenced_by_diff/query/analysis，但不问"是否有其它 extraction 行在用这个 file_hash"。与 R10-03 叠加：prune 旧 batch 静默删新 batch 还在用的 blob。
