@@ -60,15 +60,17 @@ backup 不存文件，引用 `parquet` 表。
 CREATE TABLE backup (
     id TEXT PRIMARY KEY,
     parquet_hash TEXT NOT NULL REFERENCES parquet(hash),
-    deliver_run_id TEXT NOT NULL REFERENCES deliver_run(id),
+    task_run_id TEXT NOT NULL REFERENCES task_run(id),
     target_table TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
 ```
 
 - `parquet_hash`：引用统一 parquet 表——backup 文件本身不独立存储，就是 `parquet` 表里的一个 blob
-- `deliver_run_id`：关联的 deliver run（backup 是在这个 run 的 dry-run 阶段产生的）
+- `task_run_id`：关联的 task_run（backup 是在这个 run 触及客户库时拍的）。注：原设计 `deliver_run_id` 已随「analysis_run + deliver_run 合并为 task_run」（2026-12-01 定稿）改为 `task_run_id`
 - `target_table`：备份的目标表（restore 时要知道写回哪）
+
+**dry-run 概念泛化**（2026-12-01 定稿）：dry-run 不再专属于 deliver。exploring 期 task_run 的假跑、deliverable 期的写回前预览，都是「假跑预览」。backup 由「每次触及客户库的 task_run」拍摄，不限于 deliverable 期。
 
 ### 决策三：DeliverRecord 字段适配
 

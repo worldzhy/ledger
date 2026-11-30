@@ -75,9 +75,9 @@
 | 1 | `connection` | 连接配置 | — | ✅ 已实施 |
 | 2 | `extraction_watermark` | 增量提取的水位线 | `connection_id` → `connection` | ✅ 已实施 |
 | 3 | `extraction` | 从客户库读出的批次 | `connection_id` → `connection`；`content_hash` → `parquet` | ✅ 已实施 |
-| 4 | `analysis_run` | 一次分析运行的过程 | `result_hash` / `evidence_hash` → `parquet` | ✅ 已实施 |
-| 5 | `analysis_dag` | DAG 定稿产物 | `blob_hash` → `parquet`；`source_analysis_run_id` → `analysis_run` | ⚠️ 预留 schema，功能待开发 |
-| 6 | `apply_run` | 一次 Apply 执行（写回） | `source_dag_id` → `analysis_dag` | ✅ 已实施 |
+| 4 | `task_run` | 一次 task 执行留痕（合并 analysis_run + apply_run）。`phase` 字段区分：exploring（dry_running/ready/cancelled）或 deliverable（dry_running/awaiting_confirmation/running/completed/failed/cancelled） | `task_id` → `task`；`result_hash` → `parquet`；`source_dag_id` → `analysis_dag`（仅 deliverable 期） | ⚠️ 待重构（原 analysis_run 与 apply_run 两表合并） |
+| 5 | `analysis_dag` | DAG 定稿产物 | `blob_hash` → `parquet`；`source_task_run_id` → `task_run` | ⚠️ 预留 schema，功能待开发 |
+| ~~6~~ | ~~`apply_run`~~ | 已并入 `task_run`（phase=deliverable） | — | 已废弃 |
 | 7 | `parquet` | 统一 parquet 内容寻址索引 | —（被所有表引用） | ✅ 已实施 |
 | 8 | `reference` | 多对多引用关系（替代目录扫描） | 多对多 | ⚠️ 预留 schema，功能待开发 |
 | 9 | `task` | 一次任务立项（会话=任务窗口，ADR-028 定稿）；非「可重复执行的冻结任务」——那是已被 ADR-028 推翻的旧概念，代码里的 `RepeatableTask` 是待重构的旧实体 | —（自引用 `derived_from_task_id` 已移除） | ✅ 已实施 schema，语义待对齐 ADR-028 |
@@ -91,11 +91,11 @@
   │
   ▼ extraction（从客户库读出）
   │
-  ▼ analysis_run（分析过程）
+  ▼ task_run（phase=exploring：跑 DAG 试一版，dry_running→ready/cancelled）
   │
-  ▼ analysis_dag（DAG 定稿产物）
+  ▼ analysis_dag（DAG 定稿产物，task 从 exploring 转 deliverable）
   │
-  ▼ apply_run（写回客户库）
+  ▼ task_run（phase=deliverable：真跑定稿 DAG + 真写回，dry_running→awaiting_confirmation→running→completed/failed/cancelled）
   │
   ▼ 客户库
 ```

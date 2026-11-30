@@ -336,19 +336,22 @@ DAG 重跑 → 得出 V_formal（显式化后 DAG 的物化）
 ### 硬终点
 
 ```
-会话内迭代（Analysis/Apply 交替）
+会话内迭代（task_run: exploring 期 dry_running → ready/cancelled 交替）
   ↓
-Apply Vn 执行成功
+DAG 定稿（task 从 exploring → deliverable）
   ↓
-等待客户确认
-  ├── 客户确认成功 → 会话结束 = 任务完成 = 封存（不固化成任何「可重复执行模板」实体）
-  └── 客户不确认/不满意 → 继续迭代（下一版 Analysis → Apply → ...）
+task_run: deliverable 期（running → awaiting_confirmation → completed/failed/cancelled）
+  ↓
+客户确认这次写回成功
+  ├── 客户确认成功 → 会话结束 = 任务完成 = 归档（task → archived，不固化成任何「可重复执行模板」实体）
+  └── 客户不确认/不满意 → 继续迭代（下一版 task_run 探索 → ...）
 ```
 
 - 会话有明确终点，**不无限增长**——不存在管理几百轮消息的问题。
-- **客户确认成功是任务封存的硬前置**：未经确认的 Apply 即使执行了，任务也不封存。
-- **「可重复执行」不是实体化的模板**——由「同一 task 内反复发起新的 analysis_run（探索）与 deliver_run（写回）交替迭代」实现，不产生 repeatable task 实体。代码里的 `RepeatableTask` 是待重构的旧概念。
-- 确认入口（数据版本卡 / Apply 执行卡）实施时按交互方便定，不预先绑定。
+- **客户确认成功是某次 task_run 的结果**——task 层只看「DAG 定没定稿、活不活跃、归没归档」，不体现「客户确认」。
+- **task 状态机**：`exploring`（DAG 未定稿）→ `deliverable`（DAG 已定稿，可反复真跑）→ `archived`（用户归档）。
+- **task_run 状态机**：exploring 期 `dry_running → ready/cancelled`；deliverable 期 `dry_running → awaiting_confirmation → running → completed/failed/cancelled`。
+- **「可重复执行」不是实体化的模板**——由「同一 task 内反复发起新的 task_run」实现，不产生 repeatable task 实体。代码里的 `RepeatableTask` 是待重构的旧概念。
 
 ### 修改 = 克隆派生，不继续堆旧会话
 
