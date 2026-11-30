@@ -152,10 +152,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ActivityKind => "ActivityKind",
         DeliverColumnMap => "DeliverColumnMap",
         DeliverPlan => "DeliverPlan",
-        DeliverPreview => "DeliverPreview",
+        RowImpact => "RowImpact",
         DeliverRecord => "DeliverRecord",
         DeliverReconciliation => "DeliverReconciliation",
-        DeliverPending => "DeliverPending",
     );
 
     // One barrel line per exported type, kept alphabetical so the generated

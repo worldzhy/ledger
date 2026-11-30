@@ -3623,6 +3623,7 @@ dependencies = [
  "ledger-agent-tools",
  "ledger-app",
  "ledger-connector-client",
+ "ledger-db",
  "ledger-error-codes",
  "ledger-oauth",
  "ledger-parquet-catalog",

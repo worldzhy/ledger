@@ -33,6 +33,7 @@ ledger-workspace = { path = "../crates/ledger-workspace" }
 ledger-connector-client = { path = "../crates/ledger-connector-client" }
 ledger-oauth = { path = "../crates/ledger-oauth" }
 ledger-parquet-catalog = { path = "../crates/ledger-parquet-catalog" }
+ledger-db = { path = "../crates/ledger-db" }
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
 tokio = { version = "1", features = ["sync", "time"] }

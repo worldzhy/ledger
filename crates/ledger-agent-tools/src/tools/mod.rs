@@ -112,6 +112,10 @@ pub struct PreparedCall {
     /// approval card needs this to re-run dry-run with the edited plan;
     /// `None` for every other tool.
     pub deliver_source: Option<ledger_types::DataSetRef>,
+    /// The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
+    /// The approval card passes it back on approve so execute can replay the
+    /// same row. `None` for every other tool.
+    pub deliver_task_run_id: Option<String>,
 }
 
 /// Connection-level authorization binding of one planned call.

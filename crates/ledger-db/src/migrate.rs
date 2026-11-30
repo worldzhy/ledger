@@ -19,6 +19,10 @@ pub static MIGRATIONS: &[&str] = &[
     include_str!("migrations/0004_diff_query_runs.sql"),
     // 0005: task table realigned to RepeatableTask fields
     include_str!("migrations/0005_task_repeatable.sql"),
+    // 0006: backup table (ADR-032), references unified parquet blob store
+    include_str!("migrations/0006_backup.sql"),
+    // 0007: analysis_run + deliver_run merged into task_run; task.status column
+    include_str!("migrations/0007_task_run_merge.sql"),
 ];
 
 /// Runs every migration that has not been applied yet.

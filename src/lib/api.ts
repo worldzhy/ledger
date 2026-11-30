@@ -14,7 +14,7 @@ import type {
   DiffAttempt,
   DiffRecord,
   DeliverPlan,
-  DeliverPreview,
+  RowImpact,
   EngineKind,
   ExtractionBatchSummary,
   LanguagePreference,
@@ -160,10 +160,10 @@ export const api = {
     same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
   dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
   dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan) =>
-    same<DeliverPreview>(commands.dataDeliverDryRunRerun(source, plan)),
+    same<RowImpact>(commands.dataDeliverDryRunRerun(source, plan)),
 
-  dataDeliverApprove: (source: DataSetRef, plan: DeliverPlan, preview: DeliverPreview) =>
-    same<void>(commands.dataDeliverApprove(source, plan, preview)),
+  dataDeliverApprove: (taskRunId: string, source: DataSetRef, plan: DeliverPlan, preview: RowImpact) =>
+    same<void>(commands.dataDeliverApprove(taskRunId, source, plan, preview)),
 
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),
   saveContextPolicy: (context: ContextPolicy) => same<ProjectPolicy>(commands.saveContextPolicy(context)),

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
 import { api, commandError } from "@/lib/api";
-import type { DeliverColumnMap, DeliverPlan, DeliverPreview, Catalog, ColumnSchema, DataSetRef, WriteStrategy } from "@/lib/generated";
+import type { DeliverColumnMap, DeliverPlan, RowImpact, Catalog, ColumnSchema, DataSetRef, WriteStrategy } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on an apply approval card
@@ -63,6 +63,7 @@ export type RerunOutcome =
 export function DeliverApprovalSection({
   plan,
   source,
+  taskRunId,
   catalog,
   catalogLoading,
   catalogError,
@@ -74,6 +75,12 @@ export function DeliverApprovalSection({
   plan: DeliverPlan;
   /** The source batch the plan writes back from; required to re-run dry-run. */
   source: DataSetRef | null;
+  /**
+   * The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
+   * The approval card passes it back on approve so execute can replay the
+   * same row. `null` when the agent has not yet run dry-run.
+   */
+  taskRunId: string | null;
   /** Catalog for the plan's connection, used to resolve the target table columns. */
   catalog: Catalog | null;
   catalogLoading: boolean;
@@ -90,7 +97,7 @@ export function DeliverApprovalSection({
    * re-run lands — the execute path reads that pending snapshot, so the
    * edited plan + approved M must reach it before the user clicks approve.
    */
-  onPersistPending?: (editedPlan: DeliverPlan, approvedPreview: DeliverPreview) => Promise<void>;
+  onPersistPending?: (editedPlan: DeliverPlan, approvedPreview: RowImpact) => Promise<void>;
 }) {
   const dict = useDictionary().conversation.approval.apply;
 
@@ -203,7 +210,7 @@ export function DeliverApprovalSection({
         // draft. On failure, roll the preview back to stale and surface the
         // error — silent swallowing would let execute run against a stale
         // pending snapshot (same-source N/M compare makes drift invisible).
-        const persistPreview: DeliverPreview = {
+        const persistPreview: RowImpact = {
           affectedRows: outcome.affectedRows,
           insertedRows: outcome.breakdown.inserted,
           updatedRows: outcome.breakdown.updated,
@@ -213,9 +220,9 @@ export function DeliverApprovalSection({
         };
         const persist = onPersistPending
           ? onPersistPending(editedPlan, persistPreview)
-          : source
-            ? api.dataDeliverApprove(source, editedPlan, persistPreview)
-            : Promise.reject(new Error("source batch missing; cannot persist pending"));
+          : source && taskRunId
+            ? api.dataDeliverApprove(taskRunId, source, editedPlan, persistPreview)
+            : Promise.reject(new Error("source batch or task_run id missing; cannot persist pending"));
         persist
           .catch((persistError) => {
             // R12-02: drop late persist failures from a superseded rerun.

@@ -1,4 +1,11 @@
-//! Repeatable task persistence (ADR-029).
+//! Task persistence (ADR-029).
+//!
+//! Task state machine (2026-12-01 finalization):
+//! - `exploring` (default): DAG not finalized; session is exploring candidate
+//!   DAGs with dry-run previews.
+//! - `deliverable`: DAG is finalized; the task can be re-run for real
+//!   write-back any number of times.
+//! - `archived`: user explicitly archived; history is kept.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,14 +22,15 @@ pub struct TaskRow {
     pub network: String,
     pub origin_run_id: String,
     pub analysis_spec: Option<Value>,
+    pub status: String,
     pub created_at: String,
 }
 
-/// Inserts a task row.
+/// Inserts a task row. Defaults `status` to `exploring`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO task (task_id, name, command, network, origin_run_id, analysis_spec, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO task (task_id, name, command, network, origin_run_id, analysis_spec, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.task_id)
     .bind(&row.name)
@@ -30,6 +38,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     .bind(&row.network)
     .bind(&row.origin_run_id)
     .bind(&row.analysis_spec)
+    .bind(&row.status)
     .bind(&row.created_at)
     .execute(pool)
     .await?;
@@ -39,7 +48,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
 /// Fetches one task row by id.
 pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
     let row = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, analysis_spec, created_at
+        "SELECT task_id, name, command, network, origin_run_id, analysis_spec, status, created_at
          FROM task WHERE task_id = ?",
     )
     .bind(task_id)
@@ -53,6 +62,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
             network: r.try_get("network")?,
             origin_run_id: r.try_get("origin_run_id")?,
             analysis_spec: r.try_get("analysis_spec")?,
+            status: r.try_get("status")?,
             created_at: r.try_get("created_at")?,
         }),
         None => None,
@@ -62,7 +72,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
 /// Lists all task rows, ordered by created_at.
 pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
     let rows = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, analysis_spec, created_at
+        "SELECT task_id, name, command, network, origin_run_id, analysis_spec, status, created_at
          FROM task ORDER BY created_at",
     )
     .fetch_all(pool)
@@ -76,10 +86,21 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
             network: r.try_get("network")?,
             origin_run_id: r.try_get("origin_run_id")?,
             analysis_spec: r.try_get("analysis_spec")?,
+            status: r.try_get("status")?,
             created_at: r.try_get("created_at")?,
         });
     }
     Ok(out)
+}
+
+/// Updates the task's status (exploring -> deliverable -> archived).
+pub async fn update_status(pool: &SqlitePool, task_id: &str, status: &str) -> Result<()> {
+    sqlx::query("UPDATE task SET status = ? WHERE task_id = ?")
+        .bind(status)
+        .bind(task_id)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 /// Deletes one task row by id. Returns true if a row was deleted.
@@ -106,13 +127,22 @@ mod tests {
             network: "disabled".to_string(),
             origin_run_id: "run-001".to_string(),
             analysis_spec: None,
-            created_at: "2026-11-30T00:00:00Z".to_string(),
+            status: "exploring".to_string(),
+            created_at: "2026-12-01T00:00:00Z".to_string(),
         };
         insert(&pool, &row).await.expect("insert");
         let fetched = get(&pool, "task-001").await.expect("get");
         assert!(fetched.is_some());
         let fetched = fetched.unwrap();
         assert_eq!(fetched.command, "python3 report.py");
+        assert_eq!(fetched.status, "exploring");
+
+        // Status transition: exploring -> deliverable.
+        update_status(&pool, "task-001", "deliverable")
+            .await
+            .expect("update status");
+        let after = get(&pool, "task-001").await.expect("get").expect("present");
+        assert_eq!(after.status, "deliverable");
 
         let all = list(&pool).await.expect("list");
         assert_eq!(all.len(), 1);

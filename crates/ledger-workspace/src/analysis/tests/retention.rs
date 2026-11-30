@@ -1,27 +1,39 @@
 use super::*;
 
 /// ADR-029: retention reads records from ledger.db. The test seeds rows
-/// directly into the DB instead of writing manifest.json shards.
+/// directly into the DB as exploring-phase task_run rows instead of writing
+/// manifest.json shards.
 #[test]
 fn retention_keeps_analyses_still_referenced_as_inputs() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path().to_path_buf();
 
-    // Seed one analysis_run row into ledger.db and create the on-disk dir.
+    // Seed one task_run row into ledger.db and create the on-disk dir.
     let seed = |project_dir: &std::path::Path, id: &str, started_at: &str, inputs: Vec<AnalysisInput>| {
         let record = stored_record(id, started_at, inputs);
         let project_dir_owned = project_dir.to_path_buf();
         ledger_db::run_sync(&project_dir_owned, move |pool| {
             let record = record.clone();
             Box::pin(async move {
-                let row = ledger_db::AnalysisRunRow {
-                    analysis_run_id: record.analysis_id.clone(),
-                    flow_name: record.flow.name.clone(),
-                    script_hash: record.flow.script_hash.clone(),
-                    param_hash: record.flow.param_hash.clone(),
-                    requires_review: record.flow.requires_review,
-                    inputs: serde_json::to_value(&record.inputs)
+                let row = ledger_db::TaskRunRow {
+                    task_run_id: record.analysis_id.clone(),
+                    task_id: None,
+                    phase: "exploring".to_string(),
+                    status: "failed".to_string(),
+                    inputs: Some(
+                        serde_json::to_value(&record.inputs)
+                            .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                    ),
+                    initiated_by: serde_json::to_value(&record.initiated_by)
                         .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                    retry_of: None,
+                    started_at: record.started_at.clone(),
+                    finished_at: Some(record.finished_at.clone()),
+                    error_code: Some("internal".to_string()),
+                    flow_name: Some(record.flow.name.clone()),
+                    script_hash: Some(record.flow.script_hash.clone()),
+                    param_hash: Some(record.flow.param_hash.clone()),
+                    requires_review: Some(record.flow.requires_review),
                     schema: None,
                     row_count: None,
                     result_hash: None,
@@ -30,16 +42,16 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
                     result_ref: None,
                     evidence_ref: None,
                     review_counts: None,
-                    status: "failed".to_string(),
-                    error_code: Some("internal".to_string()),
-                    initiated_by: serde_json::to_value(&record.initiated_by)
-                        .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                    retry_of: None,
-                    run_id: None,
-                    started_at: record.started_at.clone(),
-                    finished_at: record.finished_at.clone(),
+                    plan: None,
+                    approved_row_impact: None,
+                    rerun_row_impact: None,
+                    second_gate_passed: None,
+                    written_rows: None,
+                    reconciliation: None,
+                    source_dag_id: None,
+                    source_ref: None,
                 };
-                ledger_db::insert_analysis_run(&pool, &row)
+                ledger_db::insert_task_run(&pool, &row)
                     .await
                     .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
                 Ok(())
@@ -65,7 +77,7 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
         ledger_db::run_sync(&project_dir, move |pool| {
             let newest_del = newest_del.clone();
             Box::pin(async move {
-                let _ = ledger_db::delete_analysis_run(&pool, &newest_del).await;
+                let _ = ledger_db::delete_task_run(&pool, &newest_del).await;
                 Ok(())
             })
         })
@@ -90,7 +102,7 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
         let surviving = ledger_db::run_sync(&project_dir, move |pool| {
             let oldest_q = oldest_q.clone();
             Box::pin(async move {
-                let row = ledger_db::get_analysis_run(&pool, &oldest_q).await.expect("get");
+                let row = ledger_db::get_task_run(&pool, &oldest_q).await.expect("get");
                 Ok(row.is_some())
             })
         })
@@ -103,7 +115,7 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
         let project_dir = project_dir.clone();
         let pruned = ledger_db::run_sync(&project_dir, move |pool| {
             Box::pin(async move {
-                let row = ledger_db::get_analysis_run(&pool, "a01").await.expect("get");
+                let row = ledger_db::get_task_run(&pool, "a01").await.expect("get");
                 Ok(row.is_none())
             })
         })

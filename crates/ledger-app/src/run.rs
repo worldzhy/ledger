@@ -504,7 +504,7 @@ mod tests {
             let project_dir = project_dir.clone();
             tokio::spawn(async move {
                 let _guard = lock.lock().await;
-                ledger_workspace::analysis::list_from_manifest(&project_dir)
+                ledger_workspace::analysis::list(&project_dir)
                     .map(|records| records.len())
             })
         };

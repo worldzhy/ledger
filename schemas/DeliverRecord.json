@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DeliverRecord",
-  "description": "Persisted outcome of a deliver run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved preview\nN, the execution-time rerun M, whether the gate passed, the rows actually\nwritten, the before-image path for restore points, and the post-execution\ntarget reconciliation. An analysis-only run (no deliver plan) leaves\nthis `None`.",
+  "description": "Persisted outcome of a deliver run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved row\nimpact N, the execution-time rerun M, whether the gate passed, the rows\nactually written, the before-image reference for restore points, and the\npost-execution target reconciliation. An analysis-only run (no deliver\nplan) leaves this `None`.",
   "type": "object",
   "properties": {
-    "approvedPreview": {
-      "description": "The dry-run preview the user approved (first gate).",
-      "$ref": "#/$defs/DeliverPreview"
+    "approvedRowImpact": {
+      "description": "The dry-run row impact the user approved (first gate).",
+      "$ref": "#/$defs/RowImpact"
     },
     "plan": {
       "description": "The logical plan that was approved and executed.",
@@ -23,11 +23,11 @@
         }
       ]
     },
-    "rerunPreview": {
-      "description": "The dry-run preview the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute.",
+    "rerunRowImpact": {
+      "description": "The dry-run row impact the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute.",
       "anyOf": [
         {
-          "$ref": "#/$defs/DeliverPreview"
+          "$ref": "#/$defs/RowImpact"
         },
         {
           "type": "null"
@@ -53,7 +53,7 @@
   },
   "required": [
     "plan",
-    "approvedPreview"
+    "approvedRowImpact"
   ],
   "$defs": {
     "DeliverColumnMap": {
@@ -113,8 +113,40 @@
         "columnMap"
       ]
     },
-    "DeliverPreview": {
-      "description": "Outcome of one dry-run pass against the target (ADR-019 decision four).\n\nCaptured twice per deliver execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
+    "DeliverReconciliation": {
+      "description": "Outcome of post-execution target row-count reconciliation.",
+      "type": "object",
+      "properties": {
+        "actual": {
+          "description": "Rows the target table actually holds after execution.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "expected": {
+          "description": "Rows the host reported writing (the expected count).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "matched": {
+          "description": "Whether `actual == expected`.",
+          "type": "boolean"
+        },
+        "targetTable": {
+          "description": "Target table whose row count was re-read.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "targetTable",
+        "expected",
+        "actual",
+        "matched"
+      ]
+    },
+    "RowImpact": {
+      "description": "Outcome of one dry-run pass against the target (2026-12-01 rename from\n`DeliverPreview` → `RowImpact`).\n\nCaptured twice per deliver execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
       "type": "object",
       "properties": {
         "affectedRows": {
@@ -149,7 +181,7 @@
           "minimum": 0
         },
         "takenAt": {
-          "description": "When this preview was taken (ISO 8601).",
+          "description": "When this row impact was measured (ISO 8601).",
           "type": "string"
         },
         "updatedRows": {
@@ -165,38 +197,6 @@
       "required": [
         "affectedRows",
         "takenAt"
-      ]
-    },
-    "DeliverReconciliation": {
-      "description": "Outcome of post-execution target row-count reconciliation.",
-      "type": "object",
-      "properties": {
-        "actual": {
-          "description": "Rows the target table actually holds after execution.",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "expected": {
-          "description": "Rows the host reported writing (the expected count).",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "matched": {
-          "description": "Whether `actual == expected`.",
-          "type": "boolean"
-        },
-        "targetTable": {
-          "description": "Target table whose row count was re-read.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "targetTable",
-        "expected",
-        "actual",
-        "matched"
       ]
     },
     "WriteStrategy": {

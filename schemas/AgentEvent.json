@@ -130,6 +130,13 @@
             }
           ]
         },
+        "deliverTaskRunId": {
+          "description": "The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).\nThe approval card passes it back on approve so execute can replay the\nsame row. `None` for every other tool.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "fields": {
           "description": "Fields or redacted samples shown to the user before sending.",
           "type": "array",

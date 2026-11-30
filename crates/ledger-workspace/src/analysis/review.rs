@@ -173,7 +173,7 @@ fn mirror_review_to_db(
                     .await
                     .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
             }
-            ledger_db::update_analysis_run_review(
+            ledger_db::update_task_run_review(
                 &pool,
                 &analysis_id,
                 review_counts_json.as_ref(),

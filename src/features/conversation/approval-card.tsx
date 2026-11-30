@@ -66,6 +66,7 @@ export function ApprovalCard({
         <DeliverApprovalSection
           plan={apply}
           source={request.deliverSource ?? null}
+          taskRunId={request.deliverTaskRunId ?? null}
           catalog={catalog}
           catalogLoading={loading}
           catalogError={error}

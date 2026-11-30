@@ -124,6 +124,7 @@ impl Tool for RunCommandTool {
             policy: None,
             deliver_plan: None,
             deliver_source: None,
+            deliver_task_run_id: None,
         })
     }
 

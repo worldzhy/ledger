@@ -114,17 +114,14 @@ export const commands = {
 	 *  This bypasses the approval layer by design: the user is the one clicking
 	 *  "re-run", not an autonomous agent.
 	 */
-	dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<DeliverPreview>("data_deliver_dry_run_rerun", { source, plan }, options),
+	dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<RowImpact>("data_deliver_dry_run_rerun", { source, plan }, options),
 	/**
 	 *  Persists the user-approved (and possibly edited) plan + the re-run M as
-	 *  the new pending snapshot before the execute pass runs. This closes the
-	 *  loop the approval card relies on: the agent's first dry-run wrote the
-	 *  original draft; the user may have edited the plan and re-run dry-run
-	 *  N times. The execute path reads `pending.plan` and
-	 *  `pending.approved_preview`, so without this step the edits are discarded
-	 *  (R10-01 / round10 P0).
+	 *  the new approval basis on the awaiting_confirmation task_run row (ADR-029
+	 *  2026-12-01: pending JSON files retired). The execute path reads the same
+	 *  row back, so without this step the user's edits are discarded.
 	 */
-	dataDeliverApprove: (source: DataSetRef, plan: DeliverPlan, approvedPreview: DeliverPreview, options?: InvokeOptions) => __TAURI_INVOKE<null>("data_deliver_approve", { source, plan, approvedPreview }, options),
+	dataDeliverApprove: (taskRunId: string, source: DataSetRef, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("data_deliver_approve", { taskRunId, source, plan, approvedRowImpact }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -251,6 +248,12 @@ export type ApprovalRequest = {
 	 *  `None` for every other tool.
 	 */
 	deliverSource?: DataSetRef | null,
+	/**
+	 *  The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
+	 *  The approval card passes it back on approve so execute can replay the
+	 *  same row. `None` for every other tool.
+	 */
+	deliverTaskRunId?: string | null,
 };
 
 /**  A file produced or changed by one run. */
@@ -523,40 +526,6 @@ export type DeliverPlan = {
 	columnMap: DeliverColumnMap[],
 };
 
-/**
- *  Outcome of one dry-run pass against the target (ADR-019 decision four).
- * 
- *  Captured twice per deliver execution: once as the user's approval basis,
- *  and again automatically right before execution. When the row counts diverge
- *  the execution is blocked — the approval basis is stale.
- */
-export type DeliverPreview = {
-	/**  Rows the operation would touch on the target. */
-	affectedRows: number,
-	/**
-	 *  Inserted row count; `None` when the strategy cannot split insert from
-	 *  update (upsert classes), `Some(0)` when the strategy does not insert.
-	 */
-	insertedRows?: number | null,
-	/**
-	 *  Updated row count; `None` when the strategy cannot split insert from
-	 *  update (upsert classes), `Some(0)` when the strategy does not update.
-	 */
-	updatedRows?: number | null,
-	/**
-	 *  Deleted row count; `None` when the strategy cannot report it,
-	 *  `Some(0)` when the strategy does not delete.
-	 */
-	deletedRows?: number | null,
-	/**
-	 *  Reference to the backup captured during dry-run (ADR-032).
-	 *  `None` for `InsertListed` where restore is batch-level deletion.
-	 */
-	backupId?: string | null,
-	/**  When this preview was taken (ISO 8601). */
-	takenAt: string,
-};
-
 /**  Outcome of post-execution target row-count reconciliation. */
 export type DeliverReconciliation = {
 	/**  Target table whose row count was re-read. */
@@ -572,22 +541,22 @@ export type DeliverReconciliation = {
 /**
  *  Persisted outcome of a deliver run (ADR-019 decision four).
  * 
- *  Carries the whole two-gate chain for the run record: the approved preview
- *  N, the execution-time rerun M, whether the gate passed, the rows actually
- *  written, the before-image path for restore points, and the post-execution
- *  target reconciliation. An analysis-only run (no deliver plan) leaves
- *  this `None`.
+ *  Carries the whole two-gate chain for the run record: the approved row
+ *  impact N, the execution-time rerun M, whether the gate passed, the rows
+ *  actually written, the before-image reference for restore points, and the
+ *  post-execution target reconciliation. An analysis-only run (no deliver
+ *  plan) leaves this `None`.
  */
 export type DeliverRecord = {
 	/**  The logical plan that was approved and executed. */
 	plan: DeliverPlan,
-	/**  The dry-run preview the user approved (first gate). */
-	approvedPreview: DeliverPreview,
+	/**  The dry-run row impact the user approved (first gate). */
+	approvedRowImpact: RowImpact,
 	/**
-	 *  The dry-run preview the execution-time rerun measured (second gate);
+	 *  The dry-run row impact the execution-time rerun measured (second gate);
 	 *  `None` when the user approved but never clicked execute.
 	 */
-	rerunPreview?: DeliverPreview | null,
+	rerunRowImpact?: RowImpact | null,
 	/**
 	 *  Whether the second gate passed (breakdown fields all match). `None`
 	 *  when execute never ran.
@@ -1006,6 +975,41 @@ export type ReviewEntry = {
 
 /**  Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four). */
 export type ReviewStatus = "pending" | "accepted" | "rejected" | "deferred";
+
+/**
+ *  Outcome of one dry-run pass against the target (2026-12-01 rename from
+ *  `DeliverPreview` → `RowImpact`).
+ * 
+ *  Captured twice per deliver execution: once as the user's approval basis,
+ *  and again automatically right before execution. When the row counts diverge
+ *  the execution is blocked — the approval basis is stale.
+ */
+export type RowImpact = {
+	/**  Rows the operation would touch on the target. */
+	affectedRows: number,
+	/**
+	 *  Inserted row count; `None` when the strategy cannot split insert from
+	 *  update (upsert classes), `Some(0)` when the strategy does not insert.
+	 */
+	insertedRows?: number | null,
+	/**
+	 *  Updated row count; `None` when the strategy cannot split insert from
+	 *  update (upsert classes), `Some(0)` when the strategy does not update.
+	 */
+	updatedRows?: number | null,
+	/**
+	 *  Deleted row count; `None` when the strategy cannot report it,
+	 *  `Some(0)` when the strategy does not delete.
+	 */
+	deletedRows?: number | null,
+	/**
+	 *  Reference to the backup captured during dry-run (ADR-032).
+	 *  `None` for `InsertListed` where restore is batch-level deletion.
+	 */
+	backupId?: string | null,
+	/**  When this row impact was measured (ISO 8601). */
+	takenAt: string,
+};
 
 /**  Compact view of one container run, safe to feed back to the model. */
 export type RunObservation = {

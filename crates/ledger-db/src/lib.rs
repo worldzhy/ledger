@@ -5,9 +5,7 @@
 //! the metadata tables and the blob store's index.
 
 mod analysis_dag;
-mod analysis_run;
 mod backup;
-mod deliver_run;
 mod connection;
 mod diff_run;
 mod error;
@@ -17,14 +15,10 @@ mod parquet_store;
 mod query_run;
 mod task;
 mod extraction_watermark;
+mod task_run;
 
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
 pub use backup::{attach_run, delete as delete_backup, get as get_backup, insert as insert_backup, list as list_backups, BackupRow};
-pub use analysis_run::{
-    delete as delete_analysis_run, insert as insert_analysis_run, get as get_analysis_run,
-    list as list_analysis_runs, update_review as update_analysis_run_review, AnalysisRunRow,
-};
-pub use deliver_run::{insert as insert_deliver_run, get as get_deliver_run, DeliverRunRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use diff_run::{
     delete as delete_diff_run, insert as insert_diff_run, get as get_diff_run,
@@ -46,7 +40,14 @@ pub use extraction_watermark::{
     ExtractionWatermarkRow,
 };
 pub use task::{
-    delete as delete_task, insert as insert_task, get as get_task, list as list_tasks, TaskRow,
+    delete as delete_task, insert as insert_task, get as get_task, list as list_tasks,
+    update_status as update_task_status, TaskRow,
+};
+pub use task_run::{
+    delete as delete_task_run, get as get_task_run, insert as insert_task_run,
+    list_by_phase as list_task_runs_by_phase, update_approval as update_task_run_approval,
+    update_review as update_task_run_review, update_status as update_task_run_status,
+    TaskRunPhase, TaskRunRow,
 };
 
 use std::path::{Path, PathBuf};

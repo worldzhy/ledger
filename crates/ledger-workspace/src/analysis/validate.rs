@@ -220,17 +220,18 @@ fn validate_analysis_input(
         .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
     let record = match super::load_blocking(project_dir, analysis_id) {
         Ok(record) => record,
-        Err(error) if error.error_code() == ErrorCode::ResourceNotFound => {
-            return Err(AnalysisFailure::new(
-                ErrorCode::ResourceNotFound,
-                format!("analysis result not found: {analysis_id}"),
-            ))
-        }
         Err(error) => {
+            let message = error.to_string();
+            if message.contains("not found") {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::ResourceNotFound,
+                    format!("analysis result not found: {analysis_id}"),
+                ));
+            }
             return Err(AnalysisFailure::new(
                 ErrorCode::Internal,
                 format!("analysis result {analysis_id}: {error}"),
-            ))
+            ));
         }
     };
     if record.status != AnalysisStatus::Succeeded {

@@ -46,4 +46,10 @@ deliverPlan?: DeliverPlan | null,
  * approval card needs this to re-run dry-run with the edited plan;
  * `None` for every other tool.
  */
-deliverSource?: DataSetRef | null, };
+deliverSource?: DataSetRef | null, 
+/**
+ * The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
+ * The approval card passes it back on approve so execute can replay the
+ * same row. `None` for every other tool.
+ */
+deliverTaskRunId?: string | null, };

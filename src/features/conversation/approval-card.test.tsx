@@ -66,6 +66,7 @@ function deliverRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalReque
       resource: "customers",
       extractionId: "ext-1",
     },
+    deliverTaskRunId: "tr-1",
     ...overrides,
   };
 }
@@ -193,6 +194,7 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
           resource: "customers",
           extractionId: "ext-1",
         }}
+        taskRunId="tr-1"
         catalog={catalog}
         catalogLoading={false}
         catalogError={null}

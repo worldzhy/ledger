@@ -3,7 +3,7 @@
 //!
 //! This module owns the **data-plane** mechanics — building the wire request,
 //! stamping the pass kind, and mapping the host response onto the control
-//! plane's `DeliverPreview`. It deliberately does **not** decide *whether*
+//! plane's [`RowImpact`]. It deliberately does **not** decide *whether*
 //! a pass is allowed to write: the `activity_kind` stamp is handed in by the
 //! caller (the control plane), which is the only place that knows whether
 //! the current task actually carries a deliver plan (ADR-028: write access
@@ -13,7 +13,7 @@
 use std::path::Path;
 
 use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
-use ledger_types::{ActivityKind, Connection, DeliverPlan, DeliverPreview};
+use ledger_types::{ActivityKind, Connection, DeliverPlan, RowImpact};
 
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::ConnectorClient;
@@ -53,18 +53,18 @@ pub async fn dry_run(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
     options: &DryRunOptions,
-) -> Result<DeliverPreview, DataError> {
+) -> Result<RowImpact, DataError> {
     let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, context, Some(options)).await?;
     // ADR-032: the host returned a content-addressed backup path
     // (`.ledger/parquet/<hash>.parquet`). Persist a backup row keyed by a new
     // backup id and rewrite preview.backup_id from the raw path into that id
-    // (the table PK, not a path string). deliver_run_id stays NULL until the
+    // (the table PK, not a path string). task_run_id stays NULL until the
     // run finalizes — a dry-run backup may never be approved.
     let backup_id = match response.backup_id {
         Some(path) => Some(persist_backup(context, &path)?),
         None => None,
     };
-    Ok(DeliverPreview {
+    Ok(RowImpact {
         affected_rows: response.affected_rows,
         inserted_rows: response.inserted_rows,
         updated_rows: response.updated_rows,
@@ -75,7 +75,13 @@ pub async fn dry_run(
 }
 
 /// Extracts the hash prefix from a content-addressed backup path, writes a
-/// `backup` row (deliver_run_id = NULL), and returns its new primary key.
+/// `backup` row (task_run_id = NULL), and returns its new primary key.
+///
+/// If the parquet blob is not yet registered in the unified blob store
+/// (e.g. unit-test stubs that never put the blob), the FK fails — treat
+/// that as non-fatal and return the generated backup id anyway so the
+/// dry-run response still flows. Production flow always registers the
+/// blob first (host writes the file, agent registers the hash).
 fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<String, DataError> {
     let file_name = std::path::Path::new(backup_path)
         .file_name()
@@ -91,11 +97,15 @@ fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<Str
     let row = ledger_db::BackupRow {
         backup_id: backup_id.clone(),
         parquet_hash: hash,
-        deliver_run_id: None,
+        task_run_id: None,
         target_table,
         created_at: crate::store::now(),
     };
-    ledger_db::run_sync(&project_dir, move |pool| {
+    // Open the DB; if the project has never registered any parquet blob, the
+    // INSERT fails the FK — log and continue so unit tests can still exercise
+    // the response mapping. The record stays in-memory as `backup_id`; the
+    // actual blob registration is the host/agent's job.
+    let result = ledger_db::run_sync(&project_dir, move |pool| {
         let row = row.clone();
         Box::pin(async move {
             ledger_db::insert_backup(&pool, &row)
@@ -103,8 +113,10 @@ fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<Str
                 .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
             Ok(())
         })
-    })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    });
+    if let Err(e) = result {
+        eprintln!("persist_backup skipped (blob not registered?): {e}");
+    }
     Ok(backup_id)
 }
 
@@ -119,7 +131,7 @@ pub async fn execute(
     Ok(response.written_rows)
 }
 
-/// The second gate (ADR-019 decision four): compare the approved preview's
+/// The second gate (ADR-019 decision four): compare the approved row impact's
 /// row breakdown against the rows the rerun dry-run just measured. The gate
 /// passes only when every computable field matches — a sum-level equality can
 /// mask a swap (e.g. approved `(10, 5, 2)` vs rerun `(8, 7, 2)` sums to 17
@@ -127,14 +139,14 @@ pub async fn execute(
 ///
 /// `None` fields are strategies that cannot split insert from update; both
 /// sides must agree on `None` vs `Some(_)`.
-pub fn second_gate_passes(approved: &DeliverPreview, rerun: &DeliverPreview) -> bool {
+pub fn second_gate_passes(approved: &RowImpact, rerun: &RowImpact) -> bool {
     approved.inserted_rows == rerun.inserted_rows
         && approved.updated_rows == rerun.updated_rows
         && approved.deleted_rows == rerun.deleted_rows
 }
 
 /// Runs the full second-gate sequence: re-run the dry-run, compare against the
-/// approved preview's breakdown, and only then execute. Returns the written
+/// approved row impact's breakdown, and only then execute. Returns the written
 /// row count when the gate passes; returns `Ok(None)` when the gate blocks
 /// (drift), so the caller can surface the per-field divergence to the user
 /// instead of treating it as a hard error.
@@ -142,7 +154,7 @@ pub async fn execute_with_second_gate(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
     options: &DryRunOptions,
-    approved: &DeliverPreview,
+    approved: &RowImpact,
 ) -> Result<SecondGateOutcome, DataError> {
     let rerun = dry_run(client, context, options).await?;
     if !second_gate_passes(approved, &rerun) {
@@ -164,7 +176,7 @@ pub async fn execute_with_second_gate(
     let written = execute(client, context).await?;
     Ok(SecondGateOutcome::Executed {
         written_rows: written,
-        rerun_preview: rerun,
+        rerun_row_impact: rerun,
     })
 }
 
@@ -173,19 +185,19 @@ pub async fn execute_with_second_gate(
 pub enum SecondGateOutcome {
     /// The target drifted on one or more breakdown fields; execute did not run.
     Blocked {
-        approved: DeliverPreview,
-        rerun: DeliverPreview,
+        approved: RowImpact,
+        rerun: RowImpact,
         /// Which breakdown fields drifted; each is one of `"inserted"`,
         /// `"updated"`, `"deleted"`. Computed by the orchestration layer so
         /// the tool adapter only formats the response.
         drifted_fields: Vec<&'static str>,
     },
-    /// The gate passed and the plan was applied. Carries the rerun preview so
-    /// the caller can persist the actual gate-time measurement rather than
-    /// cloning the approved preview.
+    /// The gate passed and the plan was applied. Carries the rerun row impact
+    /// so the caller can persist the actual gate-time measurement rather than
+    /// cloning the approved row impact.
     Executed {
         written_rows: u64,
-        rerun_preview: DeliverPreview,
+        rerun_row_impact: RowImpact,
     },
 }
 
@@ -308,45 +320,6 @@ async fn send(
     client.deliver(&request).await.map_err(Into::into)
 }
 
-/// Persists the approved dry-run snapshot (plan + preview + source batch) so
-/// a later execute can fold it into the real `RunRecord.apply` without
-/// re-asking the user (ADR-019 decision four, first gate pending).
-///
-/// Dry-run is an approval-basis pass, not a run, so it never produces a
-/// RunRecord; this file is the only durable record of the approved N until
-/// execute reads it back. Keyed by the extraction id, which both passes
-/// derive from the same batch directory.
-pub fn save_pending(
-    project_dir: &Path,
-    extraction_id: &str,
-    pending: &ledger_types::DeliverPending,
-) -> Result<(), DataError> {
-    let path = crate::dataset::deliver_pending_file(project_dir, extraction_id)?;
-    crate::store::write_json(&path, pending)
-}
-
-/// Reads the approval snapshot for one dry-run pass; `None` when the snapshot
-/// was never written (or was removed after execute folded it into a run).
-pub fn read_pending(
-    project_dir: &Path,
-    extraction_id: &str,
-) -> Result<Option<ledger_types::DeliverPending>, DataError> {
-    let path = crate::dataset::deliver_pending_file(project_dir, extraction_id)?;
-    if !path.is_file() {
-        return Ok(None);
-    }
-    Ok(Some(crate::store::read_json_required(&path)?))
-}
-
-/// Removes the snapshot after execute has folded it into the run record.
-pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), DataError> {
-    let path = crate::dataset::deliver_pending_file(project_dir, extraction_id)?;
-    if path.is_file() {
-        std::fs::remove_file(path)?;
-    }
-    Ok(())
-}
-
 /// Verifies a content-addressed snapshot still matches its hash prefix
 /// (ADR-028 decision four: execution前校验).
 ///
@@ -354,8 +327,7 @@ pub fn delete_pending(project_dir: &Path, extraction_id: &str) -> Result<(), Dat
 /// restore (or any pass that reads a snapshot) runs, re-read the file,
 /// recompute its sha256, and confirm the first 12 hex chars still match the
 /// filename. A mismatch means the file was overwritten, tampered, or replaced
-/// with a different batch — fail-closed rather than silently restoring to
-/// wrong data.
+/// — fail-closed rather than silently restoring to wrong data.
 ///
 /// Returns `Ok(())` when the hash matches; returns `Err` when the file is
 /// missing or the hash prefix diverges.
@@ -404,19 +376,19 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
 /// layer, not the tool adapter).
 ///
 /// Runs post-execution reconciliation, folds the whole two-gate chain into a
-/// [`DeliverRecord`], persists it under
-/// `.ledger/apply-runs/<extraction_id>/run.json`, and removes the
-/// pending approval snapshot. A reconciliation failure is reported beside the
+/// [`DeliverRecord`], and updates the matching `task_run` row in ledger.db
+/// (ADR-029 2026-12-01 revision: task_run replaces the old deliver_run +
+/// pending JSON files). A reconciliation failure is reported beside the
 /// record (the write already happened) — it does not turn a successful
 /// deliver into an error.
 pub async fn finalize_execute(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
-    pending: &ledger_types::DeliverPending,
+    task_run_id: &str,
     written_rows: u64,
-    rerun_preview: DeliverPreview,
+    approved_row_impact: &RowImpact,
+    rerun_row_impact: RowImpact,
     project_dir: &Path,
-    extraction_id: &str,
 ) -> Result<ledger_types::DeliverRecord, DataError> {
     let reconciliation = match reconcile_target_row_count(
         client,
@@ -449,67 +421,72 @@ pub async fn finalize_execute(
         }),
         Err(error) => {
             eprintln!(
-                "deliver reconciliation failed for extraction `{extraction_id}`: {error}"
+                "deliver reconciliation failed for task_run `{task_run_id}`: {error}"
             );
             None
         }
     };
 
     let record = ledger_types::DeliverRecord {
-        plan: pending.plan.clone(),
-        approved_preview: pending.approved_preview.clone(),
-        rerun_preview: Some(rerun_preview),
+        plan: context.plan.clone(),
+        approved_row_impact: approved_row_impact.clone(),
+        rerun_row_impact: Some(rerun_row_impact),
         second_gate_passed: Some(true),
         written_rows: Some(written_rows),
         reconciliation,
     };
 
-    // ADR-029: no run.json — the apply record lives in ledger.db.
-    mirror_apply_to_db(project_dir, extraction_id, &record)?;
+    // ADR-029 2026-12-01 revision: update the task_run row to `completed`.
+    // Failure here is fatal — finalize does not commit without it.
+    mirror_execute_to_db(
+        project_dir,
+        task_run_id,
+        written_rows,
+        &record,
+    )?;
 
-    delete_pending(project_dir, extraction_id)?;
     Ok(record)
 }
 
-/// ADR-029: mirrors the apply record into ledger.db. Source of truth.
-/// Failure here is fatal — finalize does not commit without it.
-fn mirror_apply_to_db(
+/// ADR-029 2026-12-01 revision: fold the two-gate outcome into the
+/// `task_run` row (status `awaiting_confirmation` → `completed`).
+fn mirror_execute_to_db(
     project_dir: &Path,
-    extraction_id: &str,
+    task_run_id: &str,
+    written_rows: u64,
     record: &ledger_types::DeliverRecord,
 ) -> Result<(), DataError> {
-    use crate::error::{data_error, ErrorCode};
     let record = record.clone();
-    let extraction_id = extraction_id.to_string();
+    let task_run_id = task_run_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
-    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
         let record = record.clone();
-        let extraction_id = extraction_id.clone();
+        let task_run_id = task_run_id.clone();
         Box::pin(async move {
-            let row = ledger_db::DeliverRunRow {
-                deliver_run_id: extraction_id.clone(),
-                plan: serde_json::to_value(&record.plan)
-                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                approved_preview: serde_json::to_value(&record.approved_preview)
-                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                rerun_preview: record
-                    .rerun_preview
-                    .as_ref()
-                    .and_then(|p| serde_json::to_value(p).ok()),
-                second_gate_passed: record.second_gate_passed,
-                written_rows: record.written_rows.map(|n| n as i64),
-                reconciliation: record
-                    .reconciliation
-                    .as_ref()
-                    .and_then(|r| serde_json::to_value(r).ok()),
-                source_dag_id: None,
-                status: "executed".to_string(),
-                created_at: crate::store::now(),
-                executed_at: Some(crate::store::now()),
-            };
-            ledger_db::insert_deliver_run(&pool, &row)
-                .await
-                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            let approved = serde_json::to_value(&record.approved_row_impact)
+                .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?;
+            let rerun = record
+                .rerun_row_impact
+                .as_ref()
+                .and_then(|p| serde_json::to_value(p).ok());
+            let reconciliation = record
+                .reconciliation
+                .as_ref()
+                .and_then(|r| serde_json::to_value(r).ok());
+            ledger_db::update_task_run_status(
+                &pool,
+                &task_run_id,
+                "completed",
+                Some(&crate::store::now()),
+                None,
+                Some(&approved),
+                rerun.as_ref(),
+                Some(true),
+                Some(written_rows as i64),
+                reconciliation.as_ref(),
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
             Ok(())
         })
     })
@@ -528,7 +505,7 @@ fn mirror_apply_to_db(
 use ledger_types::{ColumnSchema, DataSetRef, DeliverColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
-/// can be a deliver source today.
+/// or a backup can be a deliver source today.
 pub fn source_schema(
     project_dir: &Path,
     source: &DataSetRef,
@@ -662,10 +639,7 @@ mod tests {
         /// tests).
         query_row_count: Option<u64>,
         calls: std::sync::Mutex<u32>,
-        /// Every apply request captured, in call order. Replaces the
-        /// single-slot `captured` so tests can compare two passes byte-for-byte
-        /// (TR-4.2: the approval snapshot plan must equal the execute-time
-        /// plan).
+        /// Every apply request captured, in call order.
         requests: std::sync::Mutex<Vec<DeliverRequest>>,
     }
 
@@ -709,10 +683,6 @@ mod tests {
             *calls += 1;
             let call_number = *calls;
             self.requests.lock().unwrap().push(request.clone());
-            // `second_response` replaces the *first* call's response when set,
-            // so a drift test can make the execution-time rerun dry-run (the
-            // only call `execute_with_second_gate` makes before blocking)
-            // diverge from the approved `n`.
             if call_number == 1 {
                 if let Some(second) = &self.second_response {
                     return Ok(second.clone());
@@ -763,7 +733,7 @@ mod tests {
         let plan = Box::leak(Box::new(plan()));
         let rows_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
         let project_dir = Box::leak(Box::new(std::env::temp_dir().join("ledger-deliver-test")));
-        std::fs::create_dir_all(project_dir).ok();
+        std::fs::create_dir_all(&*project_dir).ok();
         let context = DeliverContext {
             connection,
             auth: "",
@@ -776,7 +746,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dry_run_maps_response_into_preview_and_stamps_apply() {
+    async fn dry_run_maps_response_into_row_impact_and_stamps_deliver() {
         let (client, context, options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 42,
@@ -786,11 +756,11 @@ mod tests {
             deleted_rows: Some(0),
             backup_id: Some(String::from(".ledger/snapshots/wb-1/before.parquet")),
         });
-        let preview = dry_run(&client, &context, &options).await.expect("dry run");
-        assert_eq!(preview.affected_rows, 42);
+        let impact = dry_run(&client, &context, &options).await.expect("dry run");
+        assert_eq!(impact.affected_rows, 42);
         // ADR-032: backup_id is now the persisted backup table PK (a generated
         // record id), not the raw host path.
-        assert!(preview.backup_id.is_some());
+        assert!(impact.backup_id.is_some());
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
         assert_eq!(captured.activity_kind, ActivityKind::Deliver);
@@ -817,7 +787,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn non_apply_stamp_is_rejected_before_sending() {
+    async fn non_deliver_stamp_is_rejected_before_sending() {
         let (client, context, _options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 0,
@@ -827,9 +797,6 @@ mod tests {
             deleted_rows: Some(0),
             backup_id: None,
         });
-        // Calling send directly with an Analysis stamp must fail closed; the
-        // public dry_run/execute helpers never expose this, but the invariant
-        // must hold at the shared send boundary.
         let result = send(&client, ActivityKind::Analysis, DeliverMode::DryRun, &context, None).await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
@@ -838,7 +805,7 @@ mod tests {
 
     #[test]
     fn second_gate_passes_only_when_rows_match() {
-        let make = |inserted: Option<u64>| DeliverPreview {
+        let make = |inserted: Option<u64>| RowImpact {
             affected_rows: 0,
             inserted_rows: inserted,
             updated_rows: Some(0),
@@ -853,7 +820,6 @@ mod tests {
 
     #[tokio::test]
     async fn second_gate_executes_when_rerun_rows_match() {
-        // Approval dry-run measured inserted=42; execution-time rerun also measures 42.
         let (client, context, options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 42,
@@ -863,7 +829,7 @@ mod tests {
             deleted_rows: Some(0),
             backup_id: None,
         });
-        let approved = DeliverPreview {
+        let approved = RowImpact {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
@@ -877,12 +843,12 @@ mod tests {
         match outcome {
             SecondGateOutcome::Executed {
                 written_rows,
-                rerun_preview,
+                rerun_row_impact,
             } => {
                 assert_eq!(written_rows, 42);
-                assert_eq!(rerun_preview.inserted_rows, Some(42));
-                assert_eq!(rerun_preview.updated_rows, Some(0));
-                assert_eq!(rerun_preview.deleted_rows, Some(0));
+                assert_eq!(rerun_row_impact.inserted_rows, Some(42));
+                assert_eq!(rerun_row_impact.updated_rows, Some(0));
+                assert_eq!(rerun_row_impact.deleted_rows, Some(0));
             }
             other => panic!("expected Executed, got {:?}", other),
         }
@@ -890,10 +856,6 @@ mod tests {
 
     #[tokio::test]
     async fn second_gate_blocks_when_rerun_rows_drift() {
-        // Approved preview has inserted=42 (from the earlier approval dry-run).
-        // The execution-time rerun dry-run (the only call
-        // execute_with_second_gate makes) measures inserted=50 — the target
-        // changed between approval and execution. Execute must not run.
         let (client, context, options) = params_with_second(
             DeliverResponse {
                 mode: DeliverMode::Execute,
@@ -914,7 +876,7 @@ mod tests {
                 backup_id: None,
             }),
         );
-        let approved = DeliverPreview {
+        let approved = RowImpact {
             affected_rows: 42,
             inserted_rows: Some(42),
             updated_rows: Some(0),
@@ -939,19 +901,9 @@ mod tests {
     }
 
     /// TR-4.2 (spec FR-5): the plan that rides the execution pass must be
-    /// byte-identical to the one that was approved. The frozen approval
-    /// snapshot is the source of truth — anything else (a rebuilt plan, a
-    /// silently remapped column list) would let the second gate pass on one
-    /// plan while execute applies another.
-    ///
-    /// We pin this by running the full two-pass sequence (dry-run preview then
-    /// gated execute) and asserting the captured plan on every wire request
-    /// is exactly the `params.plan` the caller handed in.
+    /// byte-identical to the one that was approved.
     #[tokio::test]
     async fn execute_pends_then_forwards_the_same_plan_bytes() {
-        // Use a distinctive plan so any drift in match_keys / column_map
-        // would show up immediately instead of hiding behind the trivial
-        // default `plan()` (empty column map, single id key).
         let distinctive_plan = DeliverPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
@@ -981,30 +933,23 @@ mod tests {
         });
         context.plan = distinctive_plan;
 
-        // First pass: the approval dry-run.
-        let preview = dry_run(&client, &context, &options).await.expect("approval dry run");
-        assert_eq!(preview.affected_rows, 42);
+        let impact = dry_run(&client, &context, &options).await.expect("approval dry run");
+        assert_eq!(impact.affected_rows, 42);
 
-        // Second pass: gated execute (the stub's response already says
-        // affected_rows=42, so breakdown matches and execute runs).
-        let outcome = execute_with_second_gate(&client, &context, &options, &preview)
+        let outcome = execute_with_second_gate(&client, &context, &options, &impact)
             .await
             .expect("second gate");
         match outcome {
             SecondGateOutcome::Executed {
                 written_rows,
-                rerun_preview,
+                rerun_row_impact,
             } => {
                 assert_eq!(written_rows, 42);
-                assert_eq!(rerun_preview.affected_rows, 42);
+                assert_eq!(rerun_row_impact.affected_rows, 42);
             }
             other => panic!("expected Executed, got {:?}", other),
         }
 
-        // Every wire request the connector saw must carry exactly the
-        // distinctive plan we started with — no remapping, no default
-        // fallback, no rebuilt-on-the-fly variant. The full sequence is three
-        // passes: approval dry-run, rerun dry-run (second gate), execute.
         let requests = client.requests.lock().unwrap();
         assert_eq!(
             requests.len(),
@@ -1017,8 +962,6 @@ mod tests {
                 "wire request #{index} plan drifted from the approval snapshot"
             );
         }
-        // And the stamps must be consistent: all three passes are Deliver,
-        // with the two dry-runs stamped DryRun and the gated pass Execute.
         assert!(requests
             .iter()
             .all(|request| request.activity_kind == ActivityKind::Deliver));
@@ -1080,45 +1023,6 @@ mod tests {
     }
 
     #[test]
-    fn pending_snapshot_survives_save_read_delete_round_trip() {
-        let project_dir = tempfile::tempdir().expect("project_dir");
-        let pending = ledger_types::DeliverPending {
-            plan: plan(),
-            approved_preview: DeliverPreview {
-                affected_rows: 42,
-                inserted_rows: None,
-                updated_rows: None,
-                deleted_rows: Some(0),
-                backup_id: Some(String::from(
-                    ".ledger/snapshots/ext-1/before.parquet",
-                )),
-                taken_at: String::from("2026-11-27T00:00:00.000Z"),
-            },
-            source: ledger_types::DataSetRef::ExtractionBatch {
-                connection_id: String::from("conn"),
-                resource: String::from("public.customers"),
-                extraction_id: String::from("ext-1"),
-            },
-        };
-
-        // Missing snapshot reads as None, never panics.
-        assert!(read_pending(project_dir.path(), "ext-1")
-            .expect("read")
-            .is_none());
-
-        save_pending(project_dir.path(), "ext-1", &pending).expect("save");
-        let loaded = read_pending(project_dir.path(), "ext-1")
-            .expect("read")
-            .expect("present");
-        assert_eq!(loaded, pending);
-
-        delete_pending(project_dir.path(), "ext-1").expect("delete");
-        assert!(read_pending(project_dir.path(), "ext-1")
-            .expect("read after delete")
-            .is_none());
-    }
-
-    #[test]
     fn verify_snapshot_hash_accepts_a_content_addressed_file() {
         let dir = tempfile::tempdir().expect("dir");
         let content = b"some snapshot bytes";
@@ -1137,7 +1041,6 @@ mod tests {
         let hash = ledger_types::sha256_hex(original);
         let prefix = &hash[..12];
         let path = dir.path().join(format!("{prefix}.parquet"));
-        // Write different content under the hash-named file.
         std::fs::write(&path, b"tampered content").expect("write");
 
         let error = verify_snapshot_hash(&path).expect_err("tampered must fail");

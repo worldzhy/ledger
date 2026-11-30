@@ -91,6 +91,7 @@ impl Tool for ProjectReadTool {
             policy: None,
             deliver_plan: None,
             deliver_source: None,
+            deliver_task_run_id: None,
         })
     }
 
@@ -214,6 +215,7 @@ impl Tool for ProjectWriteTool {
             policy: None,
             deliver_plan: None,
             deliver_source: None,
+            deliver_task_run_id: None,
         })
     }
 

@@ -1,4 +1,4 @@
-//! Write-back strategy, plan, preview and pending-record types (ADR-019).
+//! Write-back strategy, plan, row-impact preview and record types (ADR-019).
 //!
 //! The 8-value [`WriteStrategy`] enum is the single field that selects the
 //! concrete SQL in the connector host; composite variants (`...AndDeleteNotListed`)
@@ -7,8 +7,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-
-use super::extraction::DataSetRef;
 
 /// Strategy that interprets one processed batch against the target table
 /// (ADR-019, extended beyond the original Update/Insert two-variant design).
@@ -98,14 +96,15 @@ pub struct DeliverPlan {
     pub column_map: Vec<DeliverColumnMap>,
 }
 
-/// Outcome of one dry-run pass against the target (ADR-019 decision four).
+/// Outcome of one dry-run pass against the target (2026-12-01 rename from
+/// `DeliverPreview` → `RowImpact`).
 ///
 /// Captured twice per deliver execution: once as the user's approval basis,
 /// and again automatically right before execution. When the row counts diverge
 /// the execution is blocked — the approval basis is stale.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct DeliverPreview {
+pub struct RowImpact {
     /// Rows the operation would touch on the target.
     pub affected_rows: u64,
     /// Inserted row count; `None` when the strategy cannot split insert from
@@ -124,28 +123,28 @@ pub struct DeliverPreview {
     /// `None` for `InsertListed` where restore is batch-level deletion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_id: Option<String>,
-    /// When this preview was taken (ISO 8601).
+    /// When this row impact was measured (ISO 8601).
     pub taken_at: String,
 }
 
 /// Persisted outcome of a deliver run (ADR-019 decision four).
 ///
-/// Carries the whole two-gate chain for the run record: the approved preview
-/// N, the execution-time rerun M, whether the gate passed, the rows actually
-/// written, the before-image path for restore points, and the post-execution
-/// target reconciliation. An analysis-only run (no deliver plan) leaves
-/// this `None`.
+/// Carries the whole two-gate chain for the run record: the approved row
+/// impact N, the execution-time rerun M, whether the gate passed, the rows
+/// actually written, the before-image reference for restore points, and the
+/// post-execution target reconciliation. An analysis-only run (no deliver
+/// plan) leaves this `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliverRecord {
     /// The logical plan that was approved and executed.
     pub plan: DeliverPlan,
-    /// The dry-run preview the user approved (first gate).
-    pub approved_preview: DeliverPreview,
-    /// The dry-run preview the execution-time rerun measured (second gate);
+    /// The dry-run row impact the user approved (first gate).
+    pub approved_row_impact: RowImpact,
+    /// The dry-run row impact the execution-time rerun measured (second gate);
     /// `None` when the user approved but never clicked execute.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rerun_preview: Option<DeliverPreview>,
+    pub rerun_row_impact: Option<RowImpact>,
     /// Whether the second gate passed (breakdown fields all match). `None`
     /// when execute never ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,24 +169,4 @@ pub struct DeliverReconciliation {
     pub actual: u64,
     /// Whether `actual == expected`.
     pub matched: bool,
-}
-
-/// Approval snapshot for a dry-run pass that has not yet executed
-/// (ADR-019 decision four, first gate pending).
-///
-/// A dry-run is an approval-basis pass, not a run, so it must not produce a
-/// `RunRecord`. Instead the control plane persists the frozen plan plus the
-/// approved `DeliverPreview` here. When the user later clicks execute, the
-/// second gate reads this snapshot, re-runs dry-run, and — if N == M — folds
-/// the plan and approved preview into the real `RunRecord.deliver`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DeliverPending {
-    /// The frozen logical plan the user approved (already edited in the card).
-    pub plan: DeliverPlan,
-    /// The approved dry-run preview (the first gate / N).
-    pub approved_preview: DeliverPreview,
-    /// The processed batch the plan writes from (resolved back to a real path
-    /// at execution time, never stored as an absolute path).
-    pub source: DataSetRef,
 }

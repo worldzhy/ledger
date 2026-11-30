@@ -178,6 +178,7 @@ fn repeatable_to_row(task: &RepeatableTask) -> Result<ledger_db::TaskRow, DataEr
         network,
         origin_run_id: task.origin_run_id.clone(),
         analysis_spec,
+        status: "exploring".to_string(),
         created_at: task.created_at.clone(),
     })
 }

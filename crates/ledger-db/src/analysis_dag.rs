@@ -1,4 +1,8 @@
 //! Analysis DAG persistence (ADR-029).
+//!
+//! A finalized DAG product: the result of an exploring-phase task_run that
+//! the user accepted (`ready`). Once a DAG row exists for a task, the task
+//! transitions from `exploring` to `deliverable`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,7 +16,8 @@ pub struct AnalysisDagRow {
     pub dag_id: String,
     pub blob_hash: String,
     pub note: Option<String>,
-    pub source_analysis_run_id: Option<String>,
+    /// The exploring-phase task_run that produced this DAG (ADR-029 2026-12-01 revision).
+    pub source_task_run_id: Option<String>,
     pub dag_schema: Value,
     pub created_at: String,
     pub created_by: Value,
@@ -23,14 +28,14 @@ pub struct AnalysisDagRow {
 pub async fn insert(pool: &SqlitePool, row: &AnalysisDagRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO analysis_dag (
-            dag_id, blob_hash, note, source_analysis_run_id, dag_schema,
+            dag_id, blob_hash, note, source_task_run_id, dag_schema,
             created_at, created_by
         ) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.dag_id)
     .bind(&row.blob_hash)
     .bind(&row.note)
-    .bind(&row.source_analysis_run_id)
+    .bind(&row.source_task_run_id)
     .bind(&row.dag_schema)
     .bind(&row.created_at)
     .bind(&row.created_by)
@@ -42,7 +47,7 @@ pub async fn insert(pool: &SqlitePool, row: &AnalysisDagRow) -> Result<()> {
 /// Fetches an analysis_dag row by id.
 pub async fn get(pool: &SqlitePool, dag_id: &str) -> Result<Option<AnalysisDagRow>> {
     let row = sqlx::query(
-        "SELECT dag_id, blob_hash, note, source_analysis_run_id, dag_schema,
+        "SELECT dag_id, blob_hash, note, source_task_run_id, dag_schema,
                 created_at, created_by
          FROM analysis_dag WHERE dag_id = ?",
     )
@@ -54,7 +59,7 @@ pub async fn get(pool: &SqlitePool, dag_id: &str) -> Result<Option<AnalysisDagRo
             dag_id: r.try_get("dag_id")?,
             blob_hash: r.try_get("blob_hash")?,
             note: r.try_get("note")?,
-            source_analysis_run_id: r.try_get("source_analysis_run_id")?,
+            source_task_run_id: r.try_get("source_task_run_id")?,
             dag_schema: r.try_get("dag_schema")?,
             created_at: r.try_get("created_at")?,
             created_by: r.try_get("created_by")?,
@@ -75,9 +80,9 @@ mod tests {
             dag_id: "ab12cd34ef56".to_string(),
             blob_hash: "a".repeat(64),
             note: Some("双十一前的基线".to_string()),
-            source_analysis_run_id: None,
+            source_task_run_id: None,
             dag_schema: serde_json::json!({"nodes": [], "edges": []}),
-            created_at: "2026-11-29T00:00:00Z".to_string(),
+            created_at: "2026-12-01T00:00:00Z".to_string(),
             created_by: serde_json::json!({"kind": "user"}),
         };
         // Insert dummy parquet blob for blob_hash FK.

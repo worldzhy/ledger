@@ -5,7 +5,7 @@
 //! the per-resource locks in `ledger-agent-tools`; deletions take the project_dir lock.
 
 use ledger_types::{
-    ArtifactPreview, Catalog, DeliverPending, DeliverPlan, DeliverPreview, DiffAttempt, DiffRecord,
+    ArtifactPreview, Catalog, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
     ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef,
 };
 use ledger_workspace::credentials::KeychainStore;
@@ -199,7 +199,7 @@ pub async fn data_deliver_dry_run_rerun(
     state: State<'_, AppState>,
     source: DataSetRef,
     plan: DeliverPlan,
-) -> CommandResult<DeliverPreview> {
+) -> CommandResult<RowImpact> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
@@ -226,6 +226,7 @@ pub async fn data_deliver_dry_run_rerun(
             auth: &resolved.auth,
             plan: &plan,
             rows_dir: &rows_dir,
+            project_dir: &project_dir,
         },
         &ledger_workspace::deliver::DryRunOptions { should_backup: true },
     )
@@ -235,37 +236,60 @@ pub async fn data_deliver_dry_run_rerun(
 }
 
 /// Persists the user-approved (and possibly edited) plan + the re-run M as
-/// the new pending snapshot before the execute pass runs. This closes the
-/// loop the approval card relies on: the agent's first dry-run wrote the
-/// original draft; the user may have edited the plan and re-run dry-run
-/// N times. The execute path reads `pending.plan` and
-/// `pending.approved_preview`, so without this step the edits are discarded
-/// (R10-01 / round10 P0).
+/// the new approval basis on the awaiting_confirmation task_run row (ADR-029
+/// 2026-12-01: pending JSON files retired). The execute path reads the same
+/// row back, so without this step the user's edits are discarded.
 #[tauri::command]
 #[specta::specta]
 pub async fn data_deliver_approve(
     state: State<'_, AppState>,
+    task_run_id: String,
     source: DataSetRef,
     plan: DeliverPlan,
-    approved_preview: DeliverPreview,
+    approved_row_impact: RowImpact,
 ) -> CommandResult<()> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
-    let extraction_id = match &source {
-        DataSetRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
-        _ => {
-            return Err(AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                "only an extraction batch can be the deliver source today",
-            )));
-        }
-    };
-    let pending = DeliverPending {
-        plan,
-        approved_preview,
-        source,
-    };
-    ledger_workspace::deliver::save_pending(&project_dir, &extraction_id, &pending)
-        .map_err(AppError::from)?;
+    let plan_value = serde_json::to_value(&plan)
+        .map_err(|e| AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode plan: {e}"),
+        )))?;
+    let source_value = serde_json::to_value(&source)
+        .map_err(|e| AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode source: {e}"),
+        )))?;
+    let row_impact_value = serde_json::to_value(&approved_row_impact)
+        .map_err(|e| AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode row impact: {e}"),
+        )))?;
+    // Update the task_run row in place: refresh plan + approved_row_impact
+    // + source_ref so execute replays the edited version.
+    let project_dir_owned = project_dir.clone();
+    let task_run_id_owned = task_run_id.clone();
+    let result = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let plan_value = plan_value.clone();
+        let source_value = source_value.clone();
+        let row_impact_value = row_impact_value.clone();
+        let task_run_id = task_run_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::update_task_run_approval(
+                &pool,
+                &task_run_id,
+                &plan_value,
+                &source_value,
+                &row_impact_value,
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok(())
+        })
+    });
+    result.map_err(|e| AppError::from(ledger_workspace::error::data_error(
+        ledger_workspace::error::ErrorCode::Internal,
+        format!("ledger.db: {e}"),
+    )))?;
     Ok(())
 }

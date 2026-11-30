@@ -126,13 +126,23 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
                 }
                 None => None,
             };
-            let row = ledger_db::AnalysisRunRow {
-                analysis_run_id: record.analysis_id.clone(),
-                flow_name: record.flow.name.clone(),
-                script_hash: record.flow.script_hash.clone(),
-                param_hash: record.flow.param_hash.clone(),
-                requires_review: record.flow.requires_review,
-                inputs: serde_json::to_value(&record.inputs)?,
+            let row = ledger_db::TaskRunRow {
+                task_run_id: record.analysis_id.clone(),
+                task_id: None,
+                phase: "exploring".to_string(),
+                status: format!("{:?}", record.status).to_lowercase(),
+                inputs: Some(serde_json::to_value(&record.inputs)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?),
+                initiated_by: serde_json::to_value(&record.initiated_by)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+                started_at: record.started_at.clone(),
+                finished_at: Some(record.finished_at.clone()),
+                error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),
+                flow_name: Some(record.flow.name.clone()),
+                script_hash: Some(record.flow.script_hash.clone()),
+                param_hash: Some(record.flow.param_hash.clone()),
+                requires_review: Some(record.flow.requires_review),
                 schema: record.schema.as_ref().and_then(|s| serde_json::to_value(s).ok()),
                 row_count: record.row_count.map(|n| n as i64),
                 result_hash: record.result_hash.clone(),
@@ -141,16 +151,16 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
                 result_ref: record.result_ref.clone(),
                 evidence_ref: record.evidence_ref.clone(),
                 review_counts: record.review_counts.as_ref().and_then(|r| serde_json::to_value(r).ok()),
-                status: format!("{:?}", record.status).to_lowercase(),
-                error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),
-                initiated_by: serde_json::to_value(&record.initiated_by)
-                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
-                run_id: record.run_id.clone(),
-                started_at: record.started_at.clone(),
-                finished_at: record.finished_at.clone(),
+                plan: None,
+                approved_row_impact: None,
+                rerun_row_impact: None,
+                second_gate_passed: None,
+                written_rows: None,
+                reconciliation: None,
+                source_dag_id: None,
+                source_ref: None,
             };
-            ledger_db::insert_analysis_run(&pool, &row)
+            ledger_db::insert_task_run(&pool, &row)
                 .await
                 .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
             Ok(())

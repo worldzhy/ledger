@@ -105,6 +105,11 @@ pub struct ApprovalRequest {
     /// `None` for every other tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliver_source: Option<DataSetRef>,
+    /// The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
+    /// The approval card passes it back on approve so execute can replay the
+    /// same row. `None` for every other tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliver_task_run_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
