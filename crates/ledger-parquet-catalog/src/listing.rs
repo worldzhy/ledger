@@ -213,6 +213,14 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
             {
                 continue;
             }
+            // R13-01: skip batches that are still the source of a pending
+            // deliver approval. Same guard as delete_extraction so an
+            // auto-prune cannot strand an un-executed snapshot.
+            if let Ok(pending_path) = deliver_pending_file(project_dir, &batch.extraction_id) {
+                if pending_path.is_file() {
+                    continue;
+                }
+            }
             if let Some(hash) = batch.file_hash.as_deref() {
                 // R10-04: only remove the blob if no other extraction row
                 // references this content hash.
