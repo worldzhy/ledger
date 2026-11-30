@@ -383,4 +383,233 @@ mod tests {
         // Unknown task id.
         assert!(finalize(project_dir, "missing", &sample_dag()).is_err());
     }
+
+    /// End-to-end smoke: task.finalize (exploring → deliverable + DAG row)
+    /// → DAG executor preview + execute → task_run row persisted.
+    ///
+    /// Uses a sqlite connection (no credential needed) and a stub connector
+    /// client so the run stays in-process.
+    #[tokio::test]
+    async fn e2e_finalize_then_executor_persists_task_run() {
+        use ledger_connector_client::{ConnectorClientError, HostHealth};
+        use ledger_connector_protocol::{
+            CallToolRequest, CallToolResponse, DeliverMode, DeliverRequest, DeliverResponse,
+            ExtractRequest, ExtractResponse, QueryRequest, QueryResponse,
+        };
+        use ledger_types::{Catalog, Connection, ConnectionKind};
+
+        /// Stub connector client: dry-run returns N=42 inserted; execute
+        /// returns N=42 written; query reconciliation returns 42 rows.
+        struct SmokeClient;
+        #[async_trait::async_trait]
+        impl ConnectorClient for SmokeClient {
+            fn health(&self) -> HostHealth {
+                HostHealth {
+                    protocol_version: 1,
+                    connection_kinds: vec![ledger_types::ConnectionKind::Sqlite],
+                }
+            }
+            async fn discover(&self, _: &Connection, _: &str) -> Result<Catalog, ConnectorClientError> {
+                Err(ConnectorClientError::Coded {
+                    code: ledger_error_codes::ErrorCode::Internal,
+                    message: String::from("stub"),
+                })
+            }
+            async fn extract(&self, _: &ExtractRequest) -> Result<ExtractResponse, ConnectorClientError> {
+                Err(ConnectorClientError::Coded {
+                    code: ledger_error_codes::ErrorCode::Internal,
+                    message: String::from("stub"),
+                })
+            }
+            async fn query(&self, _: &QueryRequest) -> Result<QueryResponse, ConnectorClientError> {
+                Ok(QueryResponse::Preview {
+                    columns: vec![],
+                    row_count: 42,
+                    bytes: 0,
+                    truncated: false,
+                    sha256: String::new(),
+                })
+            }
+            async fn call_tool(&self, _: &CallToolRequest) -> Result<CallToolResponse, ConnectorClientError> {
+                Err(ConnectorClientError::Coded {
+                    code: ledger_error_codes::ErrorCode::Internal,
+                    message: String::from("stub"),
+                })
+            }
+            async fn deliver(&self, request: &DeliverRequest) -> Result<DeliverResponse, ConnectorClientError> {
+                Ok(match request.mode {
+                    DeliverMode::DryRun => DeliverResponse {
+                        mode: DeliverMode::DryRun,
+                        affected_rows: 42,
+                        written_rows: 0,
+                        inserted_rows: Some(42),
+                        updated_rows: Some(0),
+                        deleted_rows: Some(0),
+                        backup_id: None,
+                    },
+                    DeliverMode::Execute => DeliverResponse {
+                        mode: DeliverMode::Execute,
+                        affected_rows: 42,
+                        written_rows: 42,
+                        inserted_rows: Some(42),
+                        updated_rows: Some(0),
+                        deleted_rows: Some(0),
+                        backup_id: None,
+                    },
+                })
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+
+        // 1. Configure a sqlite connection (no credential).
+        let mut file = crate::config::ConnectionsFile::default();
+        file.connections.push(Connection {
+            connection_id: String::from("conn"),
+            label: String::from("sqlite"),
+            kind: ConnectionKind::Sqlite,
+            endpoint: String::from(":memory:"),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        });
+        crate::config::save_connections(project_dir, &file).expect("connections");
+
+        // 2. Seed a committed extraction batch: parquet blob + ledger.db row.
+        //    resolve_data_set_ref reads the row to get file_hash, then reads
+        //    .ledger/parquet/<hash>.parquet.
+        let parquet_bytes = b"placeholder parquet";
+        // Open the pool up-front so we can register the parquet index + seed
+        // the connection + extraction rows.
+        let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+
+        // Seed the connection row (extraction FKs reference it).
+        sqlx::query("INSERT INTO connection (connection_id, label, kind, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind("conn")
+            .bind("sqlite")
+            .bind("sqlite")
+            .bind("{}")
+            .bind(store::now())
+            .bind(store::now())
+            .execute(&pool)
+            .await
+            .expect("seed connection row");
+
+        let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
+            .await
+            .expect("parquet store");
+        let file_hash = store
+            .put(parquet_bytes, Some(1))
+            .await
+            .expect("put parquet blob");
+        let extraction = ledger_db::ExtractionRow {
+            extraction_id: String::from("batch-1"),
+            connection_id: String::from("conn"),
+            resource: String::from("public.customers"),
+            write_mode: String::from("full"),
+            status: String::from("committed"),
+            primary_key: None,
+            schema: serde_json::json!({}),
+            row_count: 1,
+            bytes: parquet_bytes.len() as i64,
+            file_hash: Some(file_hash.clone()),
+            rows_hash: Some(file_hash.clone()),
+            files: None,
+            watermark_before: None,
+            watermark_after: None,
+            initiated_by: serde_json::json!({"kind": "user"}),
+            retry_of: None,
+            run_id: None,
+            started_at: store::now(),
+            finished_at: store::now(),
+        };
+        ledger_db::insert_extraction(&pool, &extraction)
+            .await
+            .expect("seed extraction row");
+
+        // 3. Seed an exploring task.
+        seed_task(project_dir, "task-1");
+
+        // 4. task.finalize: exploring → deliverable + DAG row persisted.
+        let finalized = finalize(project_dir, "task-1", &sample_dag()).expect("finalize");
+        assert_eq!(finalized.task.status, "deliverable");
+        assert!(load_finalized(project_dir, "task-1").expect("load").is_some());
+
+        // 5. Preview: dry-run over the frozen DAG.
+        let client = SmokeClient;
+        let impact = preview_write_back(&client, project_dir, &sample_dag())
+            .await
+            .expect("preview");
+        assert_eq!(impact.inserted_rows, Some(42));
+
+        // 6. Execute: second gate → write → reconcile → task_run row.
+        //    Use a synthetic task_run_id (mirrors what Tauri task_run_start
+        //    inserts before driving the executor).
+        let task_run_id = String::from("run-smoke-1");
+        let dag_id = finalized.dag.dag_id.clone();
+        let plan_json = serde_json::to_value(&sample_dag().plan).expect("plan json");
+        let source_json = serde_json::to_value(&sample_dag().source).expect("source json");
+        let dag = sample_dag();
+
+        // Open the pool directly (we already opened it above for the
+        // extraction row; reuse it).
+        // (pool already in scope)
+
+        // Mimic task_run_start's insert: running row stamped with
+        // source_dag_id so finalize_execute can read it back.
+        let row = ledger_db::TaskRunRow {
+            task_run_id: task_run_id.clone(),
+            task_id: Some(String::from("task-1")),
+            phase: String::from("deliverable"),
+            status: String::from("running"),
+            inputs: None,
+            initiated_by: serde_json::json!({"kind": "user"}),
+            retry_of: None,
+            started_at: store::now(),
+            finished_at: None,
+            error_code: None,
+            flow_name: None,
+            script_hash: None,
+            param_hash: None,
+            requires_review: None,
+            result_ref: None,
+            result_hash: None,
+            schema: None,
+            row_count: None,
+            semantic_hash: None,
+            evidence_ref: None,
+            evidence_hash: None,
+            review_counts: None,
+            plan: Some(plan_json),
+            approved_row_impact: None,
+            rerun_row_impact: None,
+            second_gate_passed: None,
+            written_rows: None,
+            reconciliation: None,
+            source_dag_id: Some(dag_id),
+            source_ref: Some(source_json),
+        };
+        ledger_db::insert_task_run(&pool, &row).await.expect("insert task_run");
+
+        // Now drive the executor.
+        let outcome = execute_write_back(&SmokeClient, project_dir, &dag, &impact, &task_run_id)
+            .await
+            .expect("execute");
+        match outcome {
+            deliver::SecondGateOutcome::Executed { written_rows, .. } => {
+                assert_eq!(written_rows, 42);
+            }
+            deliver::SecondGateOutcome::Blocked { .. } => panic!("smoke: second gate blocked"),
+        }
+
+        // Re-read the row: finalize_execute should have stamped it.
+        let row = ledger_db::get_task_run(&pool, &task_run_id)
+            .await
+            .expect("get task_run")
+            .expect("task_run row present");
+        assert_eq!(row.phase, "deliverable");
+        // finalize_execute flips the row to completed and stamps written_rows.
+        assert!(row.written_rows.is_some(), "written_rows stamped by finalize_execute");
+        assert!(row.finished_at.is_some(), "finished_at stamped");
+    }
 }
