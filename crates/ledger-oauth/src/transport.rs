@@ -10,16 +10,25 @@ use url::Url;
 use crate::error::{OAuthError, OAuthResult};
 use crate::token::{AuthConfig, TokenSet};
 
+/// The nw backend wraps every response in a unified envelope:
+/// `{"code":0, "error":null, "data":{...}}`. Token endpoints are no exception.
+#[derive(Debug, Deserialize)]
+struct Envelope<T> {
+    code: Option<i32>,
+    error: Option<WireErrorResponse>,
+    data: Option<T>,
+}
+
 #[derive(Debug, Deserialize)]
 struct WireTokenResponse {
-    access_token: String,
-    refresh_token: Option<String>,
+    accessToken: String,
+    refreshToken: Option<String>,
     #[serde(default)]
-    expires_in: u64,
+    expiresIn: u64,
     #[serde(default)]
     scope: String,
     #[serde(default)]
-    token_type: Option<String>,
+    tokenType: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,12 +48,15 @@ pub async fn exchange_code(
     code_verifier: &str,
 ) -> OAuthResult<TokenSet> {
     let url = join_token_url(&config.base_url);
+    // The nw token endpoint expects camelCase body fields (NestJS DTO),
+    // not the RFC 6749 snake_case wire names. ValidationPipe strips
+    // unknown fields, so snake_case would 400.
     let form = [
-        ("grant_type", "authorization_code"),
+        ("grantType", "authorization_code"),
         ("code", code),
-        ("redirect_uri", config.redirect_uri.as_str()),
-        ("client_id", config.client_id.as_str()),
-        ("code_verifier", code_verifier),
+        ("redirectUri", config.redirect_uri.as_str()),
+        ("clientId", config.client_id.as_str()),
+        ("codeVerifier", code_verifier),
     ];
     let response = http
         .post(url)
@@ -53,37 +65,35 @@ pub async fn exchange_code(
         .await
         .map_err(|err| OAuthError::Network(err.to_string()))?;
     let status = response.status();
-    let body: WireTokenResponseOrError = response
+    let envelope: Envelope<WireTokenResponse> = response
         .json()
         .await
         .map_err(|err| OAuthError::InvalidResponse(err.to_string()))?;
-    match body {
-        WireTokenResponseOrError::Token(token) => {
-            let refresh_token = token
-                .refresh_token
-                .ok_or_else(|| OAuthError::InvalidResponse("missing refresh_token".into()))?;
-            Ok(TokenSet::from_wire(
-                token.access_token,
-                refresh_token,
-                token.scope,
-                token.expires_in,
-            ))
-        }
-        WireTokenResponseOrError::Error(err) => {
-            if status.is_client_error() || status.is_server_error() {
-                Err(OAuthError::TokenExchange {
-                    error: err.error.unwrap_or_else(|| "invalid_grant".into()),
-                    description: err.error_description.unwrap_or_default(),
-                })
-            } else {
-                // 2xx with an error envelope — treat as a malformed response.
-                Err(OAuthError::InvalidResponse(format!(
-                    "unexpected error envelope on {}: {:?}",
-                    status, err
-                )))
-            }
-        }
+
+    // 2xx with data → success; 4xx/5xx with error envelope → failure.
+    // The unified envelope always nests the payload under `data` and the
+    // error under `error`; a 2xx with neither is malformed.
+    if let Some(token) = envelope.data {
+        let refresh_token = token
+            .refreshToken
+            .ok_or_else(|| OAuthError::InvalidResponse("missing refreshToken".into()))?;
+        return Ok(TokenSet::from_wire(
+            token.accessToken,
+            refresh_token,
+            token.scope,
+            token.expiresIn,
+        ));
     }
+    if let Some(err) = envelope.error {
+        return Err(OAuthError::TokenExchange {
+            error: err.error.unwrap_or_else(|| "invalid_grant".into()),
+            description: err.error_description.unwrap_or_default(),
+        });
+    }
+    Err(OAuthError::InvalidResponse(format!(
+        "malformed token response on {}: missing both data and error",
+        status
+    )))
 }
 
 /// Asks the provider to issue a fresh access token using the refresh token.
@@ -96,10 +106,11 @@ pub async fn refresh_token(
     refresh_token_value: &str,
 ) -> OAuthResult<TokenSet> {
     let url = join_token_url(&config.base_url);
+    // Same camelCase contract as exchange_code.
     let form = [
-        ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token_value),
-        ("client_id", config.client_id.as_str()),
+        ("grantType", "refresh_token"),
+        ("refreshToken", refresh_token_value),
+        ("clientId", config.client_id.as_str()),
     ];
     let response = http
         .post(url)
@@ -108,25 +119,29 @@ pub async fn refresh_token(
         .await
         .map_err(|err| OAuthError::Network(err.to_string()))?;
     let status = response.status();
-    let body: WireTokenResponseOrError = response
+    let envelope: Envelope<WireTokenResponse> = response
         .json()
         .await
         .map_err(|err| OAuthError::InvalidResponse(err.to_string()))?;
-    match body {
-        WireTokenResponseOrError::Token(token) => {
-            let refresh_token = token.refresh_token.unwrap_or_else(|| refresh_token_value.into());
-            Ok(TokenSet::from_wire(
-                token.access_token,
-                refresh_token,
-                token.scope,
-                token.expires_in,
-            ))
-        }
-        WireTokenResponseOrError::Error(err) => Err(OAuthError::TokenExchange {
+    if let Some(token) = envelope.data {
+        let refresh_token = token.refreshToken.unwrap_or_else(|| refresh_token_value.into());
+        return Ok(TokenSet::from_wire(
+            token.accessToken,
+            refresh_token,
+            token.scope,
+            token.expiresIn,
+        ));
+    }
+    if let Some(err) = envelope.error {
+        return Err(OAuthError::TokenExchange {
             error: err.error.unwrap_or_else(|| "invalid_grant".into()),
             description: err.error_description.unwrap_or_default(),
-        }),
+        });
     }
+    Err(OAuthError::InvalidResponse(format!(
+        "malformed refresh response on {}: missing both data and error",
+        status
+    )))
 }
 
 /// RFC 7009 revoke: invalidates the refresh token on the provider side.
@@ -144,7 +159,7 @@ pub async fn revoke(
         .bearer_auth(access_token)
         .json(&serde_json::json!({
             "token": refresh_token_value,
-            "token_type_hint": "refresh_token",
+            "tokenTypeHint": "refresh_token",
         }))
         .send()
         .await
@@ -159,13 +174,6 @@ pub async fn revoke(
         )));
     }
     Ok(())
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum WireTokenResponseOrError {
-    Token(WireTokenResponse),
-    Error(WireErrorResponse),
 }
 
 fn join_token_url(base: &str) -> String {

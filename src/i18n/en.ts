@@ -12,6 +12,7 @@ export const en: AppCopy = {
     busy: "Opening browser…",
     waitingForCallback: "Waiting for the browser callback…",
     callbackFailed: "The login callback did not complete. You can retry, or close this window and try again.",
+    cancelWaiting: "Cancel and retry",
     expiredNotice: "Your previous sign-in has expired. Please sign in again to continue.",
   },
   app: {

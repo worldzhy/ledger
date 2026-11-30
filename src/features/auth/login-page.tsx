@@ -71,9 +71,19 @@ export function LoginPage({
         </div>
       )}
 
-      <Button onClick={startLogin} disabled={busy || waiting} size="lg">
-        {busy ? dict.busy : waiting ? dict.waitingForCallback : dict.action}
-      </Button>
+      {waiting ? (
+        <Button
+          variant="outline"
+          size="lg"
+          onClick={() => setWaiting(false)}
+        >
+          {dict.cancelWaiting}
+        </Button>
+      ) : (
+        <Button onClick={startLogin} disabled={busy} size="lg">
+          {busy ? dict.busy : dict.action}
+        </Button>
+      )}
 
       {waiting && (
         <p className="text-xs text-muted-foreground">{dict.callbackFailed}</p>

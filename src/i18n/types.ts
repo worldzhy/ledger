@@ -190,6 +190,7 @@ export interface AppCopy {
     busy: string;
     waitingForCallback: string;
     callbackFailed: string;
+    cancelWaiting: string;
     expiredNotice: string;
   };
   /** App-level busy/notice strings */

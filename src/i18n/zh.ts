@@ -12,6 +12,7 @@ export const zh: AppCopy = {
     busy: "正在打开浏览器…",
     waitingForCallback: "等待浏览器回调…",
     callbackFailed: "登录回调未完成。你可以重试，或关闭窗口后再试一次。",
+    cancelWaiting: "取消并重试",
     expiredNotice: "此前的登录已过期，请重新登录后继续。",
   },
   app: {

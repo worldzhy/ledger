@@ -84,7 +84,7 @@ pub struct StartLoginResult {
 ///
 /// Switching between local dev and production nw is a code change, not a
 /// configuration drift.
-const NW_BASE_URL: &str = "http://localhost:3001";
+const NW_BASE_URL: &str = "http://localhost:3000";
 const NW_CLIENT_ID: &str = "ledger";
 const NW_SCOPE: &str = "account.read";
 
