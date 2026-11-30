@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Eye,
   GitBranch,
+  Globe,
   ListChecks,
   Network,
   PanelRight,
@@ -14,7 +15,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Tooltip } from "@/components/ui/tooltip";
-import { SettingsPanel, type SettingsTab } from "@/features/settings/settings-panel";
+import { ProjectSettings } from "@/features/settings/project-settings";
+import { SystemSettings } from "@/features/settings/system-settings";
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
@@ -28,6 +30,16 @@ import { ConversationSidePanel } from "./sidebar";
 import { useConversation } from "./use-conversation";
 import { useConversationSidebar } from "./sidebar/use-conversation-sidebar";
 
+export type SystemSection =
+  | "general"
+  | "endpoints"
+  | "capabilities"
+  | "environment"
+  | "snapshot"
+  | "account";
+
+export type SettingsState = "project" | SystemSection | null;
+
 export function ConversationView({
   snapshot,
   projectDir,
@@ -36,8 +48,8 @@ export function ConversationView({
   runs,
   inspectorTab,
   onInspectorTabChange,
-  settingsTab,
-  onSettingsTabChange,
+  settingsState,
+  onSettingsStateChange,
   onOpenRun,
   onSwitchProject,
   onCreateProject,
@@ -55,8 +67,8 @@ export function ConversationView({
   runs: RunRecord[];
   inspectorTab: string | null;
   onInspectorTabChange: (tab: string | null) => void;
-  settingsTab: SettingsTab | null;
-  onSettingsTabChange: (tab: SettingsTab | null) => void;
+  settingsState: SettingsState;
+  onSettingsStateChange: (state: SettingsState) => void;
   onOpenRun: (runId: string) => void;
   onSwitchProject: (path: string) => void;
   onCreateProject: (path: string, example?: string) => Promise<string | null>;
@@ -122,7 +134,7 @@ export function ConversationView({
     insertReference,
     previewDiff,
     onRunTask,
-    onOpenSettings: () => onSettingsTabChange("project"),
+    onOpenSettings: () => onSettingsStateChange("project"),
     onInspectorTab: onInspectorTabChange,
   });
   const { workbench } = sidebar;
@@ -147,6 +159,9 @@ export function ConversationView({
     onRefreshSnapshot();
   }
 
+  const settingsOpen = settingsState !== null;
+  const hasProject = !!projectDir;
+
   return (
     <ViewShell
       side={
@@ -164,14 +179,14 @@ export function ConversationView({
                 onSelect={(path) => onSwitchProject(path)}
               />
             </div>
-            <Tooltip label={settingsTab ? dict.settingsClose : dict.settingsToggle}>
+            <Tooltip label={settingsState === "project" ? dict.settingsClose : dict.settingsToggle}>
               <Button
                 size="icon"
-                variant={settingsTab ? "secondary" : "ghost"}
+                variant={settingsState === "project" ? "secondary" : "ghost"}
                 className="h-7 w-7 shrink-0"
                 aria-label={dict.settingsToggle}
                 disabled={disabled}
-                onClick={() => onSettingsTabChange(settingsTab ? null : "project")}
+                onClick={() => onSettingsStateChange(settingsState === "project" ? null : "project")}
               >
                 <Settings2 className="size-3.5" />
               </Button>
@@ -181,22 +196,34 @@ export function ConversationView({
           <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
             <ConversationSidePanel {...sidebar.panel} />
           </div>
-          <SideFooter disabled={disabled} onOpenSystemSettings={() => onSettingsTabChange("system")} />
+          <SideFooter
+            disabled={disabled}
+            activeSection={settingsState === "project" ? null : settingsState}
+            onSelectSection={(section) => onSettingsStateChange(section)}
+          />
         </div>
       }
       main={
-        settingsTab ? (
-          <SettingsPanel
-            snapshot={snapshot}
-            tab={settingsTab}
-            onClose={() => onSettingsTabChange(null)}
-            disabled={disabled}
-            hasProject={!!projectDir}
-            capabilitiesRevision={capabilitiesRevision}
-            onRefresh={onRefreshSnapshot}
-            onSelectEngine={onSelectEngine}
-            onPrepareEnvironment={onPrepareEnvironment}
-          />
+        settingsOpen ? (
+          settingsState === "project" ? (
+            <ProjectSettings
+              disabled={disabled}
+              hasProject={hasProject}
+              capabilitiesRevision={capabilitiesRevision}
+              onClose={() => onSettingsStateChange(null)}
+            />
+          ) : (
+            <SystemSettings
+              section={settingsState}
+              snapshot={snapshot}
+              disabled={disabled}
+              capabilitiesRevision={capabilitiesRevision}
+              onRefresh={onRefreshSnapshot}
+              onSelectEngine={onSelectEngine}
+              onPrepareEnvironment={onPrepareEnvironment}
+              onClose={() => onSettingsStateChange(null)}
+            />
+          )
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex h-10 shrink-0 items-center justify-between gap-3 bg-muted/40 px-3">
@@ -259,7 +286,7 @@ export function ConversationView({
         )
       }
       inspector={
-        settingsTab ? undefined : currentTab ? (
+        settingsOpen ? undefined : currentTab ? (
           <InspectorPanel
             tabs={TABS}
             tab={currentTab}
@@ -301,36 +328,56 @@ export function ConversationView({
   );
 }
 
-function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onOpenSystemSettings: () => void }) {
-  const dict = useDictionary().conversation;
+const SYSTEM_SECTION_ORDER: SystemSection[] = [
+  "general",
+  "endpoints",
+  "capabilities",
+  "environment",
+  "snapshot",
+  "account",
+];
+
+function SideFooter({
+  disabled,
+  activeSection,
+  onSelectSection,
+}: {
+  disabled: boolean;
+  activeSection: SystemSection | null;
+  onSelectSection: (section: SystemSection) => void;
+}) {
+  const dict = useDictionary();
   const [open, setOpen] = useState(false);
+  const settingsCopy = dict.settings;
+
   return (
     <div className="shrink-0 bg-muted/40">
       {open && (
         <div className="space-y-0.5 p-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-xs"
-            disabled
-            title={dict.accountMenu}
-          >
-            <User className="size-3.5" />
-            {dict.account}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-xs"
-            disabled={disabled}
-            onClick={() => {
-              onOpenSystemSettings();
-              setOpen(false);
-            }}
-          >
-            <Settings2 className="size-3.5" />
-            {dict.systemSettings}
-          </Button>
+          <p className="px-2 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            {dict.conversation.systemSettings}
+          </p>
+          {SYSTEM_SECTION_ORDER.map((section) => {
+            const label = settingsCopy.tabs.system[section];
+            const active = activeSection === section;
+            return (
+              <Button
+                key={section}
+                variant={active ? "secondary" : "ghost"}
+                size="sm"
+                className="w-full justify-start gap-2 text-xs"
+                disabled={disabled}
+                onClick={() => {
+                  onSelectSection(section);
+                }}
+              >
+                {section === "general" && <Globe className="size-3.5" />}
+                {section === "account" && <User className="size-3.5" />}
+                {section !== "general" && section !== "account" && <Settings2 className="size-3.5" />}
+                {label}
+              </Button>
+            );
+          })}
         </div>
       )}
       <button
@@ -341,7 +388,7 @@ function SideFooter({ disabled, onOpenSystemSettings }: { disabled: boolean; onO
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
           <User className="size-3.5" />
         </span>
-        <span className="truncate text-foreground">{dict.localUser}</span>
+        <span className="truncate text-foreground">{dict.conversation.localUser}</span>
       </button>
     </div>
   );

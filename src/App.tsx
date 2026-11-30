@@ -5,7 +5,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { ConversationView } from "@/features/conversation/conversation-view";
 import { LoginPage } from "@/features/auth/login-page";
-import type { SettingsTab } from "@/features/settings/settings-panel";
+import type { SettingsState } from "@/features/conversation/conversation-view";
 import { useDictionary, LocaleProvider } from "@/i18n/locale";
 import type { AppSnapshot, RunRecord } from "@/lib/generated";
 import type { AuthSnapshot } from "@/lib/bindings";
@@ -106,7 +106,7 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
   const [error, setError] = useState<CommandError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const [settingsState, setSettingsState] = useState<SettingsState>(null);
   const [inspectorTab, setInspectorTab] = useState<string | null>("approvals");
 
   const perform = useCallback(
@@ -233,8 +233,8 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
               runs={snapshot?.runs ?? []}
               inspectorTab={inspectorTab}
               onInspectorTabChange={setInspectorTab}
-              settingsTab={settingsTab}
-              onSettingsTabChange={setSettingsTab}
+              settingsState={settingsState}
+              onSettingsStateChange={setSettingsState}
               onOpenRun={() => setInspectorTab("runs")}
               onSwitchProject={(path) => {
                 void perform(dict.switchingProject, () => api.openProject(path));

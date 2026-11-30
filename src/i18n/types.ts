@@ -38,11 +38,11 @@ export interface SettingsCopy {
       grants: string;
     };
     system: {
+      general: string;
       endpoints: string;
       capabilities: string;
       environment: string;
       snapshot: string;
-      language: string;
       account: string;
     };
   };
@@ -62,8 +62,8 @@ export interface SettingsCopy {
     environmentPlaceholder: string;
     snapshotDescription: string;
     snapshotPlaceholder: string;
-    languageDescription: string;
-    languagePlaceholder: string;
+    generalDescription: string;
+    generalPlaceholder: string;
     accountDescription: string;
   };
   /** ConnectionsCard detail dict */

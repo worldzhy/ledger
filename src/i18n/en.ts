@@ -54,11 +54,11 @@ export const en: AppCopy = {
         grants: "Grants",
       },
       system: {
+        general: "General",
         endpoints: "Model endpoints",
         capabilities: "Commands & skills",
         environment: "Runtime environment",
         snapshot: "Workspace snapshots",
-        language: "Language",
         account: "Account",
       },
     },
@@ -87,8 +87,8 @@ export const en: AppCopy = {
       snapshotDescription:
         "Full workspace snapshot taken before each run; only the most recent 20 are kept, earlier ones are cleaned up automatically.",
       snapshotPlaceholder: "Reading workspace status…",
-      languageDescription: "Choose the display language for the application interface.",
-      languagePlaceholder: "Reading language preference…",
+      generalDescription: "Interface display preferences.",
+      generalPlaceholder: "Reading general settings…",
       accountDescription: "The nightwatch identity signed in to this device.",
     },
     connections: {

@@ -54,11 +54,11 @@ export const zh: AppCopy = {
         grants: "授权",
       },
       system: {
+        general: "通用",
         endpoints: "模型端点",
         capabilities: "命令与技能",
         environment: "运行环境",
         snapshot: "工作区快照",
-        language: "语言",
         account: "账号",
       },
     },
@@ -80,8 +80,8 @@ export const zh: AppCopy = {
       environmentPlaceholder: "正在读取执行环境状态…",
       snapshotDescription: "运行前完整复制工作区，仅保留最近 20 次，更早的自动清理。",
       snapshotPlaceholder: "正在读取工作区状态…",
-      languageDescription: "选择应用界面的显示语言。",
-      languagePlaceholder: "正在读取语言偏好…",
+      generalDescription: "界面显示偏好。",
+      generalPlaceholder: "正在读取通用设置…",
       accountDescription: "当前已登录到本设备的 nightwatch 身份。",
     },
     connections: {
