@@ -57,7 +57,7 @@ ADR-028（2026-11-29）定稿"系统层写回客户库的通用执行单位统�
 - ADR-028 命名节作废（第 129 行"系统层 = Apply"、第 149-162 行改名表）。
 - ADR-019 决策二 `BatchStrategy`、决策三 "按 run 类型放开写" 同时被 ADR-028 + 本 ADR 取代（前者已改 `WriteStrategy`，后者已废 `RunKind` 改 `ActivityKind`）。
 - ADR-029 的 `apply_run` 表名应订正为 `deliver_run`（本 ADR 头部标注修订）。
-- specs/write-back-control-plane/spec.md 与 tasks.md 全文旧命名，下一轮契约同步时整体订正。
+- specs/deliver-control-plane/spec.md 与 tasks.md 正文已按本 ADR 命名表整体订正（2026-11-30，commit 455b271）；spec 目录同步由 `write-back-control-plane` 改名为 `deliver-control-plane`。
 - 前端命名（ledger-website 仓）下一轮同步。
 
 ## 不变量
