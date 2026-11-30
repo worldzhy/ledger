@@ -4,8 +4,9 @@
 - 日期：2026-11-29
 - **supersedes：ADR-027**（027 把回滚当成 write_back 的 mode 变体与 execute 的影子，本 ADR 推翻该模型）
 - **部分被取代：ADR-030**（本 ADR 第 129 行"系统层 = Apply"、第 149-162 行"WriteBack* → Apply* 改名表"被 ADR-030 推翻——系统层真名改为 `Deliver`，`Apply` 降级为业务活动名）
-- 相关：ADR-019（回滚分档与两道闸门）、ADR-023（编排归位）、ADR-006（运行留痕）
-- 依据：2026-11-29 用户四次澄清拍板
+- **修订（2026-12-01）**：task / task_run 状态机定稿并落地——`task` 三态（exploring / deliverable / archived），`task_run` 按 phase 分叉（exploring 期 `dry_running → ready/cancelled`；deliverable 期 `running → awaiting_confirmation → completed/failed/cancelled`）。原 `analysis_run` + `deliver_run` 两表合并为 `task_run` 单表（phase 字段区分）。本文「硬终点」与「task 状态机」两节已同步为当前口径。
+- 相关：ADR-019（回滚分档与两道闸门）、ADR-023（编排归位）、ADR-006（运行留痕）、ADR-029（SQLite 元数据存储）
+- 依据：2026-11-29 用户四次澄清拍板；2026-12-01 task/task_run 状态机定稿
 
 ## 背景
 

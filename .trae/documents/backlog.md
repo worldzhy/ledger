@@ -29,12 +29,12 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 已就绪的地基：
 - backup 在 deliver dry-run 阶段自动拍 before-image（内容寻址 blob）。
-- ADR-032 已定 `backup` 表（`parquet_hash` / `deliver_run_id` / `target_table` / `created_at`）——让「有哪些可用 backup、何时拍、对应哪张表、来自哪次 deliver」可枚举。ADR-032 尚待实施。
+- ADR-032 `backup` 表（`parquet_hash` / `task_run_id` / `target_table` / `created_at`）已实施（migration 0006，2026-12-01）。
 
-待落地（三条，非新造实体）：
-1. 系统层：Deliver 的输入产物源除 DAG 产物外，能引用一个 backup blob（即 Deliver 通用执行单位多认一种输入来源）。
-2. 数据层：实施 `backup` 表（ADR-032 决策二）。
-3. 前端：一个选 backup 的列表入口（时间 / 来源 deliver / 目标表），选中即当 Deliver 输入；restore 作为预填该选择的业务标签快捷方式（推荐写策略 `UpsertAndDeleteNotListed`）。
+落地状态（2026-12-01）：
+1. ✅ 系统层：Deliver 的输入产物源除 DAG 产物外，能引用一个 backup blob（`DataSetRef::Backup` 变体 + dry_run/execute 放行，commit `473b669` 之前已就绪）。
+2. ✅ 数据层：实施 `backup` 表（ADR-032 决策二；migration 0006 落地）。
+3. ⏳ 前端：一个选 backup 的列表入口（时间 / 来源 task_run / 目标表），选中即当 Deliver 输入；restore 作为预填该选择的业务标签快捷方式（推荐写策略 `UpsertAndDeleteNotListed`）。
 
 不做：不建 `data.restore` 命令、不建 RestoreTask 实体、不建 task 类型标记、不做派生血缘入口。
 

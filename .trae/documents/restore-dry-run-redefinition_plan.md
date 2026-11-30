@@ -1,6 +1,6 @@
 # Task 状态机与 task_run 合并实施计划
 
-> 状态：待实施。本轮会话已完成全部设计决策（2026-12-01），此文档为落地依据。
+> 状态：已实施（2026-12-01，commit `1cfbbe4`）。设计决策与落地代码均已对齐。
 > 关联：ADR-028（task 方向性）、ADR-029（SQLite 元数据存储）、ADR-030（Deliver 系统命令）、ADR-032（parquet 统一存储 + backup 表）。
 
 ## 一、本轮核心设计决策（2026-12-01 定稿）
@@ -84,15 +84,18 @@ deliverable 期（DAG 已定稿，全部真运行）：
 | deliver tool 入口 | 从「强制 ExtractionBatch」放开为「phase 判定后接受 Backup 为 source」 |
 | 前端审批卡片 | 改读 task_run 表（Tauri command 查询 phase=deliverable & status=awaiting_confirmation） |
 
-## 四、已完成 vs 待做
+## 四、已交付对照
 
-**本轮已提交（未推送）**：
-- `DataSetRef` 纯重命名 + `Backup` 第四变体 + `resolve_data_set_ref`
-- `backup.rs` CRUD（基于 migration 0006）
-- deliver tool 入口 dry_run match 放行 ExtractionBatch|Backup
+| 连锁清单项 | 落地 commit | 状态 |
+|-----------|-------------|------|
+| analysis_run + apply_run 两表 → task_run 单表 | `1cfbbe4`（migration 0007） | ✅ |
+| task 表加 status 列（exploring/deliverable/archived） | `1cfbbe4`（migration 0007 ALTER TABLE） | ✅ |
+| `DeliverPreview` → `RowImpact` 全局改名 | `1cfbbe4` | ✅ |
+| 取消 `deliver-pending/*.json` 审批快照路径 | `1cfbbe4`（审批状态落 task_run 行） | ✅ |
+| deliver tool 入口放行 ExtractionBatch\|Backup | 上一会话 `473b669` 之前已就绪 | ✅ |
+| 前端审批卡改读 task_run 表 | `1cfbbe4`（`ApprovalRequest.deliverTaskRunId` 字段 + 审批卡透传） | ⚠️ 部分——Tauri 查询命令（`data_list_pending_delivers`）尚未提供；前端卡片只从 agent 推送事件触发 |
 
-**待新会话实施**（按上表连锁清单）：
-1. task_run 合并 migration
-2. task 表加 status 列 + 状态机
-3. RowImpact 改名 + 取消 pending 文件
-4. 前端审批改读 task_run 表
+**遗留尾巴**（下一会话）：
+- Tauri 命令查询 `phase=deliverable & status=awaiting_confirmation` 的 task_run 列表
+- agent 路由层 task_run_id 回填（`PreparedCall.deliver_task_run_id` 当前恒 None）
+- `backup.task_run_id` 在 finalize_execute 时通过 `attach_run` 回填

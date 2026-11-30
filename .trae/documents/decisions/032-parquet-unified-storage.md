@@ -1,7 +1,8 @@
 # 032 Parquet unified storage 落地：磁盘路径统一 + backup 表新增
 
-- 状态：已定稿（2026-11-30）
+- 状态：已实施（2026-12-01）
 - 日期：2026-11-30
+- **修订（2026-12-01）**：本文 L13 "analysis_run.result_hash → parquet" 中的 `analysis_run` 已随 ADR-029 合并入 `task_run`（phase=exploring）；backup 表 FK 字段 `deliver_run_id` 已订正为 `task_run_id`（L70）。
 - 相关：ADR-029（元数据存储：SQLite + parquet 内容寻址）、ADR-019（写回两道闸门）、ADR-031（DeliverContext 分层）
 - 依据：2026-11-30 用户拍板
 
@@ -10,7 +11,7 @@
 ADR-029 已定稿两条原则：
 
 1. **parquet 文件按内容寻址统一存放**（决策二）：所有 parquet 文件（snapshot、extraction 结果、analysis 结果、query 结果、diff 结果）统一存放在 `parquet/` 目录，文件名 = `<sha256前12位>.parquet`。
-2. **`parquet` 表**（表清单 #7）：统一 parquet 内容寻址索引，被所有表引用（`extraction.content_hash` → `parquet`、`analysis_run.result_hash` → `parquet` 等）。
+2. **`parquet` 表**（表清单 #7）：统一 parquet 内容寻址索引，被所有表引用（`extraction.content_hash` → `parquet`、`task_run.result_hash` → `parquet` 等——2026-12-01 修订：原 `analysis_run` 已并入 `task_run`）。
 
 但当前代码有两个执行缺口：
 

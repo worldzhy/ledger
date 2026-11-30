@@ -12,7 +12,7 @@
 **已有地基**：
 - backup 在 deliver dry-run 阶段自动拍 before-image，内容寻址 blob（[postgres/mutate.rs:99](file:///Users/worldzhy/src/ledger/crates/ledger-connector-runtime/src/connectors/postgres/mutate.rs#L99)）。
 - 快照哈希校验 `verify_snapshot_hash` 已实现（[deliver.rs:316](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/deliver.rs#L316)），拒绝篡改/缺失/旧命名。
-- ADR-032 已定 `backup` 表（`parquet_hash` / `deliver_run_id` / `target_table` / `created_at`）——**尚待实施**。
+- ADR-032 已定 `backup` 表（`parquet_hash` / `task_run_id` / `target_table` / `created_at`；2026-12-01 由 `deliver_run_id` 订正，见 ADR-029 2026-12-01 修订）——**已实施**（migration 0006）。
 
 **缺口（本计划范围）**：
 1. 数据层：`backup` 表未建（ADR-032 决策二）。

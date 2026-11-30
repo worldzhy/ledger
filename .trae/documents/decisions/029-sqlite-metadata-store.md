@@ -1,10 +1,11 @@
 # 029 元数据存储：每项目一个 SQLite，parquet 文件按内容寻址统一存放
 
-- 状态：已实施（2026-11-30）
+- 状态：已实施（2026-12-01）
 - 日期：2026-11-29
 - **修订（2026-11-30）**：表名 `apply_run` 已改名为 `deliver_run`（ADR-030），对应字段 `apply_run_id` 改为 `deliver_run_id`，Rust 类型 `ApplyRunRow` 改为 `DeliverRunRow`。本文正文涉及 `apply_run` / `Apply` 的命名均为旧称，以 ADR-030 为准。
-- 相关：ADR-028（任务单向性、数据产物与 snapshot 的区分）、ADR-014（事件/聚合/记录）、ADR-006（运行留痕）、ADR-030（Deliver 系统层命令名）
-- 依据：2026-11-29 用户拍板
+- **修订（2026-12-01）**：`analysis_run` + `deliver_run` 两表合并为 `task_run` 单表（phase 字段区分 exploring / deliverable）；`task` 表加 `status` 列（exploring / deliverable / archived）；`DeliverPreview` → `RowImpact`；审批状态从 pending JSON 文件收敛进 `task_run` 行（`status = awaiting_confirmation`）。本文表清单与状态行已同步为当前口径。
+- 相关：ADR-028（任务单向性、数据产物与 snapshot 的区分）、ADR-014（事件/聚合/记录）、ADR-006（运行留痕）、ADR-030（Deliver 系统层命令名）、ADR-032（parquet 统一存储）
+- 依据：2026-11-29 用户拍板；2026-12-01 task_run 合并定稿
 
 ## 背景
 
@@ -57,12 +58,14 @@
 - **queries**：结果落地为 `query_run` 表 + parquet blob
 - **diffs**：结果落地为 `diff_run` 表 + parquet blob
 
-### 决策四：表名对称
+### 决策四：表名对称（2026-12-01 修订）
 
-- `analyses` → `analysis_run`（一次分析运行的过程记录）
-- `apply` 从 `RunRecord` 的字段 → 独立的 `apply_run` 表（一次 Apply 执行）
+- `analyses` → `task_run`（phase = exploring；一次探索期运行的过程记录）
+- `apply` / `deliver` 从 `RunRecord` 的字段 → `task_run`（phase = deliverable；一次写回执行）
 - `mirror` → `analysis_dag`（DAG 定稿产物，不是凭空的"镜像"）
 - `watermark` → `extraction_watermark`（明确是增量提取的水位线）
+
+原 2026-11-29 版本拆为 `analysis_run` + `apply_run` / `deliver_run` 两表；2026-12-01 定稿合并为 `task_run` 单表（用户感知的一次动作不再被技术实现切开）。
 
 ### 决策五：表名单数
 
@@ -75,12 +78,12 @@
 | 1 | `connection` | 连接配置 | — | ✅ 已实施 |
 | 2 | `extraction_watermark` | 增量提取的水位线 | `connection_id` → `connection` | ✅ 已实施 |
 | 3 | `extraction` | 从客户库读出的批次 | `connection_id` → `connection`；`content_hash` → `parquet` | ✅ 已实施 |
-| 4 | `task_run` | 一次 task 执行留痕（合并 analysis_run + apply_run）。`phase` 字段区分：exploring（dry_running/ready/cancelled）或 deliverable（dry_running/awaiting_confirmation/running/completed/failed/cancelled） | `task_id` → `task`；`result_hash` → `parquet`；`source_dag_id` → `analysis_dag`（仅 deliverable 期） | ⚠️ 待重构（原 analysis_run 与 apply_run 两表合并） |
+| 4 | `task_run` | 一次 task 执行留痕（合并 analysis_run + deliver_run）。`phase` 字段区分：exploring（dry_running/ready/cancelled）或 deliverable（running/awaiting_confirmation/completed/failed/cancelled） | `task_id` → `task`（可空，exploring 期未落 task 行前）；`result_hash` / `evidence_hash` → `parquet`；`source_dag_id` → `analysis_dag` | ✅ 已实施（2026-12-01） |
 | 5 | `analysis_dag` | DAG 定稿产物 | `blob_hash` → `parquet`；`source_task_run_id` → `task_run` | ⚠️ 预留 schema，功能待开发 |
-| ~~6~~ | ~~`apply_run`~~ | 已并入 `task_run`（phase=deliverable） | — | 已废弃 |
+| 6 | `backup` | ADR-032 统一 blob store 上的 before-image 引用（`parquet_hash` / `task_run_id` / `target_table`） | `parquet_hash` → `parquet`；`task_run_id` → `task_run`（可空，dry-run 未落 task_run 前） | ✅ 已实施（2026-12-01） |
 | 7 | `parquet` | 统一 parquet 内容寻址索引 | —（被所有表引用） | ✅ 已实施 |
 | 8 | `reference` | 多对多引用关系（替代目录扫描） | 多对多 | ⚠️ 预留 schema，功能待开发 |
-| 9 | `task` | 一次任务立项（会话=任务窗口，ADR-028 定稿）；非「可重复执行的冻结任务」——那是已被 ADR-028 推翻的旧概念，代码里的 `RepeatableTask` 是待重构的旧实体 | —（自引用 `derived_from_task_id` 已移除） | ✅ 已实施 schema，语义待对齐 ADR-028 |
+| 9 | `task` | 一次任务立项（会话=任务窗口，ADR-028 定稿）；非「可重复执行的冻结任务」——那是已被 ADR-028 推翻的旧概念，代码里的 `RepeatableTask` 是待重构的旧实体。`status` 列：exploring / deliverable / archived | —（自引用 `derived_from_task_id` 已移除） | ✅ 已实施 schema（2026-12-01 加 status 列），语义待对齐 ADR-028 |
 | 10 | `diff_run` | 两个批次的对比结果 | `result_hash` → `parquet` | ✅ 已实施 |
 | 11 | `query_run` | 本地 SQL 查询结果 | `result_hash` → `parquet` | ✅ 已实施 |
 
@@ -113,4 +116,4 @@
 本 ADR 是 ADR-028 的存储层落地：
 - ADR-028 定义了"数据产物"概念（DAG 产出物）→ 本 ADR 落地为 `analysis_dag` 表
 - ADR-028 定义了 snapshot 内容寻址 → 本 ADR 把所有 parquet 统一到 `parquet/` blob store
-- ADR-028 定义了 Apply 是独立 task → 本 ADR 把 `apply_run` 从 `RunRecord` 字段独立成表
+- ADR-028 定义了 Apply/Deliver 是独立执行单位 → 本 ADR 2026-12-01 修订：不再拆 `apply_run` / `deliver_run` 独立表，而是并入 `task_run` 单表（phase=deliverable）

@@ -3,7 +3,8 @@
 - 状态：已采纳（2026-11-30）
 - 日期：2026-11-30
 - **supersedes：ADR-028 的命名节**（ADR-028 第 129 行"系统层 = Apply"、第 149-162 行"WriteBack* → Apply* 改名表"被本 ADR 推翻）
-- 相关：ADR-028（任务单向性、Analysis/Apply 分层模型）、ADR-019（回写计划与两道闸门）
+- **修订（2026-12-01）**：本文 L35 改名表"apply_run 表 → deliver_run 表"已过时——`analysis_run` + `deliver_run` 两表合并为 `task_run` 单表（ADR-029 2026-12-01 修订）。表名对照以 ADR-029 现行表清单为准。
+- 相关：ADR-028（任务单向性、Analysis/Apply 分层模型）、ADR-019（回写计划与两道闸门）、ADR-029（SQLite 元数据存储）
 - 依据：2026-11-30 用户拍板（评审 round9 决策点 1）
 
 ## 背景
