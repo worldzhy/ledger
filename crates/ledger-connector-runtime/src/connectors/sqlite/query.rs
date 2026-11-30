@@ -84,6 +84,9 @@ pub(crate) async fn query(
 ///
 /// Scalars keep their native type; arrays and objects travel as JSON text and
 /// null as text NULL.
+///
+/// For the deliver path that binds already-typed [`ScalarValue`]s
+/// without a JSON round-trip, see [`super::mutate::bind_scalar`].
 fn bind_param<'q>(
     query: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
     param: &'q Value,

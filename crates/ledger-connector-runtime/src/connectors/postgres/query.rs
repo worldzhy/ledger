@@ -25,7 +25,7 @@ use super::encode::{db_error, decode, invalid, schema_of_definition, schema_of_r
 /// which mirrors the previous in-process behavior.
 ///
 /// For the deliver path that binds already-typed [`ScalarValue`]s
-/// without a JSON round-trip, see [`super::apply::bind_scalar`].
+/// without a JSON round-trip, see [`super::mutate::bind_scalar`].
 fn bind_param<'q>(
     query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
     param: &'q Value,
