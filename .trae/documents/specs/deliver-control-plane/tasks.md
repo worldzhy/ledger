@@ -80,12 +80,12 @@
   - `rule` TR-6.1: 契约测试断言每个关键分支都命中审计记录调用（对齐 login-audit-coverage 模式）。证据：审计覆盖契约测试。
 
 ## Task 7: P3-3 文档措辞订正（ADR-020 决策五）
-- **Status**: `pending`
+- **Status**: `completed`（范围说明句已于 2026-11-27 复核时补入 ADR-020 决策五）
 - **Priority**: low
 - **Depends On**: None
 - **Description**:
   - ADR-020 决策五补一句范围说明：本期 Bearer 头承载静态 access token，OAuth 刷新轮换不在本决策范围。
 - **Acceptance Criteria Addressed**: 无（文档订正）
 - **Test Requirements**:
-  - `rule` TR-7.1: ADR-020 决策五含范围说明句。证据：文档审阅。
+  - `rule` TR-7.1: ADR-020 决策五含范围说明句。证据：ADR-020 第 73 行「范围说明（2026-11-27 复核补充）：本期 Bearer 头承载静态 access token，OAuth 刷新轮换（refresh token → 新 access token）不在本决策范围」。
 
