@@ -1,6 +1,7 @@
 //! Data connections belong to the project project_dir.
 
 use ledger_agent_tools::tools;
+use ledger_agent_tools::tools::primitive::data;
 use ledger_settings::config;
 use ledger_types::{Connection, ConnectionKind, TestOutcome};
 use ledger_workspace::credentials::{CredentialStore, KeychainStore};
@@ -50,13 +51,13 @@ pub async fn save_connection(
         // SQL addresses live in the DSN; keep a stale endpoint out of the profile.
         connection.endpoint.clear();
     }
-    tools::db::validate_endpoint(&connection).map_err(|error| error.to_string())?;
+    data::validate_endpoint(&connection).map_err(|error| error.to_string())?;
 
     let credential = credential
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
     if let Some(value) = credential.as_deref() {
-        tools::db::validate_credential(&connection, value).map_err(|error| error.to_string())?;
+        data::validate_credential(&connection, value).map_err(|error| error.to_string())?;
     }
 
     let existing = file
@@ -140,5 +141,5 @@ pub async fn test_connection(state: State<'_, AppState>, id: String) -> CommandR
         .iter()
         .find(|connection| connection.connection_id == id)
         .ok_or_else(|| AppError::not_found(format!("connection `{id}` not found")))?;
-    Ok(tools::db::test(connection, &KeychainStore::new(), state.connector.as_ref()).await)
+    Ok(data::test(connection, &KeychainStore::new(), state.connector.as_ref()).await)
 }

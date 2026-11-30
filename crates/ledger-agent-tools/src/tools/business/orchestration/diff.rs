@@ -20,7 +20,7 @@ pub struct DiffInput {
 }
 
 impl DiffInput {
-    pub(super) fn prepare(&self, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
+    pub(crate) fn prepare(&self, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let keys = match &self.key_columns {
             Some(columns) if columns.is_empty() => String::from("集合比较（不按键）"),
             Some(columns) => columns.join(", "),

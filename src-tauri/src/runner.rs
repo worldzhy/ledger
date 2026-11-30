@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use ledger_agent_tools::error::ToolError;
-use ledger_agent_tools::tools::run::CommandRunner;
+use ledger_agent_tools::tools::primitive::compute::CommandRunner;
 use ledger_types::{RunRecord, RunRequest, SelfCheckReport};
 use tauri::{AppHandle, Manager};
 

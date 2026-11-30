@@ -182,5 +182,5 @@ pub async fn test_model(
             })
         }
     };
-    Ok(tools::model::test(&state.http, endpoint, &api_key).await)
+    Ok(tools::primitive::model::test(&state.http, endpoint, &api_key).await)
 }

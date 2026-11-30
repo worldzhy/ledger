@@ -1,11 +1,5 @@
-pub mod data;
-pub mod db;
-pub mod fetch;
-pub mod file;
-pub mod model;
-pub mod run;
-pub mod skill;
-pub mod task;
+pub mod business;
+pub mod primitive;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -67,6 +61,16 @@ impl ToolContext {
 
     pub fn relative(&self, path: &Path) -> String {
         store::relative_path(&self.project_dir, path)
+    }
+
+    /// Looks up a connection by its id, failing closed if unknown.
+    pub fn connection(&self, id: &str) -> Result<&Connection, ToolError> {
+        self.connections
+            .iter()
+            .find(|c| c.connection_id == id)
+            .ok_or_else(|| {
+                ToolError::InvalidRequest(format!("connection `{id}` is not configured"))
+            })
     }
 }
 
@@ -152,18 +156,25 @@ impl Registry {
     }
 
     /// Adds `container.run`, backed by the host's engine adapter.
-    pub fn with_runner(runner: Arc<dyn run::CommandRunner>, limits: ResourceLimits) -> Self {
-        Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
+    pub fn with_runner(
+        runner: Arc<dyn primitive::compute::CommandRunner>,
+        limits: ResourceLimits,
+    ) -> Self {
+        Self::with_client_and_runner(
+            Arc::new(UnavailableConnectorClient::new()),
+            runner,
+            limits,
+        )
     }
 
     /// Adds `container.run` and the connector client the dataset tools use.
     pub fn with_client_and_runner(
         client: Arc<dyn ConnectorClient>,
-        runner: Arc<dyn run::CommandRunner>,
+        runner: Arc<dyn primitive::compute::CommandRunner>,
         limits: ResourceLimits,
     ) -> Self {
         let mut tools = Self::capability_tools(client);
-        tools.push(Arc::new(run::RunCommandTool::new(runner, limits)));
+        tools.push(Arc::new(primitive::compute::RunCommandTool::new(runner, limits)));
         Self { tools }
     }
 
@@ -178,19 +189,27 @@ impl Registry {
     }
 
     fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
+        use business::entity::{SkillCreateTool, TaskCreateTool};
+        use business::orchestration::{DataApplyTool, DataDiffTool};
+        use primitive::data::{
+            DataCallTool, DataDiscoverTool, DataExtractTool, DataFetchTool, DbQueryTool,
+            ProjectReadTool, ProjectWriteTool,
+        };
+        use primitive::model::ModelInferTool;
+
         vec![
-            Arc::new(file::ProjectReadTool),
-            Arc::new(file::ProjectWriteTool),
-            Arc::new(skill::SkillCreateTool),
-            Arc::new(task::TaskCreateTool),
-            Arc::new(db::DbQueryTool::new(client.clone())),
-            Arc::new(fetch::DataFetchTool),
-            Arc::new(model::ModelInferTool),
-            Arc::new(data::DataDiscoverTool::new(client.clone())),
-            Arc::new(data::DataExtractTool::new(client.clone())),
-            Arc::new(data::DataApplyTool::new(client.clone())),
-            Arc::new(data::DataCallTool::new(client)),
-            Arc::new(data::DataDiffTool),
+            Arc::new(ProjectReadTool),
+            Arc::new(ProjectWriteTool),
+            Arc::new(SkillCreateTool),
+            Arc::new(TaskCreateTool),
+            Arc::new(DbQueryTool::new(client.clone())),
+            Arc::new(DataFetchTool),
+            Arc::new(ModelInferTool),
+            Arc::new(DataDiscoverTool::new(client.clone())),
+            Arc::new(DataExtractTool::new(client.clone())),
+            Arc::new(DataApplyTool::new(client.clone())),
+            Arc::new(DataCallTool::new(client)),
+            Arc::new(DataDiffTool),
         ]
     }
 
@@ -291,6 +310,19 @@ pub(crate) fn head(text: &str, limit: usize) -> String {
         result.push('…');
     }
     result
+}
+
+/// Upper bound of the JSON summary fed back to the model.
+const MAX_TEXT: usize = 8_000;
+
+/// Truncates a JSON value for the model feedback channel, returning the
+/// truncated text and whether truncation happened.
+pub(crate) fn bounded_text(value: &Value) -> (String, bool) {
+    let text = serde_json::to_string(value).unwrap_or_else(|_| String::from("{}"));
+    if text.chars().count() <= MAX_TEXT {
+        return (text, false);
+    }
+    (text.chars().take(MAX_TEXT).collect(), true)
 }
 
 #[cfg(test)]
