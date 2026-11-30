@@ -47,10 +47,6 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 
 跨 row 聚合场景的声明式 SQL transform 通道，与 write-back 无关的独立 milestone。未立项，待排期。
 
-## 9. sqlite bind_scalar / bind_param doc 互关联（顺手项）
-
-postgres 已做 doc 互关联，sqlite 同位置没做。纯注释级改动，下次碰 sqlite encode 时顺手清，不单独立项。
-
 ## 已定
 
 - 上下文装配分层（ADR-008）：L0+L1+L2 结构发送；L3 样本列白名单 + 内容敏感识别（邮箱/手机号/身份证/银行卡/地址/密钥，命中整列剔除只记列名）；L4 仅本机/私网端点，公网拒绝；token 预算默认 12000（`0` 不限），超限按完整 L2→仅列名→L1 路径→目录聚合→未列出五级降级；PDF/DOCX 只记结构计数不抽正文；JSON/JSONL 已补齐 schema 与样本。规则版本 `context-v1`。**摘要式上下文压缩（LLM 重写）明确不做**，预算裁剪为最终口径。
