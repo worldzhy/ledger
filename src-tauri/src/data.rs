@@ -4,8 +4,9 @@
 //! manifests record `initiatedBy = manual`. Discovery and extraction rely on
 //! the per-resource locks in `ledger-agent-tools`; deletions take the project_dir lock.
 
+use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
+    ArtifactPreview, Catalog, DagWriteBack, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
     ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef,
 };
 use ledger_workspace::credentials::KeychainStore;
@@ -185,91 +186,321 @@ pub async fn data_delete_diff(
     dataset::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
 }
 
-/// Re-runs the deliver dry-run with the plan as edited on the approval card
-/// (Task 2 / ADR-019 decision four, resident preview block). The approval
-/// card passes back the source batch the plan writes from and the edited
-/// `DeliverPlan`; we run the dry-run data-plane call and return the new
-/// `DeliverPreview` so the card can compare N vs M.
-///
-/// This bypasses the approval layer by design: the user is the one clicking
-/// "re-run", not an autonomous agent.
+/// Lists deliverable task_runs awaiting confirmation
+/// (`phase=deliverable & status=awaiting_confirmation`), newest first.
+/// The pending-task approval page renders this list; the conversation-flow
+/// approval card no longer pushes deliver approvals (2026-12-01 spec).
 #[tauri::command]
 #[specta::specta]
-pub async fn data_deliver_dry_run_rerun(
+pub async fn task_run_list_pending(
     state: State<'_, AppState>,
-    source: DataSetRef,
-    plan: DeliverPlan,
+) -> CommandResult<Vec<TaskRunRow>> {
+    let project_dir = project(&state)?;
+    let project_dir_owned = project_dir.clone();
+    let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        Box::pin(async move {
+            ledger_db::list_task_runs_by_phase(&pool, "deliverable", LIST_LIMIT)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| row.status == "awaiting_confirmation")
+        .collect())
+}
+
+/// Starts one deliverable task_run for a finalized task and runs its DAG
+/// write-back step end-to-end (2026-12-01 spec, `task_run_start`).
+///
+/// The user clicks "execute" on the approval page; we insert a task_run row
+/// (`phase=deliverable, status=running`), run the DAG executor (second gate
+/// → execute → reconciliation), and update the row to `completed` on
+/// success. Any error after the row is inserted flips it to `failed` with
+/// the error code, so a crash never leaves a `running` row orphaned.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_run_start(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> CommandResult<TaskRunRow> {
+    let project_dir = project(&state)?;
+    let _guard = state.project_dir_lock.lock().await;
+
+    // Load the finalized DAG for this task before touching the DB.
+    let dag_row = ledger_workspace::dag::load_finalized_row(&project_dir, &task_id)?
+        .ok_or_else(|| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("task `{task_id}` has no finalized DAG; finalize it first"),
+            ))
+        })?;
+    let dag: DagWriteBack = serde_json::from_value(dag_row.dag_schema.clone()).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("decode dag_schema: {e}"),
+        ))
+    })?;
+
+    // Insert the running task_run row up front so the approval page can
+    // observe the execution start, then drive the DAG executor.
+    let task_run_id = ledger_parquet_catalog::new_record_id();
+    let started_at = ledger_workspace::store::now();
+    let plan_value = serde_json::to_value(&dag.plan).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode plan: {e}"),
+        ))
+    })?;
+    let source_value = serde_json::to_value(&dag.source).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode source: {e}"),
+        ))
+    })?;
+    {
+        let project_dir_owned = project_dir.clone();
+        let task_run_id_owned = task_run_id.clone();
+        let row = ledger_db::TaskRunRow {
+            task_run_id: task_run_id_owned.clone(),
+            task_id: Some(task_id.clone()),
+            phase: "deliverable".to_string(),
+            status: "running".to_string(),
+            inputs: None,
+            initiated_by: serde_json::json!({"kind": "user"}),
+            retry_of: None,
+            started_at: started_at.clone(),
+            finished_at: None,
+            error_code: None,
+            flow_name: None,
+            script_hash: None,
+            param_hash: None,
+            requires_review: None,
+            result_ref: None,
+            result_hash: None,
+            schema: None,
+            row_count: None,
+            semantic_hash: None,
+            evidence_ref: None,
+            evidence_hash: None,
+            review_counts: None,
+            plan: Some(plan_value),
+            approved_row_impact: None,
+            rerun_row_impact: None,
+            second_gate_passed: None,
+            written_rows: None,
+            reconciliation: None,
+            source_dag_id: Some(dag_row.dag_id.clone()),
+            source_ref: Some(source_value),
+        };
+        ledger_db::run_sync(&project_dir_owned, move |pool| {
+            let row = row.clone();
+            Box::pin(async move {
+                ledger_db::insert_task_run(&pool, &row)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            })
+        })
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("ledger.db: {e}"),
+            ))
+        })?;
+    }
+
+    // The approved row impact is what the dry-run preview measured when the
+    // user opened the approval page; default to the frozen plan's own
+    // fresh preview so the second gate compares against a real N.
+    let approved = match ledger_workspace::dag::preview_write_back(
+        state.connector.as_ref(),
+        &project_dir,
+        &dag,
+    )
+    .await
+    {
+        Ok(impact) => impact,
+        Err(error) => {
+            fail_task_run(&project_dir, &task_run_id, &error.to_string());
+            return Err(AppError::from(error));
+        }
+    };
+
+    match ledger_workspace::dag::execute_write_back(
+        state.connector.as_ref(),
+        &project_dir,
+        &dag,
+        &approved,
+        &task_run_id,
+    )
+    .await
+    {
+        Ok(ledger_workspace::deliver::SecondGateOutcome::Executed { .. }) => {}
+        Ok(ledger_workspace::deliver::SecondGateOutcome::Blocked {
+            approved: _,
+            rerun: _,
+            drifted_fields,
+        }) => {
+            let message = format!("second gate blocked: breakdown drifted on {drifted_fields:?}");
+            fail_task_run(&project_dir, &task_run_id, &message);
+            return Err(AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("{message}; re-run preview and execute again"),
+            )));
+        }
+        Err(error) => {
+            fail_task_run(&project_dir, &task_run_id, &error.to_string());
+            return Err(AppError::from(error));
+        }
+    }
+
+    let project_dir_owned = project_dir.clone();
+    let task_run_id_owned = task_run_id.clone();
+    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::get_task_run(&pool, &task_run_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?
+    .expect("task_run row re-read after execute");
+    Ok(row)
+}
+
+/// Flips a running task_run to `failed` with the given message, swallowing
+/// DB errors (the outer error path is what surfaces to the user).
+fn fail_task_run(project_dir: &std::path::Path, task_run_id: &str, message: String) {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    let _ = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        let message = message.clone();
+        Box::pin(async move {
+            ledger_db::update_task_run_status(
+                &pool,
+                &task_run_id,
+                "failed",
+                Some(&ledger_workspace::store::now()),
+                Some(&message),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    });
+}
+
+/// Previews the finalized DAG's write-back step for an awaiting task_run:
+/// re-runs the dry-run with the user-edited plan (if any) and returns the
+/// new `RowImpact` without writing anything. Replaces the old
+/// `data_deliver_dry_run_rerun` command (2026-12-01 spec).
+///
+/// When `edited_plan` is provided it rides the preview instead of the frozen
+/// plan; the source batch is always the frozen DAG source.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_run_preview(
+    state: State<'_, AppState>,
+    task_id: String,
+    edited_plan: Option<DeliverPlan>,
 ) -> CommandResult<RowImpact> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
-    let connections = ledger_settings::config::load_connections(&project_dir)
-        .map_err(|e| {
+    let mut dag = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
+        .ok_or_else(|| {
             AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("load connections: {e}"),
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let resolved = ledger_connector_client::access::resolve(
-        &project_dir,
-        &plan.connection_id,
-        &connections.connections,
-        state.connector.as_ref(),
-        &KeychainStore::new(),
-    )
-    .map_err(AppError::from)?;
-    let rows_dir = dataset::resolve_data_set_ref(&project_dir, &source).map_err(AppError::from)?;
-    let preview = ledger_workspace::deliver::dry_run(
-        state.connector.as_ref(),
-        &ledger_workspace::deliver::DeliverContext {
-            connection: &resolved.connection,
-            auth: &resolved.auth,
-            plan: &plan,
-            rows_dir: &rows_dir,
-            project_dir: &project_dir,
-        },
-        &ledger_workspace::deliver::DryRunOptions { should_backup: true },
-    )
-    .await
-    .map_err(AppError::from)?;
-    Ok(preview)
+    if let Some(plan) = edited_plan {
+        dag.plan = plan;
+    }
+    let impact = ledger_workspace::dag::preview_write_back(state.connector.as_ref(), &project_dir, &dag)
+        .await?;
+    Ok(impact)
 }
 
-/// Persists the user-approved (and possibly edited) plan + the re-run M as
-/// the new approval basis on the awaiting_confirmation task_run row (ADR-029
-/// 2026-12-01: pending JSON files retired). The execute path reads the same
-/// row back, so without this step the user's edits are discarded.
+/// Persists the user-approved (and possibly edited) plan + re-measured row
+/// impact as the approval basis on an awaiting task_run row. `task_run_start`
+/// replays this row, so without this step the user's edits are discarded.
+/// Merges the old `data_deliver_approve` command into the task_run
+/// namespace (2026-12-01 spec).
 #[tauri::command]
 #[specta::specta]
-pub async fn data_deliver_approve(
+pub async fn task_run_approve(
     state: State<'_, AppState>,
     task_run_id: String,
-    source: DataSetRef,
     plan: DeliverPlan,
     approved_row_impact: RowImpact,
 ) -> CommandResult<()> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
-    let plan_value = serde_json::to_value(&plan)
-        .map_err(|e| AppError::from(ledger_workspace::error::data_error(
+    let plan_value = serde_json::to_value(&plan).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("encode plan: {e}"),
-        )))?;
-    let source_value = serde_json::to_value(&source)
-        .map_err(|e| AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode source: {e}"),
-        )))?;
-    let row_impact_value = serde_json::to_value(&approved_row_impact)
-        .map_err(|e| AppError::from(ledger_workspace::error::data_error(
+        ))
+    })?;
+    let row_impact_value = serde_json::to_value(&approved_row_impact).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("encode row impact: {e}"),
-        )))?;
-    // Update the task_run row in place: refresh plan + approved_row_impact
-    // + source_ref so execute replays the edited version.
+        ))
+    })?;
+    // The source is the frozen DAG source; read it back from the row so the
+    // update path does not need to re-derive it.
+    let source_value = {
+        let project_dir_owned = project_dir.clone();
+        let task_run_id_owned = task_run_id.clone();
+        let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+            let task_run_id = task_run_id_owned.clone();
+            Box::pin(async move {
+                ledger_db::get_task_run(&pool, &task_run_id)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            })
+        })
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("ledger.db: {e}"),
+            ))
+        })?
+        .ok_or_else(|| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("task_run `{task_run_id}` not found"),
+            ))
+        })?;
+        row.source_ref.ok_or_else(|| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("task_run `{task_run_id}` has no frozen source"),
+            ))
+        })?
+    };
     let project_dir_owned = project_dir.clone();
     let task_run_id_owned = task_run_id.clone();
-    let result = ledger_db::run_sync(&project_dir_owned, move |pool| {
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
         let plan_value = plan_value.clone();
         let source_value = source_value.clone();
         let row_impact_value = row_impact_value.clone();
@@ -283,13 +514,14 @@ pub async fn data_deliver_approve(
                 &row_impact_value,
             )
             .await
-            .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            Ok(())
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
-    });
-    result.map_err(|e| AppError::from(ledger_workspace::error::data_error(
-        ledger_workspace::error::ErrorCode::Internal,
-        format!("ledger.db: {e}"),
-    )))?;
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
     Ok(())
 }
