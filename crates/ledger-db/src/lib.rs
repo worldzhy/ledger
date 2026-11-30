@@ -17,7 +17,10 @@ mod task;
 mod extraction_watermark;
 mod task_run;
 
-pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
+pub use analysis_dag::{
+    insert as insert_analysis_dag, get as get_analysis_dag, list_by_task as list_analysis_dags_by_task,
+    AnalysisDagRow,
+};
 pub use backup::{attach_run, delete as delete_backup, get as get_backup, insert as insert_backup, list as list_backups, BackupRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use diff_run::{

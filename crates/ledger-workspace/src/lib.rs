@@ -12,6 +12,7 @@ pub use ledger_connector_client::{
 };
 pub use ledger_settings::{config, credentials, policy};
 pub mod dataset;
+pub mod dag;
 pub mod diff;
 pub mod error;
 pub mod extraction;

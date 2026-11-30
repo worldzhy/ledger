@@ -68,6 +68,43 @@ pub async fn get(pool: &SqlitePool, dag_id: &str) -> Result<Option<AnalysisDagRo
     })
 }
 
+/// Fetches the analysis_dag row finalized for one task, newest first.
+///
+/// `task_id` is carried by `created_by` — the row has no dedicated task
+/// column (the finalized DAG is authored by the agent conversation that
+/// owns the task). `None` means the task has not been finalized yet
+/// (status must still be `exploring`).
+pub async fn list_by_task(
+    pool: &SqlitePool,
+    task_id: &str,
+    limit: usize,
+) -> Result<Vec<AnalysisDagRow>> {
+    let rows = sqlx::query(
+        "SELECT dag_id, blob_hash, note, source_task_run_id, dag_schema,
+                created_at, created_by
+         FROM analysis_dag
+         WHERE json_extract(created_by, '$.taskId') = ?
+         ORDER BY created_at DESC LIMIT ?",
+    )
+    .bind(task_id)
+    .bind(limit as i64)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows.iter() {
+        out.push(AnalysisDagRow {
+            dag_id: r.try_get("dag_id")?,
+            blob_hash: r.try_get("blob_hash")?,
+            note: r.try_get("note")?,
+            source_task_run_id: r.try_get("source_task_run_id")?,
+            dag_schema: r.try_get("dag_schema")?,
+            created_at: r.try_get("created_at")?,
+            created_by: r.try_get("created_by")?,
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
