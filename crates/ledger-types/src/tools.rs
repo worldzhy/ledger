@@ -98,12 +98,12 @@ pub struct ApprovalRequest {
     /// The logical deliver plan carried by a `data.deliver` dry-run
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliver_plan: Option<DeliverPlan>,
     /// The source batch the deliver plan writes back from (ADR-031). The
     /// approval card needs this to re-run dry-run with the edited plan;
     /// `None` for every other tool.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliver_source: Option<TableRef>,
 }
 

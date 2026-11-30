@@ -71,6 +71,11 @@ pub fn resolve_table_ref(project_dir: &Path, table: &TableRef) -> Result<PathBuf
                 .as_deref()
                 .ok_or_else(|| CatalogError::Conflict("extraction record has no file hash".to_string()))?;
             let path = parquet_file(project_dir, file_hash)?;
+            if !path.is_file() {
+                // R10-06: blob missing on disk — return NotFound instead of a
+                // generic Io from hash_file, matching the QueryResult branch.
+                return Err(CatalogError::NotFound);
+            }
             if hash_file(&path)? != file_hash {
                 return Err(CatalogError::InputChanged(
                     "batch file no longer matches its manifest".to_string(),

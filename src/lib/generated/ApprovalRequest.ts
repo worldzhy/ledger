@@ -40,10 +40,10 @@ permanentAllowed: boolean,
  * (ADR-019 decision four). The approval card edits it in place and
  * re-runs dry-run before execute. `None` for every other tool.
  */
-deliverPlan: DeliverPlan | null, 
+deliverPlan?: DeliverPlan | null, 
 /**
  * The source batch the deliver plan writes back from (ADR-031). The
  * approval card needs this to re-run dry-run with the edited plan;
  * `None` for every other tool.
  */
-deliverSource: TableRef | null, };
+deliverSource?: TableRef | null, };

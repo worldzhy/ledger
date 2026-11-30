@@ -19,14 +19,17 @@ pub fn commit_staging(
     staging: &Path,
     hash: &str,
 ) -> Result<(), CatalogError> {
-    let source = find_parquet_file(staging)?;
     let target = parquet_file(project_dir, hash)?;
     if target.exists() {
-        // Same content already stored — drop the staging copy, keep the blob.
-        let _ = fs::remove_file(&source);
-        let _ = fs::remove_dir(staging);
+        // Idempotent re-run: blob already committed. If staging is gone
+        // (crash between rename and mirror_to_db) we are done. Otherwise
+        // drop the stale staging copy (R10-05).
+        if staging.exists() {
+            let _ = fs::remove_dir_all(staging);
+        }
         return Ok(());
     }
+    let source = find_parquet_file(staging)?;
     if let Some(parent) = target.parent() {
         ensure_dir(parent)?;
     }

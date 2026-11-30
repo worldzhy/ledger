@@ -26,11 +26,11 @@ export function ApprovalCard({
     if (!request.deliverPlan) return null;
     return api.dataDiscover(request.deliverPlan.connectionId);
   }, [request.deliverPlan]);
-  const { catalog, loading, error } = useTargetColumns(request.deliverPlan, loadCatalog);
+  const { catalog, loading, error } = useTargetColumns(request.deliverPlan ?? null, loadCatalog);
 
   // An apply approval can only be granted while the resident preview is
   // stable (AC-2): an empty, stale or blocked preview keeps approve disabled.
-  const apply = request.deliverPlan;
+  const apply = request.deliverPlan ?? null;
   const [applyApproveable, setApplyApproveable] = useState(false);
   const approveDisabled = disabled || (apply != null && !applyApproveable);
 
@@ -65,7 +65,7 @@ export function ApprovalCard({
       {apply && (
         <DeliverApprovalSection
           plan={apply}
-          source={request.deliverSource}
+          source={request.deliverSource ?? null}
           catalog={catalog}
           catalogLoading={loading}
           catalogError={error}
