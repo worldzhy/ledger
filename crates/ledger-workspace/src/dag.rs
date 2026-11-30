@@ -14,10 +14,14 @@
 
 use std::path::Path;
 
+use ledger_connector_client::ConnectorClient;
 use ledger_db::{AnalysisDagRow, TaskRow};
-use ledger_types::{DagWriteBack, DataSetRef};
+use ledger_types::{DagWriteBack, DataSetRef, DeliverPlan, RowImpact};
 use serde_json::json;
 
+use crate::credentials::KeychainStore;
+use crate::dataset;
+use crate::deliver;
 use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
 
@@ -177,6 +181,120 @@ fn validate_source(source: &DataSetRef) -> Result<(), DataError> {
             "only an extraction batch or a backup can be the deliver source".to_string(),
         )),
     }
+}
+
+/// Builds the [`deliver::DeliverContext`] the data-plane passes need, from a
+/// finalized DAG. `plan_override` lets the approval card's edited plan ride
+/// the replay instead of the frozen one.
+fn deliver_context<'a>(
+    resolved: &'a ledger_types::Connection,
+    auth: &'a str,
+    rows_dir: &'a std::path::Path,
+    project_dir: &'a std::path::Path,
+    plan: &'a DeliverPlan,
+) -> deliver::DeliverContext<'a> {
+    deliver::DeliverContext {
+        connection: resolved,
+        auth,
+        plan,
+        rows_dir,
+        project_dir,
+    }
+}
+
+/// Runs one dry-run pass over the finalized DAG's write-back step. Returns
+/// the measured row impact without writing anything.
+pub async fn preview_write_back(
+    client: &dyn ConnectorClient,
+    project_dir: &Path,
+    dag: &DagWriteBack,
+) -> Result<RowImpact, DataError> {
+    let connections = ledger_settings::config::load_connections(project_dir)
+        .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
+    let resolved = ledger_connector_client::access::resolve(
+        project_dir,
+        &dag.connection_id,
+        &connections.connections,
+        client,
+        &KeychainStore::new(),
+    )?;
+    let rows_dir = dataset::resolve_data_set_ref(project_dir, &dag.source)?;
+    let context = deliver_context(
+        &resolved.connection,
+        &resolved.auth,
+        &rows_dir,
+        project_dir,
+        &dag.plan,
+    );
+    deliver::dry_run(
+        client,
+        &context,
+        &deliver::DryRunOptions {
+            should_backup: true,
+        },
+    )
+    .await
+}
+
+/// Runs the finalized DAG's write-back step for real: second gate (rerun
+/// dry-run vs the approved row impact) → execute → post-execution
+/// reconciliation → task_run row mirror.
+///
+/// `approved_row_impact` is the row impact the user confirmed on the approval
+/// card (possibly from an edited plan); `task_run_id` identifies the row
+/// this pass updates. Returns the written row count and the execution-time
+/// rerun measurement; a drift blocks before writing and reports
+/// [`deliver::SecondGateOutcome::Blocked`] instead.
+pub async fn execute_write_back(
+    client: &dyn ConnectorClient,
+    project_dir: &Path,
+    dag: &DagWriteBack,
+    approved_row_impact: &RowImpact,
+    task_run_id: &str,
+) -> Result<deliver::SecondGateOutcome, DataError> {
+    let connections = ledger_settings::config::load_connections(project_dir)
+        .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
+    let resolved = ledger_connector_client::access::resolve(
+        project_dir,
+        &dag.connection_id,
+        &connections.connections,
+        client,
+        &KeychainStore::new(),
+    )?;
+    let rows_dir = dataset::resolve_data_set_ref(project_dir, &dag.source)?;
+    let context = deliver_context(
+        &resolved.connection,
+        &resolved.auth,
+        &rows_dir,
+        project_dir,
+        &dag.plan,
+    );
+    let outcome = deliver::execute_with_second_gate(
+        client,
+        &context,
+        &deliver::DryRunOptions {
+            should_backup: true,
+        },
+        approved_row_impact,
+    )
+    .await?;
+    if let deliver::SecondGateOutcome::Executed {
+        written_rows,
+        ref rerun_row_impact,
+    } = outcome
+    {
+        deliver::finalize_execute(
+            client,
+            &context,
+            task_run_id,
+            written_rows,
+            approved_row_impact,
+            rerun_row_impact.clone(),
+            project_dir,
+        )
+        .await?;
+    }
+    Ok(outcome)
 }
 
 #[cfg(test)]
