@@ -412,9 +412,11 @@ function refLabel(
     resource?: string;
     extractionId?: string;
     queryId?: string;
+    backupId?: string;
   },
 ) {
   if (ref.queryId) return dict.refQuery.replace("{id}", ref.queryId.slice(-6));
+  if (ref.backupId) return dict.refBackup.replace("{id}", ref.backupId.slice(-6));
   if (ref.extractionId) return dict.refBatch.replace("{id}", ref.extractionId.slice(-6));
   if (ref.path) return ref.path.split("/").pop() ?? ref.path;
   if (ref.resource) return ref.resource;

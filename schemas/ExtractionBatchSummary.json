@@ -137,6 +137,27 @@
             "queryId",
             "sha256"
           ]
+        },
+        {
+          "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
+          "type": "object",
+          "properties": {
+            "backupId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "backup"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "backupId",
+            "sha256"
+          ]
         }
       ]
     },

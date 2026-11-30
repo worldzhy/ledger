@@ -464,6 +464,7 @@ export interface AppCopy {
         test: string;
         refQuery: string;
         refBatch: string;
+        refBackup: string;
         refNone: string;
       };
     };
@@ -808,6 +809,7 @@ export interface AppCopy {
     diffStatus: Record<"succeeded" | "failed", string>;
     reviewStatus: Record<"pending" | "accepted" | "rejected" | "deferred", string>;
     tableRefQueryResult: string;
+    tableRefBackup: string;
     checkStatus: Record<"passed" | "failed" | "error", string>;
     previewKind: Record<"table" | "text" | "binary", string>;
     traceEdge: Record<"consumed" | "produced" | "triggered" | "changed", string>;

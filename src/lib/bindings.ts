@@ -480,6 +480,15 @@ export type ConversationSession = {
 	messages: ChatMessage[],
 };
 
+/**  What a diff reads (ADR-013 decision one). */
+export type DataSetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string } | 
+/**
+ *  A backup blob captured by a deliver dry-run (ADR-032). This is the
+ *  input source for a restore: a deliver whose input is a backup restores
+ *  the target table to the state captured at dry-run time.
+ */
+{ kind: "backup"; backupId: string; sha256: string };
+
 /**  Mapping of one processed column onto the target table. */
 export type DeliverColumnMap = {
 	/**  Source column in the processed Parquet batch. */
@@ -1130,9 +1139,6 @@ export type StartLoginResult = {
 	authorizeUrl: string,
 	state: string,
 };
-
-/**  What a diff reads (ADR-013 decision one). */
-export type DataSetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string };
 
 /**
  *  Declares that running a task produces a reviewable analysis result

@@ -152,6 +152,8 @@ export function tableRefLabel(dict: Dict, table: DataSetRef): string {
       return table.path;
     case "queryResult":
       return `${dict.tableRefQueryResult} ${table.queryId}`;
+    case "backup":
+      return `${dict.tableRefBackup} ${table.backupId}`;
   }
 }
 

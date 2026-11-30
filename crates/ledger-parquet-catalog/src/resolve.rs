@@ -139,6 +139,32 @@ pub fn resolve_table_ref(project_dir: &Path, table: &DataSetRef) -> Result<PathB
             }
             path
         }
+        DataSetRef::Backup { backup_id, sha256 } => {
+            // ADR-032: a backup references the unified parquet blob store.
+            let backup_id_owned = backup_id.clone();
+            let row = ledger_db::run_sync(project_dir, move |pool| {
+                let backup_id = backup_id_owned.clone();
+                Box::pin(async move {
+                    ledger_db::get_backup(&pool, &backup_id)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
+                })
+            })
+            .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            let file_hash = row.parquet_hash;
+            let path = parquet_file(project_dir, &file_hash)?;
+            if !path.is_file() {
+                return Err(CatalogError::NotFound);
+            }
+            let actual_hash = hash_file(&path)?;
+            if actual_hash != file_hash || actual_hash != *sha256 {
+                return Err(CatalogError::InputChanged(
+                    "backup blob no longer matches its manifest or reference".to_string(),
+                ));
+            }
+            path
+        }
     };
     Ok(path)
 }

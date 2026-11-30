@@ -102,6 +102,13 @@ pub enum DataSetRef {
         query_id: String,
         sha256: String,
     },
+    /// A backup blob captured by a deliver dry-run (ADR-032). This is the
+    /// input source for a restore: a deliver whose input is a backup restores
+    /// the target table to the state captured at dry-run time.
+    Backup {
+        backup_id: String,
+        sha256: String,
+    },
 }
 
 /// Read model of one extraction batch for the workbench list and for picking

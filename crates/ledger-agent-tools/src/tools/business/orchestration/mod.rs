@@ -34,6 +34,7 @@ pub(super) fn explain(table: &DataSetRef) -> String {
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
         DataSetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
         DataSetRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
+        DataSetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
     }
 }
 

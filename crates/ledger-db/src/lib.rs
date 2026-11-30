@@ -6,6 +6,7 @@
 
 mod analysis_dag;
 mod analysis_run;
+mod backup;
 mod deliver_run;
 mod connection;
 mod diff_run;
@@ -18,6 +19,7 @@ mod task;
 mod extraction_watermark;
 
 pub use analysis_dag::{insert as insert_analysis_dag, get as get_analysis_dag, AnalysisDagRow};
+pub use backup::{delete as delete_backup, get as get_backup, insert as insert_backup, list as list_backups, BackupRow};
 pub use analysis_run::{
     delete as delete_analysis_run, insert as insert_analysis_run, get as get_analysis_run,
     list as list_analysis_runs, update_review as update_analysis_run_review, AnalysisRunRow,

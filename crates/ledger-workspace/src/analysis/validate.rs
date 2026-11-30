@@ -183,6 +183,29 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
             }
             Ok(())
         }
+        DataSetRef::Backup { backup_id, sha256 } => {
+            // ADR-032: a backup input must still exist and its blob must match.
+            let backup_id_owned = backup_id.to_string();
+            let row = ledger_db::run_sync(project_dir, move |pool| {
+                let backup_id = backup_id_owned.clone();
+                Box::pin(async move {
+                    ledger_db::get_backup(&pool, &backup_id)
+                        .await
+                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
+                })
+            })
+            .map_err(|e| {
+                AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
+            })?;
+            if row.parquet_hash != *sha256 {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("backup hash mismatch: {backup_id}"),
+                ));
+            }
+            Ok(())
+        }
     }
 }
 
