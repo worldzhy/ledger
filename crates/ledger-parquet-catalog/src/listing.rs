@@ -111,7 +111,24 @@ pub fn delete_extraction(project_dir: &Path, table: &TableRef) -> Result<(), Cat
     if !path.is_file() {
         return Err(CatalogError::NotFound);
     }
-    fs::remove_file(path)?;
+    // R10-03: only remove the blob if no other extraction row references the
+    // same content hash (content-addressed dedup may share this blob).
+    let extraction_id_for_count = extraction_id.to_string();
+    let project_dir_for_count = project_dir.to_path_buf();
+    let hash_for_count = hash.to_string();
+    let ref_count = ledger_db::run_sync(&project_dir_for_count, move |pool| {
+        let extraction_id = extraction_id_for_count.clone();
+        let hash = hash_for_count.clone();
+        Box::pin(async move {
+            // Subtract 1 because the row we are about to delete still counts.
+            Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1)
+        })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    let _ = extraction_id;
+    if ref_count == 0 {
+        fs::remove_file(path)?;
+    }
     Ok(())
 }
 
@@ -178,8 +195,21 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
                 continue;
             }
             if let Some(hash) = batch.file_hash.as_deref() {
-                if let Ok(path) = parquet_file(project_dir, hash) {
-                    let _ = fs::remove_file(path);
+                // R10-04: only remove the blob if no other extraction row
+                // references this content hash.
+                let project_dir_count = project_dir.to_path_buf();
+                let hash_count = hash.to_string();
+                let ref_count = ledger_db::run_sync(&project_dir_count, move |pool| {
+                    let hash = hash_count.clone();
+                    Box::pin(async move {
+                        Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1)
+                    })
+                })
+                .unwrap_or(0);
+                if ref_count == 0 {
+                    if let Ok(path) = parquet_file(project_dir, hash) {
+                        let _ = fs::remove_file(path);
+                    }
                 }
             }
             let extraction_id = batch.extraction_id.clone();

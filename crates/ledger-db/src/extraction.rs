@@ -146,6 +146,17 @@ pub async fn delete(pool: &SqlitePool, extraction_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Counts how many extraction rows reference a given `file_hash`. Used by
+/// the catalog to decide whether a content-addressed blob can be safely
+/// deleted (R10-03/04: dedup-aware reference check).
+pub async fn count_by_file_hash(pool: &SqlitePool, file_hash: &str) -> Result<u64> {
+    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM extraction WHERE file_hash = ?")
+        .bind(file_hash)
+        .fetch_one(pool)
+        .await?;
+    Ok(row.0 as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
