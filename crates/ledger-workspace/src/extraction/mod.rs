@@ -14,7 +14,9 @@ use ledger_types::{
 use crate::dataset;
 use crate::error::{data_error, DataError, ErrorCode};
 use crate::store;
-use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
+use ledger_connector_client::ConnectorClient;
+#[cfg(test)]
+use ledger_connector_client::{ConnectorClientError, HostHealth};
 
 /// Prefix the control plane assigns to the shards of one extraction batch.
 const PART_PREFIX: &str = "part";
@@ -427,7 +429,7 @@ fn build_record(
 async fn write_and_commit(
     project_dir: &Path,
     staging: &Path,
-    extraction_id: &str,
+    _extraction_id: &str,
     record: &ExtractionRecord,
 ) -> Result<(), DataError> {
     // ADR-032: staging parquet moves into the content-addressed blob store

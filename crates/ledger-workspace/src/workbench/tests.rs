@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use super::*;
 use crate::config;
 use crate::credentials::MemoryStore;
-use crate::error::{data_error, ErrorCode};
+use crate::error::ErrorCode;
 use ledger_parquet_io::{record_batch, BatchSink};
 
 fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {

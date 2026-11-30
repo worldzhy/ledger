@@ -25,7 +25,9 @@ use crate::extraction::{self, ExtractParams};
 use crate::preview;
 use crate::query::{self, QueryOutcome};
 use crate::store;
-use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
+use ledger_connector_client::ConnectorClient;
+#[cfg(test)]
+use ledger_connector_client::{ConnectorClientError, HostHealth};
 
 /// Runs discovery and records the catalog next to the connection.
 pub async fn discover(

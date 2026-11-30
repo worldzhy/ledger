@@ -2,8 +2,10 @@
 //! reads. Every tool here performs one atomic channel operation and carries
 //! no business orchestration of its own.
 
-use ledger_types::{Connection, Initiator, RecordKind, RecordRef, TableRef};
-pub(crate) use serde_json::{json, Value};
+use ledger_types::{Connection, Initiator, RecordKind, RecordRef};
+pub(crate) use serde_json::Value;
+#[cfg(test)]
+pub(crate) use serde_json::json;
 
 // Re-export the shared tool-layer symbols so sub-modules can reach them via
 // `use super::*` without re-typing the path every time.
@@ -16,6 +18,9 @@ pub(crate) use ledger_connector_client::access;
 pub(crate) use ledger_connector_client::ConnectorClient;
 pub(crate) use ledger_workspace::dataset;
 pub(crate) use ledger_workspace::extraction;
+#[cfg(test)]
+use ledger_types::TableRef;
+#[cfg(test)]
 use ledger_workspace::store;
 
 mod call;

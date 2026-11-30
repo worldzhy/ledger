@@ -9,7 +9,7 @@ use ledger_app::{
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, RepeatableTask,
-    ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec, TaskRunOutcome,
+    ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec,
     TraceGraph,
 };
 use ledger_workspace::store;

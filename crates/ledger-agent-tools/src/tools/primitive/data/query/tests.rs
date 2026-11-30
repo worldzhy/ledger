@@ -7,7 +7,7 @@ use ledger_types::{
     Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
 };
 use ledger_workspace::credentials::MemoryStore;
-use ledger_workspace::error::{data_error, DataError, ErrorCode};
+use ledger_workspace::error::ErrorCode;
 use std::sync::Mutex;
 
 fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {

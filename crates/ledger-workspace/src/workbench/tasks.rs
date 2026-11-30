@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use ledger_types::{NetworkPolicy, RepeatableTask, RunRecord, TaskAnalysisSpec};
-use serde_json::Value;
 
 use crate::analysis;
 use crate::error::{data_error, DataError, ErrorCode};

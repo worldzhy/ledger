@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::connector::{
-    batch_failure, CallToolOutcome, Connector, ExtractOutcome, ExtractionRequest, QueryOutcome,
+    CallToolOutcome, Connector, ExtractOutcome, ExtractionRequest, QueryOutcome,
     QueryRequest, QuerySink, ResolvedAuth, RowStream,
 };
 

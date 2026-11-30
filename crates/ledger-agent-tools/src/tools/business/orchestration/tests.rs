@@ -3,13 +3,12 @@
 //! Shared fakes and helpers live in `primitive::data::tests`; this module
 //! re-uses them via `pub(crate)`.
 
-use std::path::Path;
 
 use ledger_types::{
-    Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef, TableRef, ToolResult,
+    Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef,
     ToolStatus,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::super::super::primitive::data::tests::*;
 use super::super::super::primitive::data::{destination, validate_extraction_retry};

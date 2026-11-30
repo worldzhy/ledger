@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_types::{ColumnSchema, TableRef, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{TableRef, ToolCategory, ToolResult, ToolStatus};
+#[cfg(test)]
+use ledger_types::ColumnSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -205,8 +207,8 @@ impl Tool for DataDeliverTool {
         // card then reads this N to render its resident preview block.
         if input.mode == DeliverModeInput::DryRun {
             let TableRef::ExtractionBatch {
-                connection_id: src_conn,
-                resource: src_res,
+                connection_id: _src_conn,
+                resource: _src_res,
                 extraction_id,
             } = &input.source
             else {
@@ -274,8 +276,8 @@ impl Tool for DataDeliverTool {
         // a RunRecord.apply. This is the real execution path, not a
         // plan-less placeholder anymore.
         let TableRef::ExtractionBatch {
-            connection_id: src_conn,
-            resource: src_res,
+            connection_id: _src_conn,
+            resource: _src_res,
             extraction_id,
         } = &input.source
         else {

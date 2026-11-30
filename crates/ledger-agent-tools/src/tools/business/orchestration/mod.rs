@@ -8,7 +8,7 @@ use ledger_workspace::store;
 
 // Re-export the shared tool-layer symbols for sub-modules.
 pub(crate) use super::super::{
-    bounded_text, head, parse_args, PolicyScope, PreparedCall, Tool, ToolContext,
+    bounded_text, parse_args, PolicyScope, PreparedCall, Tool, ToolContext,
 };
 // Deliver relies on the data-domain helpers defined in primitive/data.
 pub(crate) use crate::tools::primitive::data::{

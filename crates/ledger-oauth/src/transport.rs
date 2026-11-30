@@ -13,6 +13,7 @@ use crate::token::{AuthConfig, TokenSet};
 /// The nw backend wraps every response in a unified envelope:
 /// `{"code":0, "error":null, "data":{...}}`. Token endpoints are no exception.
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)] // `code` is envelope metadata; we match on `data`/`error` directly.
 struct Envelope<T> {
     code: Option<i32>,
     error: Option<WireErrorResponse>,
@@ -20,6 +21,7 @@ struct Envelope<T> {
 }
 
 #[derive(Debug, Deserialize)]
+#[allow(non_snake_case, dead_code)] // camelCase matches the nw backend's wire JSON.
 struct WireTokenResponse {
     accessToken: String,
     refreshToken: Option<String>,

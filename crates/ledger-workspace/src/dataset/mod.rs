@@ -7,12 +7,11 @@
 //! `ledger-connector-client`; watermarks stay here and are re-exported from
 //! `workbench::watermarks`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ledger_parquet_catalog as catalog;
 
 use crate::error::DataError;
-use crate::store;
 use crate::workbench::{locks, watermarks};
 
 pub use catalog::{

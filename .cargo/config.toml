@@ -1,0 +1,8 @@
+# ADR-029: redirect the global ledger root into a tempdir for tests so they
+# never touch the real user home. Production does not set this.
+#
+# Note: cargo only reads `[env]` from `.cargo/config.toml`, NOT from
+# Cargo.toml. The same block used to live in Cargo.toml where it was a
+# no-op (cargo emitted "unused manifest key: env" and never set the var).
+[env]
+LEDGER_HOME = { value = ".ledger-test-home", relative = true }

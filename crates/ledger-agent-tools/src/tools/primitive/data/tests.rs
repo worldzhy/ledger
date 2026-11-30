@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_types::{
-    Catalog, ColumnSchema, ConnectionKind, DiffStatus, LogicalType, ModelSettings, Resource,
+    Catalog, ColumnSchema, ConnectionKind, LogicalType, ModelSettings, Resource,
     ResourceKind, ScalarValue, ToolResult, ToolStatus, WriteMode,
 };
 

@@ -16,7 +16,9 @@ use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
 use ledger_types::{ActivityKind, Connection, DeliverPlan, DeliverPreview};
 
 use crate::error::{data_error, DataError, ErrorCode};
-use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
+use ledger_connector_client::ConnectorClient;
+#[cfg(test)]
+use ledger_connector_client::{ConnectorClientError, HostHealth};
 
 /// Everything the data plane needs to run one deliver pass (ADR-031).
 /// Shared by `dry_run` and `execute`; dry-run-only options live in [`DryRunOptions`].
@@ -580,7 +582,7 @@ pub fn build_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{data_error, ErrorCode};
+    use crate::error::ErrorCode;
     use async_trait::async_trait;
     use ledger_connector_protocol::{
         CallToolRequest, CallToolResponse, ExtractRequest, ExtractResponse, QueryRequest,
@@ -741,7 +743,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_returns_written_rows() {
-        let (client, context, options) = params(DeliverResponse {
+        let (client, context, _options) = params(DeliverResponse {
             mode: DeliverMode::Execute,
             affected_rows: 42,
             written_rows: 42,
@@ -760,7 +762,7 @@ mod tests {
 
     #[tokio::test]
     async fn non_apply_stamp_is_rejected_before_sending() {
-        let (client, context, options) = params(DeliverResponse {
+        let (client, context, _options) = params(DeliverResponse {
             mode: DeliverMode::DryRun,
             affected_rows: 0,
             written_rows: 0,

@@ -325,7 +325,7 @@ async fn apply_update_dry_run_does_not_mutate_and_snapshots_before_image() {
             Some(ScalarValue::String(String::from("new-alpha"))),
         ]],
     );
-    let snapshot_dir = directory.path().join("parquet");
+    let _snapshot_dir = directory.path().join("parquet");
 
     let plan = ledger_types::DeliverPlan {
         connection_id: String::from("contract"),
@@ -428,7 +428,7 @@ async fn apply_update_execute_persists_and_reports_written_rows() {
     };
 
     let sqlite = Sqlite;
-    let mut conn = connection(&dsn);
+    let conn = connection(&dsn);
     let auth = ResolvedAuth::none();
 
     let outcome = sqlite

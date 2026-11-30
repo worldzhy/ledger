@@ -15,9 +15,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::de::DeserializeOwned;
-use serde::Serialize;
-
 pub mod analysis;
 pub mod listing;
 pub mod paths;
@@ -59,30 +56,6 @@ fn validate_id(id: &str) -> Result<(), CatalogError> {
 
 fn ensure_dir(path: &Path) -> Result<(), CatalogError> {
     fs::create_dir_all(path)?;
-    Ok(())
-}
-
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, CatalogError> {
-    let text = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&text)?)
-}
-
-fn read_json_required<T: DeserializeOwned>(path: &Path) -> Result<T, CatalogError> {
-    match read_json(path) {
-        Ok(value) => Ok(value),
-        Err(CatalogError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(CatalogError::NotFound)
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), CatalogError> {
-    if let Some(parent) = path.parent() {
-        ensure_dir(parent)?;
-    }
-    let text = serde_json::to_string_pretty(value)?;
-    fs::write(path, text)?;
     Ok(())
 }
 
