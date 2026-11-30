@@ -53,6 +53,7 @@ const approval: ApprovalRequest = {
   fields: [],
   permanentAllowed: false,
   deliverPlan: null,
+  deliverSource: null,
 };
 
 function mockApi() {

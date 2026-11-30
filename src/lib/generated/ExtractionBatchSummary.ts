@@ -10,4 +10,4 @@ import type { WriteMode } from "./WriteMode";
  * The manifest stays authoritative; this drops watermarks and file details and
  * carries the [`TableRef`] that preview and diff commands accept.
  */
-export type ExtractionBatchSummary = { extractionId: string, connectionId: string, resource: string, writeMode: WriteMode, status: ExtractionStatus, rowCount: number, bytes: number, primaryKey: Array<string>, files: number, contentHash: string, startedAt: string, finishedAt: string, table: TableRef, };
+export type ExtractionBatchSummary = { extractionId: string, connectionId: string, resource: string, writeMode: WriteMode, status: ExtractionStatus, rowCount: number, bytes: number, primaryKey: Array<string>, files: number, fileHash?: string | null, startedAt: string, finishedAt: string, table: TableRef, };

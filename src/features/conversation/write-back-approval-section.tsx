@@ -4,7 +4,8 @@ import { FlaskConical, Loader2, PencilLine, Rows3, ShieldAlert, ShieldCheck, Tar
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
-import type { DeliverColumnMap, DeliverPlan, Catalog, ColumnSchema, WriteStrategy } from "@/lib/generated";
+import { api, commandError } from "@/lib/api";
+import type { DeliverColumnMap, DeliverPlan, Catalog, ColumnSchema, TableRef, WriteStrategy } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on an apply approval card
@@ -61,6 +62,7 @@ export type RerunOutcome =
  */
 export function DeliverApprovalSection({
   plan,
+  source,
   catalog,
   catalogLoading,
   catalogError,
@@ -69,12 +71,14 @@ export function DeliverApprovalSection({
   onApproveableChange,
 }: {
   plan: DeliverPlan;
+  /** The source batch the plan writes back from; required to re-run dry-run. */
+  source: TableRef | null;
   /** Catalog for the plan's connection, used to resolve the target table columns. */
   catalog: Catalog | null;
   catalogLoading: boolean;
   catalogError: string | null;
-  /** Produces the re-run outcome; defaults to a local mock when not provided. */
-  onRerunPreview?: (currentApproved: number | null, approvedBreakdown: RowBreakdown | null) => RerunOutcome;
+  /** Produces the re-run outcome; defaults to the real dry-run API when not provided. */
+  onRerunPreview?: (currentApproved: number | null, approvedBreakdown: RowBreakdown | null) => Promise<RerunOutcome>;
   /** Fired whenever the edited plan diverges from the original draft. */
   onEditedPlan?: (edited: DeliverPlan) => void;
   /** Reports whether the preview currently allows the approve action. */
@@ -87,6 +91,7 @@ export function DeliverApprovalSection({
   const [columnMap, setColumnMap] = useState<DeliverColumnMap[]>(plan.columnMap);
   const [preview, setPreview] = useState<PreviewState>({ kind: "empty" });
   const [rerunning, setRerunning] = useState(false);
+  const [rerunError, setRerunError] = useState<string | null>(null);
 
   const targetResource = catalog?.resources.find((resource) => resource.resource === plan.targetTable);
   const targetColumns: ColumnSchema[] = targetResource?.schema ?? [];
@@ -137,30 +142,38 @@ export function DeliverApprovalSection({
   }
 
   async function rerun() {
+    if (!source) {
+      setRerunError("source batch missing; cannot re-run dry-run");
+      return;
+    }
     setRerunning(true);
-    // Yield a tick so the loading spinner is visible in manual verification.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    setRerunError(null);
     const approved = preview.kind === "stable" || preview.kind === "blocked" ? preview.approvedRows : null;
     const approvedBreakdown =
       preview.kind === "stable" ? preview.breakdown : preview.kind === "blocked" ? preview.approvedBreakdown : null;
-    const outcome = onRerunPreview
-      ? onRerunPreview(approved, approvedBreakdown)
-      : mockRerun(approved, approvedBreakdown);
-    setRerunning(false);
-    if (outcome.drifted) {
-      setPreview({
-        kind: "blocked",
-        approvedRows: outcome.approvedRows,
-        rerunRows: outcome.rerunRows,
-        approvedBreakdown: outcome.approvedBreakdown,
-        rerunBreakdown: outcome.rerunBreakdown,
-      });
-    } else {
-      setPreview({ kind: "stable", approvedRows: outcome.affectedRows, breakdown: outcome.breakdown });
+    try {
+      const outcome = onRerunPreview
+        ? await onRerunPreview(approved, approvedBreakdown)
+        : await realRerun(source, editedPlan, approved, approvedBreakdown);
+      if (outcome.drifted) {
+        setPreview({
+          kind: "blocked",
+          approvedRows: outcome.approvedRows,
+          rerunRows: outcome.rerunRows,
+          approvedBreakdown: outcome.approvedBreakdown,
+          rerunBreakdown: outcome.rerunBreakdown,
+        });
+      } else {
+        setPreview({ kind: "stable", approvedRows: outcome.affectedRows, breakdown: outcome.breakdown });
+      }
+    } catch (caught) {
+      setRerunError(commandError(caught).message);
+    } finally {
+      setRerunning(false);
     }
   }
 
-  const previewBlock = renderPreviewBlock(dict, preview, rerunning, rerun);
+  const previewBlock = renderPreviewBlock(dict, preview, rerunning, rerun, rerunError);
 
   return (
     <div className="mt-3 space-y-3 rounded-md border border-border bg-background/40 p-3">
@@ -266,6 +279,7 @@ function renderPreviewBlock(
   preview: PreviewState,
   rerunning: boolean,
   onRerun: () => void,
+  rerunError: string | null,
 ) {
   const { surface, Icon, message } = previewAppearance(dict, preview);
   const breakdownRows =
@@ -294,6 +308,7 @@ function renderPreviewBlock(
         </Button>
       </div>
       <p>{message}</p>
+      {rerunError && <p className="text-destructive">{rerunError}</p>}
       {breakdownRows}
     </div>
   );
@@ -395,19 +410,43 @@ function previewAppearance(
 }
 
 /**
- * Local mock re-run used until the control plane wires the real dry-run
- * (Task 3). Stable path returns the same row count so the state machine test
- * is deterministic; the blocked/drifted path is reachable in manual
- * verification by editing the plan twice in a row.
+ * Calls the control-plane dry-run re-run command and maps the response onto
+ * the state-machine outcome. The first run (no approved N yet) is treated as
+ * stable; subsequent runs compare the breakdown field-by-field (ADR-019
+ * decision four, second gate) and report drift when any computed field
+ * diverges.
  */
-function mockRerun(approvedRows: number | null, approvedBreakdown: RowBreakdown | null): RerunOutcome {
-  // Mock breakdown follows the strategy the test card renders with; the real
-  // control plane wires this from the dry-run response (ADR-022).
-  const breakdown: RowBreakdown = approvedBreakdown ?? { inserted: null, updated: 12, deleted: 0 };
-  if (approvedRows === null) {
-    return { drifted: false, affectedRows: 12, breakdown };
+async function realRerun(
+  source: TableRef,
+  plan: DeliverPlan,
+  approvedRows: number | null,
+  approvedBreakdown: RowBreakdown | null,
+): Promise<RerunOutcome> {
+  const preview = await api.dataDeliverDryRunRerun(source, plan);
+  const breakdown: RowBreakdown = {
+    inserted: preview.insertedRows ?? null,
+    updated: preview.updatedRows ?? null,
+    deleted: preview.deletedRows ?? null,
+  };
+  // First dry-run: nothing to compare against; accept as stable.
+  if (approvedRows === null || approvedBreakdown === null) {
+    return { drifted: false, affectedRows: preview.affectedRows, breakdown };
   }
-  return { drifted: false, affectedRows: approvedRows, breakdown };
+  // Second gate: every computable field must agree (ADR-019 decision four).
+  const drifted =
+    approvedBreakdown.inserted !== breakdown.inserted ||
+    approvedBreakdown.updated !== breakdown.updated ||
+    approvedBreakdown.deleted !== breakdown.deleted;
+  if (drifted) {
+    return {
+      drifted: true,
+      approvedRows,
+      rerunRows: preview.affectedRows,
+      approvedBreakdown,
+      rerunBreakdown: breakdown,
+    };
+  }
+  return { drifted: false, affectedRows: preview.affectedRows, breakdown };
 }
 
 const STRATEGY_OPTIONS: { value: WriteStrategy; label: string }[] = [

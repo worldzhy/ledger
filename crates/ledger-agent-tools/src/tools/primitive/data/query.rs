@@ -83,6 +83,7 @@ impl DbQueryInput {
                 fingerprint: destination,
             }),
             deliver_plan: None,
+            deliver_source: None,
         })
     }
 }

@@ -108,6 +108,10 @@ pub struct PreparedCall {
     /// (ADR-019 decision four). The approval card edits it in place and
     /// re-runs dry-run before execute. `None` for every other tool.
     pub deliver_plan: Option<ledger_types::DeliverPlan>,
+    /// The source batch the deliver plan writes back from (ADR-031). The
+    /// approval card needs this to re-run dry-run with the edited plan;
+    /// `None` for every other tool.
+    pub deliver_source: Option<ledger_types::TableRef>,
 }
 
 /// Connection-level authorization binding of one planned call.

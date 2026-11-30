@@ -73,6 +73,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::data::data_preview_diff,
             crate::data::data_delete_batch,
             crate::data::data_delete_diff,
+            crate::data::data_deliver_dry_run_rerun,
             crate::oauth::oauth_start_login,
             crate::oauth::oauth_handle_callback,
             crate::oauth::oauth_status,

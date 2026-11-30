@@ -104,6 +104,17 @@ export const commands = {
 	dataPreviewDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview_diff", { diffId }, options),
 	dataDeleteBatch: (connectionId: string, resource: string, extractionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }, options),
 	dataDeleteDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_delete_diff", { diffId }, options),
+	/**
+	 *  Re-runs the deliver dry-run with the plan as edited on the approval card
+	 *  (Task 2 / ADR-019 decision four, resident preview block). The approval
+	 *  card passes back the source batch the plan writes from and the edited
+	 *  `DeliverPlan`; we run the dry-run data-plane call and return the new
+	 *  `DeliverPreview` so the card can compare N vs M.
+	 * 
+	 *  This bypasses the approval layer by design: the user is the one clicking
+	 *  "re-run", not an autonomous agent.
+	 */
+	dataDeliverDryRunRerun: (source: TableRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<DeliverPreview>("data_deliver_dry_run_rerun", { source, plan }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -224,6 +235,12 @@ export type ApprovalRequest = {
 	 *  re-runs dry-run before execute. `None` for every other tool.
 	 */
 	deliverPlan?: DeliverPlan | null,
+	/**
+	 *  The source batch the deliver plan writes back from (ADR-031). The
+	 *  approval card needs this to re-run dry-run with the edited plan;
+	 *  `None` for every other tool.
+	 */
+	deliverSource?: TableRef | null,
 };
 
 /**  A file produced or changed by one run. */
@@ -513,10 +530,10 @@ export type DeliverPreview = {
 	 */
 	deletedRows?: number | null,
 	/**
-	 *  Workspace-relative path of the before-image snapshot captured during
-	 *  dry-run; `None` for `InsertListed` where restore is batch-level deletion.
+	 *  Reference to the backup captured during dry-run (ADR-032).
+	 *  `None` for `InsertListed` where restore is batch-level deletion.
 	 */
-	beforeImagePath?: string | null,
+	backupId?: string | null,
 	/**  When this preview was taken (ISO 8601). */
 	takenAt: string,
 };
@@ -698,7 +715,7 @@ export type ExtractionBatchSummary = {
 	bytes: number,
 	primaryKey: string[],
 	files: number,
-	contentHash: string,
+	fileHash?: string | null,
 	startedAt: string,
 	finishedAt: string,
 	table: TableRef,

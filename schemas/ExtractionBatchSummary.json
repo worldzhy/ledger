@@ -12,11 +12,14 @@
     "connectionId": {
       "type": "string"
     },
-    "contentHash": {
-      "type": "string"
-    },
     "extractionId": {
       "type": "string"
+    },
+    "fileHash": {
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "files": {
       "type": "integer",
@@ -63,7 +66,6 @@
     "bytes",
     "primaryKey",
     "files",
-    "contentHash",
     "startedAt",
     "finishedAt",
     "table"

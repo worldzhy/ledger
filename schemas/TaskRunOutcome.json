@@ -403,8 +403,8 @@
           "format": "uint64",
           "minimum": 0
         },
-        "beforeImagePath": {
-          "description": "Workspace-relative path of the before-image snapshot captured during\ndry-run; `None` for `InsertListed` where restore is batch-level deletion.",
+        "backupId": {
+          "description": "Reference to the backup captured during dry-run (ADR-032).\n`None` for `InsertListed` where restore is batch-level deletion.",
           "type": [
             "string",
             "null"

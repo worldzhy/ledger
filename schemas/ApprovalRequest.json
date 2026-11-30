@@ -18,6 +18,17 @@
         }
       ]
     },
+    "deliverSource": {
+      "description": "The source batch the deliver plan writes back from (ADR-031). The\napproval card needs this to re-run dry-run with the edited plan;\n`None` for every other tool.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TableRef"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "fields": {
       "description": "Fields or redacted samples shown to the user before sending.",
       "type": "array",
@@ -120,6 +131,75 @@
         "strategy",
         "matchKeys",
         "columnMap"
+      ]
+    },
+    "TableRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "projectFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
       ]
     },
     "ToolCategory": {

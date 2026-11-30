@@ -65,6 +65,7 @@ export function ApprovalCard({
       {apply && (
         <DeliverApprovalSection
           plan={apply}
+          source={request.deliverSource}
           catalog={catalog}
           catalogLoading={loading}
           catalogError={error}

@@ -115,6 +115,7 @@ impl DeliverInput {
                 fingerprint: destination(connection, &resolved.auth),
             }),
             deliver_plan,
+            deliver_source: Some(self.source.clone()),
         })
     }
 }

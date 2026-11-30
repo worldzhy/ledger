@@ -123,6 +123,7 @@ impl Tool for RunCommandTool {
             request_hash: String::new(),
             policy: None,
             deliver_plan: None,
+            deliver_source: None,
         })
     }
 

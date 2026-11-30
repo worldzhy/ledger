@@ -8,8 +8,11 @@ import type { ApprovalRequest, DeliverPlan, Catalog } from "@/lib/generated";
 vi.mock("@/lib/api", () => ({
   api: {
     dataDiscover: vi.fn(),
+    dataDeliverDryRunRerun: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
+  commandError: (value: unknown) =>
+    value instanceof Error ? value : { message: String(value), code: "unknown", retryAfterMs: null },
 }));
 
 import { api } from "@/lib/api";
@@ -56,6 +59,12 @@ function deliverRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalReque
     fields: ["目标表：customers"],
     permanentAllowed: false,
     deliverPlan: plan,
+    deliverSource: {
+      kind: "extractionBatch",
+      connectionId: "conn-demo",
+      resource: "customers",
+      extractionId: "ext-1",
+    },
     ...overrides,
   };
 }
@@ -72,6 +81,7 @@ function nonDeliverRequest(): ApprovalRequest {
     fields: [],
     permanentAllowed: false,
     deliverPlan: null,
+    deliverSource: null,
   };
 }
 
@@ -91,6 +101,14 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
   beforeEach(() => {
     vi.mocked(api.dataDiscover).mockReset();
     vi.mocked(api.dataDiscover).mockResolvedValue(catalog);
+    vi.mocked(api.dataDeliverDryRunRerun).mockReset();
+    vi.mocked(api.dataDeliverDryRunRerun).mockResolvedValue({
+      affectedRows: 12,
+      insertedRows: null,
+      updatedRows: 12,
+      deletedRows: 0,
+      backupSnapshot: null,
+    });
   });
 
   it("blocks approve while the resident preview is empty, then enables it after a re-run lands", async () => {
@@ -148,7 +166,7 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
     const stableBreakdown = { inserted: 0, updated: 12, deleted: 0 };
     // Second rerun drifts on updated (12 -> 8) and deleted (0 -> 2).
     let callCount = 0;
-    const onRerunPreview = vi.fn((): RerunOutcome => {
+    const onRerunPreview = vi.fn(async (): Promise<RerunOutcome> => {
       callCount += 1;
       if (callCount === 1) {
         return { drifted: false, affectedRows: 12, breakdown: stableBreakdown };
@@ -165,6 +183,12 @@ describe("ApprovalCard apply state machine (AC-2, AC-6)", () => {
     render(
       <DeliverApprovalSection
         plan={plan}
+        source={{
+          kind: "extractionBatch",
+          connectionId: "conn-demo",
+          resource: "customers",
+          extractionId: "ext-1",
+        }}
         catalog={catalog}
         catalogLoading={false}
         catalogError={null}

@@ -5,8 +5,8 @@
 //! the per-resource locks in `ledger-agent-tools`; deletions take the project_dir lock.
 
 use ledger_types::{
-    ArtifactPreview, Catalog, DiffAttempt, DiffRecord, ExtractionBatchSummary, QueryAttempt,
-    QueryInput, TableRef,
+    ArtifactPreview, Catalog, DeliverPlan, DeliverPreview, DiffAttempt, DiffRecord,
+    ExtractionBatchSummary, QueryAttempt, QueryInput, TableRef,
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
@@ -183,4 +183,53 @@ pub async fn data_delete_diff(
     let _guard = state.project_dir_lock.lock().await;
     dataset::delete_diff(&project_dir, &diff_id).map_err(AppError::from)?;
     dataset::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
+}
+
+/// Re-runs the deliver dry-run with the plan as edited on the approval card
+/// (Task 2 / ADR-019 decision four, resident preview block). The approval
+/// card passes back the source batch the plan writes from and the edited
+/// `DeliverPlan`; we run the dry-run data-plane call and return the new
+/// `DeliverPreview` so the card can compare N vs M.
+///
+/// This bypasses the approval layer by design: the user is the one clicking
+/// "re-run", not an autonomous agent.
+#[tauri::command]
+#[specta::specta]
+pub async fn data_deliver_dry_run_rerun(
+    state: State<'_, AppState>,
+    source: TableRef,
+    plan: DeliverPlan,
+) -> CommandResult<DeliverPreview> {
+    let project_dir = project(&state)?;
+    let _guard = state.project_dir_lock.lock().await;
+
+    let connections = ledger_settings::config::load_connections(&project_dir)
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("load connections: {e}"),
+            ))
+        })?;
+    let resolved = ledger_connector_client::access::resolve(
+        &project_dir,
+        &plan.connection_id,
+        &connections.connections,
+        state.connector.as_ref(),
+        &KeychainStore::new(),
+    )
+    .map_err(AppError::from)?;
+    let rows_dir = dataset::resolve_table_ref(&project_dir, &source).map_err(AppError::from)?;
+    let preview = ledger_workspace::deliver::dry_run(
+        state.connector.as_ref(),
+        &ledger_workspace::deliver::DeliverContext {
+            connection: &resolved.connection,
+            auth: &resolved.auth,
+            plan: &plan,
+            rows_dir: &rows_dir,
+        },
+        &ledger_workspace::deliver::DryRunOptions { should_backup: true },
+    )
+    .await
+    .map_err(AppError::from)?;
+    Ok(preview)
 }

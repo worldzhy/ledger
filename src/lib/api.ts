@@ -13,6 +13,8 @@ import type {
   ConversationSession,
   DiffAttempt,
   DiffRecord,
+  DeliverPlan,
+  DeliverPreview,
   EngineKind,
   ExtractionBatchSummary,
   LanguagePreference,
@@ -157,6 +159,8 @@ export const api = {
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
   dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
+  dataDeliverDryRunRerun: (source: TableRef, plan: DeliverPlan) =>
+    same<DeliverPreview>(commands.dataDeliverDryRunRerun(source, plan)),
 
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),
   saveContextPolicy: (context: ContextPolicy) => same<ProjectPolicy>(commands.saveContextPolicy(context)),

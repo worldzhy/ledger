@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::data::DeliverPlan;
+use crate::data::{DeliverPlan, TableRef};
 
 /// Version of the host-side tool request/response contract (ADR-007).
 pub const TOOL_PROTOCOL: &str = "1";
@@ -100,6 +100,11 @@ pub struct ApprovalRequest {
     /// re-runs dry-run before execute. `None` for every other tool.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deliver_plan: Option<DeliverPlan>,
+    /// The source batch the deliver plan writes back from (ADR-031). The
+    /// approval card needs this to re-run dry-run with the edited plan;
+    /// `None` for every other tool.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deliver_source: Option<TableRef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
