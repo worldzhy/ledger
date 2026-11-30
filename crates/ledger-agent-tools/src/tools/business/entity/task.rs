@@ -122,7 +122,7 @@ impl Tool for TaskCreateTool {
         }
         Ok(PreparedCall {
             tool: String::from("task.create"),
-            target: String::from(".ledger/tasks.json"),
+            target: String::from("ledger.db:task"),
             category: ToolCategory::LocalWrite,
             summary: format!("创建可重复任务「{}」", input.name.trim()),
             impact: format!(
@@ -149,7 +149,7 @@ impl Tool for TaskCreateTool {
                         "无"
                     }
                 ),
-                String::from("文件：.ledger/tasks.json"),
+                String::from("存储：ledger.db task 表（status=exploring）"),
             ],
             permanent_allowed: false,
             request_hash: String::new(),
@@ -171,7 +171,7 @@ impl Tool for TaskCreateTool {
             status: ToolStatus::Succeeded,
             error_code: None,
             error_message: None,
-            artifact_path: Some(String::from(".ledger/tasks.json")),
+            artifact_path: Some(format!("ledger.db:task:{}", task.id)),
             bytes_in: 0,
             bytes_out: 0,
             content_hash: Some(store::sha256_hex(task.command.as_bytes())),

@@ -51,10 +51,6 @@ fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
         include_str!("../../examples/example01/scripts/resolve_accounts.py"),
     )?;
     write(
-        target_dir.join(".ledger/tasks.json"),
-        include_str!("../../examples/example01/.ledger/tasks.json"),
-    )?;
-    write(
         target_dir.join(".gitignore"),
         "outputs/\n",
     )?;
