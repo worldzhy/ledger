@@ -2,7 +2,8 @@
 
 - 状态：已实施（2026-11-30）
 - 日期：2026-11-29
-- 相关：ADR-028（任务单向性、数据产物与 snapshot 的区分）、ADR-014（事件/聚合/记录）、ADR-006（运行留痕）
+- **修订（2026-11-30）**：表名 `apply_run` 已改名为 `deliver_run`（ADR-030），对应字段 `apply_run_id` 改为 `deliver_run_id`，Rust 类型 `ApplyRunRow` 改为 `DeliverRunRow`。本文正文涉及 `apply_run` / `Apply` 的命名均为旧称，以 ADR-030 为准。
+- 相关：ADR-028（任务单向性、数据产物与 snapshot 的区分）、ADR-014（事件/聚合/记录）、ADR-006（运行留痕）、ADR-030（Deliver 系统层命令名）
 - 依据：2026-11-29 用户拍板
 
 ## 背景

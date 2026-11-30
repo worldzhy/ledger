@@ -3,7 +3,8 @@
 - 状态：已接受
 - 日期：2026-11-27
 - 修订：2026-11-28（决策二由"先做 A"更新为 8 策略矩阵；决策四引用 `RunKind` 与 connector 模块结构对齐）
-- 相关：ADR-000、ADR-004、ADR-007、ADR-009、ADR-011、ADR-012
+- **部分被取代（2026-11-30）**：决策二 `BatchStrategy` 已改名为 `WriteStrategy`（ADR-028）；决策三"按 run 类型放开写"已废 `RunKind`、改按 `ActivityKind::Deliver` 判定（ADR-028 + ADR-030）；系统层命令名 `WriteBack*` 已全改 `Deliver*`（ADR-030）。本 ADR 的两道闸门、dry-run/审批/N-M 比对、before-image 落盘等机制仍然有效。
+- 相关：ADR-000、ADR-004、ADR-007、ADR-009、ADR-011、ADR-012、ADR-028、ADR-030
 - 依据：2026-11-27 产品边界讨论（外包业务数据处理后的生产回写需求）
 
 ## 背景

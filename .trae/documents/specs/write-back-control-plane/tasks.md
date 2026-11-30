@@ -1,5 +1,7 @@
 # 回写控制面链路 - 实施计划
 
+> **Status（2026-11-30）**：本文使用旧命名（`WriteBack*` / `run_kind` / `data.write_back`）。当前代码已全改 `Deliver*` / `activity_kind` / `data.deliver`（ADR-030）。Task 1/3/4/5/6 状态已 done（命名已落地）；Task 2 状态已完成（前端审批卡已实现）。命名映射以 [ADR-030](../../decisions/030-deliver-as-system-command-name.md) 为准，正文下一轮契约同步时整体订正。
+
 ## Task 1: 回写工具 data.write_back（agent 会话内）
 - **Status**: `completed`
 - **Priority**: high

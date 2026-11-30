@@ -1,5 +1,7 @@
 # 回写控制面链路（两道闸门）- 规格
 
+> **Status（2026-11-30）**：本文使用旧命名（`WriteBack*` / `RunKind` / `run_kind` / `data.write_back`）。当前代码已全改 `Deliver*` / `ActivityKind` / `activity_kind` / `data.deliver`（ADR-030）。两道闸门机制本身仍然有效；命名映射以 [ADR-030](../../decisions/030-deliver-as-system-command-name.md) 为准，正文下一轮契约同步时整体订正。
+
 ## Overview
 
 - **Summary**: 把 ADR-019 决策四的回写执行链路从「connector-host 可执行 dry-run/execute」打通到控制面：agent 会话内生成回写计划草稿 → 审批卡受约束编辑（纠正 agent 的 schema 映射错误）→ 两道闸门（dry-run 预检 + 执行前重跑 N/M 比对）→ 真执行 → 执行后对账接线。

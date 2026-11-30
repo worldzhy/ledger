@@ -23,13 +23,13 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 已落地：WriteBackOutcome / WriteBackResponse / WriteBackPreview 三契约拆 `inserted_rows`/`updated_rows`/`deleted_rows`（Option&lt;u64&gt;）；upsert 类不可计算字段填 `None`，前端不渲染该行；其余 6 策略填精确分项；postgres 8 策略 + sqlite 2 策略全量填值；snowflake 不实现 write_back。
 
-## 5. Rollback 触发流程与 UI
+## 5. Restore task 落地（原"Rollback 触发流程与 UI"）
 
-before-image snapshot 已在 dry-run 落盘到 `.ledger/write-back-runs/<extraction_id>/before.parquet`，但"如何用这个 snapshot 回滚"的触发路径、用户交互、与对账结论的关联都未定义。
+before-image snapshot 已在 dry-run 落盘（现 `.ledger/snapshots/<sha256前12位>.parquet`，内容寻址）。ADR-028 已把"回滚"推翻为独立的 **restore task** 类型——不是 write_back 的 mode 变体，而是独立 task（输入 = 还原点引用 + 目标库）。
 
-待回答：回滚按钮何时出现（成功后/失败后/任何时候）、回滚是独立 run 还是附加 run、回滚后是否再次 N/M 预检。写回尚未在真实客户环境使用前可以不拍板，但文档要明确"回滚未做"。
+待回答：restore task 的触发入口（前端是否独立工具/独立 task 模板）、与 deliver task 的视图层松散分组、snapshot 内容寻址校验是否在 deliver dry-run 阶段就强制启用。
 
-启用条件：写回链路在真实客户环境跑过一次之后。
+启用条件不变：写回链路在真实客户环境跑过一次之后。本条下一轮拍板时按 ADR-028/ADR-030 模型重写，不再沿用"回滚"概念。
 
 ## 6. sqlite upsert / delete 策略的角色定位
 
