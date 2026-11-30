@@ -98,9 +98,9 @@ export const commands = {
 	dataExtract: (connectionId: string, resource: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary>("data_extract", { connectionId, resource }, options),
 	dataBatches: (connectionId: string | null, resource: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_batches", { connectionId, resource }, options),
 	dataQuery: (sql: string, inputs: QueryInput[], maxRows: number | null, options?: InvokeOptions) => __TAURI_INVOKE<QueryAttempt>("data_query", { sql, inputs, maxRows }, options),
-	dataDiff: (left: TableRef, right: TableRef, keyColumns: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffAttempt>("data_diff", { left, right, keyColumns }, options),
+	dataDiff: (left: DataSetRef, right: DataSetRef, keyColumns: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffAttempt>("data_diff", { left, right, keyColumns }, options),
 	dataDiffs: (options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_diffs", undefined, options),
-	dataPreview: (table: TableRef, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview", { table }, options),
+	dataPreview: (table: DataSetRef, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview", { table }, options),
 	dataPreviewDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview_diff", { diffId }, options),
 	dataDeleteBatch: (connectionId: string, resource: string, extractionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }, options),
 	dataDeleteDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_delete_diff", { diffId }, options),
@@ -114,7 +114,7 @@ export const commands = {
 	 *  This bypasses the approval layer by design: the user is the one clicking
 	 *  "re-run", not an autonomous agent.
 	 */
-	dataDeliverDryRunRerun: (source: TableRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<DeliverPreview>("data_deliver_dry_run_rerun", { source, plan }, options),
+	dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan, options?: InvokeOptions) => __TAURI_INVOKE<DeliverPreview>("data_deliver_dry_run_rerun", { source, plan }, options),
 	/**
 	 *  Persists the user-approved (and possibly edited) plan + the re-run M as
 	 *  the new pending snapshot before the execute pass runs. This closes the
@@ -124,7 +124,7 @@ export const commands = {
 	 *  `pending.approved_preview`, so without this step the edits are discarded
 	 *  (R10-01 / round10 P0).
 	 */
-	dataDeliverApprove: (source: TableRef, plan: DeliverPlan, approvedPreview: DeliverPreview, options?: InvokeOptions) => __TAURI_INVOKE<null>("data_deliver_approve", { source, plan, approvedPreview }, options),
+	dataDeliverApprove: (source: DataSetRef, plan: DeliverPlan, approvedPreview: DeliverPreview, options?: InvokeOptions) => __TAURI_INVOKE<null>("data_deliver_approve", { source, plan, approvedPreview }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -144,12 +144,12 @@ export type AnalysisFlowRef = {
 };
 
 /**
- *  One content-fixed input of an analysis run. Broader than [`TableRef`]: an
+ *  One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an
  *  analysis can also consume a prior analysis result (ADR-016 decision six).
  */
 export type AnalysisInput = 
-/**  A tabular artifact referenced through the shared [`TableRef`] contract. */
-{ kind: "table"; table: TableRef } | 
+/**  A tabular artifact referenced through the shared [`DataSetRef`] contract. */
+{ kind: "table"; table: DataSetRef } | 
 /**  A prior successful analysis, fixed by the semantic hash it published. */
 { kind: "analysisResult"; analysisId: string; semanticHash: string };
 
@@ -250,7 +250,7 @@ export type ApprovalRequest = {
 	 *  approval card needs this to re-run dry-run with the edited plan;
 	 *  `None` for every other tool.
 	 */
-	deliverSource?: TableRef | null,
+	deliverSource?: DataSetRef | null,
 };
 
 /**  A file produced or changed by one run. */
@@ -637,8 +637,8 @@ export type DiffCounts = {
 /**  Record of one record-level diff (ledger.db `diff_run` row). */
 export type DiffRecord = {
 	diffId: string,
-	left: TableRef,
-	right: TableRef,
+	left: DataSetRef,
+	right: DataSetRef,
 	/**  Present once the inputs parsed; empty means set comparison. */
 	keyColumns?: string[] | null,
 	schemaDelta?: SchemaDelta | null,
@@ -713,7 +713,7 @@ export type ErrorCode =
  *  diff inputs.
  * 
  *  The manifest stays authoritative; this drops watermarks and file details and
- *  carries the [`TableRef`] that preview and diff commands accept.
+ *  carries the [`DataSetRef`] that preview and diff commands accept.
  */
 export type ExtractionBatchSummary = {
 	extractionId: string,
@@ -728,7 +728,7 @@ export type ExtractionBatchSummary = {
 	fileHash?: string | null,
 	startedAt: string,
 	finishedAt: string,
-	table: TableRef,
+	table: DataSetRef,
 };
 
 export type ExtractionStatus = "committed" | "failed";
@@ -899,7 +899,7 @@ export type QueryAttempt = {
 /**  One named input of a local SQL query. */
 export type QueryInput = {
 	alias: string,
-	table: TableRef,
+	table: DataSetRef,
 };
 
 /**  Authority record of one local SQL query (ledger.db `query_run` row). */
@@ -1132,7 +1132,7 @@ export type StartLoginResult = {
 };
 
 /**  What a diff reads (ADR-013 decision one). */
-export type TableRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string };
+export type DataSetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string };
 
 /**
  *  Declares that running a task produces a reviewable analysis result

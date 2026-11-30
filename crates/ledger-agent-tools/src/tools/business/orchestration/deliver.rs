@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_types::{TableRef, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{DataSetRef, ToolCategory, ToolResult, ToolStatus};
 #[cfg(test)]
 use ledger_types::ColumnSchema;
 use serde::Deserialize;
@@ -38,7 +38,7 @@ pub enum DeliverModeInput {
 #[serde(rename_all = "camelCase")]
 pub struct DeliverInput {
     /// The processed batch whose rows get written back.
-    pub source: TableRef,
+    pub source: DataSetRef,
     /// Target connection the plan writes to.
     pub connection_id: String,
     /// Target table name on the target connection (must exist in the
@@ -206,7 +206,7 @@ impl Tool for DataDeliverTool {
         // approval snapshot (plan + preview + source batch). The approval
         // card then reads this N to render its resident preview block.
         if input.mode == DeliverModeInput::DryRun {
-            let TableRef::ExtractionBatch {
+            let DataSetRef::ExtractionBatch {
                 connection_id: _src_conn,
                 resource: _src_res,
                 extraction_id,
@@ -275,7 +275,7 @@ impl Tool for DataDeliverTool {
         // (N == M), and — if it passes — execute and fold the result into
         // a RunRecord.apply. This is the real execution path, not a
         // plan-less placeholder anymore.
-        let TableRef::ExtractionBatch {
+        let DataSetRef::ExtractionBatch {
             connection_id: _src_conn,
             resource: _src_res,
             extraction_id,

@@ -479,22 +479,22 @@ fn mirror_apply_to_db(
 // *draft* — the approval card edits match keys / column maps before any
 // dry-run (ADR-019: the plan is not auto-executed truth).
 
-use ledger_types::{ColumnSchema, TableRef, DeliverColumnMap, WriteStrategy};
+use ledger_types::{ColumnSchema, DataSetRef, DeliverColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// can be a deliver source today.
 pub fn source_schema(
     project_dir: &Path,
-    source: &TableRef,
+    source: &DataSetRef,
 ) -> Result<Vec<ColumnSchema>, DataError> {
     match source {
-        TableRef::ExtractionBatch { extraction_id, .. } => {
+        DataSetRef::ExtractionBatch { extraction_id, .. } => {
             // ADR-029: schema source of truth is ledger.db. No manifest.json.
             let record =
                 crate::extraction::load_blocking(project_dir, extraction_id)?;
             Ok(record.schema)
         }
-        TableRef::ProjectFile { .. } | TableRef::QueryResult { .. } => {
+        DataSetRef::ProjectFile { .. } | DataSetRef::QueryResult { .. } => {
             Err(DataError::InvalidRequest(
                 "only an extraction batch can be the deliver source today".to_string(),
             ))
@@ -551,7 +551,7 @@ pub fn draft_match_keys(target: &ledger_types::Resource) -> Vec<String> {
 /// Returns `(plan, source_schema, target_schema)`.
 pub fn build_plan(
     project_dir: &Path,
-    source: &TableRef,
+    source: &DataSetRef,
     connection_id: &str,
     target_table: &str,
 ) -> Result<(DeliverPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
@@ -1038,7 +1038,7 @@ mod tests {
                 )),
                 taken_at: String::from("2026-11-27T00:00:00.000Z"),
             },
-            source: ledger_types::TableRef::ExtractionBatch {
+            source: ledger_types::DataSetRef::ExtractionBatch {
                 connection_id: String::from("conn"),
                 resource: String::from("public.customers"),
                 extraction_id: String::from("ext-1"),

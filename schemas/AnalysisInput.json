@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AnalysisInput",
-  "description": "One content-fixed input of an analysis run. Broader than [`TableRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+  "description": "One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
   "oneOf": [
     {
-      "description": "A tabular artifact referenced through the shared [`TableRef`] contract.",
+      "description": "A tabular artifact referenced through the shared [`DataSetRef`] contract.",
       "type": "object",
       "properties": {
         "kind": {
@@ -12,7 +12,7 @@
           "const": "table"
         },
         "table": {
-          "$ref": "#/$defs/TableRef"
+          "$ref": "#/$defs/DataSetRef"
         }
       },
       "required": [
@@ -43,7 +43,7 @@
     }
   ],
   "$defs": {
-    "TableRef": {
+    "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {

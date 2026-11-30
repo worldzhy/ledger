@@ -44,7 +44,7 @@
       }
     },
     "left": {
-      "$ref": "#/$defs/TableRef"
+      "$ref": "#/$defs/DataSetRef"
     },
     "outputHash": {
       "type": [
@@ -76,7 +76,7 @@
       ]
     },
     "right": {
-      "$ref": "#/$defs/TableRef"
+      "$ref": "#/$defs/DataSetRef"
     },
     "schemaDelta": {
       "anyOf": [
@@ -105,6 +105,75 @@
     "finishedAt"
   ],
   "$defs": {
+    "DataSetRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "projectFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
+      ]
+    },
     "DiffCounts": {
       "description": "Row and key counts of a diff. `changed` and `unchanged` count keys; the\nother two count rows (ADR-013 decision five).",
       "type": "object",
@@ -438,75 +507,6 @@
       "required": [
         "name",
         "logicalType"
-      ]
-    },
-    "TableRef": {
-      "description": "What a diff reads (ADR-013 decision one).",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "connectionId": {
-              "type": "string"
-            },
-            "extractionId": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "extractionBatch"
-            },
-            "resource": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "connectionId",
-            "resource",
-            "extractionId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "projectFile"
-            },
-            "path": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "path",
-            "sha256"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "queryResult"
-            },
-            "queryId": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "queryId",
-            "sha256"
-          ]
-        }
       ]
     }
   }

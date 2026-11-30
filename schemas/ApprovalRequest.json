@@ -22,7 +22,7 @@
       "description": "The source batch the deliver plan writes back from (ADR-031). The\napproval card needs this to re-run dry-run with the edited plan;\n`None` for every other tool.",
       "anyOf": [
         {
-          "$ref": "#/$defs/TableRef"
+          "$ref": "#/$defs/DataSetRef"
         },
         {
           "type": "null"
@@ -76,64 +76,7 @@
     "permanentAllowed"
   ],
   "$defs": {
-    "DeliverColumnMap": {
-      "description": "Mapping of one processed column onto the target table.",
-      "type": "object",
-      "properties": {
-        "source": {
-          "description": "Source column in the processed Parquet batch.",
-          "type": "string"
-        },
-        "target": {
-          "description": "Target column in the destination table.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "source",
-        "target"
-      ]
-    },
-    "DeliverPlan": {
-      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
-      "type": "object",
-      "properties": {
-        "columnMap": {
-          "description": "Column mapping from processed batch to target table.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/DeliverColumnMap"
-          }
-        },
-        "connectionId": {
-          "description": "Target connection the plan writes to.",
-          "type": "string"
-        },
-        "matchKeys": {
-          "description": "Columns joining the processed batch to the target row; required for\n`UpdateListed`, used as the natural key for `InsertListed`.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "strategy": {
-          "description": "Strategy interpreting the processed batch against the target.",
-          "$ref": "#/$defs/WriteStrategy"
-        },
-        "targetTable": {
-          "description": "Destination table name on the target connection.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "connectionId",
-        "targetTable",
-        "strategy",
-        "matchKeys",
-        "columnMap"
-      ]
-    },
-    "TableRef": {
+    "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
@@ -200,6 +143,63 @@
             "sha256"
           ]
         }
+      ]
+    },
+    "DeliverColumnMap": {
+      "description": "Mapping of one processed column onto the target table.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Source column in the processed Parquet batch.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Target column in the destination table.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ]
+    },
+    "DeliverPlan": {
+      "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
+      "type": "object",
+      "properties": {
+        "columnMap": {
+          "description": "Column mapping from processed batch to target table.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeliverColumnMap"
+          }
+        },
+        "connectionId": {
+          "description": "Target connection the plan writes to.",
+          "type": "string"
+        },
+        "matchKeys": {
+          "description": "Columns joining the processed batch to the target row; required for\n`UpdateListed`, used as the natural key for `InsertListed`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "strategy": {
+          "description": "Strategy interpreting the processed batch against the target.",
+          "$ref": "#/$defs/WriteStrategy"
+        },
+        "targetTable": {
+          "description": "Destination table name on the target connection.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "targetTable",
+        "strategy",
+        "matchKeys",
+        "columnMap"
       ]
     },
     "ToolCategory": {

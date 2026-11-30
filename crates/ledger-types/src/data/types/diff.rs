@@ -10,7 +10,7 @@ use ts_rs::TS;
 
 use ledger_error_codes::ErrorCode;
 
-use super::extraction::TableRef;
+use super::extraction::DataSetRef;
 use super::logical::LogicalType;
 use super::refs::{Initiator, RecordRef};
 
@@ -70,8 +70,8 @@ pub struct DiffCounts {
 #[serde(rename_all = "camelCase")]
 pub struct DiffRecord {
     pub diff_id: String,
-    pub left: TableRef,
-    pub right: TableRef,
+    pub left: DataSetRef,
+    pub right: DataSetRef,
     /// Present once the inputs parsed; empty means set comparison.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_columns: Option<Vec<String>>,

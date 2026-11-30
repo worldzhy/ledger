@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use ledger_types::{
-    AnalysisInput, AnalysisStatus, RecordRef, TableRef, TaskAnalysisSpec,
+    AnalysisInput, AnalysisStatus, RecordRef, DataSetRef, TaskAnalysisSpec,
 };
 
 use super::AnalysisFailure;
@@ -102,9 +102,9 @@ fn validate_input(project_dir: &Path, input: &AnalysisInput) -> Result<(), Analy
     }
 }
 
-fn validate_table(project_dir: &Path, table: &TableRef) -> Result<(), AnalysisFailure> {
+fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), AnalysisFailure> {
     match table {
-        TableRef::ProjectFile { path, sha256 } => {
+        DataSetRef::ProjectFile { path, sha256 } => {
             let resolved = store::resolve_within(project_dir, path).map_err(|error| {
                 AnalysisFailure::new(
                     ErrorCode::InvalidRequest,
@@ -131,7 +131,7 @@ fn validate_table(project_dir: &Path, table: &TableRef) -> Result<(), AnalysisFa
             }
             Ok(())
         }
-        TableRef::ExtractionBatch {
+        DataSetRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
@@ -160,7 +160,7 @@ fn validate_table(project_dir: &Path, table: &TableRef) -> Result<(), AnalysisFa
             }
             Ok(())
         }
-        TableRef::QueryResult { query_id, sha256 } => {
+        DataSetRef::QueryResult { query_id, sha256 } => {
             // ADR-029: read query record from ledger.db.
             let query_id_owned = query_id.to_string();
             let row = ledger_db::run_sync(project_dir, move |pool| {

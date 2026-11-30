@@ -346,7 +346,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         .expect("extract");
     let csv = project_dir.join("categories.csv");
     std::fs::write(&csv, "id,label\n1,one\n2,two\n3,three\n").expect("csv");
-    let categories = TableRef::ProjectFile {
+    let categories = DataSetRef::ProjectFile {
         path: String::from("categories.csv"),
         sha256: store::hash_file(&csv).expect("hash"),
     };
@@ -384,7 +384,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert_eq!(outcome.record.max_rows, 10_000);
     assert_eq!(outcome.record.inputs.len(), 2);
 
-    let query_ref = TableRef::QueryResult {
+    let query_ref = DataSetRef::QueryResult {
         query_id: outcome.record.query_id.clone(),
         sha256: outcome.record.result_hash.clone().expect("result hash"),
     };

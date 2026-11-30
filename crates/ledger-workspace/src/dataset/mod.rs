@@ -101,7 +101,7 @@ fn row_to_record(
 /// The catalog itself covers all three reference kinds (ADR-024 decision five).
 pub fn ensure_not_referenced(
     project_dir: &Path,
-    target: &ledger_types::TableRef,
+    target: &ledger_types::DataSetRef,
 ) -> Result<(), DataError> {
     catalog::ensure_not_referenced(project_dir, target).map_err(DataError::from)
 }

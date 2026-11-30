@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use ledger_types::{AnalysisInput, AnalysisRecord, TableRef};
+use ledger_types::{AnalysisInput, AnalysisRecord, DataSetRef};
 
 use super::{validate_id, CatalogError};
 pub const ANALYSES_DIR: &str = "analyses";
@@ -112,7 +112,7 @@ pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
 /// Whether any analysis record declares this table as an input. Retention and
 /// deletion use it so a batch or query an analysis consumed is never removed
 /// underneath its record (ADR-016 decision six).
-pub fn referenced_by_analysis(project_dir: &Path, table: &TableRef) -> Result<bool, CatalogError> {
+pub fn referenced_by_analysis(project_dir: &Path, table: &DataSetRef) -> Result<bool, CatalogError> {
     for record in list_analyses(project_dir)? {
         if record.inputs.iter().any(|input| {
             matches!(input, AnalysisInput::Table { table: referenced } if referenced == table)

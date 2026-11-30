@@ -149,10 +149,10 @@
       ]
     },
     "AnalysisInput": {
-      "description": "One content-fixed input of an analysis run. Broader than [`TableRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+      "description": "One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
       "oneOf": [
         {
-          "description": "A tabular artifact referenced through the shared [`TableRef`] contract.",
+          "description": "A tabular artifact referenced through the shared [`DataSetRef`] contract.",
           "type": "object",
           "properties": {
             "kind": {
@@ -160,7 +160,7 @@
               "const": "table"
             },
             "table": {
-              "$ref": "#/$defs/TableRef"
+              "$ref": "#/$defs/DataSetRef"
             }
           },
           "required": [
@@ -217,6 +217,75 @@
         "name",
         "logicalType",
         "nullable"
+      ]
+    },
+    "DataSetRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "projectFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
       ]
     },
     "ErrorCode": {
@@ -509,75 +578,6 @@
         "accepted",
         "rejected",
         "deferred"
-      ]
-    },
-    "TableRef": {
-      "description": "What a diff reads (ADR-013 decision one).",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "connectionId": {
-              "type": "string"
-            },
-            "extractionId": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "extractionBatch"
-            },
-            "resource": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "connectionId",
-            "resource",
-            "extractionId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "projectFile"
-            },
-            "path": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "path",
-            "sha256"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "queryResult"
-            },
-            "queryId": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "queryId",
-            "sha256"
-          ]
-        }
       ]
     }
   }

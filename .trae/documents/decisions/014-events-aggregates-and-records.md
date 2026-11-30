@@ -43,7 +43,7 @@ RecordRef = { kind: extraction | diff, id }
 - `retryOf`：可选，指向此前的一条抽取记录或 diff 记录；`kind` 必须与被重试的记录类型一致。
 - `retryOf` 与 `initiatedBy` 正交：重试同样记录是谁发起的，不再用 `trigger = retry` 覆盖发起者。
 - `runId` 可选，仅当该操作在容器运行中被触发；人工 diff 不创建 `RunRecord`，该字段为空。
-- `Source` 专指数据输入（`Resource`、`TableRef`），不进入 `Initiator`。
+- `Source` 专指数据输入（`Resource`、`DataSetRef`），不进入 `Initiator`。
 - `Initiator` 由 `RunRecord`、`ExtractionRecord`、`DiffRecord` 共享；`retryOf` 只用于抽取与 diff。
 - `ExtractionRecord` 与 `DiffRecord` 都持有 `status`；具体状态枚举由 ADR-011 与 ADR-013 定义。`DiffRecord` 失败时另带 `errorCode`，不写结果字段。
 

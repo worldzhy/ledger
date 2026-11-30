@@ -8,7 +8,7 @@
       "type": "string"
     },
     "table": {
-      "$ref": "#/$defs/TableRef"
+      "$ref": "#/$defs/DataSetRef"
     }
   },
   "required": [
@@ -16,7 +16,7 @@
     "table"
   ],
   "$defs": {
-    "TableRef": {
+    "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {

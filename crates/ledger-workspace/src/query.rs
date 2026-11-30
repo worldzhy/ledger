@@ -294,7 +294,7 @@ fn verify_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_types::TableRef;
+    use ledger_types::DataSetRef;
 
     #[test]
     fn an_invalid_input_commits_a_failed_record_without_a_result() {
@@ -305,7 +305,7 @@ mod tests {
                 sql: String::from("SELECT * FROM input"),
                 inputs: vec![QueryInput {
                     alias: String::from("not valid"),
-                    table: TableRef::ProjectFile {
+                    table: DataSetRef::ProjectFile {
                         path: String::from("missing.csv"),
                         sha256: String::from("00"),
                     },

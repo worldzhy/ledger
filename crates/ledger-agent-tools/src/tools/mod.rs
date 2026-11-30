@@ -111,7 +111,7 @@ pub struct PreparedCall {
     /// The source batch the deliver plan writes back from (ADR-031). The
     /// approval card needs this to re-run dry-run with the edited plan;
     /// `None` for every other tool.
-    pub deliver_source: Option<ledger_types::TableRef>,
+    pub deliver_source: Option<ledger_types::DataSetRef>,
 }
 
 /// Connection-level authorization binding of one planned call.

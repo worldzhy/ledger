@@ -14,7 +14,7 @@
     },
     "source": {
       "description": "The processed batch the plan writes from (resolved back to a real path\nat execution time, never stored as an absolute path).",
-      "$ref": "#/$defs/TableRef"
+      "$ref": "#/$defs/DataSetRef"
     }
   },
   "required": [
@@ -23,6 +23,75 @@
     "source"
   ],
   "$defs": {
+    "DataSetRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "extractionBatch"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "projectFile"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "queryResult"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ]
+        }
+      ]
+    },
     "DeliverColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
       "type": "object",
@@ -132,75 +201,6 @@
       "required": [
         "affectedRows",
         "takenAt"
-      ]
-    },
-    "TableRef": {
-      "description": "What a diff reads (ADR-013 decision one).",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "connectionId": {
-              "type": "string"
-            },
-            "extractionId": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "extractionBatch"
-            },
-            "resource": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "connectionId",
-            "resource",
-            "extractionId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "projectFile"
-            },
-            "path": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "path",
-            "sha256"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "queryResult"
-            },
-            "queryId": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "queryId",
-            "sha256"
-          ]
-        }
       ]
     },
     "WriteStrategy": {

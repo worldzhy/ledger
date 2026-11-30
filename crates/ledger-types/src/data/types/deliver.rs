@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::extraction::TableRef;
+use super::extraction::DataSetRef;
 
 /// Strategy that interprets one processed batch against the target table
 /// (ADR-019, extended beyond the original Update/Insert two-variant design).
@@ -189,5 +189,5 @@ pub struct DeliverPending {
     pub approved_preview: DeliverPreview,
     /// The processed batch the plan writes from (resolved back to a real path
     /// at execution time, never stored as an absolute path).
-    pub source: TableRef,
+    pub source: DataSetRef,
 }

@@ -128,7 +128,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         BatchFile => "BatchFile",
         ExtractionBatchSummary => "ExtractionBatchSummary",
         ExtractionStatus => "ExtractionStatus",
-        TableRef => "TableRef",
+        DataSetRef => "DataSetRef",
         TaskAnalysisSpec => "TaskAnalysisSpec",
         TaskParameter => "TaskParameter",
         TaskRunOutcome => "TaskRunOutcome",

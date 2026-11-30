@@ -10,7 +10,7 @@ use ts_rs::TS;
 
 use ledger_error_codes::ErrorCode;
 
-use super::extraction::TableRef;
+use super::extraction::DataSetRef;
 use super::logical::ColumnSchema;
 use super::refs::Initiator;
 
@@ -19,7 +19,7 @@ use super::refs::Initiator;
 #[serde(rename_all = "camelCase")]
 pub struct QueryInput {
     pub alias: String,
-    pub table: TableRef,
+    pub table: DataSetRef,
 }
 
 #[derive(

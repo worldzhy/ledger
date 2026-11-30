@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ExtractionBatchSummary",
-  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops watermarks and file details and\ncarries the [`TableRef`] that preview and diff commands accept.",
+  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops watermarks and file details and\ncarries the [`DataSetRef`] that preview and diff commands accept.",
   "type": "object",
   "properties": {
     "bytes": {
@@ -50,7 +50,7 @@
       "$ref": "#/$defs/ExtractionStatus"
     },
     "table": {
-      "$ref": "#/$defs/TableRef"
+      "$ref": "#/$defs/DataSetRef"
     },
     "writeMode": {
       "$ref": "#/$defs/WriteMode"
@@ -71,14 +71,7 @@
     "table"
   ],
   "$defs": {
-    "ExtractionStatus": {
-      "type": "string",
-      "enum": [
-        "committed",
-        "failed"
-      ]
-    },
-    "TableRef": {
+    "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
@@ -145,6 +138,13 @@
             "sha256"
           ]
         }
+      ]
+    },
+    "ExtractionStatus": {
+      "type": "string",
+      "enum": [
+        "committed",
+        "failed"
       ]
     },
     "WriteMode": {

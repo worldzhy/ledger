@@ -2,7 +2,7 @@
 //!
 //! An [`ExtractionRecord`] is the authority manifest of one pulled batch;
 //! [`ExtractionBatchSummary`] is the workbench read model derived from it.
-//! [`TableRef`] names what a diff or query reads — it can point back to an
+//! [`DataSetRef`] names what a diff or query reads — it can point back to an
 //! extraction batch, a workspace file, or a query result.
 
 use schemars::JsonSchema;
@@ -88,7 +88,7 @@ pub struct ExtractionWatermark {
     rename_all_fields = "camelCase",
     tag = "kind"
 )]
-pub enum TableRef {
+pub enum DataSetRef {
     ExtractionBatch {
         connection_id: String,
         resource: String,
@@ -108,7 +108,7 @@ pub enum TableRef {
 /// diff inputs.
 ///
 /// The manifest stays authoritative; this drops watermarks and file details and
-/// carries the [`TableRef`] that preview and diff commands accept.
+/// carries the [`DataSetRef`] that preview and diff commands accept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtractionBatchSummary {
@@ -125,7 +125,7 @@ pub struct ExtractionBatchSummary {
     pub file_hash: Option<String>,
     pub started_at: String,
     pub finished_at: String,
-    pub table: TableRef,
+    pub table: DataSetRef,
 }
 
 impl ExtractionBatchSummary {
@@ -143,7 +143,7 @@ impl ExtractionBatchSummary {
             file_hash: record.file_hash.clone(),
             started_at: record.started_at.clone(),
             finished_at: record.finished_at.clone(),
-            table: TableRef::ExtractionBatch {
+            table: DataSetRef::ExtractionBatch {
                 connection_id: record.connection_id.clone(),
                 resource: record.resource.clone(),
                 extraction_id: record.extraction_id.clone(),

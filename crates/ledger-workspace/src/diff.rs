@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ledger_tabular_protocol::WorkerDiffRequest;
 use ledger_types::{
-    normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef, TableRef,
+    normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef, DataSetRef,
 };
 
 use super::failure::AttemptFailure;
@@ -16,8 +16,8 @@ use crate::error::{DataError, ErrorCode};
 use crate::store;
 
 pub struct DiffParams {
-    pub left: TableRef,
-    pub right: TableRef,
+    pub left: DataSetRef,
+    pub right: DataSetRef,
     pub key_columns: Option<Vec<String>>,
     pub initiator: Initiator,
     pub retry_of: Option<RecordRef>,
@@ -185,10 +185,10 @@ fn attempt(
 
 fn batch_manifest(
     project_dir: &Path,
-    table: &TableRef,
+    table: &DataSetRef,
 ) -> Result<Option<ExtractionRecord>, DataError> {
     match table {
-        TableRef::ExtractionBatch {
+        DataSetRef::ExtractionBatch {
             extraction_id,
             ..
         } => {

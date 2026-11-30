@@ -31,7 +31,7 @@ pub struct ExtractionBatchSummary {
     pub logical_hash: String,
     pub started_at: String,
     pub finished_at: String,
-    pub table: TableRef,          // 供预览与 diff 选择直接复用
+    pub table: DataSetRef,          // 供预览与 diff 选择直接复用
 }
 ```
 
@@ -52,7 +52,7 @@ pub struct ExtractionBatchSummary {
 - `list_extractions(workspace, connection: Option<&str>, resource: Option<&str>, limit: usize) -> Result<Vec<ExtractionBatchSummary>, ToolError>`：扫描 `extractions/<conn>/<resource>/<id>/manifest.json`，跳过 `_staging`，按 `started_at` 倒序，默认上限 50；过滤以 manifest 字段为准，不解码目录名。
 - `list_diffs(workspace, limit: usize) -> Result<Vec<DiffRecord>, ToolError>`：扫描 `diffs/<id>/manifest.json`，跳过 `_staging`，按 `started_at` 倒序。
 - `resolve_diff_result(workspace, diff_id) -> Result<PathBuf, ToolError>`：读取 manifest，要求 `status = succeeded` 且有 `result_hash`，文件存在且哈希一致。
-- `delete_extraction(workspace, &TableRef) -> Result<(), ToolError>`：先 `ensure_not_referenced`，只允许 `ExtractionBatch`，再 `remove_dir_all`。
+- `delete_extraction(workspace, &DataSetRef) -> Result<(), ToolError>`：先 `ensure_not_referenced`，只允许 `ExtractionBatch`，再 `remove_dir_all`。
 - `delete_diff(workspace, diff_id) -> Result<(), ToolError>`：只删 diff 目录，不触碰其输入。
 
 `crates/ledger-tools/src/preview.rs`
@@ -73,9 +73,9 @@ pub struct ExtractionBatchSummary {
   - 无 catalog 或无该资源 → `RESOURCE_NOT_FOUND`
   - 游标取 `dataset::load_cursors` 中同 `(connection, resource)` 的条目
   - `extraction::extract`，`Initiator::Manual`、`retry_of = None`、`run_id = None`
-- `pub fn diff(workspace, left: TableRef, right: TableRef, key_columns: Option<Vec<String>>) -> Result<DiffOutcome, ToolError>`
+- `pub fn diff(workspace, left: DataSetRef, right: DataSetRef, key_columns: Option<Vec<String>>) -> Result<DiffOutcome, ToolError>`
   - `diff::diff`，`Initiator::Manual`
-- `pub fn preview_table(workspace, table: &TableRef) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_table_ref` → `preview::read_parquet`（200 行，显示名为工作区相对路径）
+- `pub fn preview_table(workspace, table: &DataSetRef) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_table_ref` → `preview::read_parquet`（200 行，显示名为工作区相对路径）
 - `pub fn preview_diff(workspace, diff_id) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_diff_result` → `preview::read_parquet`
 - 列表与删除直接转调 `dataset::*`。
 
@@ -91,9 +91,9 @@ pub struct ExtractionBatchSummary {
 | `data_discover` | `connectionId` | `Catalog` |
 | `data_extract` | `connectionId`, `resource` | `ExtractionBatchSummary` |
 | `data_batches` | `connectionId?`, `resource?` | `Vec<ExtractionBatchSummary>` |
-| `data_diff` | `left: TableRef`, `right: TableRef`, `keyColumns?` | `DiffAttempt`（记录 + 失败消息，成功或失败都返回） |
+| `data_diff` | `left: DataSetRef`, `right: DataSetRef`, `keyColumns?` | `DiffAttempt`（记录 + 失败消息，成功或失败都返回） |
 | `data_diffs` | — | `Vec<DiffRecord>` |
-| `data_preview` | `table: TableRef` | `ArtifactPreview` |
+| `data_preview` | `table: DataSetRef` | `ArtifactPreview` |
 | `data_preview_diff` | `diffId` | `ArtifactPreview` |
 | `data_delete_batch` | `connectionId`, `resource`, `extractionId` | `Vec<ExtractionBatchSummary>` |
 | `data_delete_diff` | `diffId` | `Vec<DiffRecord>` |

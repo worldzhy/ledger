@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
 import { api, commandError } from "@/lib/api";
-import type { DeliverColumnMap, DeliverPlan, DeliverPreview, Catalog, ColumnSchema, TableRef, WriteStrategy } from "@/lib/generated";
+import type { DeliverColumnMap, DeliverPlan, DeliverPreview, Catalog, ColumnSchema, DataSetRef, WriteStrategy } from "@/lib/generated";
 
 /**
  * Lifecycle of the dry-run preview block on an apply approval card
@@ -73,7 +73,7 @@ export function DeliverApprovalSection({
 }: {
   plan: DeliverPlan;
   /** The source batch the plan writes back from; required to re-run dry-run. */
-  source: TableRef | null;
+  source: DataSetRef | null;
   /** Catalog for the plan's connection, used to resolve the target table columns. */
   catalog: Catalog | null;
   catalogLoading: boolean;
@@ -496,7 +496,7 @@ function previewAppearance(
  * diverges.
  */
 async function realRerun(
-  source: TableRef,
+  source: DataSetRef,
   plan: DeliverPlan,
   approvedRows: number | null,
   approvedBreakdown: RowBreakdown | null,

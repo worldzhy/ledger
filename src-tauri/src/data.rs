@@ -6,7 +6,7 @@
 
 use ledger_types::{
     ArtifactPreview, Catalog, DeliverPending, DeliverPlan, DeliverPreview, DiffAttempt, DiffRecord,
-    ExtractionBatchSummary, QueryAttempt, QueryInput, TableRef,
+    ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef,
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
@@ -107,8 +107,8 @@ pub async fn data_query(
 #[specta::specta]
 pub async fn data_diff(
     state: State<'_, AppState>,
-    left: TableRef,
-    right: TableRef,
+    left: DataSetRef,
+    right: DataSetRef,
     key_columns: Option<Vec<String>>,
 ) -> CommandResult<DiffAttempt> {
     let project_dir = project(&state)?;
@@ -131,7 +131,7 @@ pub async fn data_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRec
 #[specta::specta]
 pub async fn data_preview(
     state: State<'_, AppState>,
-    table: TableRef,
+    table: DataSetRef,
 ) -> CommandResult<ArtifactPreview> {
     let project_dir = project(&state)?;
     workbench::preview_table(&project_dir, &table).map_err(AppError::from)
@@ -156,7 +156,7 @@ pub async fn data_delete_batch(
     extraction_id: String,
 ) -> CommandResult<Vec<ExtractionBatchSummary>> {
     let project_dir = project(&state)?;
-    let table = TableRef::ExtractionBatch {
+    let table = DataSetRef::ExtractionBatch {
         connection_id: connection_id.clone(),
         resource: resource.clone(),
         extraction_id,
@@ -197,7 +197,7 @@ pub async fn data_delete_diff(
 #[specta::specta]
 pub async fn data_deliver_dry_run_rerun(
     state: State<'_, AppState>,
-    source: TableRef,
+    source: DataSetRef,
     plan: DeliverPlan,
 ) -> CommandResult<DeliverPreview> {
     let project_dir = project(&state)?;
@@ -245,14 +245,14 @@ pub async fn data_deliver_dry_run_rerun(
 #[specta::specta]
 pub async fn data_deliver_approve(
     state: State<'_, AppState>,
-    source: TableRef,
+    source: DataSetRef,
     plan: DeliverPlan,
     approved_preview: DeliverPreview,
 ) -> CommandResult<()> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
     let extraction_id = match &source {
-        TableRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
+        DataSetRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
         _ => {
             return Err(AppError::from(ledger_workspace::error::data_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,

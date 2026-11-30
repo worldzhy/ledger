@@ -32,7 +32,7 @@ import type {
   ReviewEntry,
   ReviewStatus,
   SnapshotUsage,
-  TableRef,
+  DataSetRef,
   TaskAnalysisSpec,
   TestOutcome,
   ToolCategory,
@@ -151,18 +151,18 @@ export const api = {
     same<ExtractionBatchSummary[]>(commands.dataBatches(connectionId ?? null, resource ?? null)),
   dataQuery: (sql: string, inputs: QueryInput[], maxRows?: number) =>
     same<QueryAttempt>(commands.dataQuery(sql, inputs, maxRows ?? null)),
-  dataDiff: (left: TableRef, right: TableRef, keyColumns?: string[]) =>
+  dataDiff: (left: DataSetRef, right: DataSetRef, keyColumns?: string[]) =>
     same<DiffAttempt>(commands.dataDiff(left, right, keyColumns ?? null)),
   dataDiffs: () => same<DiffRecord[]>(commands.dataDiffs()),
-  dataPreview: (table: TableRef) => same<ArtifactPreview>(commands.dataPreview(table)),
+  dataPreview: (table: DataSetRef) => same<ArtifactPreview>(commands.dataPreview(table)),
   dataPreviewDiff: (diffId: string) => same<ArtifactPreview>(commands.dataPreviewDiff(diffId)),
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
   dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
-  dataDeliverDryRunRerun: (source: TableRef, plan: DeliverPlan) =>
+  dataDeliverDryRunRerun: (source: DataSetRef, plan: DeliverPlan) =>
     same<DeliverPreview>(commands.dataDeliverDryRunRerun(source, plan)),
 
-  dataDeliverApprove: (source: TableRef, plan: DeliverPlan, preview: DeliverPreview) =>
+  dataDeliverApprove: (source: DataSetRef, plan: DeliverPlan, preview: DeliverPreview) =>
     same<void>(commands.dataDeliverApprove(source, plan, preview)),
 
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),

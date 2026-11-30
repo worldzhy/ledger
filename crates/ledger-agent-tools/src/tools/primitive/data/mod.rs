@@ -19,7 +19,7 @@ pub(crate) use ledger_connector_client::ConnectorClient;
 pub(crate) use ledger_workspace::dataset;
 pub(crate) use ledger_workspace::extraction;
 #[cfg(test)]
-use ledger_types::TableRef;
+use ledger_types::DataSetRef;
 #[cfg(test)]
 use ledger_workspace::store;
 

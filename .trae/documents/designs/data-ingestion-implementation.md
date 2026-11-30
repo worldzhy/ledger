@@ -109,7 +109,7 @@ Snowflake 认证与资源语义：一个连接对应一个 schema，`endpoint` �
 - `Dataset`：`connectionId`、`resource`、`writeMode`、`batches[]`、`resolvedFrom`
 - `ConnectorError`：见第 9 节的错误码
 
-### TableRef
+### DataSetRef
 
 | 变体 | 字段 |
 | --- | --- |
@@ -122,7 +122,7 @@ Snowflake 认证与资源语义：一个连接对应一个 schema，`endpoint` �
 | 字段 | 说明 |
 | --- | --- |
 | `diffId` | `<UTC 时间戳>-<6 位哈希>` |
-| `left`、`right` | `TableRef` |
+| `left`、`right` | `DataSetRef` |
 | `keyColumns` | 规范化后的键列；空数组表示集合比较 |
 | `schemaDelta` | `leftOnly` 与 `rightOnly`，每项含列名与逻辑类型，按列名升序 |
 | `counts` | `added` / `removed` / `changed` / `unchanged`；`changed` 与 `unchanged` 按键计数，其余按行；集合比较时 `changed` 与 `unchanged` 为 0 |
@@ -236,7 +236,7 @@ Snowflake 认证与资源语义：一个连接对应一个 schema，`endpoint` �
 
 ### 6.1 记录级对比
 
-- 输入是两个 `TableRef`；两侧都必须是符合 ADR-015 的规范 Parquet。CSV、XLSX 由运行容器先转换为 Parquet，直接传入报 `UNSUPPORTED_FORMAT`；含嵌套类型报 `UNSUPPORTED_TYPE`
+- 输入是两个 `DataSetRef`；两侧都必须是符合 ADR-015 的规范 Parquet。CSV、XLSX 由运行容器先转换为 Parquet，直接传入报 `UNSUPPORTED_FORMAT`；含嵌套类型报 `UNSUPPORTED_TYPE`
 - 输入必须内容固定：`WorkspaceFile` 校验 `sha256`，变化报 `INPUT_CHANGED`；`QueryResult` 必须是已物化的不可变结果，文件缺失或 `sha256` 不一致报 `INPUT_CHANGED`
 - `Dataset` 先解析为具体 `extractionId`，不把数据集本身当输入
 - 比较方式由键推导，不是调用方参数：
@@ -282,7 +282,7 @@ Snowflake 认证与资源语义：一个连接对应一个 schema，`endpoint` �
 | --- | --- | --- |
 | `data.discover` | `connectionId` | `catalogFingerprint`、资源数、每个资源的名称与 schema 摘要 |
 | `data.extract` | `connectionId`、`resource`、可选 `cursor`、可选 `retryOf`（`RecordRef`） | `extractionId`、`rowCount`、`bytes`、`sha256`、`dataset` |
-| `data.diff` | `left`、`right`（`TableRef`）、可选 `keyColumns`、可选 `retryOf`（`RecordRef`） | `diffId`、`keyColumns`、`counts`、`resultRef`；失败时返回 `diffId` 与 `errorCode` |
+| `data.diff` | `left`、`right`（`DataSetRef`）、可选 `keyColumns`、可选 `retryOf`（`RecordRef`） | `diffId`、`keyColumns`、`counts`、`resultRef`；失败时返回 `diffId` 与 `errorCode` |
 | `db.query` | 沿用现有定义 | 沿用现有定义，实现改为经连接器宿主的 `Query` 命令；旧直连实现一次性删除，不保留并存路径 |
 | `data.fetch` | 沿用现有定义 | 保留为原始 HTTP 通道，不参与数据集语义 |
 

@@ -31,7 +31,7 @@ pub use diff::{
 };
 pub use extraction::{
     BatchFile, ExtractionBatchSummary, ExtractionRecord, ExtractionStatus, ExtractionWatermark,
-    TableRef,
+    DataSetRef,
 };
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};

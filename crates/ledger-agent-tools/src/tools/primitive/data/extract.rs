@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ledger_types::{ColumnInfo, TableRef, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{ColumnInfo, DataSetRef, ToolCategory, ToolResult, ToolStatus};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -122,7 +122,7 @@ impl Tool for DataExtractTool {
             "type": "function",
             "function": {
                 "name": "data.extract",
-                "description": "Extract one catalogued resource into an immutable Parquet batch under .ledger/extractions and advance its watermark. Returns the extraction id, row count, byte count, content hash and the TableRef of the new batch.",
+                "description": "Extract one catalogued resource into an immutable Parquet batch under .ledger/extractions and advance its watermark. Returns the extraction id, row count, byte count, content hash and the DataSetRef of the new batch.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -201,7 +201,7 @@ impl Tool for DataExtractTool {
         .await?;
 
         // ADR-032: resolve the content-addressed blob via the catalog.
-        let dataset_ref = TableRef::ExtractionBatch {
+        let dataset_ref = DataSetRef::ExtractionBatch {
             connection_id: record.connection_id.clone(),
             resource: record.resource.clone(),
             extraction_id: record.extraction_id.clone(),

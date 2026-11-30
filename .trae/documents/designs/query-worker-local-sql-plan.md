@@ -35,11 +35,11 @@
 
 阶段提交：`Add read-only local SQL to query worker`。
 
-## 4. 查询记录、原子提交与 TableRef 闭环
+## 4. 查询记录、原子提交与 DataSetRef 闭环
 
 - 在 `ledger-core/src/data/types.rs` 增加 `QueryInput`、`QueryRecord`、`QueryStatus`、`QueryAttempt`。记录 SQL、命名输入、状态、结果元数据、错误码、initiator 和起止时间；不扩展 `RecordKind`，不新增 logicalHash。
 - 在 `dataset/paths.rs`、`records.rs`、`listing.rs` 增加 query 目录/staging、manifest 读写和过期 staging 清理，复用 `new_record_id`、`commit_staging`、`store::hash_file`。
-- 新增控制面 `data/query.rs`：先解析并校验所有 `TableRef`，再调用 worker；成功后复核结果哈希/schema，仅保留 `manifest.json` 与 `result.parquet` 并原子 rename。失败、超时或崩溃提交不含结果字段的失败记录，半成品不可见。
+- 新增控制面 `data/query.rs`：先解析并校验所有 `DataSetRef`，再调用 worker；成功后复核结果哈希/schema，仅保留 `manifest.json` 与 `result.parquet` 并原子 rename。失败、超时或崩溃提交不含结果字段的失败记录，半成品不可见。
 - 加强 `dataset/resolve.rs`：`QueryResult` 必须对应成功 manifest，并继续校验请求 SHA-256；随后现有 `preview_table` 与 Diff 可直接消费查询结果。
 - `workbench` 增加手动查询编排，返回记录和仅用于展示的错误消息；不修改外部连接器 `db.query`。
 - 端到端测试：extraction/workspace 输入 → SQL → QueryResult 预览 → 显式 key 的 QueryResult Diff；覆盖篡改、失败记录和 staging 清理。
