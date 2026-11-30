@@ -8,6 +8,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::extraction::DataSetRef;
+
 /// Strategy that interprets one processed batch against the target table
 /// (ADR-019, extended beyond the original Update/Insert two-variant design).
 ///
@@ -169,4 +171,30 @@ pub struct DeliverReconciliation {
     pub actual: u64,
     /// Whether `actual == expected`.
     pub matched: bool,
+}
+
+/// The finalized, single-step write-back definition of a deliverable task
+/// (2026-12-01 spec: task state machine + DAG executor).
+///
+/// An exploring-phase agent session produces candidate write-backs via dry
+/// runs; when the agent calls `task.finalize`, one such definition is frozen
+/// into the task's `analysis_dag.dag_schema` row. The DAG executor replays
+/// this exact definition for every deliverable task_run — the target
+/// connection and table are hard-coded here (D3=A); the user only edits the
+/// mapping details (strategy, match keys, column map) on the approval card.
+///
+/// Only a single step exists today; multi-step DAGs are explicitly out of
+/// scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagWriteBack {
+    /// The frozen source batch the write-back reads from.
+    pub source: DataSetRef,
+    /// Target connection the plan writes to (hard-coded at finalization).
+    pub connection_id: String,
+    /// Target table name on the target connection (hard-coded at finalization).
+    pub target_table: String,
+    /// The frozen logical plan; the approval card may edit its mapping
+    /// details before the execute pass runs.
+    pub plan: DeliverPlan,
 }

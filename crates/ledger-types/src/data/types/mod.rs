@@ -37,7 +37,7 @@ pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
 pub use deliver::{
-    ActivityKind, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord,
+    ActivityKind, DagWriteBack, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord,
     RowImpact, WriteStrategy,
 };
 
