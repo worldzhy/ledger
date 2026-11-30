@@ -89,7 +89,7 @@ pub struct DeliverDryRun {          // = deliver_run 行
 
 ## 五、与 task 的关系（ADR-028 最新设计）
 
-- **task（会话=任务窗口）** 是比 deliver_run 更高一层的实体——一次会话内可能多次 analysis_run（探索）→ 多次 deliver_run（写回）。注：业务活动层的 "Apply"（把数据产物作用到客户系统）语义保留，但系统层命令名一律用 `Deliver`（ADR-030 定稿）
+- **task（会话=任务窗口）** 是比 deliver_run 更高一层的实体——一次会话内可能多次 analysis_run（探索）→ 多次 deliver_run（写回）。注：`Apply` 已彻底作废（ADR-030 定稿），Deliver 既是系统层命令名也是业务活动名
 - **deliver_run 是 task 内的一次具体写回执行**——不是 task 本身
 - **cancelled 是 deliver_run 层的状态**（用户放弃了这次写回执行），不是 task 层的状态
 - **客户确认成功是某一次 deliver_run 的结果**，不是 task 层的事——task 层不体现「客户确认」
