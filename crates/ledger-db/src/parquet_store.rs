@@ -1,6 +1,8 @@
-//! Content-addressed parquet blob store (ADR-029).
+//! Content-addressed parquet blob store (ADR-029 / ADR-032).
 //!
-//! Files live at `<project_root>/parquet/<sha256_prefix_12>.parquet`.
+//! Files live at `<project_root>/.ledger/parquet/<full_sha256>.parquet` —
+//! the same layout [`ledger_parquet_catalog::paths::parquet_file`] uses, so
+//! the store and the catalog agree on blob locations (R10-02 / round10 P0).
 //! The `parquet` table in `ledger.db` is the index.
 
 use std::path::{Path, PathBuf};
@@ -18,9 +20,9 @@ pub struct ParquetStore {
 }
 
 impl ParquetStore {
-    /// Opens the store at `<project_root>/parquet/`.
+    /// Opens the store at `<project_root>/.ledger/parquet/`.
     pub async fn new(project_root: &Path, pool: SqlitePool) -> Result<Self> {
-        let dir = project_root.join("parquet");
+        let dir = project_root.join(".ledger").join("parquet");
         fs::create_dir_all(&dir).await.map_err(|error| {
             DbError::Io(format!("cannot create parquet dir `{dir:?}`: {error}"))
         })?;
@@ -136,8 +138,7 @@ impl ParquetStore {
     }
 
     fn file_path(&self, hash: &str) -> PathBuf {
-        let prefix = &hash[..12.min(hash.len())];
-        self.dir.join(format!("{prefix}.parquet"))
+        self.dir.join(format!("{hash}.parquet"))
     }
 }
 
@@ -172,7 +173,7 @@ mod tests {
         let h2 = store.put(bytes, Some(1)).await.expect("put 2");
         assert_eq!(h1, h2);
         // Only one file on disk.
-        let files: Vec<_> = std::fs::read_dir(dir.path().join("parquet"))
+        let files: Vec<_> = std::fs::read_dir(dir.path().join(".ledger").join("parquet"))
             .expect("read_dir")
             .filter_map(|e| e.ok())
             .collect();
