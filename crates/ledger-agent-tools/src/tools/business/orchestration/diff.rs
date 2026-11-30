@@ -49,9 +49,6 @@ impl DiffInput {
             permanent_allowed: false,
             request_hash: String::new(),
             policy: None,
-            deliver_plan: None,
-            deliver_source: None,
-            deliver_task_run_id: None,
         })
     }
 }

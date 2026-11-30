@@ -104,18 +104,6 @@ pub struct PreparedCall {
     /// Present when the call is authorized per connection resource
     /// (ADR-011 decision five) instead of by the legacy tool triple.
     pub policy: Option<PolicyScope>,
-    /// The logical deliver plan carried by a `data.deliver` dry-run
-    /// (ADR-019 decision four). The approval card edits it in place and
-    /// re-runs dry-run before execute. `None` for every other tool.
-    pub deliver_plan: Option<ledger_types::DeliverPlan>,
-    /// The source batch the deliver plan writes back from (ADR-031). The
-    /// approval card needs this to re-run dry-run with the edited plan;
-    /// `None` for every other tool.
-    pub deliver_source: Option<ledger_types::DataSetRef>,
-    /// The task_run id the dry-run persisted in ledger.db (ADR-029 2026-12-01).
-    /// The approval card passes it back on approve so execute can replay the
-    /// same row. `None` for every other tool.
-    pub deliver_task_run_id: Option<String>,
 }
 
 /// Connection-level authorization binding of one planned call.

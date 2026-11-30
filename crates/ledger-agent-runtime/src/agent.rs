@@ -332,9 +332,6 @@ impl AgentRuntime {
             permanent_allowed: true,
             request_hash,
             policy: None,
-            deliver_plan: None,
-            deliver_source: None,
-            deliver_task_run_id: None,
         };
         if !skills.is_empty() {
             let (skill_field, join_sep) = match self.locale {
@@ -561,9 +558,6 @@ impl AgentRuntime {
             reversible: prepared.reversible,
             fields: prepared.fields.clone(),
             permanent_allowed: false,
-            deliver_plan: prepared.deliver_plan.clone(),
-            deliver_source: prepared.deliver_source.clone(),
-            deliver_task_run_id: prepared.deliver_task_run_id.clone(),
         };
         let decision = self.approval.decide(session_id, &request).await?;
 
@@ -774,9 +768,6 @@ impl AgentRuntime {
             reversible: prepared.reversible,
             fields: prepared.fields.clone(),
             permanent_allowed: prepared.permanent_allowed,
-            deliver_plan: prepared.deliver_plan.clone(),
-            deliver_source: prepared.deliver_source.clone(),
-            deliver_task_run_id: prepared.deliver_task_run_id.clone(),
         };
         let decision = self.approval.decide(session_id, &request).await?;
         if !decision.is_allowed() {
@@ -993,9 +984,6 @@ mod tests {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: scope,
-            deliver_plan: None,
-            deliver_source: None,
-            deliver_task_run_id: None,
         }
     }
 

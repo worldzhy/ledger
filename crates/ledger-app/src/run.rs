@@ -476,7 +476,6 @@ mod tests {
                 inputs_path: None,
                 implementation_paths: Vec::new(),
                 params: Vec::new(),
-                deliver_plan: None,
             }),
         };
         ledger_workspace::workbench::tasks::add(&project_dir, task).expect("task");

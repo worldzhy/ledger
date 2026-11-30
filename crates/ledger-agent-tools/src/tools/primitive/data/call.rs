@@ -68,9 +68,6 @@ impl CallInput {
                 action: ledger_types::PolicyAction::Write,
                 fingerprint: destination(connection, &resolved.auth),
             }),
-            deliver_plan: None,
-            deliver_source: None,
-            deliver_task_run_id: None,
         })
     }
 }

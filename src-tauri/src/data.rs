@@ -11,6 +11,7 @@ use ledger_types::{
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
+use serde::Serialize;
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};
@@ -19,6 +20,39 @@ use crate::AppState;
 
 /// Upper bound of one directory scan; the workbench is not paginated yet.
 const LIST_LIMIT: usize = 50;
+
+/// Specta-visible DTO for one task_run row. The DB row lives in ledger-db
+/// (no specta derive there); we map it to this shape so the command surface
+/// stays typed for the frontend.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRunDto {
+    pub task_run_id: String,
+    pub task_id: Option<String>,
+    pub phase: String,
+    pub status: String,
+    pub started_at: String,
+    pub finished_at: Option<String>,
+    pub error_code: Option<String>,
+    pub written_rows: Option<i64>,
+    pub source_dag_id: Option<String>,
+}
+
+impl From<TaskRunRow> for TaskRunDto {
+    fn from(row: TaskRunRow) -> Self {
+        Self {
+            task_run_id: row.task_run_id,
+            task_id: row.task_id,
+            phase: row.phase,
+            status: row.status,
+            started_at: row.started_at,
+            finished_at: row.finished_at,
+            error_code: row.error_code,
+            written_rows: row.written_rows,
+            source_dag_id: row.source_dag_id,
+        }
+    }
+}
 
 #[tauri::command]
 #[specta::specta]
@@ -194,7 +228,7 @@ pub async fn data_delete_diff(
 #[specta::specta]
 pub async fn task_run_list_pending(
     state: State<'_, AppState>,
-) -> CommandResult<Vec<TaskRunRow>> {
+) -> CommandResult<Vec<TaskRunDto>> {
     let project_dir = project(&state)?;
     let project_dir_owned = project_dir.clone();
     let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -213,6 +247,7 @@ pub async fn task_run_list_pending(
     Ok(rows
         .into_iter()
         .filter(|row| row.status == "awaiting_confirmation")
+        .map(TaskRunDto::from)
         .collect())
 }
 
@@ -229,7 +264,7 @@ pub async fn task_run_list_pending(
 pub async fn task_run_start(
     state: State<'_, AppState>,
     task_id: String,
-) -> CommandResult<TaskRunRow> {
+) -> CommandResult<TaskRunDto> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
@@ -327,7 +362,7 @@ pub async fn task_run_start(
     {
         Ok(impact) => impact,
         Err(error) => {
-            fail_task_run(&project_dir, &task_run_id, &error.to_string());
+            fail_task_run(&project_dir, &task_run_id, error.to_string());
             return Err(AppError::from(error));
         }
     };
@@ -348,14 +383,14 @@ pub async fn task_run_start(
             drifted_fields,
         }) => {
             let message = format!("second gate blocked: breakdown drifted on {drifted_fields:?}");
-            fail_task_run(&project_dir, &task_run_id, &message);
+            fail_task_run(&project_dir, &task_run_id, message.clone());
             return Err(AppError::from(ledger_workspace::error::data_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("{message}; re-run preview and execute again"),
             )));
         }
         Err(error) => {
-            fail_task_run(&project_dir, &task_run_id, &error.to_string());
+            fail_task_run(&project_dir, &task_run_id, error.to_string());
             return Err(AppError::from(error));
         }
     }
@@ -377,7 +412,7 @@ pub async fn task_run_start(
         ))
     })?
     .expect("task_run row re-read after execute");
-    Ok(row)
+    Ok(row.into())
 }
 
 /// Flips a running task_run to `failed` with the given message, swallowing

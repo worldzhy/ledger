@@ -111,9 +111,6 @@ impl FetchInput {
             permanent_allowed: true,
             request_hash: String::new(),
             policy: None,
-            deliver_plan: None,
-            deliver_source: None,
-            deliver_task_run_id: None,
         })
     }
 }

@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::data::{AnalysisAttempt, DeliverPlan, DeliverRecord};
+use crate::data::{AnalysisAttempt, DeliverRecord};
 
 /// How the user wants the interface to be localized (ADR-017 decision one).
 ///
@@ -412,16 +412,6 @@ pub struct TaskAnalysisSpec {
     pub implementation_paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<TaskParameter>,
-    /// When set, running this task also writes processed results back to the
-    /// declared production connection (ADR-019 decision one addendum).
-    ///
-    /// `None` is a pure analysis task; `Some` is a deliver task whose
-    /// target is fixed at task creation and frozen into the task snapshot.
-    /// Every execution still runs the full dry-run → approval → pre-execution
-    /// recheck → post-execution reconciliation gate — the snapshot never
-    /// skips it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deliver_plan: Option<DeliverPlan>,
 }
 
 /// A successful run saved for repeat use.
