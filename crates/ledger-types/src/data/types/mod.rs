@@ -10,6 +10,7 @@ pub use ledger_error_codes::ErrorCode;
 mod analysis;
 mod cell_text;
 mod connection;
+mod dag;
 mod deliver;
 mod diff;
 mod extraction;
@@ -39,6 +40,10 @@ pub use refs::{Initiator, RecordKind, RecordRef};
 pub use deliver::{
     ActivityKind, DagWriteBack, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord,
     RowImpact, WriteStrategy,
+};
+pub use dag::{
+    ExtractNodeConfig, ExtractSource, GraphEdge, GraphNode, GraphValidationError, InputPort,
+    LoadNodeConfig, OutputPort, TaskGraph, TransformNodeConfig, TransformSpec,
 };
 
 #[cfg(test)]
