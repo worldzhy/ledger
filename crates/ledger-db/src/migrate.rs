@@ -23,6 +23,8 @@ pub static MIGRATIONS: &[&str] = &[
     include_str!("migrations/0006_backup.sql"),
     // 0007: analysis_run + deliver_run merged into task_run; task.status column
     include_str!("migrations/0007_task_run_merge.sql"),
+    // 0008: backup.connection_id soft reference (restore prefill)
+    include_str!("migrations/0008_backup_connection.sql"),
 ];
 
 /// Runs every migration that has not been applied yet.
