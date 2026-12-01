@@ -6,7 +6,7 @@
 
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
+    ArtifactPreview, Catalog, DeliverPlan, DiffAttempt, DiffRecord, ExecutionMode, RowImpact,
     ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
     LoadNodeConfig, TaskGraph,
 };
@@ -267,8 +267,8 @@ pub async fn task_run_start(
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
-    // Load the task's single finalized graph from `task.dag`, then extract the
-    // single load node's delivery plan and input dataset.
+    // Load the task's single finalized graph from `task.dag` and hand the whole
+    // thing to the DAG executor — every node runs in topological order.
     let graph = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
         .ok_or_else(|| {
             AppError::from(ledger_workspace::error::data_error(
@@ -276,24 +276,40 @@ pub async fn task_run_start(
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let (plan, dataset) = ledger_workspace::dag::load_node_delivery(&graph)?;
 
     // Insert the running task_run row up front so the approval page can
     // observe the execution start, then drive the DAG executor.
     let task_run_id = ledger_parquet_catalog::new_record_id();
     let started_at = ledger_workspace::store::now();
-    let plan_value = serde_json::to_value(plan).map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode plan: {e}"),
-        ))
-    })?;
-    let source_value = serde_json::to_value(&dataset).map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode source: {e}"),
-        ))
-    })?;
+    // Record the frozen delivery plan for display. The source is only known
+    // for a direct-dataset load node; an upstream input's dataset does not
+    // exist until the executor runs its producers.
+    let load_node = graph.nodes.iter().find_map(|node| match node {
+        GraphNode::Load(config) => Some(config),
+        _ => None,
+    });
+    let plan_value = load_node
+        .map(|config| serde_json::to_value(&config.delivery))
+        .transpose()
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("encode plan: {e}"),
+            ))
+        })?;
+    let source_value = load_node
+        .and_then(|config| match &config.input {
+            InputPort::Dataset { dataset } => Some(dataset),
+            InputPort::Upstream { .. } => None,
+        })
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("encode source: {e}"),
+            ))
+        })?;
     {
         let project_dir_owned = project_dir.clone();
         let task_run_id_owned = task_run_id.clone();
@@ -320,14 +336,14 @@ pub async fn task_run_start(
             evidence_ref: None,
             evidence_hash: None,
             review_counts: None,
-            plan: Some(plan_value),
+            plan: plan_value,
             approved_row_impact: None,
             rerun_row_impact: None,
             second_gate_passed: None,
             written_rows: None,
             reconciliation: None,
             dag_state: None,
-            source_ref: Some(source_value),
+            source_ref: source_value,
         };
         ledger_db::run_sync(&project_dir_owned, move |pool| {
             let row = row.clone();
@@ -345,52 +361,21 @@ pub async fn task_run_start(
         })?;
     }
 
-    // The approved row impact is what the dry-run preview measured when the
-    // user opened the approval page; default to the frozen plan's own
-    // fresh preview so the second gate compares against a real N.
-    let rows_dir = ledger_workspace::dataset::resolve_data_set_ref(&project_dir, &dataset)?;
-    let approved = match ledger_workspace::dag::preview_write_back(
+    // Drive the whole graph: extract → transform → load, topologically, with
+    // dag_state persisted after every node. The load node reuses the shared
+    // write-back path, so the second gate and reconciliation still apply.
+    if let Err(error) = ledger_workspace::executor::execute_graph(
         state.connector.as_ref(),
         &project_dir,
-        plan,
-        &rows_dir,
-    )
-    .await
-    {
-        Ok(impact) => impact,
-        Err(error) => {
-            fail_task_run(&project_dir, &task_run_id, error.to_string());
-            return Err(AppError::from(error));
-        }
-    };
-
-    match ledger_workspace::dag::execute_write_back(
-        state.connector.as_ref(),
-        &project_dir,
-        plan,
-        &rows_dir,
-        &approved,
+        &graph,
+        ExecutionMode::Full,
         &task_run_id,
+        None,
     )
     .await
     {
-        Ok(ledger_workspace::deliver::SecondGateOutcome::Executed { .. }) => {}
-        Ok(ledger_workspace::deliver::SecondGateOutcome::Blocked {
-            approved: _,
-            rerun: _,
-            drifted_fields,
-        }) => {
-            let message = format!("second gate blocked: breakdown drifted on {drifted_fields:?}");
-            fail_task_run(&project_dir, &task_run_id, message.clone());
-            return Err(AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                format!("{message}; re-run preview and execute again"),
-            )));
-        }
-        Err(error) => {
-            fail_task_run(&project_dir, &task_run_id, error.to_string());
-            return Err(AppError::from(error));
-        }
+        fail_task_run(&project_dir, &task_run_id, error.to_string());
+        return Err(AppError::from(error));
     }
 
     let project_dir_owned = project_dir.clone();
