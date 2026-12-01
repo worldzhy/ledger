@@ -1,21 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronRight, CircleStop, Loader2, Play, SkipForward } from "lucide-react";
+import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { DagGraphDto, DagNodeDto, TaskRunDto } from "@/lib/bindings";
+import type { DagGraphDto, TaskRunDto } from "@/lib/bindings";
 
 type NodeStatus = "current" | "completed" | "failed" | "pending";
+
+/** Data carried by every graph node in the React Flow canvas. */
+type DagNodeData = {
+  kind: string;
+  label: string;
+  status: NodeStatus;
+  /** Localized status label, resolved by the panel for the current locale. */
+  statusLabel: string;
+};
 
 /**
  * The task's finalized DAG: nodes, edges, stepwise progress and run controls.
  *
- * The layout is one column per topological depth, so a pipeline reads left to
- * right without pulling a graph library into the bundle. `dagProgress` comes
- * from the newest deliverable run, so the panel also shows where a stepwise run
- * paused and which datasets the completed nodes produced.
+ * React Flow renders the graph; the layout is one column per topological depth
+ * (computed in [`positions`]), so a pipeline reads left to right. `dagProgress`
+ * comes from the newest deliverable run, so the panel also shows where a
+ * stepwise run paused and which datasets the completed nodes produced.
  */
 export function DagPanel({
   taskId,
@@ -62,21 +73,70 @@ export function DagPanel({
   const completed = useMemo(() => new Set(progress?.completedNodes ?? []), [progress]);
   const failed = useMemo(() => new Set(progress?.failedNodes ?? []), [progress]);
   const paused = run?.status === "running" && Boolean(progress?.pausedReason);
-  const columns = useMemo(() => layers(graph), [graph]);
   const outputs = useMemo(
     () => new Map((progress?.outputs ?? []).map((output) => [output.nodeId, output.path])),
     [progress],
   );
 
-  function statusOf(nodeId: string): NodeStatus {
-    if (failed.has(nodeId)) {
-      return "failed";
+  const statusOf = useCallback(
+    (nodeId: string): NodeStatus => {
+      if (failed.has(nodeId)) {
+        return "failed";
+      }
+      if (completed.has(nodeId)) {
+        return "completed";
+      }
+      return progress?.currentNode === nodeId ? "current" : "pending";
+    },
+    [completed, failed, progress],
+  );
+
+  const statusLabel = useCallback(
+    (status: NodeStatus): string =>
+      ({
+        current: dict.dagNodeCurrent,
+        completed: dict.dagNodeCompleted,
+        failed: dict.dagNodeFailed,
+        pending: dict.dagNodePending,
+      })[status],
+    [dict],
+  );
+
+  const nodes = useMemo<Node<DagNodeData>[]>(() => {
+    if (!graph) {
+      return [];
     }
-    if (completed.has(nodeId)) {
-      return "completed";
-    }
-    return progress?.currentNode === nodeId ? "current" : "pending";
-  }
+    const places = positions(graph);
+    return graph.nodes.map((node) => {
+      const status = statusOf(node.nodeId);
+      return {
+        id: node.nodeId,
+        type: "dag",
+        position: places.get(node.nodeId) ?? { x: 0, y: 0 },
+        data: {
+          kind: node.kind,
+          label: node.label,
+          status,
+          statusLabel: statusLabel(status),
+        },
+        draggable: false,
+        connectable: false,
+      };
+    });
+  }, [graph, statusOf, statusLabel]);
+
+  const edges = useMemo<Edge[]>(
+    () =>
+      (graph?.edges ?? []).map((edge) => ({
+        id: `${edge.fromNode}->${edge.toNode}`,
+        source: edge.fromNode,
+        target: edge.toNode,
+        type: "smoothstep",
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+        animated: progress?.currentNode === edge.toNode,
+      })),
+    [graph, progress],
+  );
 
   async function act(action: "full" | "stepwise" | "next" | "abort") {
     setBusy(action);
@@ -156,35 +216,20 @@ export function DagPanel({
         </p>
       )}
 
-      <div className="flex items-stretch gap-1 overflow-x-auto pb-1">
-        {columns.map((column, index) => (
-          <div key={index} className="flex items-center gap-1">
-            {index > 0 && <ChevronRight className="size-3 shrink-0 text-muted-foreground" />}
-            <div className="flex min-w-32 flex-col gap-1">
-              {column.map((node) => {
-                const status = statusOf(node.nodeId);
-                return (
-                  <button
-                    key={node.nodeId}
-                    type="button"
-                    className={`rounded border px-2 py-1 text-left text-[10px] transition-colors hover:bg-accent ${nodeTone(status)}`}
-                    onClick={() => setSelected((current) => (current === node.nodeId ? null : node.nodeId))}
-                  >
-                    <span className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[9px] uppercase tracking-wide text-muted-foreground">
-                        {node.kind}
-                      </span>
-                      <span className={`text-[9px] font-semibold ${statusText(status)}`}>{statusLabel(status)}</span>
-                    </span>
-                    <span className="mt-0.5 block truncate" title={node.label}>
-                      {node.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+      <div className="h-56 w-full overflow-hidden rounded border bg-background">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          fitView
+          proOptions={{ hideAttribution: true }}
+          onNodeClick={(_, node) => setSelected((current) => (current === node.id ? null : node.id))}
+        >
+          <Background gap={16} size={1} />
+          <Controls showInteractive={false} />
+        </ReactFlow>
       </div>
 
       {selected && (
@@ -194,15 +239,23 @@ export function DagPanel({
       {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
     </div>
   );
+}
 
-  function statusLabel(status: NodeStatus): string {
-    return {
-      current: dict.dagNodeCurrent,
-      completed: dict.dagNodeCompleted,
-      failed: dict.dagNodeFailed,
-      pending: dict.dagNodePending,
-    }[status];
-  }
+const NODE_TYPES = { dag: DagFlowNode };
+
+/** One node card inside the canvas. */
+function DagFlowNode({ data }: NodeProps<Node<DagNodeData>>) {
+  return (
+    <div className={`w-40 rounded border px-2 py-1 text-[10px] ${nodeTone(data.status)}`}>
+      <span className="flex items-center justify-between gap-1">
+        <span className="font-mono text-[9px] uppercase tracking-wide text-muted-foreground">{data.kind}</span>
+        <span className={`text-[9px] font-semibold ${statusText(data.status)}`}>{data.statusLabel}</span>
+      </span>
+      <span className="mt-0.5 block truncate" title={data.label}>
+        {data.label}
+      </span>
+    </div>
+  );
 }
 
 function NodeDetail({
@@ -266,15 +319,14 @@ function statusText(status: NodeStatus): string {
 }
 
 /**
- * Groups nodes into columns by longest-path depth.
- *
- * `TaskGraph::validate` already rejected cycles before the graph was stored, so
- * a bounded relaxation is enough here; the bound keeps a malformed row from
- * looping forever.
+ * Places every node by longest-path depth: column = depth, row = index within
+ * the depth. `TaskGraph::validate` rejected cycles before the graph was stored,
+ * and the bounded relaxation keeps a malformed row from looping forever.
  */
-function layers(graph: DagGraphDto | null): DagNodeDto[][] {
+function positions(graph: DagGraphDto | null): Map<string, { x: number; y: number }> {
+  const placed = new Map<string, { x: number; y: number }>();
   if (!graph || graph.nodes.length === 0) {
-    return [];
+    return placed;
   }
   const depth = new Map<string, number>(graph.nodes.map((node) => [node.nodeId, 0]));
   for (let pass = 0; pass < graph.nodes.length; pass += 1) {
@@ -291,12 +343,12 @@ function layers(graph: DagGraphDto | null): DagNodeDto[][] {
       break;
     }
   }
-  const columns = new Map<number, DagNodeDto[]>();
+  const rows = new Map<number, number>();
   for (const node of graph.nodes) {
-    const level = depth.get(node.nodeId) ?? 0;
-    const column = columns.get(level) ?? [];
-    column.push(node);
-    columns.set(level, column);
+    const column = depth.get(node.nodeId) ?? 0;
+    const row = rows.get(column) ?? 0;
+    rows.set(column, row + 1);
+    placed.set(node.nodeId, { x: column * 220, y: row * 84 });
   }
-  return [...columns.entries()].sort(([left], [right]) => left - right).map(([, column]) => column);
+  return placed;
 }
