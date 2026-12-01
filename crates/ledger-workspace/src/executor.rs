@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    DagState, ExecutionMode, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph,
-    TransformNodeConfig, TransformSpec,
+    ConnectorSource, DagState, DataSetRef, ExecutionMode, GraphNode, InputPort, LoadNodeConfig,
+    RowImpact, TaskGraph, TransformNodeConfig, TransformSpec,
 };
 
 use crate::dataset;
@@ -128,7 +128,7 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
 /// need if any extract node uses a connector source (batch-2 S4 minimal
 /// runner still stubs extract nodes).
 pub async fn execute_graph(
-    _client: &dyn ConnectorClient,
+    client: &dyn ConnectorClient,
     project_dir: &Path,
     graph: &TaskGraph,
     mode: ExecutionMode,
@@ -180,7 +180,7 @@ pub async fn execute_graph(
         let outcome: Result<(), DataError>;
         match node {
             GraphNode::Extract(c) => {
-                outcome = execute_extract(_client, project_dir, c).await.map(|runtime| {
+                outcome = execute_extract(client, project_dir, c).await.map(|runtime| {
                     registry.insert(c.id.clone(), runtime);
                 });
             }
@@ -190,7 +190,7 @@ pub async fn execute_graph(
                 });
             }
             GraphNode::Load(c) => {
-                outcome = execute_load(_client, project_dir, c, &registry, task_run_id).await;
+                outcome = execute_load(client, project_dir, c, &registry, task_run_id).await;
                 // Load nodes have no output — nothing to register.
             }
         }
@@ -218,26 +218,59 @@ pub async fn execute_graph(
     Ok(state)
 }
 
-/// Extract node execution — batch-2 minimal runner stubs this to return an
-/// empty runtime. The real extraction path uses
-/// `ledger_workspace::workbench::extract` and the connector client.
+/// Extract node execution — pulls one connector resource into a fresh,
+/// immutable extraction batch and hands its parquet path downstream.
+///
+/// Reuses `workbench::extract`, so an extract node gets the same guarantees as
+/// the manual path: catalog lookup, incremental watermark, staged-and-verified
+/// shards, an immutable committed batch, and watermark advance.
 async fn execute_extract(
-    _client: &dyn ConnectorClient,
-    _project_dir: &Path,
+    client: &dyn ConnectorClient,
+    project_dir: &Path,
     config: &ledger_types::ExtractNodeConfig,
 ) -> Result<NodeRuntime, DataError> {
-    // TODO(batch-2-S4): call connector extract, write output parquet, bind
-    // dataset_ref. For now, signal downstream that we need a real extract
-    // implementation by returning no output path. The callers of
-    // `InputPort::Upstream { from_node }` will get an Internal error until
-    // we wire this up.
-    Err(data_error(
-        ErrorCode::Internal,
-        format!(
-            "extract node `{}` not yet implemented in batch-2 S4 executor",
-            config.id
-        ),
-    ))
+    let (connection_id, resource) = match &config.connector {
+        ConnectorSource::Connector {
+            connection_id,
+            resource,
+        } => (connection_id, resource),
+        ConnectorSource::Mcp { server, tool } => {
+            return Err(data_error(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "extract node `{}`: MCP sources are not supported yet (server `{server}`, tool `{tool}`)",
+                    config.id
+                ),
+            ))
+        }
+    };
+
+    let batch = crate::workbench::extract(
+        project_dir,
+        connection_id,
+        resource,
+        client,
+        &crate::credentials::KeychainStore::new(),
+    )
+    .await
+    .map_err(|e| {
+        data_error(
+            ErrorCode::InvalidRequest,
+            format!("extract node `{}` failed: {e}", config.id),
+        )
+    })?;
+
+    // The committed batch names an immutable parquet blob; resolve it so the
+    // downstream transform/load can read the file directly.
+    let dataset = DataSetRef::ExtractionBatch {
+        connection_id: batch.connection_id.clone(),
+        resource: batch.resource.clone(),
+        extraction_id: batch.extraction_id.clone(),
+    };
+    let output_path = dataset::resolve_data_set_ref(project_dir, &dataset)?;
+    Ok(NodeRuntime {
+        output_path: Some(output_path),
+    })
 }
 
 /// Transform node execution — DuckDB SQL (primary) or Python script (fallback).
@@ -474,6 +507,39 @@ mod tests {
         ledger_db::insert_task_run(&pool, &row)
             .await
             .expect("seed task_run");
+    }
+
+    #[tokio::test]
+    async fn extract_node_rejects_mcp_sources() {
+        let dir = tempfile::tempdir().expect("temp dir");
+
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Extract(ExtractNodeConfig {
+                id: String::from("extract-1"),
+                connector: ConnectorSource::Mcp {
+                    server: String::from("srv"),
+                    tool: String::from("tool"),
+                },
+                output: OutputPort { name: String::from("main"), dataset_ref: None },
+            })],
+            edges: Vec::new(),
+        };
+
+        let client = UnavailableConnectorClient::new();
+        let err = execute_graph(
+            &client,
+            dir.path(),
+            &graph,
+            ExecutionMode::Full,
+            "run-mcp-1",
+            None,
+        )
+        .await
+        .expect_err("MCP extract sources are not supported yet");
+        assert!(
+            err.to_string().contains("MCP"),
+            "error should name the unsupported source, got: {err}"
+        );
     }
 
     #[tokio::test]
