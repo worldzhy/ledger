@@ -348,11 +348,12 @@ pub async fn task_run_start(
     // The approved row impact is what the dry-run preview measured when the
     // user opened the approval page; default to the frozen plan's own
     // fresh preview so the second gate compares against a real N.
+    let rows_dir = ledger_workspace::dataset::resolve_data_set_ref(&project_dir, &dataset)?;
     let approved = match ledger_workspace::dag::preview_write_back(
         state.connector.as_ref(),
         &project_dir,
         plan,
-        &dataset,
+        &rows_dir,
     )
     .await
     {
@@ -367,7 +368,7 @@ pub async fn task_run_start(
         state.connector.as_ref(),
         &project_dir,
         plan,
-        &dataset,
+        &rows_dir,
         &approved,
         &task_run_id,
     )
@@ -494,7 +495,8 @@ pub async fn task_run_preview(
     if let Some(edited_plan) = edited_plan {
         plan = edited_plan;
     }
-    let impact = ledger_workspace::dag::preview_write_back(state.connector.as_ref(), &project_dir, &plan, &dataset)
+    let rows_dir = ledger_workspace::dataset::resolve_data_set_ref(&project_dir, &dataset)?;
+    let impact = ledger_workspace::dag::preview_write_back(state.connector.as_ref(), &project_dir, &plan, &rows_dir)
         .await?;
     Ok(impact)
 }

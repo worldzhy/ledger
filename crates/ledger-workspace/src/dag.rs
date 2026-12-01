@@ -14,13 +14,9 @@ use std::path::Path;
 
 use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
-use ledger_types::{
-    ConnectorSource, DataSetRef, DeliverPlan, GraphEdge, GraphNode, InputPort, LoadNodeConfig,
-    OutputPort, RowImpact, TaskGraph,
-};
+use ledger_types::{DataSetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph};
 
 use crate::credentials::KeychainStore;
-use crate::dataset;
 use crate::deliver;
 use crate::error::{data_error, DataError, ErrorCode};
 
@@ -46,12 +42,13 @@ pub fn finalize(
     graph
         .validate()
         .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
-    // Only an extraction batch or a backup dataset can feed a load node today.
-    // Restore flows use InputPort::Dataset { DataSetRef::Backup }; regular
-    // flows use InputPort::Upstream whose upstream produces an ExtractionBatch.
-    let (plan, dataset) = load_node_delivery(graph)?;
-    validate_delivery_dataset(&dataset)?;
-    let _ = plan; // plan is valid as soon as it compiles
+    // Freeze-time validation is structural: the graph must have exactly one
+    // load node, and its input must be resolvable *by shape* — a direct
+    // dataset must be deliver-capable now, while an `Upstream` input only
+    // needs the upstream node to exist and produce data (its dataset_ref is
+    // bound at execution time, so requiring it here would reject every
+    // freshly-authored graph).
+    validate_load_node_for_finalize(graph)?;
 
     let task_id_owned = task_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
@@ -104,6 +101,48 @@ fn validate_delivery_dataset(dataset: &DataSetRef) -> Result<(), DataError> {
             ErrorCode::InvalidRequest,
             "only an extraction batch or a backup can be the deliver dataset".to_string(),
         )),
+    }
+}
+
+/// Freeze-time structural check for the single load node.
+///
+/// Unlike [`load_node_delivery`], this never requires an upstream node's
+/// `dataset_ref` to be bound — that happens during execution. It only checks
+/// that the graph has exactly one load node and that its input is well formed:
+/// an `Upstream` input must point at an extract/transform node, a `Dataset`
+/// input must already be deliver-capable.
+fn validate_load_node_for_finalize(graph: &TaskGraph) -> Result<(), DataError> {
+    let mut loads = graph.nodes.iter().filter_map(|n| match n {
+        GraphNode::Load(c) => Some(c),
+        _ => None,
+    });
+    let load = loads.next().ok_or_else(|| {
+        data_error(ErrorCode::InvalidRequest, "graph has no load node".to_string())
+    })?;
+    if loads.next().is_some() {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            "graph has more than one load node; multi-load graphs are not supported yet"
+                .to_string(),
+        ));
+    }
+    match &load.input {
+        InputPort::Dataset { dataset } => validate_delivery_dataset(dataset),
+        InputPort::Upstream { from_node } => match graph
+            .nodes
+            .iter()
+            .find(|n| n.node_id() == from_node)
+        {
+            Some(GraphNode::Extract(_)) | Some(GraphNode::Transform(_)) => Ok(()),
+            Some(GraphNode::Load(_)) => Err(data_error(
+                ErrorCode::InvalidRequest,
+                format!("load node cannot consume another load node `{from_node}`"),
+            )),
+            None => Err(data_error(
+                ErrorCode::InvalidRequest,
+                format!("load node's Upstream input references unknown node `{from_node}`"),
+            )),
+        },
     }
 }
 
@@ -215,13 +254,14 @@ fn deliver_context<'a>(
 /// Runs one dry-run pass over the finalized DAG's delivery step. Returns
 /// the measured row impact without writing anything.
 ///
-/// This is the thin write-back replay — it takes the resolved plan and
-/// dataset from `load_node_delivery` so the DAG executor can drive it.
+/// `rows_dir` is the already-resolved parquet path this pass reads from, so
+/// the caller decides where the rows come from — a committed extraction
+/// batch, a backup snapshot, or an intermediate transform output.
 pub async fn preview_write_back(
     client: &dyn ConnectorClient,
     project_dir: &Path,
     plan: &DeliverPlan,
-    dataset: &DataSetRef,
+    rows_dir: &Path,
 ) -> Result<RowImpact, DataError> {
     let connections = ledger_settings::config::load_connections(project_dir)
         .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
@@ -232,11 +272,10 @@ pub async fn preview_write_back(
         client,
         &KeychainStore::new(),
     )?;
-    let rows_dir = dataset::resolve_data_set_ref(project_dir, dataset)?;
     let context = deliver_context(
         &resolved.connection,
         &resolved.auth,
-        &rows_dir,
+        rows_dir,
         project_dir,
         plan,
     );
@@ -263,7 +302,7 @@ pub async fn execute_write_back(
     client: &dyn ConnectorClient,
     project_dir: &Path,
     plan: &DeliverPlan,
-    dataset: &DataSetRef,
+    rows_dir: &Path,
     approved_row_impact: &RowImpact,
     task_run_id: &str,
 ) -> Result<deliver::SecondGateOutcome, DataError> {
@@ -276,11 +315,10 @@ pub async fn execute_write_back(
         client,
         &KeychainStore::new(),
     )?;
-    let rows_dir = dataset::resolve_data_set_ref(project_dir, dataset)?;
     let context = deliver_context(
         &resolved.connection,
         &resolved.auth,
-        &rows_dir,
+        rows_dir,
         project_dir,
         plan,
     );
@@ -315,7 +353,11 @@ pub async fn execute_write_back(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_types::{DeliverColumnMap, TransformNodeConfig, TransformSpec, WriteStrategy};
+    use crate::dataset;
+    use ledger_types::{
+        ConnectorSource, DeliverColumnMap, GraphEdge, OutputPort, TransformNodeConfig,
+        TransformSpec, WriteStrategy,
+    };
 
     /// Seeds an exploring-phase task row directly in ledger.db, bypassing the
     /// old `workbench::tasks` layer that used to wrap it.
@@ -440,6 +482,52 @@ mod tests {
 
         // Unknown task id.
         assert!(finalize(project_dir, "missing", &sample_graph()).is_err());
+    }
+
+    /// Regression: a freshly-authored extract → transform → load graph has no
+    /// bound `dataset_ref` anywhere (they are bound at execution time), so
+    /// finalize must validate structure only.
+    #[test]
+    fn finalize_accepts_upstream_load_input_without_bound_dataset() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-upstream-1");
+
+        let graph = TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ledger_types::ExtractNodeConfig {
+                    id: String::from("extract-1"),
+                    connector: ConnectorSource::Connector {
+                        connection_id: String::from("conn"),
+                        resource: String::from("public.customers"),
+                    },
+                    output: OutputPort { name: String::from("main"), dataset_ref: None },
+                }),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    input: InputPort::Upstream { from_node: String::from("extract-1") },
+                    transform: TransformSpec::Sql {
+                        query: String::from(
+                            "COPY (SELECT * FROM read_parquet('in.parquet')) TO 'out.parquet' (FORMAT PARQUET)",
+                        ),
+                    },
+                    output: OutputPort { name: String::from("main"), dataset_ref: None },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort::Upstream { from_node: String::from("transform-1") },
+                    delivery: sample_plan(),
+                }),
+            ],
+            edges: vec![
+                GraphEdge { from_node: String::from("extract-1"), to_node: String::from("transform-1") },
+                GraphEdge { from_node: String::from("transform-1"), to_node: String::from("load-1") },
+            ],
+        };
+
+        let finalized = finalize(project_dir, "task-upstream-1", &graph)
+            .expect("unbound upstream graph must finalize");
+        assert_eq!(finalized.task.status, "deliverable");
     }
 
     /// Restore template scenario: a single load node whose InputPort is a
@@ -643,7 +731,8 @@ mod tests {
         let (plan, dataset) = load_node_delivery(&graph).expect("load node");
 
         // 6. Preview: dry-run over the resolved delivery.
-        let impact = preview_write_back(&client, project_dir, plan, &dataset)
+        let rows_dir = dataset::resolve_data_set_ref(project_dir, &dataset).expect("rows dir");
+        let impact = preview_write_back(&client, project_dir, plan, &rows_dir)
             .await
             .expect("preview");
         assert_eq!(impact.inserted_rows, Some(42));
@@ -689,7 +778,7 @@ mod tests {
         ledger_db::insert_task_run(&pool, &row).await.expect("insert task_run");
 
         // Now drive the executor.
-        let outcome = execute_write_back(&SmokeClient, project_dir, plan, &dataset, &impact, &task_run_id)
+        let outcome = execute_write_back(&SmokeClient, project_dir, plan, &rows_dir, &impact, &task_run_id)
             .await
             .expect("execute");
         match outcome {

@@ -28,7 +28,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::deliver::{DeliverPlan, WriteStrategy};
+use super::deliver::DeliverPlan;
 use super::extraction::DataSetRef;
 
 /// A finalized task DAG: an explicit directed graph of typed nodes.
@@ -359,6 +359,7 @@ pub struct DagState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::types::deliver::WriteStrategy;
 
     fn sample_graph() -> TaskGraph {
         TaskGraph {

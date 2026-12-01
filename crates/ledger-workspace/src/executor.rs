@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    DataSetRef, DagState, ExecutionMode, GraphNode, InputPort, LoadNodeConfig, TaskGraph,
+    DagState, ExecutionMode, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph,
     TransformNodeConfig, TransformSpec,
 };
 
@@ -31,9 +31,6 @@ struct NodeRuntime {
     /// The parquet path this node wrote its output to (if it has one — load
     /// nodes don't produce a parquet, they deliver to a target connection).
     output_path: Option<PathBuf>,
-    /// The frozen dataset_ref bound after execution; `None` until the node has
-    /// actually run. Load nodes keep this `None` (they don't produce).
-    dataset_ref: Option<DataSetRef>,
 }
 
 /// Resolve a non-extract node's input to a parquet path the DuckDB runner can
@@ -180,19 +177,32 @@ pub async fn execute_graph(
             })?;
 
         // Extract → Transform → Load dispatch.
+        let outcome: Result<(), DataError>;
         match node {
             GraphNode::Extract(c) => {
-                let runtime = execute_extract(_client, project_dir, c).await?;
-                registry.insert(c.id.clone(), runtime);
+                outcome = execute_extract(_client, project_dir, c).await.map(|runtime| {
+                    registry.insert(c.id.clone(), runtime);
+                });
             }
             GraphNode::Transform(c) => {
-                let runtime = execute_transform(project_dir, c, &registry)?;
-                registry.insert(c.id.clone(), runtime);
+                outcome = execute_transform(project_dir, c, &registry, task_run_id).map(|runtime| {
+                    registry.insert(c.id.clone(), runtime);
+                });
             }
             GraphNode::Load(c) => {
-                execute_load(_client, project_dir, c, &registry)?;
+                outcome = execute_load(_client, project_dir, c, &registry, task_run_id).await;
                 // Load nodes have no output — nothing to register.
             }
+        }
+
+        // A failed node blocks its downstream: record it in dag_state, persist
+        // so the UI can render the failure, then surface the original error.
+        if let Err(err) = outcome {
+            state.failed_nodes.push(node_id.clone());
+            state.current_node = None;
+            state.paused_reason = Some(format!("node `{node_id}` failed"));
+            let _ = persist_dag_state(project_dir, task_run_id, &state);
+            return Err(err);
         }
 
         state.completed_nodes.push(node_id.clone());
@@ -244,13 +254,17 @@ fn execute_transform(
     project_dir: &Path,
     config: &TransformNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
+    task_run_id: &str,
 ) -> Result<NodeRuntime, DataError> {
     let input_path = resolve_input_path(project_dir, &config.input, registry)?;
 
-    // Build the output path in the project's tmp directory.
+    // Namespace each run's intermediate output so concurrent runs on the same
+    // task never clobber each other.
     let output_path = project_dir
         .join("tmp")
-        .join(format!("transform-{}.parquet", config.id));
+        .join("dag")
+        .join(task_run_id)
+        .join(format!("{}.parquet", config.id));
     if let Some(parent) = output_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
             data_error(
@@ -295,7 +309,6 @@ fn execute_transform(
 
             Ok(NodeRuntime {
                 output_path: Some(output_path),
-                dataset_ref: None, // executor binds this after execution
             })
         }
         TransformSpec::PythonScript { script } => {
@@ -313,30 +326,82 @@ fn execute_transform(
     }
 }
 
-/// Load node execution — delivers the upstream/input dataset to the target
-/// connection. Batch-2 minimal runner stubs this; the full path reuses the
-/// existing `preview_write_back` + `execute_write_back` flow in
-/// `ledger_workspace::dag`.
-fn execute_load(
-    _client: &dyn ConnectorClient,
+/// Load node execution — delivers this node's input parquet to the target
+/// connection.
+///
+/// Reuses the shared write-back path, so a load node gets exactly the same
+/// guarantees as the direct path: second gate before writing, post-execution
+/// reconciliation, and a stamped `task_run` row.
+///
+/// The approved row impact is read from the run row when the approval card
+/// persisted one; otherwise a fresh dry run measures it here.
+async fn execute_load(
+    client: &dyn ConnectorClient,
     project_dir: &Path,
     config: &LoadNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
+    task_run_id: &str,
 ) -> Result<(), DataError> {
-    // Resolve the input dataset for preview/execute.
-    let _input_path = resolve_input_path(project_dir, &config.input, registry)?;
-    let _plan = &config.delivery;
+    let rows_dir = resolve_input_path(project_dir, &config.input, registry)?;
 
-    // TODO(batch-2-S4): wire preview → second gate → execute → reconcile
-    // exactly as `dag::execute_write_back` does today. For now we error out
-    // so callers don't silently lose writes.
-    Err(data_error(
-        ErrorCode::Internal,
-        format!(
-            "load node `{}` not yet wired in batch-2 S4 executor — use dag::execute_write_back directly until then",
-            config.id
-        ),
-    ))
+    let approved = match approved_row_impact(project_dir, task_run_id)? {
+        Some(impact) => impact,
+        None => {
+            crate::dag::preview_write_back(client, project_dir, &config.delivery, &rows_dir)
+                .await?
+        }
+    };
+
+    match crate::dag::execute_write_back(
+        client,
+        project_dir,
+        &config.delivery,
+        &rows_dir,
+        &approved,
+        task_run_id,
+    )
+    .await?
+    {
+        crate::deliver::SecondGateOutcome::Executed { .. } => Ok(()),
+        crate::deliver::SecondGateOutcome::Blocked {
+            approved,
+            rerun,
+            drifted_fields,
+        } => Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "load node `{}` blocked by the second gate: approved {} rows, re-measured {} rows (drifted: {})",
+                config.id,
+                approved.affected_rows,
+                rerun.affected_rows,
+                drifted_fields.join(", ")
+            ),
+        )),
+    }
+}
+
+/// Reads the row impact the approval card approved, if the run carries one.
+fn approved_row_impact(project_dir: &Path, task_run_id: &str) -> Result<Option<RowImpact>, DataError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::get_task_run(&pool, &task_run_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let Some(value) = row.approved_row_impact else {
+        return Ok(None);
+    };
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(|e| data_error(ErrorCode::Internal, format!("decode approved_row_impact: {e}")))
 }
 
 /// Stamps `dag_state` into `task_run.dag_state` so the Tauri layer can observe
@@ -346,9 +411,6 @@ fn persist_dag_state(
     task_run_id: &str,
     state: &DagState,
 ) -> Result<(), DataError> {
-    let value = serde_json::to_value(state).map_err(|e| {
-        data_error(ErrorCode::Internal, format!("encode dag_state: {e}"))
-    })?;
     let project_dir = project_dir.to_path_buf();
     let task_run_id = task_run_id.to_string();
     let state = state.clone();
@@ -369,6 +431,95 @@ fn persist_dag_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ledger_connector_client::UnavailableConnectorClient;
+    use ledger_db::TaskRunRow;
+    use ledger_types::{ConnectorSource, DataSetRef, ExtractNodeConfig, OutputPort};
+
+    /// Seeds a running task_run row so dag_state persistence has a target.
+    async fn seed_task_run(project_dir: &Path, task_run_id: &str) {
+        let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+        let row = TaskRunRow {
+            task_run_id: task_run_id.to_string(),
+            // Unbound run: keeps the FK to `task` out of the picture.
+            task_id: None,
+            phase: String::from("deliverable"),
+            status: String::from("running"),
+            inputs: None,
+            initiated_by: serde_json::json!({"kind": "user"}),
+            retry_of: None,
+            started_at: String::from("2026-12-01T00:00:00Z"),
+            finished_at: None,
+            error_code: None,
+            flow_name: None,
+            script_hash: None,
+            param_hash: None,
+            requires_review: None,
+            result_ref: None,
+            result_hash: None,
+            schema: None,
+            row_count: None,
+            semantic_hash: None,
+            evidence_ref: None,
+            evidence_hash: None,
+            review_counts: None,
+            plan: None,
+            approved_row_impact: None,
+            rerun_row_impact: None,
+            second_gate_passed: None,
+            written_rows: None,
+            reconciliation: None,
+            dag_state: None,
+            source_ref: None,
+        };
+        ledger_db::insert_task_run(&pool, &row)
+            .await
+            .expect("seed task_run");
+    }
+
+    #[tokio::test]
+    async fn failed_node_is_recorded_in_dag_state() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-fail-1").await;
+
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Extract(ExtractNodeConfig {
+                id: String::from("extract-1"),
+                connector: ConnectorSource::Connector {
+                    connection_id: String::from("conn"),
+                    resource: String::from("public.customers"),
+                },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
+            })],
+            edges: Vec::new(),
+        };
+
+        let client = UnavailableConnectorClient::new();
+        let result = execute_graph(
+            &client,
+            project_dir,
+            &graph,
+            ExecutionMode::Full,
+            "run-fail-1",
+            None,
+        )
+        .await;
+        assert!(result.is_err(), "stubbed extract node must fail");
+
+        let pool = ledger_db::open(project_dir).await.expect("reopen");
+        let row = ledger_db::get_task_run(&pool, "run-fail-1")
+            .await
+            .expect("read row")
+            .expect("row present");
+        let state: DagState =
+            serde_json::from_value(row.dag_state.expect("dag_state persisted")).expect("decode");
+        assert_eq!(state.failed_nodes, vec![String::from("extract-1")]);
+        assert!(state.completed_nodes.is_empty());
+        assert!(state.current_node.is_none());
+    }
 
     #[test]
     fn topo_order_handles_simple_two_node_graph() {
