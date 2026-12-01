@@ -239,10 +239,18 @@ pub enum ConnectorSource {
     Mcp {
         connection_id: String,
         tool: String,
-        #[serde(default, skip_serializing_if = "is_empty_object")]
+        #[serde(default = "no_arguments", skip_serializing_if = "is_empty_object")]
         #[ts(type = "Record<string, unknown>")]
         arguments: serde_json::Value,
     },
+}
+
+/// Default for an omitted argument object.
+///
+/// `serde_json::Value`'s own default is `Null`, but a tool call always takes an
+/// object, so an omitted field must read back as `{}`.
+fn no_arguments() -> serde_json::Value {
+    serde_json::Value::Object(serde_json::Map::new())
 }
 
 /// Omits an empty argument object from the stored DAG.
@@ -425,6 +433,29 @@ mod tests {
     #[test]
     fn validate_accepts_sound_graph() {
         sample_graph().validate().expect("sound graph validates");
+    }
+
+    /// An omitted argument object must read back as `{}`: a tool call takes an
+    /// object, and `Value::default()` would hand it `null`.
+    #[test]
+    fn an_omitted_mcp_argument_object_round_trips_as_empty() {
+        let json = serde_json::json!({
+            "kind": "mcp",
+            "connection_id": "snow",
+            "tool": "sql_exec_tool"
+        });
+        let source: ConnectorSource =
+            serde_json::from_value(json).expect("decode an MCP source without arguments");
+        let ConnectorSource::Mcp { arguments, .. } = &source else {
+            panic!("expected an MCP source");
+        };
+        assert_eq!(arguments, &serde_json::json!({}));
+
+        let stored = serde_json::to_value(&source).expect("encode");
+        assert!(
+            stored.get("arguments").is_none(),
+            "an empty argument object stays out of the stored DAG"
+        );
     }
 
     #[test]
