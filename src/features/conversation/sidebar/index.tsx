@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TasksCard } from "@/features/run/tasks-card";
 import { useDictionary } from "@/i18n/locale";
-import type { ProjectPolicy, RepeatableTask, RunRecord } from "@/lib/generated";
+import type { ProjectPolicy, RepeatableTask } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
 import { Rules } from "./rules";
@@ -22,7 +22,6 @@ export type ConversationSidePanelProps = {
   data: Omit<DataSourcesProps, "busy">;
   sql: Omit<SqlSectionProps, "busy">;
   tasks: {
-    activeRun: RunRecord | null;
     revision: number;
     onRun: (task: RepeatableTask) => void;
   };
@@ -79,7 +78,6 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {activeTab === "tasks" && (
           <TasksCard
-            record={props.tasks.activeRun}
             projectDir={props.projectDir}
             disabled={props.busy}
             refreshKey={props.tasks.revision}

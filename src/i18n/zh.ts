@@ -6,8 +6,7 @@ import type { AppCopy } from "./types";
 export const zh: AppCopy = {
   login: {
     title: "登录 ledger",
-    description:
-      "ledger 通过 nightwatch 验证你的身份。你将被跳转到浏览器完成授权，随后自动回到这里。",
+    description: "ledger 通过 nightwatch 验证你的身份。你将被跳转到浏览器完成授权，随后自动回到这里。",
     action: "使用 nightwatch 登录",
     busy: "正在打开浏览器…",
     waitingForCallback: "等待浏览器回调…",
@@ -624,25 +623,12 @@ export const zh: AppCopy = {
       warning: "快照占用已超过 5 GiB。快照是完整副本，请清理工作区中的大文件。",
     },
     tasks: {
-      notSavable: "本次运行失败或未通过校验，不能固化；请先修复并重新运行。",
-      noRecordHint: "在「运行」中选中一次成功运行，可继续固化新任务。",
-      empty: "还没有已保存任务。先完成一次成功运行，再固化到这里。",
+      empty: "还没有已保存任务。",
       savedCount: "已保存 {count} 个任务",
       requiresReview: "需复核",
       auto: "自动",
       rerun: "重跑",
       deleteAria: "删除任务",
-    },
-    saveTask: {
-      namePlaceholder: "任务名称，例如：Solidcore 身份判定",
-      save: "固化为任务",
-      declareLabel: "登记为分析流程（保存后即可复核本次结果）",
-      resultPlaceholder: "结果文件（必填）",
-      evidencePlaceholder: "证据文件（可选）",
-      inputsPlaceholder: "输入清单（可选）",
-      implementationPlaceholder: "实现文件，逗号分隔",
-      requiresReview: "结果需要人工复核",
-      paramsPlaceholder: "参数默认值，每行 name=value",
     },
     trace: {
       title: "执行追溯",
@@ -727,8 +713,6 @@ export const zh: AppCopy = {
       sectionArtifactsUnit: "",
       artifactsNone: "本次运行没有新增或修改工作区文件。",
       preview: "预览",
-      sectionFreeze: "固化为任务",
-      freezeDescription: "把本次运行固化为可重跑的任务；勾选分析后，本次结果会立即登记，可直接去「复核」处理。",
       sectionSnapshot: "快照",
       snapshotGranularity: "粒度",
       snapshotFileCount: "文件数",

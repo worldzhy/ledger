@@ -2,14 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { api, errorMessage } from "@/lib/api";
-import type {
-  ArtifactPreview,
-  DiffRecord,
-  ProjectPolicy,
-  RepeatableTask,
-  RunRecord,
-  ProjectFile,
-} from "@/lib/generated";
+import type { ArtifactPreview, DiffRecord, ProjectPolicy, RepeatableTask, ProjectFile } from "@/lib/generated";
 
 import type { ConversationSidePanelProps } from "./index";
 
@@ -21,7 +14,6 @@ export type ConversationSidebarOptions = {
   dataFiles: ProjectFile[] | null;
   diffs: DiffRecord[];
   policy: ProjectPolicy | null;
-  activeRun: RunRecord | null;
   tasksRevision: number;
   importFile: () => Promise<void>;
   insertReference: (text: string) => void;
@@ -122,7 +114,6 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
       },
     },
     tasks: {
-      activeRun: options.activeRun,
       revision: options.tasksRevision,
       onRun: options.onRunTask,
     },

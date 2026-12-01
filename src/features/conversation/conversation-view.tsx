@@ -30,13 +30,7 @@ import { ConversationSidePanel } from "./sidebar";
 import { useConversation } from "./use-conversation";
 import { useConversationSidebar } from "./sidebar/use-conversation-sidebar";
 
-export type SystemSection =
-  | "general"
-  | "endpoints"
-  | "capabilities"
-  | "environment"
-  | "snapshot"
-  | "account";
+export type SystemSection = "general" | "endpoints" | "capabilities" | "environment" | "snapshot" | "account";
 
 export type SettingsState = "project" | SystemSection | null;
 
@@ -122,7 +116,6 @@ export function ConversationView({
       setActiveRunId(null);
     }
   }, [activeRunId, runs]);
-  const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
 
   const sidebar = useConversationSidebar({
     projectDir,
@@ -131,7 +124,6 @@ export function ConversationView({
     dataFiles,
     diffs,
     policy,
-    activeRun,
     tasksRevision,
     importFile,
     insertReference,
@@ -313,7 +305,6 @@ export function ConversationView({
               },
               onClose: () => setActiveRunId(null),
               onRestore: restoreSnapshot,
-              onTaskSaved: () => setTasksRevision((value) => value + 1),
             }}
             preview={{
               workbench,

@@ -1,4 +1,11 @@
-import { commands, type AuthSnapshot, type BackupRowDto, type StartLoginResult, type RestoreTaskDto, type TaskRunDto } from "@/lib/bindings";
+import {
+  commands,
+  type AuthSnapshot,
+  type BackupRowDto,
+  type StartLoginResult,
+  type RestoreTaskDto,
+  type TaskRunDto,
+} from "@/lib/bindings";
 
 import type {
   AnalysisRecord,
@@ -33,7 +40,6 @@ import type {
   ReviewStatus,
   SnapshotUsage,
   DataSetRef,
-  TaskAnalysisSpec,
   TestOutcome,
   ToolCategory,
   TraceGraph,
@@ -109,8 +115,6 @@ export const api = {
   reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
     same<AnalysisRecord>(commands.reviewAnalysisRows(analysisId, rowIds, action, note ?? null)),
   listReviewEntries: (analysisId: string) => same<ReviewEntry[]>(commands.listReviewEntries(analysisId)),
-  saveTask: (runId: string, name: string, analysis?: TaskAnalysisSpec) =>
-    same<RepeatableTask[]>(commands.saveTask(runId, name, analysis ?? null)),
   deleteTask: (id: string) => same<RepeatableTask[]>(commands.deleteTask(id)),
   restoreSnapshot: (runId: string) => same<AppSnapshot>(commands.restoreSnapshot(runId)),
   snapshotUsage: () => same<SnapshotUsage>(commands.snapshotUsage()),

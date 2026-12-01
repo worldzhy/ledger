@@ -34,7 +34,6 @@ export type InspectorPanelProps = {
     onOpen: (runId: string) => void;
     onClose: () => void;
     onRestore: (runId: string) => Promise<void>;
-    onTaskSaved: () => void;
   };
   preview: {
     workbench: DataWorkbench;
@@ -122,9 +121,7 @@ export function InspectorPanel({
         ) : tab === "lineage" ? (
           <TraceCard projectDir={lineage.projectDir} refreshKey={lineage.refreshKey} />
         ) : tab === "dag" ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            {dict.inspector.noDag}
-          </p>
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.inspector.noDag}</p>
         ) : tab === "review" ? (
           <ReviewPanel
             disabled={runs.actionsDisabled}
@@ -139,7 +136,6 @@ export function InspectorPanel({
               onBack={runs.onClose}
               onRestore={runs.onRestore}
               onPreview={preview.onToggle}
-              onTaskSaved={runs.onTaskSaved}
             />
           ) : runs.list.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.inspector.noRuns}</p>

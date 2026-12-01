@@ -21,7 +21,6 @@ import {
 } from "@/lib/labels";
 
 import { Field } from "./record-field";
-import { SaveTaskForm } from "./save-task-form";
 
 const CHECK_TONE = {
   passed: "success",
@@ -39,14 +38,12 @@ export function RunDetail({
   onBack,
   onRestore,
   onPreview,
-  onTaskSaved,
 }: {
   run: RunRecord;
   disabled: boolean;
   onBack: () => void;
   onRestore: (runId: string) => Promise<void>;
   onPreview: (path: string) => void;
-  onTaskSaved?: () => void;
 }) {
   const labels = useDictionary().labels;
   const dict = useDictionary().run.detail;
@@ -219,13 +216,6 @@ export function RunDetail({
           </ul>
         )}
       </Section>
-
-      {succeeded && (!verification || !verification.applicable || verification.passed) && (
-        <Section title={dict.sectionFreeze}>
-          <p className="text-muted-foreground">{dict.freezeDescription}</p>
-          <SaveTaskForm key={run.id} run={run} disabled={disabled} onSaved={() => onTaskSaved?.()} />
-        </Section>
-      )}
 
       <Section title={dict.sectionSnapshot}>
         {run.snapshot ? (

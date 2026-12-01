@@ -689,26 +689,12 @@ export interface AppCopy {
     };
     /** TasksCard */
     tasks: {
-      notSavable: string;
-      noRecordHint: string;
       empty: string;
       savedCount: string;
       requiresReview: string;
       auto: string;
       rerun: string;
       deleteAria: string;
-    };
-    /** SaveTaskForm */
-    saveTask: {
-      namePlaceholder: string;
-      save: string;
-      declareLabel: string;
-      resultPlaceholder: string;
-      evidencePlaceholder: string;
-      inputsPlaceholder: string;
-      implementationPlaceholder: string;
-      requiresReview: string;
-      paramsPlaceholder: string;
     };
     /** TraceCard */
     trace: {
@@ -797,8 +783,6 @@ export interface AppCopy {
       sectionArtifactsUnit: string;
       artifactsNone: string;
       preview: string;
-      sectionFreeze: string;
-      freezeDescription: string;
       sectionSnapshot: string;
       snapshotGranularity: string;
       snapshotFileCount: string;

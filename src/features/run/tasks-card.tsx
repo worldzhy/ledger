@@ -6,19 +6,15 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { RepeatableTask, RunRecord } from "@/lib/generated";
+import type { RepeatableTask } from "@/lib/generated";
 import { networkLabel } from "@/lib/labels";
 
-import { SaveTaskForm } from "./save-task-form";
-
 export function TasksCard({
-  record,
   projectDir,
   disabled,
   refreshKey,
   onRun,
 }: {
-  record: RunRecord | null;
   projectDir: string | null;
   disabled: boolean;
   refreshKey?: number;
@@ -54,12 +50,6 @@ export function TasksCard({
     };
   }, [projectDir, refreshKey]);
 
-  const savable =
-    record !== null &&
-    record.exitCode === 0 &&
-    !record.timedOut &&
-    (!record.verification || !record.verification.applicable || record.verification.passed);
-
   async function remove(id: string) {
     setBusy(true);
     setError(null);
@@ -74,16 +64,6 @@ export function TasksCard({
 
   return (
     <div className="space-y-3 px-1 pb-1">
-      {record ? (
-        savable ? (
-          <SaveTaskForm key={record.id} run={record} disabled={disabled || busy} onSaved={setTasks} />
-        ) : (
-          <p className="text-[11px] text-muted-foreground">{dict.notSavable}</p>
-        )
-      ) : tasks.length > 0 ? (
-        <p className="text-[11px] text-muted-foreground">{dict.noRecordHint}</p>
-      ) : null}
-
       {error && <ErrorNotice variant="compact" message={error} />}
 
       {tasks.length === 0 ? (
