@@ -320,6 +320,42 @@ pub struct OutputPort {
     pub dataset_ref: Option<DataSetRef>,
 }
 
+/// DAG execution mode — whether the executor runs every node in one pass or
+/// pauses at each boundary so the user can inspect intermediate results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ExecutionMode {
+    /// Run every node without stopping; the `dag_state` row will only appear
+    /// after a failure or at completion.
+    Full,
+    /// Run one node, persist its output and this state, then stop. The
+    /// caller (Tauri) polls the row between steps.
+    Stepwise,
+}
+
+/// The runtime state persisted in `task_run.dag_state` while a DAG executes.
+///
+/// Immutable from the outside — only the executor writes it before each node
+/// and after each node finishes (and before pausing in stepwise mode).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DagState {
+    /// Full or stepwise — mirrors the mode the run was started with.
+    pub mode: ExecutionMode,
+    /// Node ids that have executed successfully (in topological order).
+    pub completed_nodes: Vec<String>,
+    /// The node the executor is currently running, or `None` if the graph
+    /// has finished (success or failure).
+    pub current_node: Option<String>,
+    /// If `Some`, the executor stopped before running this node — because it
+    /// was a stepwise boundary, or because a downstream node's inputs were
+    /// unavailable, etc.
+    pub paused_reason: Option<String>,
+    /// Node ids whose execution failed and whose downstream was blocked as a
+    /// result. `None` (JSON `null`) while the graph still has no failure.
+    pub failed_nodes: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

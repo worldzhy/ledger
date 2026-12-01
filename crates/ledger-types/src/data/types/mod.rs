@@ -42,8 +42,9 @@ pub use deliver::{
     RowImpact, WriteStrategy,
 };
 pub use dag::{
-    ConnectorSource, ExtractNodeConfig, GraphEdge, GraphNode, GraphValidationError, InputPort,
-    LoadNodeConfig, OutputPort, TaskGraph, TransformNodeConfig, TransformSpec,
+    ConnectorSource, DagState, ExecutionMode, ExtractNodeConfig, GraphEdge, GraphNode,
+    GraphValidationError, InputPort, LoadNodeConfig, OutputPort, TaskGraph, TransformNodeConfig,
+    TransformSpec,
 };
 
 #[cfg(test)]

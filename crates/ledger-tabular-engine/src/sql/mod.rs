@@ -537,6 +537,73 @@ fn query_failure(context: &str, error: duckdb::Error) -> WorkerError {
     failure(ErrorCode::InvalidRequest, format!("{context}: {error}"))
 }
 
+/// Executor-facing SQL runner — bypasses the SELECT-only restriction that
+/// `run` enforces and permits DML like `COPY ... TO ... (FORMAT PARQUET)`.
+///
+/// Used by the DAG executor's [`ledger_types::TransformSpec::Sql`] path: the
+/// agent generates one DuckDB SQL statement that reads upstream parquet
+/// datasets via `read_parquet('/path/to/upstream.parquet')` and writes its
+/// output with `COPY (...) TO '/path/to/output.parquet' (FORMAT PARQUET)`.
+///
+/// `input_paths` are all directories DuckDB must be allowed to read from;
+/// `output_path` is the parquet file this SQL produces (its parent directory
+/// is added to the allowed paths so DuckDB can write there).
+///
+/// The returned path is the absolute path the SQL wrote to (same as
+/// `output_path`), so the caller can bind it to the transform node's
+/// [`OutputPort`].
+pub fn run_executor_sql(
+    sql: &str,
+    input_paths: &[&Path],
+    output_path: &Path,
+) -> Result<(), WorkerError> {
+    if sql.trim().is_empty() {
+        return Err(failure(ErrorCode::InvalidRequest, "SQL must not be empty"));
+    }
+
+    // Compute allowed_paths: every input directory plus the output directory.
+    let mut dirs: Vec<PathBuf> = input_paths
+        .iter()
+        .filter_map(|p| p.parent())
+        .map(|p| p.to_path_buf())
+        .collect();
+    if let Some(parent) = output_path.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    dirs.push(output_path.to_path_buf());
+
+    let allowed = dirs
+        .iter()
+        .map(|p| {
+            let s = p.to_string_lossy().into_owned();
+            // escape single quotes for DuckDB SQL string literal
+            let escaped = s.replace('\'', "''");
+            format!("'{escaped}'")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let connection = Connection::open_in_memory()
+        .map_err(|e| query_failure("failed to open DuckDB", e))?;
+
+    connection
+        .execute_batch(&format!(
+            "SET GLOBAL autoinstall_known_extensions = false; \
+             SET GLOBAL autoload_known_extensions = false; \
+             SET GLOBAL allowed_paths = [{allowed}]; \
+             SET GLOBAL enable_external_access = false;"
+        ))
+        .map_err(|e| query_failure("failed to configure DuckDB", e))?;
+
+    // Run the user SQL — this is a DML statement (COPY TO), so it does not
+    // return rows. We use `execute` rather than `prepare_stream_arrow`.
+    connection
+        .execute(sql, [])
+        .map_err(|e| query_failure("executor SQL failed", e))?;
+
+    Ok(())
+}
+
 fn io_failure(context: &str, error: std::io::Error) -> WorkerError {
     failure(ErrorCode::Internal, format!("{context}: {error}"))
 }

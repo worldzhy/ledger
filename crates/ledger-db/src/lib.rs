@@ -43,8 +43,9 @@ pub use task::{
 pub use task_run::{
     delete as delete_task_run, get as get_task_run, insert as insert_task_run,
     list_by_phase as list_task_runs_by_phase, list_by_task_id as list_task_runs_by_task,
-    update_approval as update_task_run_approval, update_review as update_task_run_review,
-    update_status as update_task_run_status, TaskRunPhase, TaskRunRow,
+    update_approval as update_task_run_approval, update_dag_state as update_task_run_dag_state,
+    update_review as update_task_run_review, update_status as update_task_run_status,
+    TaskRunPhase, TaskRunRow,
 };
 
 use std::path::{Path, PathBuf};

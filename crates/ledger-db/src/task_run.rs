@@ -292,6 +292,18 @@ pub async fn update_approval(
     Ok(())
 }
 
+/// Updates the stepwise pause state on a running task_run. Called by the DAG
+/// executor after every node (and before every stepwise pause) so the Tauri
+/// layer can observe intermediate progress.
+pub async fn update_dag_state(pool: &SqlitePool, task_run_id: &str, dag_state: Value) -> Result<()> {
+    sqlx::query("UPDATE task_run SET dag_state = ? WHERE task_run_id = ?")
+        .bind(dag_state)
+        .bind(task_run_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Updates review-related fields on an existing exploring-phase task_run.
 /// Mirrors the legacy `analysis_run.update_review` behaviour after the merge.
 pub async fn update_review(

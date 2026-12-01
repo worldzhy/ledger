@@ -24,5 +24,6 @@ pub mod scalar;
 pub mod store;
 pub mod workbench;
 pub mod deliver;
+pub mod executor;
 
 pub use error::DataError;
