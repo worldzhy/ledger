@@ -179,6 +179,39 @@ CREATE TABLE IF NOT EXISTS task_run (
     FOREIGN KEY (evidence_hash) REFERENCES parquet(sha256)
 );
 
+-- task_run_deliverable: one row per load node of a deliverable DAG run.
+--
+-- A run is the whole graph; each load node (sink) is an independently
+-- measurable, approvable and retryable deliverable — the Airflow
+-- task_instance / dbt node-result model. Plans are never merged: two sinks
+-- writing the same target are rejected at finalize time, so one sink's
+-- approval basis can never leak into another's.
+--
+-- Statuses:
+--   awaiting_confirmation  dry run measured, waiting for the user to approve
+--   approved               the user approved this sink's plan and row impact
+--   running                the execute pass is writing this sink
+--   completed              written and reconciled
+--   failed                 the dry run or the write failed; re-preview to retry
+--   cancelled              the run was discarded
+CREATE TABLE IF NOT EXISTS task_run_deliverable (
+    task_run_id         TEXT NOT NULL,
+    node_id             TEXT NOT NULL,          -- the load node this deliverable belongs to
+    status              TEXT NOT NULL,
+    plan                TEXT NOT NULL,          -- JSON: DeliverPlan (frozen, never merged across sinks)
+    rows_path           TEXT,                   -- project-relative parquet the write reads from
+    approved_row_impact TEXT,                   -- JSON: RowImpact measured by preview / approved by the user
+    rerun_row_impact    TEXT,                   -- JSON: RowImpact re-measured by the second gate
+    second_gate_passed  INTEGER,                -- bool
+    written_rows        INTEGER,
+    reconciliation      TEXT,                   -- JSON: DeliverReconciliation
+    error_code          TEXT,
+    started_at          TEXT NOT NULL,
+    finished_at         TEXT,
+    PRIMARY KEY (task_run_id, node_id),
+    FOREIGN KEY (task_run_id) REFERENCES task_run(task_run_id)
+);
+
 -- backup: before-image captured during deliver dry-run (ADR-032).
 -- connection_id is a soft reference (no FK) so deleting a connection must
 -- not break backup history.

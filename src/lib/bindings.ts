@@ -111,8 +111,13 @@ export const commands = {
 	/**
 	 *  Starts one deliverable run for the task's finalized DAG.
 	 * 
-	 *  Any error after the row exists flips it to `failed` with the error code, so
-	 *  a crash never leaves a `running` row orphaned.
+	 *  A previewed run is resumed so the producers do not run a second time —
+	 *  extract is incremental, so a second extraction would hand the second gate a
+	 *  different batch and block the write. Without a preview the run measures every
+	 *  sink once and treats that measurement as its approval basis.
+	 * 
+	 *  Every sink must be approved (or already completed) before anything is
+	 *  written; a run with a sink still awaiting confirmation is refused.
 	 * 
 	 *  `mode` selects `full` (run every node to completion) or `stepwise` (pause
 	 *  after each node so the user can inspect the intermediate output).
@@ -139,30 +144,30 @@ export const commands = {
 	 */
 	taskRunAbort: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_abort", { taskRunId }, options),
 	/**
-	 *  Previews the finalized DAG's write-back step for an awaiting task_run:
-	 *  runs the dry-run with the user-edited plan (if any) and returns the new
-	 *  `RowImpact` without writing anything. Replaces the old
+	 *  Previews the finalized DAG's write-back: dry-runs every load node and
+	 *  records one measurement per sink without writing anything. Replaces the old
 	 *  `data_deliver_dry_run_rerun` command (2026-12-01 spec).
 	 * 
-	 *  When `edited_plan` is provided it rides the preview instead of the frozen
-	 *  plan.
+	 *  The run is the whole graph, so a graph with producers (extract/transform)
+	 *  runs them once and pins their outputs on the
+	 *  run — the execute pass then resumes from that row instead of re-extracting
+	 *  (extract is incremental, so a second pass would see a different batch and
+	 *  trip the second gate).
 	 * 
-	 *  Graphs whose load node reads a dataset directly are measured in place. A
-	 *  graph with producers (extract/transform) needs their real rows, so the
-	 *  preview runs them once and pins their outputs on an
-	 *  `awaiting_confirmation` task_run — the execute pass then resumes from that
-	 *  row instead of re-extracting (extract is incremental, so a second pass
-	 *  would see a different batch and trip the second gate).
+	 *  Sink measurements are independent: a sink that fails does not discard the
+	 *  ones that measured, and re-previewing measures only the missing or failed
+	 *  sinks. The run is `awaiting_confirmation` only when every sink measured.
 	 */
-	taskRunPreview: (taskId: string, editedPlan: DeliverPlan | null, options?: InvokeOptions) => __TAURI_INVOKE<RowImpact>("task_run_preview", { taskId, editedPlan }, options),
+	taskRunPreview: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_preview", { taskId }, options),
 	/**
-	 *  Persists the user-approved (and possibly edited) plan + re-measured row
-	 *  impact as the approval basis on an awaiting task_run row. `task_run_start`
-	 *  replays this row, so without this step the user's edits are discarded.
-	 *  Merges the old `data_deliver_approve` command into the task_run
-	 *  namespace (2026-12-01 spec).
+	 *  Persists the user's approval for one sink: its plan and the row impact the
+	 *  user confirmed. `task_run_start` writes exactly these rows, so without this
+	 *  step the run is refused and the user's edits are discarded.
+	 * 
+	 *  Only an `awaiting_confirmation` sink can be approved; approving the same
+	 *  sink twice, or one that already ran, fails closed.
 	 */
-	taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_run_approve", { taskRunId, plan, approvedRowImpact }, options),
+	taskRunApprove: (taskRunId: string, nodeId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_approve", { taskRunId, nodeId, plan, approvedRowImpact }, options),
 	/**
 	 *  Cancels an `awaiting_confirmation` deliverable run.
 	 * 
@@ -700,6 +705,21 @@ export type DeliverRecord = {
 	writtenRows?: number | null,
 	/**  Post-execution target row-count reconciliation. */
 	reconciliation?: DeliverReconciliation | null,
+};
+
+/**  Specta-visible DTO for one `task_run_deliverable` row. */
+export type DeliverableDto = {
+	/**  The load node this sink belongs to. */
+	nodeId: string,
+	/**
+	 *  `awaiting_confirmation` | `approved` | `running` | `completed` |
+	 *  `failed` | `cancelled`.
+	 */
+	status: string,
+	plan: DeliverPlan | null,
+	approvedRowImpact: RowImpact | null,
+	writtenRows: number | null,
+	errorCode: string | null,
 };
 
 /**  Dependencies assembled before a run (ADR-003). */
@@ -1322,14 +1342,23 @@ export type TaskRunDto = {
 	finishedAt: string | null,
 	errorCode: string | null,
 	writtenRows: number | null,
-	/**  The approved (or frozen) delivery plan — the approval page renders it. */
+	/**
+	 *  The run-level plan of a single-sink run written by an older build;
+	 *  new runs carry their plans per sink in `deliverables`.
+	 */
 	plan: DeliverPlan | null,
-	/**  The row impact the preview measured and the user approved. */
+	/**  Run-level row impact, kept for the same reason as `plan`. */
 	approvedRowImpact: RowImpact | null,
 	/**  The frozen source for a direct-dataset load; `None` for upstream graphs. */
 	sourceRef: DataSetRef | null,
 	/**  The stepwise pause state persisted on the row, when the run has one. */
 	dagProgress: DagProgressDto | null,
+	/**
+	 *  One entry per load node (sink) of the finalized DAG. Each sink has its
+	 *  own plan, dry-run measurement, approval and written row count — plans
+	 *  are never merged across sinks.
+	 */
+	deliverables: DeliverableDto[],
 };
 
 /**  Result of testing an endpoint or a connection. */

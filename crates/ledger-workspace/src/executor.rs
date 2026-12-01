@@ -49,7 +49,9 @@ fn record_output(
         .unwrap_or(path)
         .to_string_lossy()
         .into_owned();
-    state.node_outputs.retain(|output| output.node_id != node_id);
+    state
+        .node_outputs
+        .retain(|output| output.node_id != node_id);
     state.node_outputs.push(NodeOutput {
         node_id: node_id.to_string(),
         path: relative,
@@ -60,10 +62,7 @@ fn record_output(
 ///
 /// Without this, a resumed run would see its skipped upstream nodes as
 /// "not yet executed" and fail to resolve their downstream inputs.
-fn seed_registry_from_state(
-    project_dir: &Path,
-    state: &DagState,
-) -> HashMap<String, NodeRuntime> {
+fn seed_registry_from_state(project_dir: &Path, state: &DagState) -> HashMap<String, NodeRuntime> {
     state
         .node_outputs
         .iter()
@@ -105,14 +104,8 @@ fn resolve_input_path(
                 )
             })
         }
-        InputPort::Dataset { dataset } => {
-            dataset::resolve_data_set_ref(project_dir, dataset).map_err(|e| {
-                data_error(
-                    ErrorCode::Internal,
-                    format!("resolve dataset path: {e}"),
-                )
-            })
-        }
+        InputPort::Dataset { dataset } => dataset::resolve_data_set_ref(project_dir, dataset)
+            .map_err(|e| data_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))),
     }
 }
 
@@ -161,7 +154,10 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
         }
     }
     if order.len() != graph.nodes.len() {
-        return Err(data_error(ErrorCode::Internal, "graph contains a cycle".to_string()));
+        return Err(data_error(
+            ErrorCode::Internal,
+            "graph contains a cycle".to_string(),
+        ));
     }
     Ok(order)
 }
@@ -221,16 +217,21 @@ pub async fn execute_graph(
             .iter()
             .find(|n| n.node_id() == node_id)
             .ok_or_else(|| {
-                data_error(ErrorCode::Internal, format!("node `{node_id}` missing from graph"))
+                data_error(
+                    ErrorCode::Internal,
+                    format!("node `{node_id}` missing from graph"),
+                )
             })?;
 
         // Extract → Transform → Load dispatch.
         let outcome: Result<(), DataError>;
         match node {
             GraphNode::Extract(c) => {
-                outcome = execute_extract(client, project_dir, c).await.map(|runtime| {
-                    registry.insert(c.id.clone(), runtime);
-                });
+                outcome = execute_extract(client, project_dir, c)
+                    .await
+                    .map(|runtime| {
+                        registry.insert(c.id.clone(), runtime);
+                    });
             }
             GraphNode::Transform(c) => {
                 outcome = execute_transform(project_dir, c, &registry, task_run_id)
@@ -271,12 +272,46 @@ pub async fn execute_graph(
     Ok(state)
 }
 
-/// Outcome of [`preview_graph`]: the measured row impact plus the state that
-/// pins the upstream outputs for the later execute pass.
+/// Outcome of [`preview_graph`]: one dry-run result per load node plus the
+/// state that pins the upstream outputs for the later execute pass.
 #[derive(Debug, Clone)]
 pub struct PreviewOutcome {
-    pub impact: RowImpact,
+    pub sinks: Vec<PreviewSink>,
     pub state: DagState,
+}
+
+/// One sink's dry-run result.
+///
+/// Sinks are measured independently: a failure is reported on the sink instead
+/// of aborting the preview, so the sinks that did measure keep their approval
+/// basis and a retry re-measures only the failed ones.
+#[derive(Debug, Clone)]
+pub struct PreviewSink {
+    /// The load node this result belongs to.
+    pub node_id: String,
+    pub plan: DeliverPlan,
+    /// Project-relative path of the parquet this sink's write reads from.
+    pub rows_path: Option<String>,
+    pub impact: Option<RowImpact>,
+    /// Why the dry run failed, when it did.
+    pub error: Option<String>,
+}
+
+impl PreviewSink {
+    fn failed(
+        node_id: String,
+        plan: DeliverPlan,
+        rows_path: Option<String>,
+        error: String,
+    ) -> Self {
+        Self {
+            node_id,
+            plan,
+            rows_path,
+            impact: None,
+            error: Some(error),
+        }
+    }
 }
 
 /// Whether the executor stops after the node that just finished.
@@ -287,22 +322,22 @@ fn should_pause_after(mode: ExecutionMode, completed: usize, total: usize) -> bo
     matches!(mode, ExecutionMode::Stepwise) && completed < total
 }
 
-/// Dry-runs the graph's write-back step without writing anything.
+/// Dry-runs every load node of the graph without writing anything.
 ///
-/// Upstream nodes genuinely execute — a dry run needs the real rows — but the
+/// Upstream nodes genuinely execute — a dry run needs the real rows — but each
 /// load node only measures. Their outputs are recorded in
-/// [`DagState::node_outputs`], so the execute pass can resume at the load node
+/// [`DagState::node_outputs`], so the execute pass can resume at the load nodes
 /// and reuse exactly the rows that were previewed.
 ///
-/// `plan_override` lets the approval card's edited plan ride the measurement.
 /// `resume_from` reuses upstream outputs from a previous preview of the same
-/// task, so repeated previews do not re-extract.
+/// task, so repeated previews do not re-extract. Sinks that already measured
+/// successfully keep that measurement; only missing or failed sinks are
+/// measured again.
 pub async fn preview_graph(
     client: &dyn ConnectorClient,
     project_dir: &Path,
     graph: &TaskGraph,
     task_run_id: &str,
-    plan_override: Option<&DeliverPlan>,
     resume_from: Option<DagState>,
 ) -> Result<PreviewOutcome, DataError> {
     let order = topological_order(graph)?;
@@ -337,7 +372,10 @@ pub async fn preview_graph(
             .iter()
             .find(|n| n.node_id() == node_id)
             .ok_or_else(|| {
-                data_error(ErrorCode::Internal, format!("node `{node_id}` missing from graph"))
+                data_error(
+                    ErrorCode::Internal,
+                    format!("node `{node_id}` missing from graph"),
+                )
             })?;
         if matches!(node, GraphNode::Load(_)) {
             continue;
@@ -352,16 +390,16 @@ pub async fn preview_graph(
 
         state.current_node = Some(node_id.clone());
         let outcome: Result<(), DataError> = match node {
-            GraphNode::Extract(c) => execute_extract(client, project_dir, c).await.map(|runtime| {
-                registry.insert(c.id.clone(), runtime);
-            }),
-            GraphNode::Transform(c) => {
-                execute_transform(project_dir, c, &registry, task_run_id)
-                    .await
-                    .map(|runtime| {
-                        registry.insert(c.id.clone(), runtime);
-                    })
-            }
+            GraphNode::Extract(c) => execute_extract(client, project_dir, c)
+                .await
+                .map(|runtime| {
+                    registry.insert(c.id.clone(), runtime);
+                }),
+            GraphNode::Transform(c) => execute_transform(project_dir, c, &registry, task_run_id)
+                .await
+                .map(|runtime| {
+                    registry.insert(c.id.clone(), runtime);
+                }),
             GraphNode::Load(_) => unreachable!("load nodes are handled in phase 2"),
         };
 
@@ -380,42 +418,172 @@ pub async fn preview_graph(
         state.current_node = None;
     }
 
-    // Phase 2: measure the load node's write-back — never execute it.
-    let load = graph
+    // Phase 2: measure every load node's write-back — never execute it. Each
+    // sink is recorded on its own row, so one failing measurement does not
+    // discard the sinks that measured fine; the caller aggregates the run.
+    let loads: Vec<&LoadNodeConfig> = graph
         .nodes
         .iter()
-        .find_map(|node| match node {
+        .filter_map(|node| match node {
             GraphNode::Load(config) => Some(config),
             _ => None,
         })
-        .ok_or_else(|| {
-            data_error(
-                ErrorCode::InvalidRequest,
-                "graph has no load node; nothing to preview".to_string(),
-            )
-        })?;
-    state.current_node = Some(load.id.clone());
-    let measured = match resolve_input_path(project_dir, &load.input, &registry) {
-        Ok(rows_dir) => {
-            let plan = plan_override.unwrap_or(&load.delivery);
-            crate::dag::preview_write_back(client, project_dir, plan, &rows_dir).await
-        }
-        Err(err) => Err(err),
-    };
-    let impact = match measured {
-        Ok(impact) => impact,
-        Err(err) => {
+        .collect();
+    if loads.is_empty() {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            "graph has no load node; nothing to preview".to_string(),
+        ));
+    }
+
+    let already_measured = measured_sinks(project_dir, task_run_id)?;
+    let mut sinks = Vec::with_capacity(loads.len());
+    for load in loads {
+        state.current_node = Some(load.id.clone());
+        let plan = load.delivery.clone();
+        let sink = match resolve_input_path(project_dir, &load.input, &registry) {
+            Err(err) => PreviewSink::failed(load.id.clone(), plan, None, err.to_string()),
+            Ok(rows_dir) => match reusable_sink(already_measured.get(&load.id)) {
+                Some(sink) => sink,
+                None => match crate::dag::preview_write_back(client, project_dir, &plan, &rows_dir)
+                    .await
+                {
+                    Ok(impact) => PreviewSink {
+                        node_id: load.id.clone(),
+                        plan,
+                        rows_path: Some(relative_path(project_dir, &rows_dir)),
+                        impact: Some(impact),
+                        error: None,
+                    },
+                    Err(err) => PreviewSink::failed(
+                        load.id.clone(),
+                        plan,
+                        Some(relative_path(project_dir, &rows_dir)),
+                        err.to_string(),
+                    ),
+                },
+            },
+        };
+        persist_sink_measurement(project_dir, task_run_id, &sink)?;
+        if sink.error.is_some() {
             state.failed_nodes.push(load.id.clone());
-            state.current_node = None;
-            state.paused_reason = Some(format!("node `{}` failed", load.id));
-            let _ = persist_dag_state(project_dir, task_run_id, &state);
-            return Err(err);
         }
-    };
+        sinks.push(sink);
+    }
     state.current_node = None;
     state.paused_reason = Some("awaiting confirmation".to_string());
     persist_dag_state(project_dir, task_run_id, &state)?;
-    Ok(PreviewOutcome { impact, state })
+    Ok(PreviewOutcome { sinks, state })
+}
+
+/// The sinks a previous preview already measured successfully, keyed by node
+/// id. Re-previewing after a partial failure must not measure them again: the
+/// approved basis would drift and the user's earlier decision would be lost.
+fn measured_sinks(
+    project_dir: &Path,
+    task_run_id: &str,
+) -> Result<HashMap<String, ledger_db::DeliverableRow>, DataError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::list_deliverables(&pool, &task_run_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    let mut measured = HashMap::new();
+    for row in rows {
+        let reusable = matches!(
+            row.status.as_str(),
+            ledger_db::DELIVERABLE_AWAITING
+                | ledger_db::DELIVERABLE_APPROVED
+                | ledger_db::DELIVERABLE_COMPLETED
+        ) && row.approved_row_impact.is_some();
+        if reusable {
+            measured.insert(row.node_id.clone(), row);
+        }
+    }
+    Ok(measured)
+}
+
+/// Rebuilds a sink result from an earlier successful measurement.
+fn reusable_sink(row: Option<&ledger_db::DeliverableRow>) -> Option<PreviewSink> {
+    let row = row?;
+    let impact: RowImpact = serde_json::from_value(row.approved_row_impact.clone()?).ok()?;
+    let plan: DeliverPlan = serde_json::from_value(row.plan.clone()).ok()?;
+    Some(PreviewSink {
+        node_id: row.node_id.clone(),
+        plan,
+        rows_path: row.rows_path.clone(),
+        impact: Some(impact),
+        error: None,
+    })
+}
+
+/// Writes one sink's measurement to its `task_run_deliverable` row: awaiting
+/// confirmation when the dry run measured it, failed when it errored.
+fn persist_sink_measurement(
+    project_dir: &Path,
+    task_run_id: &str,
+    sink: &PreviewSink,
+) -> Result<(), DataError> {
+    let status = if sink.error.is_some() {
+        ledger_db::DELIVERABLE_FAILED
+    } else {
+        ledger_db::DELIVERABLE_AWAITING
+    };
+    let plan = serde_json::to_value(&sink.plan)
+        .map_err(|e| data_error(ErrorCode::Internal, format!("encode plan: {e}")))?;
+    let impact = match &sink.impact {
+        Some(impact) => Some(
+            serde_json::to_value(impact)
+                .map_err(|e| data_error(ErrorCode::Internal, format!("encode row impact: {e}")))?,
+        ),
+        None => None,
+    };
+    let rows_path = sink.rows_path.clone();
+    let error = sink.error.clone();
+    let now = crate::store::now();
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    let node_id = sink.node_id.clone();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        let node_id = node_id.clone();
+        let plan = plan.clone();
+        let impact = impact.clone();
+        let rows_path = rows_path.clone();
+        let error = error.clone();
+        let now = now.clone();
+        Box::pin(async move {
+            ledger_db::record_deliverable(
+                &pool,
+                &task_run_id,
+                &node_id,
+                &plan,
+                rows_path.as_deref(),
+                impact.as_ref(),
+                status,
+                error.as_deref(),
+                &now,
+                Some(&now),
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+}
+
+/// Renders an absolute path relative to the project root for storage.
+fn relative_path(project_dir: &Path, path: &Path) -> String {
+    path.strip_prefix(project_dir)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Extract node execution — pulls one connector resource into a fresh,
@@ -526,9 +694,7 @@ async fn execute_transform(
                     ErrorCode::InvalidRequest,
                     format!(
                         "transform SQL failed for node {}: code={} message={}",
-                        config.id,
-                        e.code,
-                        e.message
+                        config.id, e.code, e.message
                     ),
                 )
             })?;
@@ -637,16 +803,16 @@ async fn run_python_transform(
     Ok(())
 }
 
-/// Load node execution — delivers this node's input parquet to the target
+/// Load node execution — delivers one sink's input parquet to its target
 /// connection.
 ///
-/// Reuses the shared write-back path, so a load node gets exactly the same
+/// Reuses the shared write-back path, so a sink gets exactly the same
 /// guarantees as the direct path: second gate before writing, post-execution
-/// reconciliation, and a stamped `task_run` row.
+/// reconciliation, and a stamped `task_run_deliverable` row.
 ///
-/// The plan and row impact come from the run row when the approval card
-/// persisted them; otherwise the frozen plan is used and a fresh dry run
-/// measures the impact here.
+/// Only an `approved` sink is written: the plan and row impact are the ones the
+/// user approved for *this* node, never a run-wide value. A `completed` sink is
+/// skipped, so resuming a partially written run never writes a sink twice.
 async fn execute_load(
     client: &dyn ConnectorClient,
     project_dir: &Path,
@@ -655,31 +821,67 @@ async fn execute_load(
     task_run_id: &str,
 ) -> Result<(), DataError> {
     let rows_dir = resolve_input_path(project_dir, &config.input, registry)?;
-    let (approved_plan, approved_impact) = read_run_approval(project_dir, task_run_id)?;
-    // An edited plan must ride both the second gate and the write, otherwise
-    // the gate re-measures with the frozen plan and reports false drift.
-    let plan = approved_plan.as_ref().unwrap_or(&config.delivery);
-    let approved = match approved_impact {
-        Some(impact) => impact,
-        None => crate::dag::preview_write_back(client, project_dir, plan, &rows_dir).await?,
-    };
+    let row = read_sink(project_dir, task_run_id, &config.id)?.ok_or_else(|| {
+        data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "load node `{}` has no deliverable record; preview the run first",
+                config.id
+            ),
+        )
+    })?;
+    if row.status == ledger_db::DELIVERABLE_COMPLETED {
+        return Ok(());
+    }
+    if row.status != ledger_db::DELIVERABLE_APPROVED {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "load node `{}` is `{}`; every sink must be approved before executing",
+                config.id, row.status
+            ),
+        ));
+    }
 
-    match crate::dag::execute_write_back(
+    let plan: DeliverPlan = serde_json::from_value(row.plan.clone()).map_err(|e| {
+        data_error(
+            ErrorCode::Internal,
+            format!("decode plan for load node `{}`: {e}", config.id),
+        )
+    })?;
+    let approved: RowImpact = match row.approved_row_impact.clone() {
+        Some(value) => serde_json::from_value(value).map_err(|e| {
+            data_error(
+                ErrorCode::Internal,
+                format!(
+                    "decode approved row impact for load node `{}`: {e}",
+                    config.id
+                ),
+            )
+        })?,
+        None => crate::dag::preview_write_back(client, project_dir, &plan, &rows_dir).await?,
+    };
+    mark_sink_running(project_dir, task_run_id, &config.id)?;
+
+    // An edited plan must ride both the second gate and the write, otherwise
+    // the gate re-measures with another plan and reports false drift.
+    let result = match crate::dag::execute_write_back(
         client,
         project_dir,
-        plan,
+        &plan,
         &rows_dir,
         &approved,
         task_run_id,
+        &config.id,
     )
-    .await?
+    .await
     {
-        crate::deliver::SecondGateOutcome::Executed { .. } => Ok(()),
-        crate::deliver::SecondGateOutcome::Blocked {
+        Ok(crate::deliver::SecondGateOutcome::Executed { .. }) => Ok(()),
+        Ok(crate::deliver::SecondGateOutcome::Blocked {
             approved,
             rerun,
             drifted_fields,
-        } => Err(data_error(
+        }) => Err(data_error(
             ErrorCode::InvalidRequest,
             format!(
                 "load node `{}` blocked by the second gate: approved {} rows, re-measured {} rows (drifted: {})",
@@ -689,43 +891,92 @@ async fn execute_load(
                 drifted_fields.join(", ")
             ),
         )),
+        Err(err) => Err(err),
+    };
+    if let Err(err) = &result {
+        mark_sink_failed(project_dir, task_run_id, &config.id, &err.to_string());
     }
+    result
 }
 
-/// Reads the approval basis the approval card stamped on the run row: the
-/// (possibly edited) delivery plan and the row impact the user approved.
-fn read_run_approval(
+/// Reads one sink's deliverable row.
+fn read_sink(
     project_dir: &Path,
     task_run_id: &str,
-) -> Result<(Option<DeliverPlan>, Option<RowImpact>), DataError> {
+    node_id: &str,
+) -> Result<Option<ledger_db::DeliverableRow>, DataError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
-    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+    let node_id_owned = node_id.to_string();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_run_id = task_run_id_owned.clone();
+        let node_id = node_id_owned.clone();
         Box::pin(async move {
-            ledger_db::get_task_run(&pool, &task_run_id)
+            ledger_db::get_deliverable(&pool, &task_run_id, &node_id)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-    let Some(row) = row else {
-        return Ok((None, None));
-    };
-    let plan = match row.plan {
-        Some(value) => Some(serde_json::from_value(value).map_err(|e| {
-            data_error(ErrorCode::Internal, format!("decode plan: {e}"))
-        })?),
-        None => None,
-    };
-    let impact = match row.approved_row_impact {
-        Some(value) => Some(
-            serde_json::from_value(value)
-                .map_err(|e| data_error(ErrorCode::Internal, format!("decode approved_row_impact: {e}")))?,
-        ),
-        None => None,
-    };
-    Ok((plan, impact))
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+}
+
+/// Moves a sink to `running` right before its write.
+fn mark_sink_running(
+    project_dir: &Path,
+    task_run_id: &str,
+    node_id: &str,
+) -> Result<(), DataError> {
+    set_sink_status(
+        project_dir,
+        task_run_id,
+        node_id,
+        ledger_db::DELIVERABLE_RUNNING,
+        None,
+    )
+}
+
+/// Records a sink's write failure; the run's status is aggregated separately.
+fn mark_sink_failed(project_dir: &Path, task_run_id: &str, node_id: &str, message: &str) {
+    let _ = set_sink_status(
+        project_dir,
+        task_run_id,
+        node_id,
+        ledger_db::DELIVERABLE_FAILED,
+        Some(message),
+    );
+}
+
+fn set_sink_status(
+    project_dir: &Path,
+    task_run_id: &str,
+    node_id: &str,
+    status: &'static str,
+    error_code: Option<&str>,
+) -> Result<(), DataError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    let node_id_owned = node_id.to_string();
+    let error_code_owned = error_code.map(str::to_string);
+    let finished_at = matches!(status, ledger_db::DELIVERABLE_FAILED).then(crate::store::now);
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        let node_id = node_id_owned.clone();
+        let error_code = error_code_owned.clone();
+        let finished_at = finished_at.clone();
+        Box::pin(async move {
+            ledger_db::mark_deliverable_status(
+                &pool,
+                &task_run_id,
+                &node_id,
+                status,
+                error_code.as_deref(),
+                finished_at.as_deref(),
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Stamps `dag_state` into `task_run.dag_state` so the Tauri layer can observe
@@ -784,15 +1035,19 @@ mod tests {
         async fn extract(
             &self,
             _: &ledger_connector_protocol::ExtractRequest,
-        ) -> Result<ledger_connector_protocol::ExtractResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::ExtractResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             Err(stub_error())
         }
         async fn query(
             &self,
             _: &ledger_connector_protocol::QueryRequest,
-        ) -> Result<ledger_connector_protocol::QueryResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::QueryResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             Ok(ledger_connector_protocol::QueryResponse::Preview {
                 columns: vec![],
                 row_count: 42,
@@ -804,15 +1059,19 @@ mod tests {
         async fn call_tool(
             &self,
             _: &ledger_connector_protocol::CallToolRequest,
-        ) -> Result<ledger_connector_protocol::CallToolResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::CallToolResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             Err(stub_error())
         }
         async fn deliver(
             &self,
             request: &ledger_connector_protocol::DeliverRequest,
-        ) -> Result<ledger_connector_protocol::DeliverResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::DeliverResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             use ledger_connector_protocol::{DeliverMode, DeliverResponse};
             Ok(match request.mode {
                 DeliverMode::DryRun => DeliverResponse {
@@ -929,7 +1188,10 @@ mod tests {
                     tool: String::from("sql_exec_tool"),
                     arguments: serde_json::json!({ "sql": "SELECT id FROM orders" }),
                 },
-                output: OutputPort { name: String::from("main"), dataset_ref: None },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
             })],
             edges: Vec::new(),
         };
@@ -1021,8 +1283,10 @@ mod tests {
         async fn extract(
             &self,
             request: &ledger_connector_protocol::ExtractRequest,
-        ) -> Result<ledger_connector_protocol::ExtractResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::ExtractResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             assert!(
                 request.schema.is_empty(),
                 "a schema-on-read source must not be handed a declared schema"
@@ -1075,22 +1339,28 @@ mod tests {
         async fn query(
             &self,
             _: &ledger_connector_protocol::QueryRequest,
-        ) -> Result<ledger_connector_protocol::QueryResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::QueryResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             Err(stub_error())
         }
         async fn call_tool(
             &self,
             _: &ledger_connector_protocol::CallToolRequest,
-        ) -> Result<ledger_connector_protocol::CallToolResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::CallToolResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             Err(stub_error())
         }
         async fn deliver(
             &self,
             _: &ledger_connector_protocol::DeliverRequest,
-        ) -> Result<ledger_connector_protocol::DeliverResponse, ledger_connector_client::ConnectorClientError>
-        {
+        ) -> Result<
+            ledger_connector_protocol::DeliverResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
             Err(stub_error())
         }
     }
@@ -1153,7 +1423,9 @@ mod tests {
             nodes: vec![
                 GraphNode::Load(LoadNodeConfig {
                     id: "load-1".into(),
-                    input: InputPort::Upstream { from_node: "transform-1".into() },
+                    input: InputPort::Upstream {
+                        from_node: "transform-1".into(),
+                    },
                     delivery: ledger_types::DeliverPlan {
                         connection_id: "conn".into(),
                         target_table: "public.customers".into(),
@@ -1170,7 +1442,9 @@ mod tests {
                             sha256: "abc".into(),
                         },
                     },
-                    transform: TransformSpec::Sql { query: "SELECT 1".into() },
+                    transform: TransformSpec::Sql {
+                        query: "SELECT 1".into(),
+                    },
                     output: ledger_types::OutputPort {
                         name: "main".into(),
                         dataset_ref: None,
@@ -1192,8 +1466,12 @@ mod tests {
             nodes: vec![
                 GraphNode::Transform(TransformNodeConfig {
                     id: "t".into(),
-                    input: InputPort::Upstream { from_node: "e".into() },
-                    transform: TransformSpec::Sql { query: "SELECT 1".into() },
+                    input: InputPort::Upstream {
+                        from_node: "e".into(),
+                    },
+                    transform: TransformSpec::Sql {
+                        query: "SELECT 1".into(),
+                    },
                     output: ledger_types::OutputPort {
                         name: "main".into(),
                         dataset_ref: None,
@@ -1212,7 +1490,9 @@ mod tests {
                 }),
                 GraphNode::Load(LoadNodeConfig {
                     id: "l".into(),
-                    input: InputPort::Upstream { from_node: "t".into() },
+                    input: InputPort::Upstream {
+                        from_node: "t".into(),
+                    },
                     delivery: ledger_types::DeliverPlan {
                         connection_id: "conn".into(),
                         target_table: "public.x".into(),
@@ -1254,7 +1534,10 @@ mod tests {
                     connection_id: String::from("conn"),
                     resource: String::from("public.customers"),
                 },
-                output: OutputPort { name: String::from("main"), dataset_ref: None },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
             })],
             edges: Vec::new(),
         };
@@ -1344,11 +1627,16 @@ mod tests {
                             output_path.display()
                         ),
                     },
-                    output: OutputPort { name: String::from("main"), dataset_ref: None },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
                 }),
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
-                    input: InputPort::Upstream { from_node: String::from("transform-1") },
+                    input: InputPort::Upstream {
+                        from_node: String::from("transform-1"),
+                    },
                     delivery: plan.clone(),
                 }),
             ],
@@ -1359,19 +1647,24 @@ mod tests {
         };
 
         let client = DeliverStub;
-        let preview = preview_graph(
-            &client,
-            project_dir,
-            &graph,
-            "run-preview-1",
-            None,
-            None,
-        )
-        .await
-        .expect("preview");
-        assert_eq!(preview.impact.inserted_rows, Some(42));
-        assert_eq!(preview.state.completed_nodes, vec![String::from("transform-1")]);
-        assert!(output_path.is_file(), "transform output written during preview");
+        let preview = preview_graph(&client, project_dir, &graph, "run-preview-1", None)
+            .await
+            .expect("preview");
+        assert_eq!(preview.sinks.len(), 1);
+        let sink = &preview.sinks[0];
+        assert_eq!(sink.node_id, "load-1");
+        assert_eq!(
+            sink.impact.as_ref().expect("measured").inserted_rows,
+            Some(42)
+        );
+        assert_eq!(
+            preview.state.completed_nodes,
+            vec![String::from("transform-1")]
+        );
+        assert!(
+            output_path.is_file(),
+            "transform output written during preview"
+        );
         assert_eq!(
             preview.state.node_outputs,
             vec![NodeOutput {
@@ -1380,17 +1673,20 @@ mod tests {
             }]
         );
 
-        // What `task_run_preview` persists as the approval basis.
-        let pool = ledger_db::open(project_dir).await.expect("reopen ledger.db");
-        ledger_db::update_task_run_approval(
+        // What `task_run_approve` persists as this sink's approval basis.
+        let pool = ledger_db::open(project_dir)
+            .await
+            .expect("reopen ledger.db");
+        let approved = ledger_db::approve_deliverable(
             &pool,
             "run-preview-1",
+            "load-1",
             &serde_json::to_value(&plan).expect("plan json"),
-            &serde_json::Value::Null,
-            &serde_json::to_value(&preview.impact).expect("impact json"),
+            &serde_json::to_value(sink.impact.as_ref().expect("impact")).expect("impact json"),
         )
         .await
         .expect("persist approval");
+        assert!(approved, "the measured sink is awaiting confirmation");
 
         let state = execute_graph(
             &client,
@@ -1407,12 +1703,268 @@ mod tests {
             vec![String::from("transform-1"), String::from("load-1")]
         );
 
-        let row = ledger_db::get_task_run(&pool, "run-preview-1")
+        let sink = ledger_db::get_deliverable(&pool, "run-preview-1", "load-1")
             .await
-            .expect("read row")
-            .expect("row present");
-        assert_eq!(row.second_gate_passed, Some(true));
-        assert_eq!(row.written_rows, Some(42));
+            .expect("read sink")
+            .expect("sink present");
+        assert_eq!(sink.status, ledger_db::DELIVERABLE_COMPLETED);
+        assert_eq!(sink.second_gate_passed, Some(true));
+        assert_eq!(sink.written_rows, Some(42));
+    }
+
+    /// Deliver stub whose dry run fails for the listed target tables, and which
+    /// records every table it was asked to measure.
+    struct SinkStub {
+        failing: std::sync::Mutex<Vec<String>>,
+        dry_runs: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl SinkStub {
+        fn new(failing: &[&str]) -> Self {
+            Self {
+                failing: std::sync::Mutex::new(failing.iter().map(|t| t.to_string()).collect()),
+                dry_runs: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn dry_run_targets(&self) -> Vec<String> {
+            self.dry_runs.lock().expect("dry runs").clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ConnectorClient for SinkStub {
+        fn health(&self) -> ledger_connector_client::HostHealth {
+            ledger_connector_client::HostHealth {
+                protocol_version: 1,
+                connection_kinds: vec![ledger_types::ConnectionKind::Sqlite],
+            }
+        }
+        async fn discover(
+            &self,
+            _: &ledger_types::Connection,
+            _: &str,
+        ) -> Result<ledger_types::Catalog, ledger_connector_client::ConnectorClientError> {
+            Err(stub_error())
+        }
+        async fn extract(
+            &self,
+            _: &ledger_connector_protocol::ExtractRequest,
+        ) -> Result<
+            ledger_connector_protocol::ExtractResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            Err(stub_error())
+        }
+        async fn query(
+            &self,
+            _: &ledger_connector_protocol::QueryRequest,
+        ) -> Result<
+            ledger_connector_protocol::QueryResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            Ok(ledger_connector_protocol::QueryResponse::Preview {
+                columns: vec![],
+                row_count: 42,
+                bytes: 0,
+                truncated: false,
+                sha256: String::new(),
+            })
+        }
+        async fn call_tool(
+            &self,
+            _: &ledger_connector_protocol::CallToolRequest,
+        ) -> Result<
+            ledger_connector_protocol::CallToolResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            Err(stub_error())
+        }
+        async fn deliver(
+            &self,
+            request: &ledger_connector_protocol::DeliverRequest,
+        ) -> Result<
+            ledger_connector_protocol::DeliverResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            use ledger_connector_protocol::{DeliverMode, DeliverResponse};
+            let table = request.plan.target_table.clone();
+            if request.mode == DeliverMode::DryRun {
+                self.dry_runs.lock().expect("dry runs").push(table.clone());
+                if self.failing.lock().expect("failing").contains(&table) {
+                    return Err(ledger_connector_client::ConnectorClientError::Coded {
+                        code: ledger_error_codes::ErrorCode::InvalidRequest,
+                        message: format!("cannot preview {table}"),
+                    });
+                }
+            }
+            Ok(match request.mode {
+                DeliverMode::DryRun => DeliverResponse {
+                    mode: DeliverMode::DryRun,
+                    affected_rows: 42,
+                    written_rows: 0,
+                    inserted_rows: Some(42),
+                    updated_rows: Some(0),
+                    deleted_rows: Some(0),
+                    backup_id: None,
+                },
+                DeliverMode::Execute => DeliverResponse {
+                    mode: DeliverMode::Execute,
+                    affected_rows: 42,
+                    written_rows: 42,
+                    inserted_rows: Some(42),
+                    updated_rows: Some(0),
+                    deleted_rows: Some(0),
+                    backup_id: None,
+                },
+            })
+        }
+    }
+
+    /// A run is the whole graph: every load node is its own sink. A failing dry
+    /// run must not discard the sink that measured, and re-previewing must
+    /// measure only the failed one.
+    #[tokio::test]
+    async fn preview_measures_each_sink_and_retries_only_the_failed_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run_with_status(project_dir, "run-sinks-1", "awaiting_confirmation").await;
+        seed_connection(project_dir);
+
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+
+        let load = |id: &str, table: &str| LoadNodeConfig {
+            id: String::from(id),
+            input: InputPort::Dataset {
+                dataset: DataSetRef::ProjectFile {
+                    path: String::from("input.parquet"),
+                    sha256: sha256.clone(),
+                },
+            },
+            delivery: ledger_types::DeliverPlan {
+                connection_id: String::from("conn"),
+                target_table: String::from(table),
+                strategy: WriteStrategy::UpdateListed,
+                match_keys: vec![String::from("id")],
+                column_map: vec![ledger_types::DeliverColumnMap {
+                    source: String::from("id"),
+                    target: String::from("id"),
+                }],
+            },
+        };
+        let graph = TaskGraph {
+            nodes: vec![
+                GraphNode::Load(load("load-good", "public.good")),
+                GraphNode::Load(load("load-bad", "public.bad")),
+            ],
+            edges: Vec::new(),
+        };
+
+        let client = SinkStub::new(&["public.bad"]);
+        let preview = preview_graph(&client, project_dir, &graph, "run-sinks-1", None)
+            .await
+            .expect("preview");
+        assert_eq!(preview.sinks.len(), 2);
+        assert_eq!(
+            preview.sinks[0]
+                .impact
+                .as_ref()
+                .expect("measured")
+                .inserted_rows,
+            Some(42)
+        );
+        assert!(
+            preview.sinks[1].error.is_some(),
+            "the bad sink reports its failure"
+        );
+        assert_eq!(preview.state.failed_nodes, vec![String::from("load-bad")]);
+        assert_eq!(client.dry_run_targets(), vec!["public.good", "public.bad"]);
+
+        let pool = ledger_db::open(project_dir)
+            .await
+            .expect("reopen ledger.db");
+        let good = ledger_db::get_deliverable(&pool, "run-sinks-1", "load-good")
+            .await
+            .expect("read sink")
+            .expect("sink row");
+        assert_eq!(good.status, ledger_db::DELIVERABLE_AWAITING);
+
+        // Retry: the sink that measured keeps its result, only the failed one is
+        // measured again.
+        let client = SinkStub::new(&["public.bad"]);
+        let retry = preview_graph(
+            &client,
+            project_dir,
+            &graph,
+            "run-sinks-1",
+            Some(preview.state),
+        )
+        .await
+        .expect("retry preview");
+        assert_eq!(
+            retry.sinks[0].impact.as_ref().expect("kept").inserted_rows,
+            Some(42)
+        );
+        assert_eq!(
+            client.dry_run_targets(),
+            vec!["public.bad"],
+            "the good sink is not re-measured"
+        );
+
+        // Once the dry run passes, both sinks can be approved and written.
+        let client = SinkStub::new(&[]);
+        let measured = preview_graph(
+            &client,
+            project_dir,
+            &graph,
+            "run-sinks-1",
+            Some(retry.state),
+        )
+        .await
+        .expect("preview");
+        assert!(measured.sinks.iter().all(|sink| sink.error.is_none()));
+        for sink in &measured.sinks {
+            let approved = ledger_db::approve_deliverable(
+                &pool,
+                "run-sinks-1",
+                &sink.node_id,
+                &serde_json::to_value(&sink.plan).expect("plan json"),
+                &serde_json::to_value(sink.impact.as_ref().expect("impact")).expect("impact json"),
+            )
+            .await
+            .expect("approve sink");
+            assert!(approved, "{} was waiting for approval", sink.node_id);
+        }
+
+        let state = execute_graph(
+            &client,
+            project_dir,
+            &graph,
+            ExecutionMode::Full,
+            "run-sinks-1",
+            Some(measured.state),
+        )
+        .await
+        .expect("execute every approved sink");
+        assert_eq!(state.completed_nodes.len(), 2);
+        for node_id in ["load-good", "load-bad"] {
+            let sink = ledger_db::get_deliverable(&pool, "run-sinks-1", node_id)
+                .await
+                .expect("read sink")
+                .expect("sink row");
+            assert_eq!(sink.status, ledger_db::DELIVERABLE_COMPLETED, "{node_id}");
+            assert_eq!(sink.written_rows, Some(42), "{node_id}");
+        }
     }
 
     /// `python3` is an external runtime, so a machine without it would turn
@@ -1464,7 +2016,10 @@ mod tests {
                     },
                 },
                 transform: TransformSpec::PythonScript { script },
-                output: OutputPort { name: String::from("main"), dataset_ref: None },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
             })],
             edges: vec![],
         };
@@ -1529,7 +2084,10 @@ mod tests {
                 transform: TransformSpec::PythonScript {
                     script: String::from("import sys; sys.exit(\"boom\")\n"),
                 },
-                output: OutputPort { name: String::from("main"), dataset_ref: None },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
             })],
             edges: vec![],
         };

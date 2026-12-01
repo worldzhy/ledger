@@ -685,6 +685,16 @@ export interface AppCopy {
       targetTable: string;
       strategy: string;
       affectedRows: string;
+      writtenRows: string;
+      sinkError: string;
+      approve: string;
+      retry: string;
+      statusAwaiting: string;
+      statusApproved: string;
+      statusRunning: string;
+      statusCompleted: string;
+      statusFailed: string;
+      statusCancelled: string;
       rePreview: string;
       execute: string;
       cancel: string;

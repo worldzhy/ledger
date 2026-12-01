@@ -14,7 +14,9 @@ use std::path::Path;
 
 use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
-use ledger_types::{DataSetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph};
+use ledger_types::{
+    DataSetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph,
+};
 
 use crate::credentials::KeychainStore;
 use crate::deliver;
@@ -42,13 +44,13 @@ pub fn finalize(
     graph
         .validate()
         .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
-    // Freeze-time validation is structural: the graph must have exactly one
-    // load node, and its input must be resolvable *by shape* — a direct
-    // dataset must be deliver-capable now, while an `Upstream` input only
-    // needs the upstream node to exist and produce data (its dataset_ref is
-    // bound at execution time, so requiring it here would reject every
-    // freshly-authored graph).
-    validate_load_node_for_finalize(graph)?;
+    // Freeze-time validation is structural: the graph must have at least one
+    // load node, no two loads may write the same target, and every load's
+    // input must be resolvable *by shape* — a direct dataset must be
+    // deliver-capable now, while an `Upstream` input only needs the upstream
+    // node to exist and produce data (its dataset_ref is bound at execution
+    // time, so requiring it here would reject every freshly-authored graph).
+    validate_load_nodes_for_finalize(graph)?;
 
     let task_id_owned = task_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
@@ -104,45 +106,78 @@ fn validate_delivery_dataset(dataset: &DataSetRef) -> Result<(), DataError> {
     }
 }
 
-/// Freeze-time structural check for the single load node.
+/// Freeze-time structural check for the load nodes.
+///
+/// Two sinks may not write the same `(connection_id, target_table)`: their
+/// plans would describe the same rows, so the second write would silently undo
+/// the first and no reconciliation could attribute the result. This mirrors
+/// dbt's duplicate-relation check.
 ///
 /// Unlike [`load_node_delivery`], this never requires an upstream node's
 /// `dataset_ref` to be bound — that happens during execution. It only checks
-/// that the graph has exactly one load node and that its input is well formed:
-/// an `Upstream` input must point at an extract/transform node, a `Dataset`
-/// input must already be deliver-capable.
-fn validate_load_node_for_finalize(graph: &TaskGraph) -> Result<(), DataError> {
-    let mut loads = graph.nodes.iter().filter_map(|n| match n {
-        GraphNode::Load(c) => Some(c),
-        _ => None,
-    });
-    let load = loads.next().ok_or_else(|| {
-        data_error(ErrorCode::InvalidRequest, "graph has no load node".to_string())
-    })?;
-    if loads.next().is_some() {
+/// that the input is well formed: an `Upstream` input must point at an
+/// extract/transform node, a `Dataset` input must already be deliver-capable.
+fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), DataError> {
+    let loads: Vec<&LoadNodeConfig> = graph
+        .nodes
+        .iter()
+        .filter_map(|n| match n {
+            GraphNode::Load(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    if loads.is_empty() {
         return Err(data_error(
             ErrorCode::InvalidRequest,
-            "graph has more than one load node; multi-load graphs are not supported yet"
-                .to_string(),
+            "graph has no load node".to_string(),
         ));
     }
+
+    let mut targets: Vec<(&str, &str, &str)> = Vec::new();
+    for load in &loads {
+        let target = (
+            load.delivery.connection_id.as_str(),
+            load.delivery.target_table.as_str(),
+            load.id.as_str(),
+        );
+        if let Some((_, _, previous)) = targets
+            .iter()
+            .find(|(connection_id, table, _)| *connection_id == target.0 && *table == target.1)
+        {
+            return Err(data_error(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "load nodes `{previous}` and `{}` both write to {}.{}; one target can only be written once per run",
+                    load.id, target.0, target.1
+                ),
+            ));
+        }
+        targets.push(target);
+        validate_load_input_for_finalize(graph, load)?;
+    }
+    Ok(())
+}
+
+/// Freeze-time shape check for one load node's input port.
+fn validate_load_input_for_finalize(
+    graph: &TaskGraph,
+    load: &LoadNodeConfig,
+) -> Result<(), DataError> {
     match &load.input {
         InputPort::Dataset { dataset } => validate_delivery_dataset(dataset),
-        InputPort::Upstream { from_node } => match graph
-            .nodes
-            .iter()
-            .find(|n| n.node_id() == from_node)
-        {
-            Some(GraphNode::Extract(_)) | Some(GraphNode::Transform(_)) => Ok(()),
-            Some(GraphNode::Load(_)) => Err(data_error(
-                ErrorCode::InvalidRequest,
-                format!("load node cannot consume another load node `{from_node}`"),
-            )),
-            None => Err(data_error(
-                ErrorCode::InvalidRequest,
-                format!("load node's Upstream input references unknown node `{from_node}`"),
-            )),
-        },
+        InputPort::Upstream { from_node } => {
+            match graph.nodes.iter().find(|n| n.node_id() == from_node) {
+                Some(GraphNode::Extract(_)) | Some(GraphNode::Transform(_)) => Ok(()),
+                Some(GraphNode::Load(_)) => Err(data_error(
+                    ErrorCode::InvalidRequest,
+                    format!("load node cannot consume another load node `{from_node}`"),
+                )),
+                None => Err(data_error(
+                    ErrorCode::InvalidRequest,
+                    format!("load node's Upstream input references unknown node `{from_node}`"),
+                )),
+            }
+        }
     }
 }
 
@@ -169,7 +204,10 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGr
         return Ok(None);
     };
     let graph: TaskGraph = serde_json::from_value(dag_value).map_err(|e| {
-        data_error(ErrorCode::Internal, format!("decode task.dag for task `{task_id}`: {e}"))
+        data_error(
+            ErrorCode::Internal,
+            format!("decode task.dag for task `{task_id}`: {e}"),
+        )
     })?;
     Ok(Some(graph))
 }
@@ -188,7 +226,10 @@ pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef
         _ => None,
     });
     let load = loads.next().ok_or_else(|| {
-        data_error(ErrorCode::InvalidRequest, "graph has no load node".to_string())
+        data_error(
+            ErrorCode::InvalidRequest,
+            "graph has no load node".to_string(),
+        )
     })?;
     if loads.next().is_some() {
         return Err(data_error(
@@ -209,12 +250,16 @@ fn resolve_load_input_dataset(
     match &load.input {
         InputPort::Dataset { dataset } => Ok(dataset.clone()),
         InputPort::Upstream { from_node } => {
-            let upstream = graph.nodes.iter().find(|n| n.node_id() == from_node).ok_or_else(|| {
-                data_error(
-                    ErrorCode::Internal,
-                    format!("load node's Upstream input references unknown node `{from_node}`"),
-                )
-            })?;
+            let upstream = graph
+                .nodes
+                .iter()
+                .find(|n| n.node_id() == from_node)
+                .ok_or_else(|| {
+                    data_error(
+                        ErrorCode::Internal,
+                        format!("load node's Upstream input references unknown node `{from_node}`"),
+                    )
+                })?;
             let dataset_ref = match upstream {
                 GraphNode::Extract(c) => c.output.dataset_ref.clone(),
                 GraphNode::Transform(c) => c.output.dataset_ref.clone(),
@@ -291,13 +336,14 @@ pub async fn preview_write_back(
 
 /// Runs the finalized DAG's delivery step for real: second gate (rerun
 /// dry-run vs the approved row impact) → execute → post-execution
-/// reconciliation → task_run row mirror.
+/// reconciliation → sink row mirror.
 ///
-/// `approved_row_impact` is the row impact the user confirmed on the approval
-/// card (possibly from an edited plan); `task_run_id` identifies the row
-/// this pass updates. Returns the written row count and the execution-time
-/// rerun measurement; a drift blocks before writing and reports
-/// [`deliver::SecondGateOutcome::Blocked`] instead.
+/// `approved_row_impact` is the row impact the user confirmed for this sink
+/// (possibly from an edited plan); `task_run_id` + `node_id` identify the
+/// `task_run_deliverable` row this pass stamps. Returns the written row count
+/// and the execution-time rerun measurement; a drift blocks before writing and
+/// reports [`deliver::SecondGateOutcome::Blocked`] instead.
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_write_back(
     client: &dyn ConnectorClient,
     project_dir: &Path,
@@ -305,6 +351,7 @@ pub async fn execute_write_back(
     rows_dir: &Path,
     approved_row_impact: &RowImpact,
     task_run_id: &str,
+    node_id: &str,
 ) -> Result<deliver::SecondGateOutcome, DataError> {
     let connections = ledger_settings::config::load_connections(project_dir)
         .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
@@ -340,6 +387,7 @@ pub async fn execute_write_back(
             client,
             &context,
             task_run_id,
+            node_id,
             written_rows,
             approved_row_impact,
             rerun_row_impact.clone(),
@@ -427,7 +475,9 @@ mod tests {
                 }),
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
-                    input: InputPort::Upstream { from_node: String::from("extract-1") },
+                    input: InputPort::Upstream {
+                        from_node: String::from("extract-1"),
+                    },
                     delivery: plan,
                 }),
             ],
@@ -545,7 +595,9 @@ mod tests {
                 input: InputPort::Dataset {
                     dataset: DataSetRef::Backup {
                         backup_id: String::from("bak-abc123"),
-                        sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
+                        sha256: String::from(
+                            "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                        ),
                     },
                 },
                 delivery: DeliverPlan {
@@ -578,8 +630,77 @@ mod tests {
         assert_eq!(plan.target_table, "public.customers");
     }
 
-    /// End-to-end smoke: task.finalize (exploring → deliverable + DAG row)
-    /// → DAG executor preview + execute → task_run row persisted.
+    /// Two sinks writing the same `(connection, table)` would silently overwrite
+    /// each other, so finalize refuses the graph (dbt's duplicate relation).
+    #[test]
+    fn finalize_rejects_two_loads_writing_the_same_target() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-dup-1");
+
+        let mut graph = sample_graph();
+        let duplicate = match graph.nodes.get(1) {
+            Some(GraphNode::Load(config)) => {
+                let mut cloned = config.clone();
+                cloned.id = String::from("load-2");
+                cloned
+            }
+            _ => panic!("sample graph ends in a load node"),
+        };
+        graph.nodes.push(GraphNode::Load(duplicate));
+        graph.edges.push(GraphEdge {
+            from_node: String::from("extract-1"),
+            to_node: String::from("load-2"),
+        });
+
+        let error = finalize(project_dir, "task-dup-1", &graph).expect_err("duplicate target");
+        assert!(
+            error.to_string().contains("both write to"),
+            "unexpected error: {error}"
+        );
+        // The task must stay explorable after a rejected finalize.
+        let loaded = load_finalized(project_dir, "task-dup-1").expect("load");
+        assert!(
+            loaded.is_none(),
+            "a rejected finalize must not freeze a DAG"
+        );
+    }
+
+    /// A multi-sink graph finalizes: each load node is an independent sink with
+    /// its own plan, as long as the targets differ.
+    #[test]
+    fn finalize_accepts_a_multi_sink_graph() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-multi-1");
+
+        let mut graph = sample_graph();
+        let mut second = match graph.nodes.get(1) {
+            Some(GraphNode::Load(config)) => config.clone(),
+            _ => panic!("sample graph ends in a load node"),
+        };
+        second.id = String::from("load-2");
+        second.delivery.target_table = String::from("public.orders");
+        graph.nodes.push(GraphNode::Load(second));
+        graph.edges.push(GraphEdge {
+            from_node: String::from("extract-1"),
+            to_node: String::from("load-2"),
+        });
+
+        let finalized = finalize(project_dir, "task-multi-1", &graph)
+            .expect("two sinks with different targets must finalize");
+        assert_eq!(finalized.task.status, "deliverable");
+        let loads = load_finalized(project_dir, "task-multi-1")
+            .expect("load")
+            .expect("dag present")
+            .nodes
+            .into_iter()
+            .filter(|node| matches!(node, GraphNode::Load(_)))
+            .count();
+        assert_eq!(loads, 2);
+    }
+
+    /// End-to-end smoke: task.finalize (exploring → deliverable + DAG row)    /// → DAG executor preview + execute → task_run row persisted.
     ///
     /// Uses a sqlite connection (no credential needed) and a stub connector
     /// client so the run stays in-process.
@@ -603,13 +724,20 @@ mod tests {
                     connection_kinds: vec![ledger_types::ConnectionKind::Sqlite],
                 }
             }
-            async fn discover(&self, _: &Connection, _: &str) -> Result<Catalog, ConnectorClientError> {
+            async fn discover(
+                &self,
+                _: &Connection,
+                _: &str,
+            ) -> Result<Catalog, ConnectorClientError> {
                 Err(ConnectorClientError::Coded {
                     code: ledger_error_codes::ErrorCode::Internal,
                     message: String::from("stub"),
                 })
             }
-            async fn extract(&self, _: &ExtractRequest) -> Result<ExtractResponse, ConnectorClientError> {
+            async fn extract(
+                &self,
+                _: &ExtractRequest,
+            ) -> Result<ExtractResponse, ConnectorClientError> {
                 Err(ConnectorClientError::Coded {
                     code: ledger_error_codes::ErrorCode::Internal,
                     message: String::from("stub"),
@@ -624,13 +752,19 @@ mod tests {
                     sha256: String::new(),
                 })
             }
-            async fn call_tool(&self, _: &CallToolRequest) -> Result<CallToolResponse, ConnectorClientError> {
+            async fn call_tool(
+                &self,
+                _: &CallToolRequest,
+            ) -> Result<CallToolResponse, ConnectorClientError> {
                 Err(ConnectorClientError::Coded {
                     code: ledger_error_codes::ErrorCode::Internal,
                     message: String::from("stub"),
                 })
             }
-            async fn deliver(&self, request: &DeliverRequest) -> Result<DeliverResponse, ConnectorClientError> {
+            async fn deliver(
+                &self,
+                request: &DeliverRequest,
+            ) -> Result<DeliverResponse, ConnectorClientError> {
                 Ok(match request.mode {
                     DeliverMode::DryRun => DeliverResponse {
                         mode: DeliverMode::DryRun,
@@ -723,7 +857,9 @@ mod tests {
         // 4. task.finalize: exploring → deliverable + DAG row persisted.
         let finalized = finalize(project_dir, "task-1", &sample_graph()).expect("finalize");
         assert_eq!(finalized.task.status, "deliverable");
-        assert!(load_finalized(project_dir, "task-1").expect("load").is_some());
+        assert!(load_finalized(project_dir, "task-1")
+            .expect("load")
+            .is_some());
 
         // 5. Resolve plan + dataset from the finalized graph.
         let client = SmokeClient;
@@ -766,7 +902,7 @@ mod tests {
             evidence_ref: None,
             evidence_hash: None,
             review_counts: None,
-            plan: Some(plan_json),
+            plan: Some(plan_json.clone()),
             approved_row_impact: None,
             rerun_row_impact: None,
             second_gate_passed: None,
@@ -775,12 +911,46 @@ mod tests {
             dag_state: None,
             source_ref: Some(source_json),
         };
-        ledger_db::insert_task_run(&pool, &row).await.expect("insert task_run");
+        ledger_db::insert_task_run(&pool, &row)
+            .await
+            .expect("insert task_run");
+        // Every sink has its own deliverable row; approval happens per sink.
+        ledger_db::record_deliverable(
+            &pool,
+            &task_run_id,
+            "load-1",
+            &plan_json,
+            Some("tmp/load-1.parquet"),
+            Some(&serde_json::to_value(&impact).expect("impact json")),
+            ledger_db::DELIVERABLE_AWAITING,
+            None,
+            "2026-12-01T00:00:00Z",
+            None,
+        )
+        .await
+        .expect("record sink");
+        assert!(ledger_db::approve_deliverable(
+            &pool,
+            &task_run_id,
+            "load-1",
+            &plan_json,
+            &serde_json::to_value(&impact).expect("impact json"),
+        )
+        .await
+        .expect("approve sink"));
 
         // Now drive the executor.
-        let outcome = execute_write_back(&SmokeClient, project_dir, plan, &rows_dir, &impact, &task_run_id)
-            .await
-            .expect("execute");
+        let outcome = execute_write_back(
+            &SmokeClient,
+            project_dir,
+            plan,
+            &rows_dir,
+            &impact,
+            &task_run_id,
+            "load-1",
+        )
+        .await
+        .expect("execute");
         match outcome {
             deliver::SecondGateOutcome::Executed { written_rows, .. } => {
                 assert_eq!(written_rows, 42);
@@ -788,14 +958,13 @@ mod tests {
             deliver::SecondGateOutcome::Blocked { .. } => panic!("smoke: second gate blocked"),
         }
 
-        // Re-read the row: finalize_execute should have stamped it.
-        let row = ledger_db::get_task_run(&pool, &task_run_id)
+        // Re-read the sink: finalize_execute should have stamped it.
+        let sink = ledger_db::get_deliverable(&pool, &task_run_id, "load-1")
             .await
-            .expect("get task_run")
-            .expect("task_run row present");
-        assert_eq!(row.phase, "deliverable");
-        // finalize_execute flips the row to completed and stamps written_rows.
-        assert!(row.written_rows.is_some(), "written_rows stamped by finalize_execute");
-        assert!(row.finished_at.is_some(), "finished_at stamped");
+            .expect("get sink")
+            .expect("sink row present");
+        assert_eq!(sink.status, ledger_db::DELIVERABLE_COMPLETED);
+        assert_eq!(sink.written_rows, Some(42));
+        assert!(sink.finished_at.is_some(), "finished_at stamped");
     }
 }

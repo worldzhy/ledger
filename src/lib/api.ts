@@ -175,10 +175,10 @@ export const api = {
   taskRunNext: (taskRunId: string) => same<TaskRunDto>(commands.taskRunNext(taskRunId)),
   /** Aborts a stepwise run paused between nodes (or a previewed run). */
   taskRunAbort: (taskRunId: string) => same<TaskRunDto>(commands.taskRunAbort(taskRunId)),
-  taskRunPreview: (taskId: string, editedPlan: DeliverPlan | null) =>
-    same<RowImpact>(commands.taskRunPreview(taskId, editedPlan)),
-  taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
-    same<void>(commands.taskRunApprove(taskRunId, plan, approvedRowImpact)),
+  taskRunPreview: (taskId: string) => same<TaskRunDto>(commands.taskRunPreview(taskId)),
+  /** Approves one sink (load node) of a previewed run. */
+  taskRunApprove: (taskRunId: string, nodeId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
+    same<TaskRunDto>(commands.taskRunApprove(taskRunId, nodeId, plan, approvedRowImpact)),
   taskRunCancel: (taskRunId: string) => same<TaskRunDto>(commands.taskRunCancel(taskRunId)),
   restoreCreateTask: (backupId: string, connectionId: string | null) =>
     same<RestoreTaskDto>(commands.restoreCreateTask(backupId, connectionId)),

@@ -6,6 +6,7 @@
 
 mod backup;
 mod connection;
+mod deliverable;
 mod diff_run;
 mod error;
 mod extraction;
@@ -17,6 +18,16 @@ mod task_run;
 
 pub use backup::{attach_run, delete as delete_backup, get as get_backup, insert as insert_backup, list as list_backups, BackupRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
+pub use deliverable::{
+    approve as approve_deliverable, cancel_pending as cancel_pending_deliverables,
+    delete_by_run as delete_deliverables, get as get_deliverable,
+    list_by_run as list_deliverables, list_for_runs as list_deliverables_for_runs,
+    mark_status as mark_deliverable_status, record_measurement as record_deliverable,
+    stamp_executed as stamp_deliverable_executed, DeliverableRow,
+    APPROVED as DELIVERABLE_APPROVED, AWAITING_CONFIRMATION as DELIVERABLE_AWAITING,
+    CANCELLED as DELIVERABLE_CANCELLED, COMPLETED as DELIVERABLE_COMPLETED,
+    FAILED as DELIVERABLE_FAILED, RUNNING as DELIVERABLE_RUNNING,
+};
 pub use diff_run::{
     delete as delete_diff_run, insert as insert_diff_run, get as get_diff_run,
     list as list_diff_runs, DiffRunRow,
@@ -81,7 +92,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

@@ -59,7 +59,14 @@ pub async fn dry_run(
     // content-addressed blob store. Stamp the window around `send`, not around
     // the DB metadata insert in `persist_backup`.
     let started_at = crate::store::now();
-    let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, context, Some(options)).await?;
+    let response = send(
+        client,
+        ActivityKind::Deliver,
+        DeliverMode::DryRun,
+        context,
+        Some(options),
+    )
+    .await?;
     let finished_at = crate::store::now();
     // ADR-032: the host returned a content-addressed backup path
     // (`.ledger/parquet/<hash>.parquet`). Persist a backup row keyed by a new
@@ -100,7 +107,12 @@ fn persist_backup(
         .ok_or_else(|| data_error(ErrorCode::Internal, "backup path has no file name"))?;
     let hash = file_name
         .strip_suffix(".parquet")
-        .ok_or_else(|| data_error(ErrorCode::Internal, format!("backup path `{backup_path}` is not content-addressed")))?
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::Internal,
+                format!("backup path `{backup_path}` is not content-addressed"),
+            )
+        })?
         .to_string();
     let backup_id = ledger_parquet_catalog::new_record_id();
     let target_table = context.plan.target_table.clone();
@@ -141,7 +153,14 @@ pub async fn execute(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
 ) -> Result<u64, DataError> {
-    let response = send(client, ActivityKind::Deliver, DeliverMode::Execute, context, None).await?;
+    let response = send(
+        client,
+        ActivityKind::Deliver,
+        DeliverMode::Execute,
+        context,
+        None,
+    )
+    .await?;
     Ok(response.written_rows)
 }
 
@@ -404,12 +423,7 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
     let file_name = snapshot_path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            data_error(
-                ErrorCode::InvalidRequest,
-                "snapshot path has no file name",
-            )
-        })?;
+        .ok_or_else(|| data_error(ErrorCode::InvalidRequest, "snapshot path has no file name"))?;
     // Expected hash prefix = the file name's first 12 chars (before `.parquet`).
     let expected_prefix = file_name.trim_end_matches(".parquet");
     if expected_prefix.len() != 12 {
@@ -445,15 +459,17 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
 /// layer, not the tool adapter).
 ///
 /// Runs post-execution reconciliation, folds the whole two-gate chain into a
-/// [`DeliverRecord`], and updates the matching `task_run` row in ledger.db
-/// (ADR-029 2026-12-01 revision: task_run replaces the old deliver_run +
-/// pending JSON files). A reconciliation failure is reported beside the
-/// record (the write already happened) — it does not turn a successful
-/// deliver into an error.
+/// [`DeliverRecord`], and stamps the sink's `task_run_deliverable` row in
+/// ledger.db (ADR-029 2026-12-01 revision; one row per load node, so a
+/// multi-sink run records each write independently). A reconciliation failure
+/// is reported beside the record (the write already happened) — it does not
+/// turn a successful deliver into an error.
+#[allow(clippy::too_many_arguments)]
 pub async fn finalize_execute(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
     task_run_id: &str,
+    node_id: &str,
     written_rows: u64,
     approved_row_impact: &RowImpact,
     rerun_row_impact: RowImpact,
@@ -489,9 +505,7 @@ pub async fn finalize_execute(
             matched: false,
         }),
         Err(error) => {
-            eprintln!(
-                "deliver reconciliation failed for task_run `{task_run_id}`: {error}"
-            );
+            eprintln!("deliver reconciliation failed for task_run `{task_run_id}`: {error}");
             None
         }
     };
@@ -505,32 +519,33 @@ pub async fn finalize_execute(
         reconciliation,
     };
 
-    // ADR-029 2026-12-01 revision: update the task_run row to `completed`.
-    // Failure here is fatal — finalize does not commit without it.
-    mirror_execute_to_db(
-        project_dir,
-        task_run_id,
-        written_rows,
-        &record,
-    )?;
+    // ADR-029 2026-12-01 revision: stamp this sink's deliverable row
+    // `completed`. Failure here is fatal — finalize does not commit without it.
+    mirror_execute_to_db(project_dir, task_run_id, node_id, written_rows, &record)?;
 
     Ok(record)
 }
 
-/// ADR-029 2026-12-01 revision: fold the two-gate outcome into the
-/// `task_run` row (status `awaiting_confirmation` → `completed`).
+/// ADR-029 2026-12-01 revision: fold the two-gate outcome into this sink's
+/// `task_run_deliverable` row (`approved` → `completed`).
+///
+/// The enclosing run's status is not touched here: it is the aggregate of all
+/// sinks, so the graph runner decides it once every load node has finished.
 fn mirror_execute_to_db(
     project_dir: &Path,
     task_run_id: &str,
+    node_id: &str,
     written_rows: u64,
     record: &ledger_types::DeliverRecord,
 ) -> Result<(), DataError> {
     let record = record.clone();
     let task_run_id = task_run_id.to_string();
+    let node_id = node_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let record = record.clone();
         let task_run_id = task_run_id.clone();
+        let node_id = node_id.clone();
         Box::pin(async move {
             let approved = serde_json::to_value(&record.approved_row_impact)
                 .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?;
@@ -542,17 +557,15 @@ fn mirror_execute_to_db(
                 .reconciliation
                 .as_ref()
                 .and_then(|r| serde_json::to_value(r).ok());
-            ledger_db::update_task_run_status(
+            ledger_db::stamp_deliverable_executed(
                 &pool,
                 &task_run_id,
-                "completed",
-                Some(&crate::store::now()),
-                None,
-                Some(&approved),
+                &node_id,
+                written_rows as i64,
+                &approved,
                 rerun.as_ref(),
-                Some(true),
-                Some(written_rows as i64),
                 reconciliation.as_ref(),
+                &crate::store::now(),
             )
             .await
             .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
@@ -582,8 +595,7 @@ pub fn source_schema(
     match source {
         DataSetRef::ExtractionBatch { extraction_id, .. } => {
             // ADR-029: schema source of truth is ledger.db. No manifest.json.
-            let record =
-                crate::extraction::load_blocking(project_dir, extraction_id)?;
+            let record = crate::extraction::load_blocking(project_dir, extraction_id)?;
             Ok(record.schema)
         }
         DataSetRef::Backup { .. } => {
@@ -623,10 +635,7 @@ pub fn target_schema(
 /// Builds the draft column map. Same-named columns on both sides are the
 /// natural correspondence; everything else is left for the user to correct
 /// in the approval card.
-pub fn draft_column_map(
-    source: &[ColumnSchema],
-    target: &[ColumnSchema],
-) -> Vec<DeliverColumnMap> {
+pub fn draft_column_map(source: &[ColumnSchema], target: &[ColumnSchema]) -> Vec<DeliverColumnMap> {
     target
         .iter()
         .filter_map(|target_column| {
@@ -772,10 +781,10 @@ mod tests {
         ) -> Result<CallToolResponse, ConnectorClientError> {
             Err(coded(ErrorCode::Internal, "stub"))
         }
-            async fn deliver(
-                &self,
-                request: &DeliverRequest,
-            ) -> Result<DeliverResponse, ConnectorClientError> {
+        async fn deliver(
+            &self,
+            request: &DeliverRequest,
+        ) -> Result<DeliverResponse, ConnectorClientError> {
             let mut calls = self.calls.lock().unwrap();
             *calls += 1;
             let call_number = *calls;
@@ -802,7 +811,9 @@ mod tests {
         }
     }
 
-    fn params(client_response: DeliverResponse) -> (StubClient, DeliverContext<'static>, DryRunOptions) {
+    fn params(
+        client_response: DeliverResponse,
+    ) -> (StubClient, DeliverContext<'static>, DryRunOptions) {
         params_with_second(client_response, None)
     }
 
@@ -838,7 +849,9 @@ mod tests {
             rows_dir,
             project_dir,
         };
-        let options = DryRunOptions { should_backup: true };
+        let options = DryRunOptions {
+            should_backup: true,
+        };
         (client, context, options)
     }
 
@@ -894,7 +907,14 @@ mod tests {
             deleted_rows: Some(0),
             backup_id: None,
         });
-        let result = send(&client, ActivityKind::Analysis, DeliverMode::DryRun, &context, None).await;
+        let result = send(
+            &client,
+            ActivityKind::Analysis,
+            DeliverMode::DryRun,
+            &context,
+            None,
+        )
+        .await;
         let error = result.expect_err("analysis stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
         assert!(client.requests.lock().unwrap().is_empty());
@@ -1030,7 +1050,9 @@ mod tests {
         });
         context.plan = distinctive_plan;
 
-        let impact = dry_run(&client, &context, &options).await.expect("approval dry run");
+        let impact = dry_run(&client, &context, &options)
+            .await
+            .expect("approval dry run");
         assert_eq!(impact.affected_rows, 42);
 
         let outcome = execute_with_second_gate(&client, &context, &options, &impact)
