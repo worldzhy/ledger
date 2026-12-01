@@ -162,6 +162,7 @@ async fn extraction_calls_data_tool_and_materializes_rows() {
         connection: &connection,
         resource: "sql_exec_tool",
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     McpSource
@@ -183,6 +184,72 @@ async fn extraction_calls_data_tool_and_materializes_rows() {
     ));
     assert!(matches!(rows[0][3], Some(ScalarValue::Boolean(true))));
     assert!(rows[1][1].is_none());
+}
+
+/// A schema-on-read pull: no declared schema, the tool's arguments carry the
+/// SQL, and the returned code block describes its own columns.
+#[tokio::test]
+async fn schema_on_read_extraction_passes_arguments_and_infers_columns() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"initialize\""))
+        .respond_with(initialize_response())
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"tools/list\""))
+        .respond_with(tools_list_response())
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"tools/call\""))
+        .and(body_string_contains("select id, name from orders"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {
+                "content": [
+                    {
+                        "columns": [{ "name": "ID" }, { "name": "NAME" }],
+                        "rows": [[1, "alpha"], [2, null]]
+                    }
+                ],
+                "isError": false
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let file = directory.path().join("part-0001.parquet");
+    let mut sink = BatchSink::create_undeclared(&file, None).expect("sink");
+    let connection = connection(&server);
+    let arguments = json!({ "sql": "select id, name from orders" });
+    let request = ExtractionRequest {
+        connection: &connection,
+        resource: "sql_exec_tool",
+        schema: &[],
+        arguments: Some(&arguments),
+        watermark: None,
+    };
+    McpSource
+        .extract(&request, &auth(), &mut sink)
+        .await
+        .expect("read");
+    sink.finish().expect("finish");
+
+    let (columns, rows) = read_table(&file).expect("read");
+    assert_eq!(columns.len(), 2);
+    assert_eq!(columns[0].name, "ID");
+    assert_eq!(columns[0].logical_type, LogicalType::Int64);
+    assert!(!columns[0].nullable);
+    assert_eq!(columns[1].name, "NAME");
+    assert_eq!(columns[1].logical_type, LogicalType::String);
+    assert!(columns[1].nullable, "a null value makes the column nullable");
+    assert_eq!(rows.len(), 2);
 }
 
 #[tokio::test]

@@ -46,10 +46,15 @@ pub async fn discover(
 }
 
 /// Extracts one catalog resource without an incremental watermark override.
+///
+/// `arguments` carries the source's own call arguments for a schema-on-read
+/// source (an MCP data tool such as `{"sql": "SELECT ..."}`); catalogued
+/// connector resources pass `None`.
 pub async fn extract(
     project_dir: &Path,
     connection_id: &str,
     resource_name: &str,
+    arguments: Option<serde_json::Value>,
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ExtractionBatchSummary, DataError> {
@@ -82,6 +87,7 @@ pub async fn extract(
             initiator: Initiator::Manual,
             retry_of: None,
             task_run_id: None,
+            arguments,
         },
     )
     .await?;

@@ -107,6 +107,7 @@ pub async fn data_extract(
         &project_dir,
         &connection_id,
         &resource,
+        None,
         state.connector.as_ref(),
         &KeychainStore::new(),
     )

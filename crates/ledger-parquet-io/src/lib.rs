@@ -220,9 +220,15 @@ pub struct BatchSummary {
 }
 
 /// Streams Arrow batches into one Parquet file (implementation spec §5).
+///
+/// The schema is normally declared up front (native connectors read a
+/// catalogued resource whose shape the control plane already committed to).
+/// A schema-on-read source — an MCP data tool over free-form SQL, where the
+/// columns only exist once the statement runs — creates the sink undeclared
+/// and calls [`BatchSink::declare_schema`] with the columns it observed.
 pub struct BatchSink {
     path: PathBuf,
-    schema: Arc<Schema>,
+    schema: Option<Arc<Schema>>,
     writer: Option<ArrowWriter<File>>,
     row_count: u64,
     max_rows: Option<u64>,
@@ -244,26 +250,58 @@ impl BatchSink {
             ensure_dir(parent)?;
         }
         let schema = Arc::new(arrow_schema(columns)?);
-        let properties = WriterProperties::builder()
-            .set_compression(Compression::SNAPPY)
-            .build();
-        let writer = ArrowWriter::try_new(File::create(path)?, schema.clone(), Some(properties))
-            .map_err(|error| data_error(ErrorCode::Internal, error.to_string()))?;
+        let writer = open_writer(path, schema.clone())?;
         Ok(Self {
             path: path.to_path_buf(),
-            schema,
+            schema: Some(schema),
             writer: Some(writer),
             row_count: 0,
             max_rows,
         })
     }
 
-    pub fn schema(&self) -> &Arc<Schema> {
-        &self.schema
+    /// Creates a sink whose schema is not known yet: the file is opened by the
+    /// first [`BatchSink::declare_schema`], so no write may precede it.
+    pub fn create_undeclared(path: &Path, max_rows: Option<u64>) -> Result<Self, BatchError> {
+        if let Some(parent) = path.parent() {
+            ensure_dir(parent)?;
+        }
+        Ok(Self {
+            path: path.to_path_buf(),
+            schema: None,
+            writer: None,
+            row_count: 0,
+            max_rows,
+        })
+    }
+
+    /// Declares the schema of an undeclared sink and opens the file.
+    ///
+    /// A sink that already has a schema keeps it: the caller's declaration is
+    /// redundant, and [`BatchSink::write`] still rejects a mismatched batch.
+    pub fn declare_schema(&mut self, columns: &[ColumnSchema]) -> Result<(), BatchError> {
+        if self.schema.is_some() {
+            return Ok(());
+        }
+        let schema = Arc::new(arrow_schema(columns)?);
+        let writer = open_writer(&self.path, schema.clone())?;
+        self.schema = Some(schema);
+        self.writer = Some(writer);
+        Ok(())
+    }
+
+    pub fn schema(&self) -> Option<&Arc<Schema>> {
+        self.schema.as_ref()
     }
 
     pub fn write(&mut self, batch: &RecordBatch) -> Result<(), BatchError> {
-        if batch.schema().fields() != self.schema.fields() {
+        let declared = self.schema.as_ref().ok_or_else(|| {
+            data_error(
+                ErrorCode::InvalidRequest,
+                "sink schema is undeclared; call declare_schema before the first write",
+            )
+        })?;
+        if batch.schema().fields() != declared.fields() {
             return Err(data_error(
                 ErrorCode::SchemaMismatch,
                 "batch schema does not match the declared schema",
@@ -294,10 +332,12 @@ impl BatchSink {
     }
 
     pub fn finish(mut self) -> Result<BatchSummary, BatchError> {
-        let writer = self
-            .writer
-            .take()
-            .ok_or_else(|| data_error(ErrorCode::Internal, "sink already finished"))?;
+        let writer = self.writer.take().ok_or_else(|| {
+            data_error(
+                ErrorCode::InvalidRequest,
+                "source declared no schema and wrote no rows; there is no batch to commit",
+            )
+        })?;
         writer
             .close()
             .map_err(|error| data_error(ErrorCode::Internal, error.to_string()))?;
@@ -310,6 +350,15 @@ impl BatchSink {
             bytes,
         })
     }
+}
+
+/// Opens one Parquet writer for a declared schema.
+fn open_writer(path: &Path, schema: Arc<Schema>) -> Result<ArrowWriter<File>, BatchError> {
+    let properties = WriterProperties::builder()
+        .set_compression(Compression::SNAPPY)
+        .build();
+    ArrowWriter::try_new(File::create(path)?, schema, Some(properties))
+        .map_err(|error| data_error(ErrorCode::Internal, error.to_string()))
 }
 
 /// Builds a record batch from normalized rows, used by connectors and by the

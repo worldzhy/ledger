@@ -55,6 +55,7 @@ async fn run_extraction(
         connection: &connection,
         resource,
         schema,
+        arguments: None,
         watermark: cursor.as_ref(),
     };
     let outcome = Http.extract(&request, &auth(material), &mut sink).await?;

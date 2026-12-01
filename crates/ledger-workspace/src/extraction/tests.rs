@@ -184,6 +184,7 @@ fn params<'a>(connection: &'a Connection, resource: &'a Resource) -> ExtractPara
         initiator: Initiator::Manual,
         retry_of: None,
         task_run_id: None,
+        arguments: None,
     }
 }
 

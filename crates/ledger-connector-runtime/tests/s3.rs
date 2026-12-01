@@ -203,6 +203,7 @@ async fn s3_contract_paginates_discovers_and_extracts() {
         connection: &connection,
         resource: "s3://ledger/exports/a.parquet",
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     s3.extract(&extraction, &auth(&server), &mut sink)
@@ -214,6 +215,7 @@ async fn s3_contract_paginates_discovers_and_extracts() {
         connection: &connection,
         resource: "s3://ledger/private/a.parquet",
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     assert!(s3

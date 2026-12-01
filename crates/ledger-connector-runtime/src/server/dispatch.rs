@@ -131,9 +131,6 @@ async fn extract(
     request: ExtractRequest,
 ) -> Result<ExtractResponse, ConnectorError> {
     let connector = transport_connector(registry, &request.connection)?;
-    if request.schema.is_empty() {
-        return Err(invalid("extract requires a non-empty canonical schema"));
-    }
     let staging = paths::staging_dir(&request.staging_dir)?;
     let part = paths::part_file(&staging, &request.file_prefix, 1)?;
     let file_name = part
@@ -147,12 +144,19 @@ async fn extract(
     // the sink is dropped at the same point and the guard then deletes the
     // partial shard.
     let mut cleanup = FileCleanup::new(part.clone());
-    let mut sink = BatchSink::create_with_max_rows(&part, &request.schema, Some(request.max_rows))
-        .map_err(batch_failure)?;
+    // An empty schema means the source owns its shape (schema-on-read): the
+    // sink stays undeclared until the connector reports the columns it got.
+    let mut sink = if request.schema.is_empty() {
+        BatchSink::create_undeclared(&part, Some(request.max_rows))
+    } else {
+        BatchSink::create_with_max_rows(&part, &request.schema, Some(request.max_rows))
+    }
+    .map_err(batch_failure)?;
     let extraction = ExtractionRequest {
         connection: &request.connection,
         resource: &request.resource,
         schema: &request.schema,
+        arguments: request.arguments.as_ref(),
         watermark: request.watermark.as_ref(),
     };
     // The sink rejects a batch that would cross the cap before writing it, so

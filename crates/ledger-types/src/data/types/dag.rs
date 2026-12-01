@@ -229,8 +229,25 @@ pub struct ExtractNodeConfig {
 pub enum ConnectorSource {
     /// A connector resource pull (e.g. a SQL table, an API endpoint).
     Connector { connection_id: String, resource: String },
-    /// An MCP-driven extraction.
-    Mcp { server: String, tool: String },
+    /// An MCP data-tool pull (ADR-020 decision three).
+    ///
+    /// The connection owns the server URL and credential; `tool` names the
+    /// data tool and `arguments` is the JSON body the tool is called with —
+    /// for Snowflake's SQL execution tool that is `{"sql": "SELECT ..."}`.
+    /// An MCP data tool defines its own result shape, so the node carries no
+    /// columns: the executor reads them off the returned rows.
+    Mcp {
+        connection_id: String,
+        tool: String,
+        #[serde(default, skip_serializing_if = "is_empty_object")]
+        #[ts(type = "Record<string, unknown>")]
+        arguments: serde_json::Value,
+    },
+}
+
+/// Omits an empty argument object from the stored DAG.
+fn is_empty_object(value: &serde_json::Value) -> bool {
+    value.as_object().is_some_and(|object| object.is_empty())
 }
 
 /// Config for a transform node (middle).

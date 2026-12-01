@@ -72,6 +72,8 @@ impl Connector for McpSource {
                 resource: tool.name.clone(),
                 kind,
                 write_mode: WriteMode::Append,
+                // A data tool's columns only exist once its statement runs, so
+                // discovery declares none: extraction is schema-on-read.
                 schema: None,
                 primary_key: Vec::new(),
             });
@@ -111,14 +113,20 @@ impl Connector for McpSource {
         }
 
         // The staged schema declares the columns the control plane committed
-        // to; the MCP call takes no SQL — it executes the tool with empty
-        // arguments (a data tool returns the whole table).
-        let outcome = transport.call_tool(request.resource, &json!({})).await?;
+        // to; a schema-on-read request leaves it empty and the tool's own
+        // result set defines the shape instead.
+        let empty = json!({});
+        let arguments = request.arguments.unwrap_or(&empty);
+        let outcome = transport.call_tool(request.resource, arguments).await?;
         let rows = extract_rows(&outcome)?;
-        let schema = request.schema;
-        if schema.is_empty() {
-            return Err(invalid("extraction requires a non-empty schema"));
-        }
+        let columns: Vec<ColumnSchema> = if request.schema.is_empty() {
+            infer_columns(&outcome, &rows)?
+        } else {
+            request.schema.to_vec()
+        };
+        let schema = columns.as_slice();
+        sink.declare_schema(schema)
+            .map_err(|error| ConnectorError::new(error.code(), error.message()))?;
 
         let mut stream = RowStream::new();
         for row in &rows {
@@ -293,6 +301,105 @@ fn extract_rows(result: &CallToolResult) -> Result<Vec<Vec<Value>>, ConnectorErr
         ErrorCode::UnsupportedFormat,
         "the MCP data tool returned no materializable rows",
     ))
+}
+
+/// Column names the server volunteered alongside the rows, in order.
+///
+/// Snowflake-style servers may describe the result set as
+/// `{"columns": [{"name": "ID"}, ...], "rows": [...]}`; a server that returns
+/// bare rows leaves this empty and the caller falls back to positional names.
+fn reported_columns(result: &CallToolResult) -> Option<Vec<String>> {
+    for block in &result.content {
+        let Some(columns) = block.get("columns").and_then(Value::as_array) else {
+            continue;
+        };
+        let names: Option<Vec<String>> = columns
+            .iter()
+            .map(|column| {
+                column
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .or_else(|| column.as_str())
+                    .map(str::to_string)
+            })
+            .collect();
+        if names.is_some() {
+            return names;
+        }
+    }
+    None
+}
+
+/// Infers the canonical schema of a schema-on-read result set.
+///
+/// This is the same shape-first inference every schema-on-read reader does
+/// (DuckDB `read_json_auto`, Spark `inferSchema`): the observed JSON scalars
+/// decide each column's logical type, a column that saw a null becomes
+/// nullable, and a mixed column widens to `String` rather than losing values.
+fn infer_columns(
+    result: &CallToolResult,
+    rows: &[Vec<Value>],
+) -> Result<Vec<ColumnSchema>, ConnectorError> {
+    let reported = reported_columns(result);
+    let width = rows
+        .first()
+        .map(Vec::len)
+        .or_else(|| reported.as_ref().map(Vec::len))
+        .unwrap_or(0);
+    if width == 0 {
+        return Err(invalid(
+            "the MCP data tool returned no rows and described no columns, so the batch shape is unknown",
+        ));
+    }
+    if rows.iter().any(|row| row.len() != width) {
+        return Err(invalid("the MCP data tool returned rows of differing widths"));
+    }
+    let names = reported.unwrap_or_else(|| {
+        (1..=width)
+            .map(|index| format!("column_{index}"))
+            .collect()
+    });
+
+    let mut columns = Vec::with_capacity(width);
+    for (index, name) in names.iter().enumerate() {
+        let mut nullable = false;
+        let mut saw_bool = false;
+        let mut saw_int = false;
+        let mut saw_float = false;
+        let mut saw_text = false;
+        for row in rows {
+            match &row[index] {
+                Value::Null => nullable = true,
+                Value::Bool(_) => saw_bool = true,
+                Value::Number(number) => {
+                    if number.as_i64().is_some() {
+                        saw_int = true;
+                    } else {
+                        saw_float = true;
+                    }
+                }
+                Value::String(_) | Value::Array(_) | Value::Object(_) => saw_text = true,
+            }
+        }
+        let logical_type = if saw_text {
+            LogicalType::String
+        } else if saw_float {
+            LogicalType::Double
+        } else if saw_int {
+            LogicalType::Int64
+        } else if saw_bool {
+            LogicalType::Boolean
+        } else {
+            // Every value was null: only a text column can hold nulls alone.
+            LogicalType::String
+        };
+        columns.push(ColumnSchema {
+            name: name.clone(),
+            logical_type,
+            nullable,
+        });
+    }
+    Ok(columns)
 }
 
 /// Maps one structured JSON scalar onto the ADR-015 logical type the

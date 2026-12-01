@@ -221,7 +221,7 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
         .await
         .expect("discover");
 
-    let first = extract(project_dir, id, "orders", &client, &credentials)
+    let first = extract(project_dir, id, "orders", None, &client, &credentials)
         .await
         .expect("first");
     assert_eq!(first.connection_id, id);
@@ -236,7 +236,7 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
         .expect("db record");
     assert_eq!(manifest.initiated_by, Initiator::Manual);
 
-    let second = extract(project_dir, id, "orders", &client, &credentials)
+    let second = extract(project_dir, id, "orders", None, &client, &credentials)
         .await
         .expect("second");
     assert_ne!(first.extraction_id, second.extraction_id);
@@ -270,6 +270,7 @@ async fn extract_without_a_catalog_reports_resource_not_found() {
         project_dir,
         id,
         "orders",
+        None,
         &FakeConnector::new(),
         &MemoryStore::default(),
     )
@@ -289,10 +290,10 @@ async fn two_batches_diff_with_the_expected_counts() {
     discover(project_dir, id, &client, &credentials)
         .await
         .expect("discover");
-    let left = extract(project_dir, id, "orders", &client, &credentials)
+    let left = extract(project_dir, id, "orders", None, &client, &credentials)
         .await
         .expect("left");
-    let right = extract(project_dir, id, "orders", &client, &credentials)
+    let right = extract(project_dir, id, "orders", None, &client, &credentials)
         .await
         .expect("right");
 
@@ -341,7 +342,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     discover(project_dir, id, &client, &credentials)
         .await
         .expect("discover");
-    let batch = extract(project_dir, id, "orders", &client, &credentials)
+    let batch = extract(project_dir, id, "orders", None, &client, &credentials)
         .await
         .expect("extract");
     let csv = project_dir.join("categories.csv");

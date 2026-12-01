@@ -414,31 +414,33 @@ pub async fn preview_graph(
 /// Reuses `workbench::extract`, so an extract node gets the same guarantees as
 /// the manual path: catalog lookup, incremental watermark, staged-and-verified
 /// shards, an immutable committed batch, and watermark advance.
+///
+/// An MCP source names a connection and one of its data tools; the tool's
+/// arguments (for Snowflake, the SQL statement) ride the request and the
+/// batch schema is read off the returned rows, since an MCP data tool defines
+/// its own shape.
 async fn execute_extract(
     client: &dyn ConnectorClient,
     project_dir: &Path,
     config: &ledger_types::ExtractNodeConfig,
 ) -> Result<NodeRuntime, DataError> {
-    let (connection_id, resource) = match &config.connector {
+    let (connection_id, resource, arguments) = match &config.connector {
         ConnectorSource::Connector {
             connection_id,
             resource,
-        } => (connection_id, resource),
-        ConnectorSource::Mcp { server, tool } => {
-            return Err(data_error(
-                ErrorCode::InvalidRequest,
-                format!(
-                    "extract node `{}`: MCP sources are not supported yet (server `{server}`, tool `{tool}`)",
-                    config.id
-                ),
-            ))
-        }
+        } => (connection_id, resource, None),
+        ConnectorSource::Mcp {
+            connection_id,
+            tool,
+            arguments,
+        } => (connection_id, tool, Some(arguments.clone())),
     };
 
     let batch = crate::workbench::extract(
         project_dir,
         connection_id,
         resource,
+        arguments,
         client,
         &crate::credentials::KeychainStore::new(),
     )
@@ -899,37 +901,195 @@ mod tests {
             .expect("seed task_run");
     }
 
+    /// An MCP extract node names a connection and one of its data tools; the
+    /// tool's arguments ride the request and the batch schema comes from the
+    /// rows the tool returned, since an MCP data tool defines its own shape.
     #[tokio::test]
-    async fn extract_node_rejects_mcp_sources() {
+    async fn extract_node_runs_an_mcp_tool_and_keeps_its_observed_schema() {
         let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-mcp-1").await;
+        seed_mcp_connection(project_dir, "snow", "sql_exec_tool");
 
         let graph = TaskGraph {
             nodes: vec![GraphNode::Extract(ExtractNodeConfig {
                 id: String::from("extract-1"),
                 connector: ConnectorSource::Mcp {
-                    server: String::from("srv"),
-                    tool: String::from("tool"),
+                    connection_id: String::from("snow"),
+                    tool: String::from("sql_exec_tool"),
+                    arguments: serde_json::json!({ "sql": "SELECT id FROM orders" }),
                 },
                 output: OutputPort { name: String::from("main"), dataset_ref: None },
             })],
             edges: Vec::new(),
         };
 
-        let client = UnavailableConnectorClient::new();
-        let err = execute_graph(
+        let client = McpExtractStub::default();
+        let state = execute_graph(
             &client,
-            dir.path(),
+            project_dir,
             &graph,
             ExecutionMode::Full,
             "run-mcp-1",
             None,
         )
         .await
-        .expect_err("MCP extract sources are not supported yet");
+        .expect("MCP extract runs");
+
+        assert_eq!(state.completed_nodes, vec![String::from("extract-1")]);
+        assert_eq!(state.node_outputs.len(), 1);
         assert!(
-            err.to_string().contains("MCP"),
-            "error should name the unsupported source, got: {err}"
+            project_dir.join(&state.node_outputs[0].path).is_file(),
+            "the batch parquet must exist"
         );
+        let seen = client.arguments.lock().expect("arguments");
+        assert_eq!(
+            seen.as_ref(),
+            Some(&serde_json::json!({ "sql": "SELECT id FROM orders" }))
+        );
+    }
+
+    /// Seeds an MCP-transport connection plus the catalog its discover would
+    /// have written: one data tool with no declared schema.
+    fn seed_mcp_connection(project_dir: &Path, connection_id: &str, tool: &str) {
+        use ledger_types::{Catalog, ConnectionKind, ConnectionTransport, Resource, ResourceKind};
+
+        let mut file = crate::config::ConnectionsFile::default();
+        file.connections.push(ledger_types::Connection {
+            connection_id: connection_id.to_string(),
+            label: String::from("snowflake-mcp"),
+            kind: ConnectionKind::Mcp,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: ConnectionTransport::Mcp {
+                url: String::from("https://snowflake.example.invalid/mcp"),
+            },
+        });
+        crate::config::save_connections(project_dir, &file).expect("save connections");
+
+        let catalog = Catalog {
+            connection_id: connection_id.to_string(),
+            resources: vec![Resource {
+                resource: tool.to_string(),
+                kind: ResourceKind::Table,
+                write_mode: ledger_types::WriteMode::Replace,
+                schema: None,
+                primary_key: Vec::new(),
+            }],
+            discovered_at: String::from("2026-12-01T00:00:00Z"),
+            fingerprint: String::from("mcp-fingerprint"),
+        };
+        let path = ledger_connector_client::catalog_file(project_dir, connection_id)
+            .expect("catalog path");
+        std::fs::create_dir_all(path.parent().expect("catalog dir")).expect("catalog dir");
+        std::fs::write(&path, serde_json::to_vec(&catalog).expect("catalog json"))
+            .expect("write catalog");
+    }
+
+    /// Stub host: serves the MCP kind and answers the tool call with its own
+    /// two-column result set, leaving the batch schema to be read from it.
+    #[derive(Default)]
+    struct McpExtractStub {
+        arguments: std::sync::Mutex<Option<serde_json::Value>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ConnectorClient for McpExtractStub {
+        fn health(&self) -> ledger_connector_client::HostHealth {
+            ledger_connector_client::HostHealth {
+                protocol_version: ledger_connector_protocol::PROTOCOL_VERSION,
+                connection_kinds: vec![ledger_types::ConnectionKind::Mcp],
+            }
+        }
+        async fn discover(
+            &self,
+            _: &ledger_types::Connection,
+            _: &str,
+        ) -> Result<ledger_types::Catalog, ledger_connector_client::ConnectorClientError> {
+            Err(stub_error())
+        }
+        async fn extract(
+            &self,
+            request: &ledger_connector_protocol::ExtractRequest,
+        ) -> Result<ledger_connector_protocol::ExtractResponse, ledger_connector_client::ConnectorClientError>
+        {
+            assert!(
+                request.schema.is_empty(),
+                "a schema-on-read source must not be handed a declared schema"
+            );
+            *self.arguments.lock().expect("arguments") = request.arguments.clone();
+
+            let columns = vec![
+                ledger_types::ColumnSchema {
+                    name: String::from("id"),
+                    logical_type: ledger_types::LogicalType::Int64,
+                    nullable: false,
+                },
+                ledger_types::ColumnSchema {
+                    name: String::from("name"),
+                    logical_type: ledger_types::LogicalType::String,
+                    nullable: true,
+                },
+            ];
+            let rows = vec![vec![
+                Some(ledger_types::ScalarValue::Int64(1)),
+                Some(ledger_types::ScalarValue::String(String::from("a"))),
+            ]];
+            let path = Path::new(&request.staging_dir)
+                .join(format!("{}-0001.parquet", request.file_prefix));
+            let batch = ledger_parquet_io::record_batch(&columns, &rows)
+                .map_err(|error| stub_coded(error.to_string()))?;
+            let mut sink = ledger_parquet_io::BatchSink::create(&path, &columns)
+                .map_err(|error| stub_coded(error.to_string()))?;
+            sink.write(&batch)
+                .map_err(|error| stub_coded(error.to_string()))?;
+            let summary = sink
+                .finish()
+                .map_err(|error| stub_coded(error.to_string()))?;
+            Ok(ledger_connector_protocol::ExtractResponse {
+                files: vec![ledger_types::BatchFile {
+                    path: path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    sha256: summary.sha256,
+                    row_count: summary.row_count,
+                }],
+                row_count: summary.row_count,
+                bytes: summary.bytes,
+                schema_hash: ledger_types::schema_hash(&columns)
+                    .map_err(|error| stub_coded(error.to_string()))?,
+                watermark_after: None,
+            })
+        }
+        async fn query(
+            &self,
+            _: &ledger_connector_protocol::QueryRequest,
+        ) -> Result<ledger_connector_protocol::QueryResponse, ledger_connector_client::ConnectorClientError>
+        {
+            Err(stub_error())
+        }
+        async fn call_tool(
+            &self,
+            _: &ledger_connector_protocol::CallToolRequest,
+        ) -> Result<ledger_connector_protocol::CallToolResponse, ledger_connector_client::ConnectorClientError>
+        {
+            Err(stub_error())
+        }
+        async fn deliver(
+            &self,
+            _: &ledger_connector_protocol::DeliverRequest,
+        ) -> Result<ledger_connector_protocol::DeliverResponse, ledger_connector_client::ConnectorClientError>
+        {
+            Err(stub_error())
+        }
+    }
+
+    fn stub_coded(message: String) -> ledger_connector_client::ConnectorClientError {
+        ledger_connector_client::ConnectorClientError::Coded {
+            code: ErrorCode::Internal,
+            message,
+        }
     }
 
     #[tokio::test]

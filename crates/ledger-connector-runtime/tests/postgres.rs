@@ -195,6 +195,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         connection: &connection,
         resource: &resource.resource,
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     postgres
@@ -275,6 +276,7 @@ async fn postgres_contract_discovers_reads_and_queries() {
         connection: &connection,
         resource: &empty.resource,
         schema: &empty_schema,
+        arguments: None,
         watermark: None,
     };
     postgres

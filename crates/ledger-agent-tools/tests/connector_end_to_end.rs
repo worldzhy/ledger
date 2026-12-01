@@ -194,9 +194,16 @@ async fn the_workbench_previews_real_extracted_batches() {
     assert_eq!(catalog.resources.len(), 1);
     assert_eq!(catalog.resources[0].resource, "items");
 
-    let summary = workbench::extract(project_dir, connection, "items", &client, &credentials)
-        .await
-        .expect("extract");
+    let summary = workbench::extract(
+        project_dir,
+        connection,
+        "items",
+        None,
+        &client,
+        &credentials,
+    )
+    .await
+    .expect("extract");
     assert_eq!(summary.status, ExtractionStatus::Committed);
     assert_eq!(summary.row_count, 3);
     assert_eq!(summary.files, 1);

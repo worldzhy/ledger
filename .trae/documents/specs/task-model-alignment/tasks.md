@@ -7,7 +7,8 @@
 > - Task 3 / Task 5 已完成：`task-create-card.tsx`、`tasks-card.tsx` 已接 `listTasks` / `createTask` / `updateTaskStatus` / `deleteTask`。
 > - Task 6 语义已变：`PendingTasksPage` 已删除；deliverable 审批改为任务列表内联 `TaskApprovalPanel`（预览 / 执行 / 放弃），不再回对话流。
 > - 执行器侧已完成：多节点 DAG（extract → transform → load）、`task_run_preview` 复用上游产物、`task_run_start` 从 `dag_state` 续跑。
-> - 剩余：P2 能力项（Python transform、MCP extract、Stepwise 入口、多 load 节点）、通用 `update_task_run_status`、Task 7 全量验证 / Task 8 独立评审。
+> - P2 能力项已完成：Python transform（`python3 -c` 子进程 + env 注入输入输出路径）、MCP extract（`ConnectorSource::Mcp { connectionId, tool, arguments }` 走 schema-on-read：工具参数随请求下发，列由返回行推断并写入批次）。
+> - 剩余：Stepwise 入口、多 load 节点、通用 `update_task_run_status`、Task 7 全量验证 / Task 8 独立评审。
 
 ## 依赖顺序：后端先行（前端依赖命令契约），再前端，最后验证。
 

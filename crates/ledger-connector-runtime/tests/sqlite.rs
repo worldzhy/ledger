@@ -103,6 +103,7 @@ async fn sqlite_contract_discovers_reads_and_queries() {
         connection: &connection,
         resource: &resource.resource,
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     sqlite
@@ -187,6 +188,7 @@ async fn sqlite_discovers_an_empty_table_and_extracts_zero_rows() {
         connection: &connection,
         resource: "empty_items",
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     let outcome = sqlite
@@ -259,6 +261,7 @@ async fn sqlite_discovery_reflects_an_added_column() {
         connection: &connection,
         resource: "items",
         schema: &schema,
+        arguments: None,
         watermark: None,
     };
     sqlite

@@ -189,6 +189,7 @@ impl Tool for DataExtractTool {
             initiator: agent(ctx, call_id),
             retry_of: input.retry_of.clone(),
             task_run_id: None,
+            arguments: None,
         };
         let record = extraction::extract(
             &ctx.project_dir,

@@ -31,6 +31,10 @@ pub struct ExtractParams<'a> {
     pub initiator: Initiator,
     pub retry_of: Option<RecordRef>,
     pub task_run_id: Option<String>,
+    /// Arguments for the source's own call. A schema-on-read source (an MCP
+    /// data tool) needs them — `{"sql": "..."}` — and a catalogued connector
+    /// resource leaves them `None`.
+    pub arguments: Option<serde_json::Value>,
 }
 
 /// Runs `discover` and records the catalog next to the connection.
@@ -63,12 +67,9 @@ pub async fn extract(
 ) -> Result<ExtractionRecord, DataError> {
     let connection = params.connection;
     let resource = params.resource;
-    let schema = resource.schema.clone().ok_or_else(|| {
-        data_error(
-            ErrorCode::SchemaMismatch,
-            "resource schema is unknown; run discover first",
-        )
-    })?;
+    // A catalogued resource fixes its schema at discover time; a schema-on-read
+    // source (an MCP data tool) has none, and the write below defines it.
+    let declared_schema = resource.schema.clone();
     let primary_key = normalize_key_columns(&resource.primary_key).map_err(|_| {
         data_error(
             ErrorCode::DuplicateKey,
@@ -89,7 +90,8 @@ pub async fn extract(
         connection: connection.clone(),
         auth: auth_value(auth),
         resource: resource.resource.clone(),
-        schema: schema.clone(),
+        schema: declared_schema.clone().unwrap_or_default(),
+        arguments: params.arguments.clone(),
         watermark: params.watermark.clone(),
         staging_dir: staging.to_string_lossy().into_owned(),
         file_prefix: PART_PREFIX.to_string(),
@@ -105,13 +107,36 @@ pub async fn extract(
                 params,
                 &staging,
                 &extraction_id,
-                &schema,
+                &declared_schema.unwrap_or_default(),
                 &primary_key,
                 watermark_before,
                 started_at,
                 error,
             ).await;
         }
+    };
+
+    // Schema-on-read: the first staged shard is the only place the columns
+    // exist, so it defines the batch schema. Verification below still holds
+    // every shard and the reported hash to it.
+    let schema = match declared_schema {
+        Some(schema) => schema,
+        None => match staged_schema(&staging, &outcome) {
+            Ok(schema) => schema,
+            Err(error) => {
+                return failed(
+                    project_dir,
+                    params,
+                    &staging,
+                    &extraction_id,
+                    &[],
+                    &primary_key,
+                    watermark_before,
+                    started_at,
+                    error,
+                ).await;
+            }
+        },
     };
 
     let rows = match verify(&staging, &schema, &outcome) {
@@ -202,6 +227,30 @@ pub async fn extract(
         )?;
     }
     Ok(record)
+}
+
+/// Reads the schema of the first staged shard.
+///
+/// A schema-on-read source declares its columns on the sink it wrote, so the
+/// file itself is the only definition of the batch shape.
+fn staged_schema(
+    staging: &Path,
+    outcome: &ExtractResponse,
+) -> Result<Vec<ColumnSchema>, DataError> {
+    let first = outcome.files.first().ok_or_else(|| {
+        data_error(
+            ErrorCode::Internal,
+            "connector host reported an extraction without files",
+        )
+    })?;
+    let schema = ledger_parquet_io::read_schema(&staging.join(&first.path))?;
+    if schema.is_empty() {
+        return Err(data_error(
+            ErrorCode::SchemaMismatch,
+            "the source produced no columns; nothing to commit",
+        ));
+    }
+    Ok(schema)
 }
 
 /// Reads every shard back, checks the directory against the response and

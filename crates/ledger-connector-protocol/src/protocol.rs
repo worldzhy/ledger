@@ -136,8 +136,16 @@ pub struct ExtractRequest {
     /// Resource name from the catalog; the resource kind is derived from the
     /// connection kind by the host.
     pub resource: String,
-    /// Canonical schema the host must write (ADR-015); the host never infers it.
+    /// Canonical schema the host must write (ADR-015). Empty for a
+    /// schema-on-read source — an MCP data tool whose columns only exist once
+    /// its statement runs — in which case the host owns the shape and reports
+    /// it back through `schema_hash`.
     pub schema: Vec<ColumnSchema>,
+    /// Arguments for the source's own call, used by schema-on-read sources
+    /// (an MCP tool call such as `{"sql": "SELECT ..."}`). Connector resources
+    /// leave it empty: they resolve their shape from the catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Value>,
     /// Start watermark; opaque to the transport and interpreted by the connector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Value>,
@@ -508,6 +516,7 @@ mod tests {
             auth: json!({ "password": "secret" }),
             resource: String::from("orders"),
             schema: schema(),
+            arguments: None,
             watermark: Some(json!({ "offset": 10 })),
             staging_dir: String::from("/tmp/work/.ledger/extractions/_staging/x"),
             file_prefix: String::from("part"),

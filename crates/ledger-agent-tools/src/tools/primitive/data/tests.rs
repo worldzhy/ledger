@@ -308,6 +308,7 @@ async fn manual_and_agent_share_the_missing_catalog_error() {
         project_dir,
         CONNECTION,
         "orders",
+        None,
         client.as_ref(),
         &MemoryStore::default(),
     )

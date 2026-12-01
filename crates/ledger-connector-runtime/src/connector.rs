@@ -31,8 +31,13 @@ pub struct ExtractionRequest<'a> {
     pub connection: &'a Connection,
     /// Resource name from the catalog; the kind comes from the connection.
     pub resource: &'a str,
-    /// Canonical schema the control plane committed to (ADR-015).
+    /// Canonical schema the control plane committed to (ADR-015). Empty for a
+    /// schema-on-read source: the connector observes the columns and declares
+    /// them on the sink itself.
     pub schema: &'a [ColumnSchema],
+    /// Arguments for the connector's own call (`{"sql": "..."}` for an MCP
+    /// data tool); `None` for connector resources.
+    pub arguments: Option<&'a Value>,
     /// Start watermark; opaque to the transport.
     pub watermark: Option<&'a Value>,
 }

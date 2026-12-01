@@ -70,6 +70,7 @@ async fn read_rows(
         connection: &connection,
         resource,
         schema,
+        arguments: None,
         watermark: None,
     };
     Snowflake.extract(&request, &auth(), &mut sink).await?;
