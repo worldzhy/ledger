@@ -33,7 +33,7 @@ task_run 单表合并（commit `1cfbbe4`）已落地，2026-12-01 task state mac
 
 已就绪的地基：
 - backup 在 deliver dry-run 阶段自动拍 before-image（内容寻址 blob）。
-- ADR-032 `backup` 表（`parquet_hash` / `task_run_id` / `target_table` / `created_at`）已实施（migration 0006，2026-12-01）。
+- ADR-032 `backup` 表（`file_hash` / `rows_hash` / `task_run_id` / `target_table` / `started_at` / `finished_at`）已实施（migration 0006，2026-12-01；哈希对齐 extraction 双哈希、时间字段由 `created_at` 拆为真实备份窗口，2026-12-01 修订）。
 - `backup.connection_id` 软引用列已落地（migration 0008，commit `331f1d6`）：restore 默认预填原连接，用户可改选。
 
 落地状态（2026-12-01）：

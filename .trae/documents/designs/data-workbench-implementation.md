@@ -72,7 +72,7 @@ pub struct ExtractionBatchSummary {
 - `pub async fn extract(workspace, connection_id, resource, client, credentials) -> Result<ExtractionBatchSummary, ToolError>`
   - 无 catalog 或无该资源 → `RESOURCE_NOT_FOUND`
   - 游标取 `dataset::load_cursors` 中同 `(connection, resource)` 的条目
-  - `extraction::extract`，`Initiator::Manual`、`retry_of = None`、`run_id = None`
+  - `extraction::extract`，`Initiator::Manual`、`retry_of = None`、`task_run_id = None`
 - `pub fn diff(workspace, left: DataSetRef, right: DataSetRef, key_columns: Option<Vec<String>>) -> Result<DiffOutcome, ToolError>`
   - `diff::diff`，`Initiator::Manual`
 - `pub fn preview_table(workspace, table: &DataSetRef) -> Result<ArtifactPreview, ToolError>`：`dataset::resolve_data_set_ref` → `preview::read_parquet`（200 行，显示名为工作区相对路径）
