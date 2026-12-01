@@ -54,14 +54,20 @@ pub async fn dry_run(
     context: &DeliverContext<'_>,
     options: &DryRunOptions,
 ) -> Result<RowImpact, DataError> {
+    // The real backup window is the dry-run read itself: pulling the target
+    // table (up to ~1 GB) from the customer DB and streaming it into the
+    // content-addressed blob store. Stamp the window around `send`, not around
+    // the DB metadata insert in `persist_backup`.
+    let started_at = crate::store::now();
     let response = send(client, ActivityKind::Deliver, DeliverMode::DryRun, context, Some(options)).await?;
+    let finished_at = crate::store::now();
     // ADR-032: the host returned a content-addressed backup path
     // (`.ledger/parquet/<hash>.parquet`). Persist a backup row keyed by a new
     // backup id and rewrite preview.backup_id from the raw path into that id
     // (the table PK, not a path string). task_run_id stays NULL until the
     // run finalizes — a dry-run backup may never be approved.
     let backup_id = match response.backup_id {
-        Some(path) => Some(persist_backup(context, &path)?),
+        Some(path) => Some(persist_backup(context, &path, &started_at, &finished_at)?),
         None => None,
     };
     Ok(RowImpact {
@@ -82,7 +88,12 @@ pub async fn dry_run(
 /// that as non-fatal and return the generated backup id anyway so the
 /// dry-run response still flows. Production flow always registers the
 /// blob first (host writes the file, agent registers the hash).
-fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<String, DataError> {
+fn persist_backup(
+    context: &DeliverContext<'_>,
+    backup_path: &str,
+    started_at: &str,
+    finished_at: &str,
+) -> Result<String, DataError> {
     let file_name = std::path::Path::new(backup_path)
         .file_name()
         .and_then(|n| n.to_str())
@@ -96,11 +107,13 @@ fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<Str
     let project_dir = context.project_dir.to_path_buf();
     let row = ledger_db::BackupRow {
         backup_id: backup_id.clone(),
-        parquet_hash: hash,
+        file_hash: hash,
+        rows_hash: None,
         task_run_id: None,
         connection_id: Some(context.connection.connection_id.clone()),
         target_table,
-        created_at: crate::store::now(),
+        started_at: started_at.to_string(),
+        finished_at: finished_at.to_string(),
     };
     // Open the DB; if the project has never registered any parquet blob, the
     // INSERT fails the FK — log and continue so unit tests can still exercise

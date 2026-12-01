@@ -76,7 +76,9 @@ pub struct TaskRunRow {
     pub second_gate_passed: Option<bool>,
     pub written_rows: Option<i64>,
     pub reconciliation: Option<Value>,
-    pub source_dag_id: Option<String>,
+    /// Stepwise pause state: current node index + completed nodes + pause
+    /// reason. `None` until a stepwise run pauses at a node boundary.
+    pub dag_state: Option<Value>,
     /// The frozen source (DataSetRef) this deliver writes from.
     pub source_ref: Option<Value>,
 }
@@ -85,7 +87,7 @@ const SELECT_COLS: &str = concat!(
     "task_run_id, task_id, phase, status, ",
     "inputs, initiated_by, retry_of, started_at, finished_at, error_code, ",
     "flow_name, script_hash, param_hash, requires_review, result_ref, result_hash, schema, row_count, semantic_hash, evidence_ref, evidence_hash, review_counts, ",
-    "plan, approved_row_impact, rerun_row_impact, second_gate_passed, written_rows, reconciliation, source_dag_id, source_ref"
+    "plan, approved_row_impact, rerun_row_impact, second_gate_passed, written_rows, reconciliation, dag_state, source_ref"
 );
 
 fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
@@ -118,7 +120,7 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
         second_gate_passed: r.try_get("second_gate_passed")?,
         written_rows: r.try_get("written_rows")?,
         reconciliation: r.try_get("reconciliation")?,
-        source_dag_id: r.try_get("source_dag_id")?,
+        dag_state: r.try_get("dag_state")?,
         source_ref: r.try_get("source_ref")?,
     })
 }
@@ -157,7 +159,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     .bind(row.second_gate_passed)
     .bind(&row.written_rows)
     .bind(&row.reconciliation)
-    .bind(&row.source_dag_id)
+    .bind(&row.dag_state)
     .bind(&row.source_ref)
     .execute(pool)
     .await?;
@@ -365,7 +367,7 @@ mod tests {
             second_gate_passed: None,
             written_rows: None,
             reconciliation: None,
-            source_dag_id: None,
+            dag_state: None,
             source_ref: None,
         };
         insert(&pool, &row).await.expect("insert");
@@ -425,7 +427,7 @@ mod tests {
             second_gate_passed: Some(true),
             written_rows: Some(100),
             reconciliation: None,
-            source_dag_id: None,
+            dag_state: None,
             source_ref: Some(serde_json::json!({"kind": "extractionBatch"})),
         };
         insert(&pool, &row).await.expect("insert");

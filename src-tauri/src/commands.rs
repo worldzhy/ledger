@@ -569,6 +569,7 @@ pub async fn create_task(
                 network: String::from("disabled"),
                 origin_run_id: String::new(),
                 analysis_spec: Some(analysis_spec),
+                dag: None,
                 status: String::from("exploring"),
                 created_at: now,
             };

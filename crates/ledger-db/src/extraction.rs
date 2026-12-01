@@ -30,7 +30,8 @@ pub struct ExtractionRow {
     pub watermark_after: Option<Value>,
     pub initiated_by: Value,
     pub retry_of: Option<Value>,
-    pub run_id: Option<String>,
+    /// The task_run this extraction belongs to.
+    pub task_run_id: Option<String>,
     pub started_at: String,
     pub finished_at: String,
 }
@@ -42,7 +43,7 @@ pub async fn insert(pool: &SqlitePool, row: &ExtractionRow) -> Result<()> {
         "INSERT INTO extraction (
             extraction_id, connection_id, resource, write_mode, status,
             primary_key, schema, row_count, bytes, file_hash, rows_hash, files,
-            watermark_before, watermark_after, initiated_by, retry_of, run_id,
+            watermark_before, watermark_after, initiated_by, retry_of, task_run_id,
             started_at, finished_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
@@ -62,7 +63,7 @@ pub async fn insert(pool: &SqlitePool, row: &ExtractionRow) -> Result<()> {
     .bind(&row.watermark_after)
     .bind(&row.initiated_by)
     .bind(&row.retry_of)
-    .bind(&row.run_id)
+    .bind(&row.task_run_id)
     .bind(&row.started_at)
     .bind(&row.finished_at)
     .execute(pool)
@@ -72,7 +73,7 @@ pub async fn insert(pool: &SqlitePool, row: &ExtractionRow) -> Result<()> {
 
 const SELECT_COLS: &str = "extraction_id, connection_id, resource, write_mode, status,
     primary_key, schema, row_count, bytes, file_hash, rows_hash, files,
-    watermark_before, watermark_after, initiated_by, retry_of, run_id,
+    watermark_before, watermark_after, initiated_by, retry_of, task_run_id,
     started_at, finished_at";
 
 fn map_row(r: &sqlx::sqlite::SqliteRow) -> Result<ExtractionRow> {
@@ -93,7 +94,7 @@ fn map_row(r: &sqlx::sqlite::SqliteRow) -> Result<ExtractionRow> {
         watermark_after: r.try_get("watermark_after")?,
         initiated_by: r.try_get("initiated_by")?,
         retry_of: r.try_get("retry_of")?,
-        run_id: r.try_get("run_id")?,
+        task_run_id: r.try_get("task_run_id")?,
         started_at: r.try_get("started_at")?,
         finished_at: r.try_get("finished_at")?,
     })
@@ -182,7 +183,7 @@ mod tests {
             watermark_after: Some(serde_json::json!({"created_at": "2026-01-01"})),
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
-            run_id: None,
+            task_run_id: None,
             started_at: "2026-11-29T00:00:00Z".to_string(),
             finished_at: "2026-11-29T00:01:00Z".to_string(),
         };
@@ -248,7 +249,7 @@ mod tests {
                 watermark_after: None,
                 initiated_by: serde_json::json!({}),
                 retry_of: None,
-                run_id: None,
+                task_run_id: None,
                 started_at: started.to_string(),
                 finished_at: started.to_string(),
             };

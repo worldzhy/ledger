@@ -198,7 +198,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
             .map_err(|e| {
                 AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
             })?;
-            if row.parquet_hash != *sha256 {
+            if row.file_hash != *sha256 {
                 return Err(AnalysisFailure::new(
                     ErrorCode::InputChanged,
                     format!("backup hash mismatch: {backup_id}"),

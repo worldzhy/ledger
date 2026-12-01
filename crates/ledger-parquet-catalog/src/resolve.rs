@@ -152,7 +152,7 @@ pub fn resolve_data_set_ref(project_dir: &Path, table: &DataSetRef) -> Result<Pa
                 })
             })
             .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
-            let file_hash = row.parquet_hash;
+            let file_hash = row.file_hash;
             let path = parquet_file(project_dir, &file_hash)?;
             if !path.is_file() {
                 return Err(CatalogError::NotFound);

@@ -64,7 +64,7 @@ pub struct ExtractionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<RecordRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub task_run_id: Option<String>,
     pub started_at: String,
     pub finished_at: String,
 }

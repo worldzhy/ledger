@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS extraction (
     watermark_after  TEXT,                -- JSON
     initiated_by     TEXT NOT NULL,       -- JSON
     retry_of         TEXT,                -- JSON
-    run_id           TEXT,
+    task_run_id      TEXT,                -- the task_run this extraction belongs to
     started_at       TEXT NOT NULL,
     finished_at      TEXT NOT NULL,
     files            TEXT,                -- JSON array of BatchFile (shard manifest)
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS parquet (
 -- reference: many-to-many reference index (replaces directory scans).
 CREATE TABLE IF NOT EXISTS reference (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_type TEXT NOT NULL,               -- extraction / task_run / analysis_dag / backup
+    source_type TEXT NOT NULL,               -- extraction / task_run / backup
     source_id   TEXT NOT NULL,
     target_type TEXT NOT NULL,
     target_id   TEXT NOT NULL,
@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS task (
     network         TEXT NOT NULL,       -- NetworkPolicy serialized as string
     origin_run_id   TEXT NOT NULL,
     analysis_spec   TEXT,               -- TaskAnalysisSpec as JSON, nullable
+    dag             TEXT,               -- JSON: the single finalized {nodes, edges} DAG; NULL while exploring candidate DAGs in-session
     status          TEXT NOT NULL DEFAULT 'exploring',
     created_at      TEXT NOT NULL
 );
@@ -168,28 +169,14 @@ CREATE TABLE IF NOT EXISTS task_run (
     second_gate_passed    INTEGER,               -- bool
     written_rows          INTEGER,
     reconciliation        TEXT,                  -- JSON: DeliverReconciliation
-    source_dag_id         TEXT,                  -- FK -> analysis_dag(dag_id)
+    dag_state             TEXT,                  -- JSON: stepwise pause state (current node index + completed nodes + pause reason); NULL until a stepwise run pauses
     -- The source batch this deliver writes from (frozen at approval time).
     -- Stored as a JSON DataSetRef so deliver can accept either an
     -- ExtractionBatch or a Backup (restore flow, ADR-032).
     source_ref            TEXT,                  -- JSON: DataSetRef
     FOREIGN KEY (task_id) REFERENCES task(task_id),
     FOREIGN KEY (result_hash) REFERENCES parquet(sha256),
-    FOREIGN KEY (evidence_hash) REFERENCES parquet(sha256),
-    FOREIGN KEY (source_dag_id) REFERENCES analysis_dag(dag_id)
-);
-
--- analysis_dag: a finalized DAG product.
-CREATE TABLE IF NOT EXISTS analysis_dag (
-    dag_id                TEXT PRIMARY KEY,  -- = blob hash prefix (12 chars)
-    blob_hash             TEXT NOT NULL,
-    note                  TEXT,
-    source_task_run_id    TEXT,              -- FK -> task_run(task_run_id); the exploring run that produced this DAG
-    dag_schema            TEXT NOT NULL,     -- JSON: nodes + edges
-    created_at            TEXT NOT NULL,
-    created_by            TEXT NOT NULL,     -- JSON
-    FOREIGN KEY (blob_hash) REFERENCES parquet(sha256),
-    FOREIGN KEY (source_task_run_id) REFERENCES task_run(task_run_id)
+    FOREIGN KEY (evidence_hash) REFERENCES parquet(sha256)
 );
 
 -- backup: before-image captured during deliver dry-run (ADR-032).
@@ -197,11 +184,13 @@ CREATE TABLE IF NOT EXISTS analysis_dag (
 -- not break backup history.
 CREATE TABLE IF NOT EXISTS backup (
     backup_id       TEXT PRIMARY KEY,
-    parquet_hash    TEXT NOT NULL,          -- FK -> parquet(sha256)
+    file_hash       TEXT NOT NULL,          -- FK -> parquet(sha256); blob address + integrity
+    rows_hash       TEXT,                   -- logical rows hash; dedup only, no FK
     task_run_id     TEXT,                   -- FK -> task_run(task_run_id); NULL until the run finalizes
     target_table    TEXT NOT NULL,
     connection_id   TEXT,                   -- soft reference; restore prefill, user may override
-    created_at      TEXT NOT NULL,
-    FOREIGN KEY (parquet_hash) REFERENCES parquet(sha256),
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT NOT NULL,
+    FOREIGN KEY (file_hash) REFERENCES parquet(sha256),
     FOREIGN KEY (task_run_id) REFERENCES task_run(task_run_id)
 );

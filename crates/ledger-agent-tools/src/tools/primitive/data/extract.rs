@@ -188,7 +188,7 @@ impl Tool for DataExtractTool {
             watermark,
             initiator: agent(ctx, call_id),
             retry_of: input.retry_of.clone(),
-            run_id: None,
+            task_run_id: None,
         };
         let record = extraction::extract(
             &ctx.project_dir,

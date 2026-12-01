@@ -91,7 +91,7 @@ fn row_to_record(
         watermark_after: row.watermark_after.clone(),
         initiated_by,
         retry_of,
-        run_id: row.run_id.clone(),
+        task_run_id: row.task_run_id.clone(),
         started_at: row.started_at.clone(),
         finished_at: row.finished_at.clone(),
     })

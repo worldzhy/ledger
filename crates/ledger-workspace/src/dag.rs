@@ -1,40 +1,36 @@
 //! Finalized-DAG persistence and replay (2026-12-01 spec: task state
 //! machine + DAG executor, decision D1=A).
 //!
-//! An exploring-phase agent session produces candidate write-backs. When the
-//! agent calls `task.finalize`, one candidate [`DagWriteBack`] is frozen into
-//! an `analysis_dag` row and the task transitions `exploring` → `deliverable`.
-//! The Tauri-side executor ([`task_run_start`](crate::deliver) flow) then
-//! replays that exact definition for every deliverable task_run.
+//! An exploring-phase agent session produces candidate DAGs. When the user
+//! selects exactly one candidate (via the agent calling `task.finalize`),
+//! that [`DagWriteBack`] is frozen into the task's own `dag` column and the
+//! task transitions `exploring` → `deliverable`. The Tauri-side executor
+//! ([`task_run_start`](crate::deliver) flow) then replays that exact
+//! definition for every deliverable task_run.
 //!
-//! The DAG is stored as its own content-addressed parquet index row: the
-//! JSON definition is hashed, the full sha256 is `blob_hash` (FK target),
-//! and the first 12 hex chars are `dag_id` (per the `analysis_dag` schema
-//! convention `dag_id = blob hash prefix`).
+//! There is no separate `analysis_dag` table: a task holds exactly one
+//! finalized DAG. Candidate DAGs explored in-session stay in memory only.
 
 use std::path::Path;
 
 use ledger_connector_client::ConnectorClient;
-use ledger_db::{AnalysisDagRow, TaskRow};
+use ledger_db::TaskRow;
 use ledger_types::{DagWriteBack, DataSetRef, DeliverPlan, RowImpact};
-use serde_json::json;
 
 use crate::credentials::KeychainStore;
 use crate::dataset;
 use crate::deliver;
 use crate::error::{data_error, DataError, ErrorCode};
-use crate::store;
 
-/// Outcome of [`finalize`]: the frozen DAG row plus the updated task row.
+/// Outcome of [`finalize`]: the frozen DAG definition plus the updated task row.
 #[derive(Debug, Clone)]
 pub struct FinalizedDag {
-    pub dag: AnalysisDagRow,
+    pub dag: DagWriteBack,
     pub task: TaskRow,
 }
 
 /// Freezes one exploring-phase candidate write-back into the task's
-/// deliverable DAG and transitions the task `exploring` → `deliverable`
-/// (D2=A).
+/// `dag` column and transitions the task `exploring` → `deliverable`.
 ///
 /// Fails closed when: the task does not exist; the task is not `exploring`
 /// (already finalized — a re-finalize is a separate decision, not a silent
@@ -47,31 +43,15 @@ pub fn finalize(
 ) -> Result<FinalizedDag, DataError> {
     validate_source(&dag.source)?;
 
-    // Serialize the definition deterministically so the content hash is a
-    // real fingerprint of what the executor will replay.
-    let definition = serde_json::to_vec(dag)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("encode dag definition: {e}")))?;
-    let blob_hash = store::sha256_hex(&definition);
-    let dag_id = blob_hash
-        .get(..12)
-        .unwrap_or(&blob_hash)
-        .to_string();
-
-    let dir_for_store = project_dir.to_path_buf();
-    let project_dir_owned = project_dir.to_path_buf();
     let task_id_owned = task_id.to_string();
-    let dag_id_owned = dag_id.clone();
-    let blob_hash_owned = blob_hash.clone();
-    let dag_schema = serde_json::to_value(dag)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("encode dag schema: {e}")))?;
-    let now = store::now();
+    let project_dir_owned = project_dir.to_path_buf();
+    let dag_value = serde_json::to_value(dag)
+        .map_err(|e| data_error(ErrorCode::Internal, format!("encode dag: {e}")))?;
+    let dag_clone = dag.clone();
 
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_id = task_id_owned.clone();
-        let dag_id = dag_id_owned.clone();
-        let blob_hash = blob_hash_owned.clone();
-        let dag_schema = dag_schema.clone();
-        let now = now.clone();
+        let dag_value = dag_value.clone();
         Box::pin(async move {
             let task = ledger_db::get_task(&pool, &task_id)
                 .await
@@ -85,23 +65,9 @@ pub fn finalize(
                     task.status
                 )));
             }
-            // The DAG definition itself is its content-addressed blob: keep
-            // the index row the FK points at without touching the parquet
-            // bytes layout (the JSON is small; no blob file is written).
-            ledger_db::ParquetStore::new(&dir_for_store, pool.clone())
-                .await?
-                .touch_index(&blob_hash, definition.len() as i64, None)
-                .await?;
-            let row = AnalysisDagRow {
-                dag_id: dag_id.clone(),
-                blob_hash: blob_hash.clone(),
-                note: None,
-                source_task_run_id: None,
-                dag_schema,
-                created_at: now.clone(),
-                created_by: json!({ "kind": "agent", "taskId": task_id }),
-            };
-            ledger_db::insert_analysis_dag(&pool, &row)
+            // Write the single finalized DAG straight into the task row,
+            // then drive the exploring -> deliverable transition.
+            ledger_db::update_task_dag(&pool, &task_id, dag_value)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             ledger_db::update_task_status(&pool, &task_id, "deliverable")
@@ -110,8 +76,8 @@ pub fn finalize(
             let task = ledger_db::get_task(&pool, &task_id)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
-                .expect("task row re-read after status update");
-            Ok(FinalizedDag { dag: row, task })
+                .expect("task row re-read after finalize");
+            Ok(FinalizedDag { dag: dag_clone, task })
         })
     })
     .map_err(|e| match e {
@@ -122,54 +88,32 @@ pub fn finalize(
     })
 }
 
-/// Loads the task's most recent finalized DAG definition.
+/// Loads the task's single finalized DAG definition from `task.dag`.
 ///
 /// Returns `None` when the task has no finalized DAG (still exploring).
-/// Fails when the row exists but `dag_schema` is not a [`DagWriteBack`].
+/// Fails when `task.dag` is present but not a [`DagWriteBack`].
 pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<DagWriteBack>, DataError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_id_owned = task_id.to_string();
-    let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
+    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_id = task_id_owned.clone();
         Box::pin(async move {
-            ledger_db::list_analysis_dags_by_task(&pool, &task_id, 1)
+            ledger_db::get_task(&pool, &task_id)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
     .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-    let Some(row) = rows.into_iter().next() else {
+    let Some(task) = row else {
         return Ok(None);
     };
-    let dag: DagWriteBack = serde_json::from_value(row.dag_schema).map_err(|e| {
-        data_error(
-            ErrorCode::Internal,
-            format!("decode dag_schema for dag `{}`: {e}", row.dag_id),
-        )
+    let Some(dag_value) = task.dag else {
+        return Ok(None);
+    };
+    let dag: DagWriteBack = serde_json::from_value(dag_value).map_err(|e| {
+        data_error(ErrorCode::Internal, format!("decode task.dag for task `{task_id}`: {e}"))
     })?;
     Ok(Some(dag))
-}
-
-/// Reads the finalized DAG row (including `dag_id`) for one task.
-///
-/// The executor stamps `task_run.source_dag_id` with this id so every
-/// deliverable run is traceable back to the definition it replayed.
-pub fn load_finalized_row(
-    project_dir: &Path,
-    task_id: &str,
-) -> Result<Option<AnalysisDagRow>, DataError> {
-    let project_dir_owned = project_dir.to_path_buf();
-    let task_id_owned = task_id.to_string();
-    let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
-        let task_id = task_id_owned.clone();
-        Box::pin(async move {
-            ledger_db::list_analysis_dags_by_task(&pool, &task_id, 1)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
-        })
-    })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-    Ok(rows.into_iter().next())
 }
 
 /// Shared source validity check: only an extraction batch or a backup can be
@@ -318,8 +262,9 @@ mod tests {
                         network: String::from("disabled"),
                         origin_run_id: String::from("run-1"),
                         analysis_spec: None,
+                        dag: None,
                         status: String::from("exploring"),
-                        created_at: store::now(),
+                        created_at: String::from("2026-12-01T00:00:00Z"),
                     },
                 )
                 .await
@@ -359,17 +304,12 @@ mod tests {
 
         let finalized = finalize(project_dir, "task-1", &sample_dag()).expect("finalize");
         assert_eq!(finalized.task.status, "deliverable");
-        assert_eq!(finalized.dag.source_task_run_id, None);
+        assert_eq!(finalized.dag, sample_dag());
 
         let loaded = load_finalized(project_dir, "task-1")
             .expect("load")
             .expect("dag present");
         assert_eq!(loaded, sample_dag());
-
-        let row = load_finalized_row(project_dir, "task-1")
-            .expect("row")
-            .expect("dag row present");
-        assert_eq!(row.dag_id, row.blob_hash[..12]);
     }
 
     #[test]
@@ -545,8 +485,8 @@ mod tests {
             .bind("sqlite")
             .bind("sqlite")
             .bind("{}")
-            .bind(store::now())
-            .bind(store::now())
+            .bind("2026-12-01T00:00:00Z")
+            .bind("2026-12-01T00:00:00Z")
             .execute(&pool)
             .await
             .expect("seed connection row");
@@ -575,9 +515,9 @@ mod tests {
             watermark_after: None,
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
-            run_id: None,
-            started_at: store::now(),
-            finished_at: store::now(),
+            task_run_id: None,
+            started_at: String::from("2026-12-01T00:00:00Z"),
+            finished_at: String::from("2026-12-01T00:01:00Z"),
         };
         ledger_db::insert_extraction(&pool, &extraction)
             .await
@@ -602,17 +542,11 @@ mod tests {
         //    Use a synthetic task_run_id (mirrors what Tauri task_run_start
         //    inserts before driving the executor).
         let task_run_id = String::from("run-smoke-1");
-        let dag_id = finalized.dag.dag_id.clone();
         let plan_json = serde_json::to_value(&sample_dag().plan).expect("plan json");
         let source_json = serde_json::to_value(&sample_dag().source).expect("source json");
         let dag = sample_dag();
 
-        // Open the pool directly (we already opened it above for the
-        // extraction row; reuse it).
-        // (pool already in scope)
-
-        // Mimic task_run_start's insert: running row stamped with
-        // source_dag_id so finalize_execute can read it back.
+        // Mimic task_run_start's insert.
         let row = ledger_db::TaskRunRow {
             task_run_id: task_run_id.clone(),
             task_id: Some(String::from("task-1")),
@@ -621,7 +555,7 @@ mod tests {
             inputs: None,
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
-            started_at: store::now(),
+            started_at: String::from("2026-12-01T00:00:00Z"),
             finished_at: None,
             error_code: None,
             flow_name: None,
@@ -642,7 +576,7 @@ mod tests {
             second_gate_passed: None,
             written_rows: None,
             reconciliation: None,
-            source_dag_id: Some(dag_id),
+            dag_state: None,
             source_ref: Some(source_json),
         };
         ledger_db::insert_task_run(&pool, &row).await.expect("insert task_run");

@@ -81,7 +81,7 @@ pub async fn extract(
             watermark,
             initiator: Initiator::Manual,
             retry_of: None,
-            run_id: None,
+            task_run_id: None,
         },
     )
     .await?;

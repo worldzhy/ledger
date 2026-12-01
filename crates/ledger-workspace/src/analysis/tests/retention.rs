@@ -48,7 +48,7 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
                     second_gate_passed: None,
                     written_rows: None,
                     reconciliation: None,
-                    source_dag_id: None,
+                    dag_state: None,
                     source_ref: None,
                 };
                 ledger_db::insert_task_run(&pool, &row)

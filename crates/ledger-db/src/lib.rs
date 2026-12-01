@@ -4,7 +4,6 @@
 //! alongside in a content-addressed `parquet/` directory; this crate owns
 //! the metadata tables and the blob store's index.
 
-mod analysis_dag;
 mod backup;
 mod connection;
 mod diff_run;
@@ -16,10 +15,6 @@ mod task;
 mod extraction_watermark;
 mod task_run;
 
-pub use analysis_dag::{
-    insert as insert_analysis_dag, get as get_analysis_dag, list_by_task as list_analysis_dags_by_task,
-    AnalysisDagRow,
-};
 pub use backup::{attach_run, delete as delete_backup, get as get_backup, insert as insert_backup, list as list_backups, BackupRow};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use diff_run::{
@@ -42,7 +37,8 @@ pub use extraction_watermark::{
 };
 pub use task::{
     can_transition as task_can_transition, delete as delete_task, insert as insert_task,
-    get as get_task, list as list_tasks, update_status as update_task_status, TaskRow,
+    get as get_task, list as list_tasks, update_dag as update_task_dag,
+    update_status as update_task_status, TaskRow,
 };
 pub use task_run::{
     delete as delete_task_run, get as get_task_run, insert as insert_task_run,
@@ -84,7 +80,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

@@ -149,7 +149,7 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let finalized = ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
+        ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
@@ -165,9 +165,8 @@ impl Tool for TaskFinalizeTool {
             truncated: false,
             status_code: None,
             text: Some(format!(
-                "任务「{}」已定稿为 deliverable：DAG {}（{} → {}.{}），之后可由用户从审批页发起真实执行。",
+                "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
                 input.task_id,
-                finalized.dag.dag_id,
                 describe_source(&input.dag.source),
                 input.dag.connection_id,
                 input.dag.target_table

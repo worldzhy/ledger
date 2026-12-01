@@ -30,7 +30,7 @@ pub struct ExtractParams<'a> {
     pub watermark: Option<serde_json::Value>,
     pub initiator: Initiator,
     pub retry_of: Option<RecordRef>,
-    pub run_id: Option<String>,
+    pub task_run_id: Option<String>,
 }
 
 /// Runs `discover` and records the catalog next to the connection.
@@ -420,7 +420,7 @@ fn build_record(
         watermark_after,
         initiated_by: params.initiator.clone(),
         retry_of: params.retry_of.clone(),
-        run_id: params.run_id.clone(),
+        task_run_id: params.task_run_id.clone(),
         started_at,
         finished_at: store::now(),
     }
@@ -511,7 +511,7 @@ async fn mirror_to_db(
         watermark_after: record.watermark_after.clone(),
         initiated_by: serde_json::to_value(&record.initiated_by).unwrap_or(serde_json::json!({})),
         retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
-        run_id: record.run_id.clone(),
+        task_run_id: record.task_run_id.clone(),
         started_at: record.started_at.clone(),
         finished_at: record.finished_at.clone(),
     };
@@ -614,7 +614,7 @@ fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, Dat
         watermark_after: row.watermark_after.clone(),
         initiated_by,
         retry_of,
-        run_id: row.run_id.clone(),
+        task_run_id: row.task_run_id.clone(),
         started_at: row.started_at.clone(),
         finished_at: row.finished_at.clone(),
     })

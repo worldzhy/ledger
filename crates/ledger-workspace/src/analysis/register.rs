@@ -157,7 +157,7 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
                 second_gate_passed: None,
                 written_rows: None,
                 reconciliation: None,
-                source_dag_id: None,
+                dag_state: None,
                 source_ref: None,
             };
             ledger_db::insert_task_run(&pool, &row)

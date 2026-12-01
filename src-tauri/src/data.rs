@@ -35,7 +35,6 @@ pub struct TaskRunDto {
     pub finished_at: Option<String>,
     pub error_code: Option<String>,
     pub written_rows: Option<i64>,
-    pub source_dag_id: Option<String>,
 }
 
 impl From<TaskRunRow> for TaskRunDto {
@@ -49,7 +48,6 @@ impl From<TaskRunRow> for TaskRunDto {
             finished_at: row.finished_at,
             error_code: row.error_code,
             written_rows: row.written_rows,
-            source_dag_id: row.source_dag_id,
         }
     }
 }
@@ -268,20 +266,15 @@ pub async fn task_run_start(
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
-    // Load the finalized DAG for this task before touching the DB.
-    let dag_row = ledger_workspace::dag::load_finalized_row(&project_dir, &task_id)?
+    // Load the task's single finalized DAG from `task.dag` before touching
+    // the DB.
+    let dag: DagWriteBack = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
         .ok_or_else(|| {
             AppError::from(ledger_workspace::error::data_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let dag: DagWriteBack = serde_json::from_value(dag_row.dag_schema.clone()).map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("decode dag_schema: {e}"),
-        ))
-    })?;
 
     // Insert the running task_run row up front so the approval page can
     // observe the execution start, then drive the DAG executor.
@@ -331,7 +324,7 @@ pub async fn task_run_start(
             second_gate_passed: None,
             written_rows: None,
             reconciliation: None,
-            source_dag_id: Some(dag_row.dag_id.clone()),
+            dag_state: None,
             source_ref: Some(source_value),
         };
         ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -703,14 +696,14 @@ pub async fn restore_create_task(
     let analysis_spec = serde_json::json!({
         "kind": "restore",
         "backup_id": backup.backup_id,
-        "captured_at": backup.created_at,
+        "captured_at": backup.started_at,
     });
     {
         let project_dir_owned = project_dir.clone();
         let task_id_owned = task_id.clone();
         let name = format!(
             "Restore {} from {}",
-            backup.target_table, backup.created_at
+            backup.target_table, backup.started_at
         );
         let origin_run_id = format!("backup:{}", backup.backup_id);
         let analysis_spec = analysis_spec.clone();
@@ -729,6 +722,7 @@ pub async fn restore_create_task(
                     network: String::from("disabled"),
                     origin_run_id,
                     analysis_spec: Some(analysis_spec),
+                    dag: None,
                     status: String::from("exploring"),
                     created_at: now,
                 };
@@ -749,7 +743,7 @@ pub async fn restore_create_task(
     let dag = DagWriteBack {
         source: DataSetRef::Backup {
             backup_id: backup.backup_id.clone(),
-            sha256: backup.parquet_hash.clone(),
+            sha256: backup.file_hash.clone(),
         },
         connection_id: connection_id.clone(),
         target_table: backup.target_table.clone(),
@@ -777,22 +771,26 @@ pub async fn restore_create_task(
 #[serde(rename_all = "camelCase")]
 pub struct BackupRowDto {
     pub backup_id: String,
-    pub parquet_hash: String,
+    pub file_hash: String,
+    pub rows_hash: Option<String>,
     pub task_run_id: Option<String>,
     pub connection_id: Option<String>,
     pub target_table: String,
-    pub created_at: String,
+    pub started_at: String,
+    pub finished_at: String,
 }
 
 impl From<ledger_db::BackupRow> for BackupRowDto {
     fn from(row: ledger_db::BackupRow) -> Self {
         Self {
             backup_id: row.backup_id,
-            parquet_hash: row.parquet_hash,
+            file_hash: row.file_hash,
+            rows_hash: row.rows_hash,
             task_run_id: row.task_run_id,
             connection_id: row.connection_id,
             target_table: row.target_table,
-            created_at: row.created_at,
+            started_at: row.started_at,
+            finished_at: row.finished_at,
         }
     }
 }
