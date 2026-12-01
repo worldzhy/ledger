@@ -4,6 +4,7 @@ import {
   type BackupRowDto,
   type StartLoginResult,
   type RestoreTaskDto,
+  type TaskDto,
   type TaskRunDto,
 } from "@/lib/bindings";
 
@@ -35,7 +36,6 @@ import type {
   PromptCapabilitySource,
   QueryAttempt,
   QueryInput,
-  RepeatableTask,
   ReviewEntry,
   ReviewStatus,
   SnapshotUsage,
@@ -104,18 +104,20 @@ export const api = {
   removeProject: (path: string) => same<AppSnapshot>(commands.removeProject(path)),
   importProjectFile: (source: string) => commands.importProjectFile(source),
   listProjectFiles: () => same<ProjectFile[]>(commands.listProjectFiles()),
-  runTask: (id: string) => same<string>(commands.runTask(id)),
-  retryAnalysis: (analysisId: string) => same<string>(commands.retryAnalysis(analysisId)),
   readArtifact: (path: string) => same<ArtifactPreview>(commands.readArtifact(path)),
   traceGraph: () => same<TraceGraph>(commands.traceGraph()),
-  listTasks: () => same<RepeatableTask[]>(commands.listTasks()),
+  listTasks: () => same<TaskDto[]>(commands.listTasks()),
+  createTask: (name: string, sessionId: string, template: string) =>
+    same<TaskDto>(commands.createTask(name, sessionId, template)),
+  updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.updateTaskStatus(taskId, target)),
+  listTaskRunsByTask: (taskId: string) => same<TaskRunDto[]>(commands.listTaskRunsByTask(taskId)),
   listAnalyses: () => same<AnalysisRecord[]>(commands.listAnalyses()),
   previewAnalysis: (analysisId: string, status?: ReviewStatus | null, limit?: number) =>
     same<ArtifactPreview>(commands.previewAnalysis(analysisId, status ?? null, limit ?? null)),
   reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
     same<AnalysisRecord>(commands.reviewAnalysisRows(analysisId, rowIds, action, note ?? null)),
   listReviewEntries: (analysisId: string) => same<ReviewEntry[]>(commands.listReviewEntries(analysisId)),
-  deleteTask: (id: string) => same<RepeatableTask[]>(commands.deleteTask(id)),
+  deleteTask: (id: string) => same<void>(commands.deleteTask(id)),
   restoreSnapshot: (runId: string) => same<AppSnapshot>(commands.restoreSnapshot(runId)),
   snapshotUsage: () => same<SnapshotUsage>(commands.snapshotUsage()),
 

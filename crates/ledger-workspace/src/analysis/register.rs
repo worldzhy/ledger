@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use ledger_types::{
     AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema,
-    Initiator, LogicalType, RepeatableTask, ReviewCounts, ReviewStatus, ScalarValue,
-    TaskAnalysisSpec, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    Initiator, LogicalType, ReviewCounts, ReviewStatus, ScalarValue, TaskAnalysisSpec,
+    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
@@ -280,29 +280,28 @@ pub(super) fn row_id_of(row: &[Option<ScalarValue>], index: usize) -> Option<&st
     }
 }
 
-/// Builds and persists an analysis attempt from a task-declared flow and a
-/// completed run (ADR-016 decisions two and three).
+/// Builds and persists an analysis attempt from a task-declared flow spec and
+/// a completed run (ADR-016 decisions two and three).
+///
+/// `command` is the executed command line, used together with
+/// `spec.implementation_paths` to compute the flow version hash.
 pub fn register_from_run(
     project_dir: &Path,
-    task: &RepeatableTask,
+    spec: &TaskAnalysisSpec,
+    command: &str,
     run: RunContext<'_>,
     params: &BTreeMap<String, String>,
 ) -> Result<AnalysisAttempt, DataError> {
-    let spec = task
-        .analysis
-        .as_ref()
-        .ok_or_else(|| DataError::InvalidRequest("task does not declare an analysis".into()))?;
-
     // The run outcome is checked first: an unclean run leaves no trustworthy
     // outputs to validate.
     let mut failure = run_failure(&run);
-    let script_hash = match script_hash(project_dir, task, spec) {
+    let script_hash = match script_hash(project_dir, command, spec) {
         Ok(hash) => hash,
         Err(error) => {
             if failure.is_none() {
                 failure = Some(error);
             }
-            store::sha256_hex(task.command.as_bytes())
+            store::sha256_hex(command.as_bytes())
         }
     };
     let flow = AnalysisFlowRef {
@@ -425,11 +424,11 @@ fn run_failure(run: &RunContext<'_>) -> Option<AnalysisFailure> {
 /// Paths are sorted and deduplicated so declaration order does not matter.
 fn script_hash(
     project_dir: &Path,
-    task: &RepeatableTask,
+    command: &str,
     spec: &TaskAnalysisSpec,
 ) -> Result<String, AnalysisFailure> {
     let mut hasher = Sha256::new();
-    hasher.update(task.command.as_bytes());
+    hasher.update(command.as_bytes());
     hasher.update([0u8]);
     let mut paths: Vec<&str> = spec
         .implementation_paths

@@ -3,19 +3,19 @@ use std::path::{Path, PathBuf};
 
 use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_app::{
-    build_snapshot, cleanup_stale_staging, PreparedStart, ProjectService, RunEnvironment, RunService,
-    RunTrigger, SnapshotRequest,
+    build_snapshot, cleanup_stale_staging, ProjectService, RunEnvironment, RunService,
+    SnapshotRequest,
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, RepeatableTask,
-    ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TaskAnalysisSpec,
-    TraceGraph,
+    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference,
+    ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TraceGraph,
 };
 use ledger_workspace::store;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, CommandResult};
+use crate::project::project;
 use crate::{storage, AppConfig, AppState};
 
 #[tauri::command]
@@ -236,80 +236,10 @@ pub async fn list_project_files(
     files.map_err(AppError::from)
 }
 
-/// Re-runs a saved task through the engine, producing a fresh run record.
-/// Event payload pushed when an asynchronously started run finishes, so the
-/// frontend can correlate completion with the id handed back at trigger time.
-#[derive(Clone, serde::Serialize)]
-struct RunFinished {
-    run_id: String,
-    ok: bool,
-    message: Option<String>,
-}
-
-/// Triggers a saved task run in the background and returns immediately with
-/// the pre-generated run id. All startup preconditions (workspace selected,
-/// task resolves, engine ready, lock free) are verified synchronously before
-/// the spawn, so startup failures reach the caller as a normal command error
-/// instead of a phantom runId; runtime outcome is delivered on `run://finished`.
-#[tauri::command]
-#[specta::specta]
-pub async fn run_task(
-    id: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> CommandResult<String> {
-    let self_check = read_self_check(&state)?;
-    let service = run_service(&app, &state, self_check)?;
-    let run_id = execution::build_run_id();
-    let prepared = service
-        .try_prepare_start(RunTrigger::Task(id), Some(run_id.clone()))
-        .await
-        .map_err(AppError::from)?;
-    spawn_run(app, service, prepared, run_id.clone());
-    Ok(run_id)
-}
-
-/// Re-runs the task that produced an analysis, linking the new record to it
-/// through `retryOf` (ADR-016 decision two). Async trigger, same contract as
-/// `run_task`.
-#[tauri::command]
-#[specta::specta]
-pub async fn retry_analysis(
-    analysis_id: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> CommandResult<String> {
-    let self_check = read_self_check(&state)?;
-    let service = run_service(&app, &state, self_check)?;
-    let run_id = execution::build_run_id();
-    let prepared = service
-        .try_prepare_start(RunTrigger::AnalysisRetry(analysis_id), Some(run_id.clone()))
-        .await
-        .map_err(AppError::from)?;
-    spawn_run(app, service, prepared, run_id.clone());
-    Ok(run_id)
-}
-
-fn spawn_run(app: AppHandle, service: RunService, prepared: PreparedStart, run_id: String) {
-    tauri::async_runtime::spawn(async move {
-        let outcome = service.execute_prepared(prepared).await;
-        let finished = match outcome {
-            Ok(result) => RunFinished {
-                run_id: result.run.id.clone(),
-                ok: true,
-                message: result.analysis.and_then(|analysis| analysis.message),
-            },
-            Err(error) => RunFinished {
-                run_id,
-                ok: false,
-                message: Some(error.to_string()),
-            },
-        };
-        let _ = app.emit("run://finished", finished);
-    });
-}
-
 /// Assembles the application service for one call from the current state.
+///
+/// Used by the conversation's `container.run` tool bridge ([crate::runner])
+/// to reach the manual container-run path on [`RunService::execute`].
 pub(crate) fn run_service(
     app: &AppHandle,
     state: &State<'_, AppState>,
@@ -317,7 +247,6 @@ pub(crate) fn run_service(
 ) -> CommandResult<RunService> {
     let config = read_config(state)?;
     Ok(RunService::new(
-        config.project_dir.map(PathBuf::from),
         state.project_dir_lock.clone(),
         RunEnvironment {
             engine: config.engine,
@@ -377,19 +306,6 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         ))
     })
     .await?
-}
-
-/// Repeatable tasks stored in the workspace.
-#[tauri::command]
-#[specta::specta]
-pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<RepeatableTask>> {
-    let project_dir = crate::project::resolve(&state)?;
-    blocking(move || {
-        ledger_workspace::workbench::tasks::list(Path::new(&project_dir))
-            .map_err(|error| error.to_string())
-    })
-    .await?
-    .map_err(AppError::from)
 }
 
 /// Lists analysis result records newest first (ADR-016).
@@ -461,56 +377,6 @@ pub async fn list_review_entries(
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
         ledger_workspace::analysis::review_entries(Path::new(&project_dir), &analysis_id)
-            .map_err(|error| error.to_string())
-    })
-    .await?
-    .map_err(AppError::from)
-}
-
-/// Freezes a successful run into a repeatable task.
-#[tauri::command]
-#[specta::specta]
-pub async fn save_task(
-    run_id: String,
-    name: String,
-    analysis: Option<TaskAnalysisSpec>,
-    state: State<'_, AppState>,
-) -> CommandResult<Vec<RepeatableTask>> {
-    let name = name.trim().to_string();
-    if name.is_empty() {
-        return Err(AppError::invalid_input("task name must not be empty"));
-    }
-    let config = read_config(&state)?;
-    let project_dir = config
-        .project_dir
-        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
-    let project_dir_lock = state.project_dir_lock.clone();
-    let _project_dir = project_dir_lock.lock().await;
-    blocking(move || {
-        ledger_workspace::workbench::tasks::create_from_run(
-            Path::new(&project_dir),
-            &run_id,
-            &name,
-            analysis,
-        )
-        .map(|(_, tasks)| tasks)
-        .map_err(|error| AppError::from(error.to_string()))
-    })
-    .await?
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn delete_task(
-    id: String,
-    state: State<'_, AppState>,
-) -> CommandResult<Vec<RepeatableTask>> {
-    let config = read_config(&state)?;
-    let project_dir = config
-        .project_dir
-        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
-    blocking(move || {
-        ledger_workspace::workbench::tasks::remove(Path::new(&project_dir), &id)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -625,6 +491,232 @@ fn clear_self_check(state: &State<'_, AppState>) -> CommandResult<()> {
         .lock()
         .map_err(|_| AppError::internal("state lock poisoned"))?;
     *guard = None;
+    Ok(())
+}
+
+/// Specta-visible DTO for one task row. The DB row lives in ledger-db (no
+/// specta derive there); mirror its shape so the command surface stays typed
+/// for the frontend (same pattern as `TaskRunDto` in `data.rs`).
+///
+/// `analysis_spec` is carried as a raw JSON string — specta rc.28 does not
+/// implement `Type` for `serde_json::Value`, and the frontend only needs to
+/// forward the spec opaquely into conversation payloads.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskDto {
+    pub task_id: String,
+    pub name: String,
+    pub command: String,
+    pub network: String,
+    pub origin_run_id: String,
+    pub analysis_spec: Option<String>,
+    pub status: String,
+    pub created_at: String,
+}
+
+impl From<ledger_db::TaskRow> for TaskDto {
+    fn from(row: ledger_db::TaskRow) -> Self {
+        Self {
+            task_id: row.task_id,
+            name: row.name,
+            command: row.command,
+            network: row.network,
+            origin_run_id: row.origin_run_id,
+            analysis_spec: row
+                .analysis_spec
+                .map(|v| serde_json::to_string(&v).unwrap_or_default()),
+            status: row.status,
+            created_at: row.created_at,
+        }
+    }
+}
+
+/// Creates a new task seed row (status `exploring`). `command` stays an
+/// empty placeholder until the user fills it in later; `analysis_spec`
+/// records which conversation session and restore template produced it.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_task(
+    state: State<'_, AppState>,
+    name: String,
+    session_id: String,
+    template: String,
+) -> CommandResult<TaskDto> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            "task name must not be empty",
+        )));
+    }
+    let project_dir = project(&state)?;
+    let task_id = store::new_id();
+    let now = store::now();
+    let analysis_spec = serde_json::json!({
+        "sessionId": session_id,
+        "template": template,
+    });
+    let row = ledger_db::run_sync(&project_dir, move |pool| {
+        let task_id = task_id.clone();
+        let name = name.clone();
+        let analysis_spec = analysis_spec.clone();
+        let now = now.clone();
+        Box::pin(async move {
+            let row = ledger_db::TaskRow {
+                task_id,
+                name,
+                command: String::new(),
+                network: String::from("disabled"),
+                origin_run_id: String::new(),
+                analysis_spec: Some(analysis_spec),
+                status: String::from("exploring"),
+                created_at: now,
+            };
+            ledger_db::insert_task(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            let task_id = row.task_id.clone();
+            ledger_db::get_task(&pool, &task_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?
+    .ok_or_else(|| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            "task row missing immediately after insert",
+        ))
+    })?;
+    Ok(row.into())
+}
+
+/// Lists all task rows oldest-first.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<TaskDto>> {
+    let project_dir = project(&state)?;
+    let rows = ledger_db::run_sync(&project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::list_tasks(&pool)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+    Ok(rows.into_iter().map(TaskDto::from).collect())
+}
+
+/// Moves a task to a new status, enforcing the ADR-028 state machine:
+/// `exploring -> deliverable`, `exploring -> archived`,
+/// `deliverable -> archived`. Anything else is rejected before the write.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_task_status(
+    state: State<'_, AppState>,
+    task_id: String,
+    target: String,
+) -> CommandResult<TaskDto> {
+    let project_dir = project(&state)?;
+    // Load the current row first so we can validate the transition against
+    // its actual status instead of trusting the caller.
+    let current = {
+        let project_dir_owned = project_dir.clone();
+        let task_id_owned = task_id.clone();
+        ledger_db::run_sync(&project_dir_owned, move |pool| {
+            let task_id = task_id_owned.clone();
+            Box::pin(async move {
+                ledger_db::get_task(&pool, &task_id)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            })
+        })
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("ledger.db: {e}"),
+            ))
+        })?
+        .ok_or_else(|| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("task `{task_id}` not found"),
+            ))
+        })?
+    };
+    if !ledger_db::task_can_transition(&current.status, &target) {
+        return Err(AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!(
+                "illegal transition: task `{task_id}` cannot move from `{}` to `{target}`",
+                current.status
+            ),
+        )));
+    }
+    let project_dir_owned = project_dir.clone();
+    let task_id_owned = task_id.clone();
+    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_id = task_id_owned.clone();
+        let target = target.clone();
+        Box::pin(async move {
+            ledger_db::update_task_status(&pool, &task_id, &target)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            ledger_db::get_task(&pool, &task_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?
+    .ok_or_else(|| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            "task row missing after status update",
+        ))
+    })?;
+    Ok(row.into())
+}
+
+/// Deletes a task row. Errors when the row does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_task(state: State<'_, AppState>, task_id: String) -> CommandResult<()> {
+    let project_dir = project(&state)?;
+    let task_id_for_db = task_id.clone();
+    let deleted = ledger_db::run_sync(&project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::delete_task(&pool, &task_id_for_db)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+    if !deleted {
+        return Err(AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task `{task_id}` not found"),
+        )));
+    }
     Ok(())
 }
 

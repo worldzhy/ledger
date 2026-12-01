@@ -414,22 +414,6 @@ pub struct TaskAnalysisSpec {
     pub params: Vec<TaskParameter>,
 }
 
-/// A successful run saved for repeat use.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RepeatableTask {
-    pub id: String,
-    pub name: String,
-    pub command: String,
-    pub network: NetworkPolicy,
-    /// Run this task was frozen from.
-    pub origin_run_id: String,
-    pub created_at: String,
-    /// When set, running this task registers a reviewable analysis result.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub analysis: Option<TaskAnalysisSpec>,
-}
-
 /// One data file the conversation may reference, as listed from the project directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

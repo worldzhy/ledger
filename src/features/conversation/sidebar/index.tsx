@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TasksCard } from "@/features/run/tasks-card";
 import { useDictionary } from "@/i18n/locale";
-import type { ProjectPolicy, RepeatableTask } from "@/lib/generated";
+import type { ProjectPolicy } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
 import { Rules } from "./rules";
@@ -23,7 +23,8 @@ export type ConversationSidePanelProps = {
   sql: Omit<SqlSectionProps, "busy">;
   tasks: {
     revision: number;
-    onRun: (task: RepeatableTask) => void;
+    onNewTask: () => void;
+    onOpenSession: (sessionId: string) => void;
   };
 };
 
@@ -66,7 +67,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
               variant="ghost"
               className="ml-auto h-7 w-7 p-0"
               disabled={locked}
-              onClick={() => props.tasks.onRun({} as RepeatableTask)}
+              onClick={() => props.tasks.onNewTask()}
             >
               <Plus className="size-4" />
             </Button>
@@ -81,7 +82,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
             projectDir={props.projectDir}
             disabled={props.busy}
             refreshKey={props.tasks.revision}
-            onRun={props.tasks.onRun}
+            onOpenSession={props.tasks.onOpenSession}
           />
         )}
         {activeTab === "dataSources" && <DataSources {...props.data} busy={locked} />}

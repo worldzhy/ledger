@@ -103,6 +103,18 @@ pub async fn update_status(pool: &SqlitePool, task_id: &str, status: &str) -> Re
     Ok(())
 }
 
+/// Legal status transitions for the task state machine (ADR-028):
+/// `exploring -> deliverable`, `exploring -> archived`,
+/// `deliverable -> archived`. Everything else (including same-state and any
+/// reverse move) is rejected. Pure helper so it stays unit-testable in
+/// isolation; the command layer calls it before touching the DB.
+pub fn can_transition(from: &str, to: &str) -> bool {
+    matches!(
+        (from, to),
+        ("exploring", "deliverable") | ("exploring", "archived") | ("deliverable", "archived")
+    )
+}
+
 /// Deletes one task row by id. Returns true if a row was deleted.
 pub async fn delete(pool: &SqlitePool, task_id: &str) -> Result<bool> {
     let result = sqlx::query("DELETE FROM task WHERE task_id = ?")
@@ -115,6 +127,24 @@ pub async fn delete(pool: &SqlitePool, task_id: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_state_machine() {
+        // Legal transitions.
+        assert!(can_transition("exploring", "deliverable"));
+        assert!(can_transition("deliverable", "archived"));
+        assert!(can_transition("exploring", "archived"));
+        // Illegal transitions.
+        assert!(!can_transition("deliverable", "exploring"));
+        assert!(!can_transition("archived", "exploring"));
+        assert!(!can_transition("archived", "deliverable"));
+        // No-op same-state moves are not transitions.
+        assert!(!can_transition("exploring", "exploring"));
+        assert!(!can_transition("deliverable", "deliverable"));
+        // Unknown statuses never match.
+        assert!(!can_transition("exploring", "bogus"));
+        assert!(!can_transition("bogus", "deliverable"));
+    }
 
     #[tokio::test]
     async fn task_roundtrip() {

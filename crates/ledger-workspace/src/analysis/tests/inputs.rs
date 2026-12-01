@@ -22,7 +22,8 @@ fn registers_and_validates_workspace_file_input() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs.json"),
+        &spec_with_inputs("outputs/inputs.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -35,7 +36,8 @@ fn registers_and_validates_workspace_file_input() {
     // Same flow/params without declared inputs yields a different logical hash.
     let without = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &analysis_spec(false),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -69,7 +71,8 @@ fn different_inputs_change_semantic_hash() {
 
     let a = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs-a.json"),
+        &spec_with_inputs("outputs/inputs-a.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -77,7 +80,8 @@ fn different_inputs_change_semantic_hash() {
     .record;
     let b = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs-b.json"),
+        &spec_with_inputs("outputs/inputs-b.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -102,7 +106,8 @@ fn tampered_input_hash_marks_record_failed() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs.json"),
+        &spec_with_inputs("outputs/inputs.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -124,7 +129,8 @@ fn missing_input_manifest_marks_record_failed() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs.json"),
+        &spec_with_inputs("outputs/inputs.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -151,7 +157,8 @@ fn missing_referenced_workspace_file_marks_failed() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs.json"),
+        &spec_with_inputs("outputs/inputs.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -171,7 +178,8 @@ fn validates_analysis_result_input() {
     // The first analysis becomes an input of a second one.
     let first = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &analysis_spec(false),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -187,7 +195,8 @@ fn validates_analysis_result_input() {
     );
     let second = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs.json"),
+        &spec_with_inputs("outputs/inputs.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -204,7 +213,8 @@ fn validates_analysis_result_input() {
     write_inputs_manifest(&project_dir.join("outputs/inputs-bogus.json"), &[bogus]);
     let third = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs-bogus.json"),
+        &spec_with_inputs("outputs/inputs-bogus.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -221,7 +231,8 @@ fn validates_analysis_result_input() {
     write_inputs_manifest(&project_dir.join("outputs/inputs-stale.json"), &[stale]);
     let fourth = register_from_run(
         project_dir,
-        &task_with_inputs("outputs/inputs-stale.json"),
+        &spec_with_inputs("outputs/inputs-stale.json"),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )

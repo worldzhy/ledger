@@ -300,19 +300,33 @@ pub async fn execute_write_back(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_types::{DeliverColumnMap, NetworkPolicy, RepeatableTask, WriteStrategy};
+    use ledger_types::{DeliverColumnMap, WriteStrategy};
 
+    /// Seeds an exploring-phase task row directly in ledger.db, bypassing the
+    /// old `workbench::tasks` layer that used to wrap it.
     fn seed_task(project_dir: &Path, task_id: &str) {
-        let task = RepeatableTask {
-            id: task_id.to_string(),
-            name: String::from("monthly"),
-            command: format!("python3 report_{task_id}.py"),
-            network: NetworkPolicy::Disabled,
-            origin_run_id: String::from("run-1"),
-            created_at: store::now(),
-            analysis: None,
-        };
-        crate::workbench::tasks::add(project_dir, task).expect("seed task");
+        let task_id = task_id.to_string();
+        ledger_db::run_sync(project_dir, move |pool| {
+            let task_id = task_id.clone();
+            Box::pin(async move {
+                ledger_db::insert_task(
+                    &pool,
+                    &ledger_db::TaskRow {
+                        task_id,
+                        name: String::from("monthly"),
+                        command: String::from("python3 report.py"),
+                        network: String::from("disabled"),
+                        origin_run_id: String::from("run-1"),
+                        analysis_spec: None,
+                        status: String::from("exploring"),
+                        created_at: store::now(),
+                    },
+                )
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            })
+        })
+        .expect("seed task");
     }
 
     fn sample_dag() -> DagWriteBack {

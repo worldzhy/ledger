@@ -196,6 +196,25 @@ pub async fn list_by_phase(
     Ok(out)
 }
 
+/// Lists task_run rows for one task, newest first. Powers the task detail
+/// view's run history.
+pub async fn list_by_task_id(
+    pool: &SqlitePool,
+    task_id: &str,
+) -> Result<Vec<TaskRunRow>> {
+    let rows = sqlx::query(&format!(
+        "SELECT {SELECT_COLS} FROM task_run WHERE task_id = ? ORDER BY started_at DESC"
+    ))
+    .bind(task_id)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows.iter() {
+        out.push(row_from(r)?);
+    }
+    Ok(out)
+}
+
 /// Updates status on an existing row. Used by the approval workflow to move
 /// a deliverable run from `awaiting_confirmation` to `completed` / `failed`
 /// / `cancelled`.

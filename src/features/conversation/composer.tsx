@@ -20,26 +20,10 @@ type CommandItem = {
 function builtinCommands(dict: ComposerDict["builtin"]): CommandItem[] {
   return [
     {
-      id: "builtin:create-task",
-      name: dict.createTaskName,
-      description: dict.createTaskDescription,
-      content: dict.createTaskContent,
-      source: "builtin",
-    },
-    {
       id: "builtin:create-skill",
       name: dict.createSkillName,
       description: dict.createSkillDescription,
       content: dict.createSkillContent,
-      source: "builtin",
-    },
-    {
-      // Restore opens an in-flow card instead of filling the draft — see
-      // selectCommand. Content is unused but required by the type.
-      id: "builtin:restore-backup",
-      name: dict.restoreName,
-      description: dict.restoreDescription,
-      content: "",
       source: "builtin",
     },
   ];
@@ -54,7 +38,6 @@ export function Composer({
   onChange,
   onSend,
   onImportFile,
-  onOpenRestoreCard,
 }: {
   projectDir: string | null;
   capabilitiesRevision: number;
@@ -64,7 +47,6 @@ export function Composer({
   onChange: (value: string) => void;
   onSend: (skillIds: string[]) => void;
   onImportFile: () => void;
-  onOpenRestoreCard: () => void;
 }) {
   const dict = useDictionary().conversation.composer;
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -113,13 +95,6 @@ export function Composer({
   const selectedSkills = catalog.skills.filter((skill) => selectedSkillIds.includes(skill.id));
 
   function selectCommand(command: CommandItem) {
-    // Restore opens an in-flow card instead of filling the draft.
-    if (command.id === "builtin:restore-backup") {
-      onChange("");
-      setDismissed(true);
-      onOpenRestoreCard();
-      return;
-    }
     onChange(command.content);
     setDismissed(true);
     inputRef.current?.focus();

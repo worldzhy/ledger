@@ -80,7 +80,6 @@ export type { QueryRecord } from "./QueryRecord";
 export type { QueryStatus } from "./QueryStatus";
 export type { RecordKind } from "./RecordKind";
 export type { RecordRef } from "./RecordRef";
-export type { RepeatableTask } from "./RepeatableTask";
 export type { Resource } from "./Resource";
 export type { ResourceKind } from "./ResourceKind";
 export type { ResourceLimits } from "./ResourceLimits";

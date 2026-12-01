@@ -6,7 +6,6 @@
 
 pub mod graph;
 pub mod locks;
-pub mod tasks;
 pub mod watermarks;
 
 pub use ledger_agent_context::{profile, ProfileOptions, TableProfile};

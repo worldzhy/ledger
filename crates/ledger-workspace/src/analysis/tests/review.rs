@@ -58,7 +58,8 @@ fn reviewable_result_requires_row_ids() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_analysis(true),
+        &analysis_spec(true),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -79,7 +80,8 @@ fn reviewable_result_requires_evidence_file() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_analysis(true),
+        &analysis_spec(true),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -100,7 +102,8 @@ fn reviewable_result_requires_evidence_for_every_row() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_analysis(true),
+        &analysis_spec(true),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -217,7 +220,8 @@ fn non_reviewable_results_reject_review_actions() {
     write_parquet(&project_dir.join("outputs/result.parquet"));
     let record = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &analysis_spec(false),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -243,7 +247,8 @@ fn non_reviewable_flow_has_no_review_counts() {
 
     let record = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &analysis_spec(false),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )

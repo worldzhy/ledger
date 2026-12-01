@@ -14,26 +14,10 @@ export const commands = {
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("remove_project", { path }, options),
 	importProjectFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("import_project_file", { source }, options),
 	listProjectFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("list_project_files", undefined, options),
-	/**
-	 *  Triggers a saved task run in the background and returns immediately with
-	 *  the pre-generated run id. All startup preconditions (workspace selected,
-	 *  task resolves, engine ready, lock free) are verified synchronously before
-	 *  the spawn, so startup failures reach the caller as a normal command error
-	 *  instead of a phantom runId; runtime outcome is delivered on `run://finished`.
-	 */
-	runTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("run_task", { id }, options),
-	/**
-	 *  Re-runs the task that produced an analysis, linking the new record to it
-	 *  through `retryOf` (ADR-016 decision two). Async trigger, same contract as
-	 *  `run_task`.
-	 */
-	retryAnalysis: (analysisId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("retry_analysis", { analysisId }, options),
 	/**  Bounded preview of one artifact inside the session workspace. */
 	readArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("read_artifact", { path }, options),
 	/**  Read-only provenance graph derived from recorded calls and runs (ADR-005). */
 	traceGraph: (options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("trace_graph", undefined, options),
-	/**  Repeatable tasks stored in the workspace. */
-	listTasks: (options?: InvokeOptions) => __TAURI_INVOKE<RepeatableTask[]>("list_tasks", undefined, options),
 	/**  Lists analysis result records newest first (ADR-016). */
 	listAnalyses: (options?: InvokeOptions) => __TAURI_INVOKE<AnalysisRecord[]>("list_analyses", undefined, options),
 	/**
@@ -45,9 +29,6 @@ export const commands = {
 	reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AnalysisRecord>("review_analysis_rows", { analysisId, rowIds, action, note }, options),
 	/**  Audit log of review actions on one analysis, oldest first. */
 	listReviewEntries: (analysisId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewEntry[]>("list_review_entries", { analysisId }, options),
-	/**  Freezes a successful run into a repeatable task. */
-	saveTask: (runId: string, name: string, analysis: TaskAnalysisSpec | null, options?: InvokeOptions) => __TAURI_INVOKE<RepeatableTask[]>("save_task", { runId, name, analysis }, options),
-	deleteTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<RepeatableTask[]>("delete_task", { id }, options),
 	/**
 	 *  Rolls the workspace back to the snapshot taken before the given run.
 	 * 
@@ -141,6 +122,11 @@ export const commands = {
 	 */
 	taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_run_approve", { taskRunId, plan, approvedRowImpact }, options),
 	/**
+	 *  Lists every task_run row for one task, newest first. Powers the task
+	 *  detail view's run history (both exploring and deliverable runs).
+	 */
+	listTaskRunsByTask: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto[]>("list_task_runs_by_task", { taskId }, options),
+	/**
 	 *  Restore template: turns a captured backup blob into a deliverable task.
 	 * 
 	 *  This is the "prefill" shortcut described in backlog #5 — it does not
@@ -157,6 +143,22 @@ export const commands = {
 	restoreCreateTask: (backupId: string, connectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("restore_create_task", { backupId, connectionId }, options),
 	/**  Lists backup rows newest-first. Powers the restore picker UI. */
 	backupList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupRowDto[]>("backup_list", undefined, options),
+	/**
+	 *  Creates a new task seed row (status `exploring`). `command` stays an
+	 *  empty placeholder until the user fills it in later; `analysis_spec`
+	 *  records which conversation session and restore template produced it.
+	 */
+	createTask: (name: string, sessionId: string, template: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("create_task", { name, sessionId, template }, options),
+	/**  Lists all task rows oldest-first. */
+	listTasks: (options?: InvokeOptions) => __TAURI_INVOKE<TaskDto[]>("list_tasks", undefined, options),
+	/**
+	 *  Moves a task to a new status, enforcing the ADR-028 state machine:
+	 *  `exploring -> deliverable`, `exploring -> archived`,
+	 *  `deliverable -> archived`. Anything else is rejected before the write.
+	 */
+	updateTaskStatus: (taskId: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("update_task_status", { taskId, target }, options),
+	/**  Deletes a task row. Errors when the row does not exist. */
+	deleteTask: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_task", { taskId }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -937,19 +939,6 @@ export type RecordRef = {
 	id: string,
 };
 
-/**  A successful run saved for repeat use. */
-export type RepeatableTask = {
-	id: string,
-	name: string,
-	command: string,
-	network: NetworkPolicy,
-	/**  Run this task was frozen from. */
-	originRunId: string,
-	createdAt: string,
-	/**  When set, running this task registers a reviewable analysis result. */
-	analysis?: TaskAnalysisSpec | null,
-};
-
 /**  One declared resource of a connection (ADR-011). */
 export type Resource = {
 	resource: string,
@@ -1179,36 +1168,23 @@ export type StartLoginResult = {
 };
 
 /**
- *  Declares that running a task produces a reviewable analysis result
- *  (ADR-016 decisions two and three).
+ *  Specta-visible DTO for one task row. The DB row lives in ledger-db (no
+ *  specta derive there); mirror its shape so the command surface stays typed
+ *  for the frontend (same pattern as `TaskRunDto` in `data.rs`).
+ * 
+ *  `analysis_spec` is carried as a raw JSON string — specta rc.28 does not
+ *  implement `Type` for `serde_json::Value`, and the frontend only needs to
+ *  forward the spec opaquely into conversation payloads.
  */
-export type TaskAnalysisSpec = {
+export type TaskDto = {
+	taskId: string,
 	name: string,
-	requiresReview: boolean,
-	/**  Workspace-relative path the run writes its result Parquet to. */
-	resultPath: string,
-	/**  Optional workspace-relative path for per-row evidence. */
-	evidencePath?: string | null,
-	/**
-	 *  Optional workspace-relative path to a JSON manifest of `AnalysisInput`
-	 *  refs the run consumed; the control plane validates them before
-	 *  registering the record (ADR-016 stage 3).
-	 */
-	inputsPath?: string | null,
-	/**
-	 *  Workspace-relative files that make up the flow implementation. Their
-	 *  contents join `command` in the recorded script hash, so editing a
-	 *  script changes the flow version (ADR-016 decision two).
-	 */
-	implementationPaths?: string[],
-	params?: TaskParameter[],
-};
-
-/**  One declared input parameter of a task-defined analysis flow (ADR-016 decision two). */
-export type TaskParameter = {
-	name: string,
-	description?: string | null,
-	default?: string | null,
+	command: string,
+	network: string,
+	originRunId: string,
+	analysisSpec: string | null,
+	status: string,
+	createdAt: string,
 };
 
 /**

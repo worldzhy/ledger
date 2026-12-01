@@ -258,13 +258,6 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
               onPrepareEnvironment={() =>
                 perform(dict.buildingImage, () => api.prepareEnvironment(), { banner: false })
               }
-              onRunTask={(task) => {
-                setInspectorTab("runs");
-                void perform(dict.rerunningTask.replace("{name}", task.name), () => api.runTask(task.id));
-              }}
-              onRetryAnalysis={(analysisId) => {
-                void perform(dict.retryingAnalysis, () => api.retryAnalysis(analysisId));
-              }}
             />
           )}
         </div>

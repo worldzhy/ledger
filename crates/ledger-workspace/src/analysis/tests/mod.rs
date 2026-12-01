@@ -1,7 +1,7 @@
 use super::*;
 use ledger_types::{
     AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema, Initiator,
-    LogicalType, RecordKind, RecordRef, RepeatableTask, ReviewStatus, ScalarValue, DataSetRef,
+    LogicalType, RecordKind, RecordRef, ReviewStatus, ScalarValue, DataSetRef,
     TaskAnalysisSpec, TaskParameter, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use std::collections::BTreeMap;
@@ -15,23 +15,19 @@ mod inputs;
 mod retention;
 mod review;
 
-pub(super) fn task_with_analysis(requires_review: bool) -> RepeatableTask {
-    RepeatableTask {
-        id: String::from("task-1"),
+/// The command the test flow runs; paired with [`analysis_spec`] as the
+/// arguments [`register_from_run`] now expects.
+pub(super) const PHONE_DEDUPE_COMMAND: &str = "python3 dedupe.py";
+
+pub(super) fn analysis_spec(requires_review: bool) -> TaskAnalysisSpec {
+    TaskAnalysisSpec {
         name: String::from("phone-dedupe"),
-        command: String::from("python3 dedupe.py"),
-        network: ledger_types::NetworkPolicy::Disabled,
-        origin_run_id: String::from("origin-run"),
-        created_at: String::from("2026-01-01T00:00:00Z"),
-        analysis: Some(TaskAnalysisSpec {
-            name: String::from("phone-dedupe"),
-            requires_review,
-            result_path: String::from("outputs/result.parquet"),
-            evidence_path: Some(String::from("outputs/evidence.parquet")),
-            inputs_path: None,
-            implementation_paths: Vec::new(),
-            params: Vec::new(),
-        }),
+        requires_review,
+        result_path: String::from("outputs/result.parquet"),
+        evidence_path: Some(String::from("outputs/evidence.parquet")),
+        inputs_path: None,
+        implementation_paths: Vec::new(),
+        params: Vec::new(),
     }
 }
 
@@ -115,7 +111,8 @@ pub(super) fn register_reviewable(project_dir: &Path) -> AnalysisRecord {
     write_evidence(&project_dir.join("outputs/evidence.parquet"), &["r1", "r2"]);
     register_from_run(
         project_dir,
-        &task_with_analysis(true),
+        &analysis_spec(true),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -134,10 +131,10 @@ pub(super) fn run_context(exit_code: Option<i32>) -> RunContext<'static> {
     }
 }
 
-pub(super) fn task_with_inputs(inputs_path: &str) -> RepeatableTask {
-    let mut task = task_with_analysis(false);
-    task.analysis.as_mut().expect("analysis").inputs_path = Some(inputs_path.to_string());
-    task
+pub(super) fn spec_with_inputs(inputs_path: &str) -> TaskAnalysisSpec {
+    let mut spec = analysis_spec(false);
+    spec.inputs_path = Some(inputs_path.to_string());
+    spec
 }
 
 pub(super) fn write_inputs_manifest(path: &Path, inputs: &[AnalysisInput]) {
@@ -153,7 +150,8 @@ fn failed_run_records_without_result() {
 
     let attempt = register_from_run(
         project_dir,
-        &task_with_analysis(true),
+        &analysis_spec(true),
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(1)),
         &BTreeMap::new(),
     )
@@ -173,14 +171,6 @@ fn failed_run_records_without_result() {
 }
 
 #[test]
-fn tasks_without_analysis_cannot_register() {
-    let root = tempfile::tempdir().expect("temp dir");
-    let mut task = task_with_analysis(true);
-    task.analysis = None;
-    assert!(register_from_run(root.path(), &task, run_context(Some(0)), &BTreeMap::new()).is_err());
-}
-
-#[test]
 fn different_params_change_param_hash_and_semantic_hash() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
@@ -191,9 +181,11 @@ fn different_params_change_param_hash_and_semantic_hash() {
     let mut params_b = BTreeMap::new();
     params_b.insert("threshold".to_string(), "0.9".to_string());
 
+    let spec = analysis_spec(false);
     let a = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &spec,
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &params_a,
     )
@@ -201,7 +193,8 @@ fn different_params_change_param_hash_and_semantic_hash() {
     .record;
     let b = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &spec,
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &params_b,
     )
@@ -220,32 +213,47 @@ fn implementation_files_participate_in_the_script_hash() {
     fs::create_dir_all(project_dir.join("scripts")).expect("dirs");
     fs::write(project_dir.join("scripts/dedupe.py"), b"print('a')").expect("script");
 
-    let task = || {
-        let mut task = task_with_analysis(false);
-        task.analysis
-            .as_mut()
-            .expect("analysis")
-            .implementation_paths = vec![String::from("scripts/dedupe.py")];
-        task
+    let spec = || {
+        let mut spec = analysis_spec(false);
+        spec.implementation_paths = vec![String::from("scripts/dedupe.py")];
+        spec
     };
 
-    let before = register_from_run(project_dir, &task(), run_context(Some(0)), &BTreeMap::new())
-        .expect("before")
-        .record;
+    let before = register_from_run(
+        project_dir,
+        &spec(),
+        PHONE_DEDUPE_COMMAND,
+        run_context(Some(0)),
+        &BTreeMap::new(),
+    )
+    .expect("before")
+    .record;
 
     fs::write(project_dir.join("scripts/dedupe.py"), b"print('b')").expect("script");
-    let after = register_from_run(project_dir, &task(), run_context(Some(0)), &BTreeMap::new())
-        .expect("after")
-        .record;
+    let after = register_from_run(
+        project_dir,
+        &spec(),
+        PHONE_DEDUPE_COMMAND,
+        run_context(Some(0)),
+        &BTreeMap::new(),
+    )
+    .expect("after")
+    .record;
 
     assert_ne!(before.flow.script_hash, after.flow.script_hash);
     assert_ne!(before.semantic_hash, after.semantic_hash);
 
     // A declared implementation file that is missing fails the record.
     fs::remove_file(project_dir.join("scripts/dedupe.py")).expect("remove");
-    let missing = register_from_run(project_dir, &task(), run_context(Some(0)), &BTreeMap::new())
-        .expect("missing")
-        .record;
+    let missing = register_from_run(
+        project_dir,
+        &spec(),
+        PHONE_DEDUPE_COMMAND,
+        run_context(Some(0)),
+        &BTreeMap::new(),
+    )
+    .expect("missing")
+    .record;
     assert_eq!(missing.status, AnalysisStatus::Failed);
     assert_eq!(missing.error_code, Some(ErrorCode::ResourceNotFound));
 }
@@ -256,9 +264,11 @@ fn retry_records_point_at_the_previous_analysis() {
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
 
+    let spec = analysis_spec(false);
     let first = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &spec,
+        PHONE_DEDUPE_COMMAND,
         run_context(Some(0)),
         &BTreeMap::new(),
     )
@@ -274,7 +284,8 @@ fn retry_records_point_at_the_previous_analysis() {
     retry_run.retry_of = Some(expected.clone());
     let retry = register_from_run(
         project_dir,
-        &task_with_analysis(false),
+        &spec,
+        PHONE_DEDUPE_COMMAND,
         retry_run,
         &BTreeMap::new(),
     )
@@ -317,7 +328,7 @@ fn declared_parameter_defaults_become_run_params() {
 fn validate_spec_rejects_escaping_paths_and_duplicate_params() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
-    let valid = task_with_analysis(false).analysis.expect("analysis");
+    let valid = analysis_spec(false);
     assert!(validate_spec(project_dir, &valid).is_ok());
 
     let mut absolute = valid.clone();

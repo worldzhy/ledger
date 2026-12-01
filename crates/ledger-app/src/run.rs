@@ -5,15 +5,12 @@
 //! workspace lock and the dependency cache location. The IPC layer only maps
 //! parameters onto these calls.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ledger_agent_runtime::{detect, execute as execution, image};
-use ledger_types::{
-    EngineKind, RecordKind, RecordRef, RepeatableTask, ResourceLimits, RunRecord, RunRequest,
-    SelfCheckReport, TaskRunOutcome,
-};
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use ledger_types::{EngineKind, RunRecord, RunRequest, SelfCheckReport};
+use tokio::sync::Mutex;
 
 use crate::blocking::blocking;
 use crate::Error;
@@ -28,34 +25,9 @@ pub struct RunEnvironment {
     pub deps_cache: PathBuf,
 }
 
-/// What a start request asks to run.
-pub enum RunTrigger {
-    /// A saved task, by id.
-    Task(String),
-    /// Retry of the task that produced an analysis, by analysis id.
-    AnalysisRetry(String),
-}
-
-/// Everything verified and locked before a run reaches the engine.
-///
-/// The command layer builds this synchronously so startup failures (no
-/// workspace, missing task, engine not ready, lock already held) surface to
-/// the caller immediately. The background task then only executes the run
-/// behind the already-acquired lock.
-pub struct PreparedStart {
-    project_dir: PathBuf,
-    task: RepeatableTask,
-    retry_of: Option<RecordRef>,
-    request: RunRequest,
-    prepared: Prepared,
-    /// Held for the whole background execution; dropped when the run finishes.
-    _lock_guard: OwnedMutexGuard<()>,
-}
-
 /// Application service for project runs.
 #[derive(Clone)]
 pub struct RunService {
-    project_dir: Option<PathBuf>,
     lock: Arc<Mutex<()>>,
     execution: Arc<dyn Execution>,
 }
@@ -70,8 +42,8 @@ pub struct Prepared {
 /// Engine work performed behind the run gate.
 ///
 /// The production implementation talks to the container runtime; tests supply
-/// a recorder so the gate's ordering (prepare, lock, execute, register) can be
-/// exercised without Docker.
+/// a recorder so the gate's ordering (prepare, lock, execute) can be exercised
+/// without Docker.
 #[async_trait::async_trait]
 pub trait Execution: Send + Sync {
     async fn prepare(&self) -> Result<Prepared, Error>;
@@ -137,35 +109,14 @@ impl Execution for ContainerExecution {
 }
 
 impl RunService {
-    pub fn new(
-        project_dir: Option<PathBuf>,
-        lock: Arc<Mutex<()>>,
-        environment: RunEnvironment,
-    ) -> Self {
+    pub fn new(lock: Arc<Mutex<()>>, environment: RunEnvironment) -> Self {
         let execution = Arc::new(ContainerExecution {
             engine: environment.engine,
             self_check: environment.self_check,
             persisted_self_check: environment.persisted_self_check,
             deps_cache: environment.deps_cache,
         });
-        Self {
-            project_dir,
-            lock,
-            execution,
-        }
-    }
-
-    #[cfg(test)]
-    fn with_execution(
-        project_dir: Option<PathBuf>,
-        lock: Arc<Mutex<()>>,
-        execution: Arc<dyn Execution>,
-    ) -> Self {
-        Self {
-            project_dir,
-            lock,
-            execution,
-        }
+        Self { lock, execution }
     }
 
     /// Runs a command through the gate shared by manual and tool triggers.
@@ -177,182 +128,12 @@ impl RunService {
         self.execution.run(prepared, request).await
     }
 
-    /// Verifies every startup precondition **synchronously** and acquires the
-    /// workspace lock, so the command layer can return startup failures to the
-    /// caller immediately (no phantom runId for a run that never starts).
-    ///
-    /// Fails fast with `busy` when a workspace-mutating operation is already
-    /// running, restoring the old synchronous "second trigger rejects" contract
-    /// instead of silently queueing inside the spawned task.
-    pub async fn try_prepare_start(
-        &self,
-        trigger: RunTrigger,
-        preferred_run_id: Option<String>,
-    ) -> Result<PreparedStart, Error> {
-        let project_dir = self
-            .project_dir
-            .clone()
-            .ok_or_else(|| Error::invalid_request("select a workspace first"))?;
-        let (task, retry_of) = resolve(project_dir.clone(), trigger).await?;
-
-        let request = RunRequest {
-            project_dir: project_dir.to_string_lossy().into_owned(),
-            command: task.command.clone(),
-            network: task.network,
-            limits: ResourceLimits::default(),
-            task_id: Some(task.id.clone()),
-            run_id: preferred_run_id,
-        };
-        let prepared = self.execution.prepare().await?;
-
-        let _lock_guard = self
-            .lock
-            .clone()
-            .try_lock_owned()
-            .map_err(|_| Error::invalid_request("a run is already in progress for this project"))?;
-
-        Ok(PreparedStart {
-            project_dir,
-            task,
-            retry_of,
-            request,
-            prepared,
-            _lock_guard,
-        })
-    }
-
-    /// Executes a run that has already been verified and locked by
-    /// `try_prepare_start`. Runs inside the spawned background task; the lock
-    /// guard is held until the run is recorded, then dropped.
-    pub async fn execute_prepared(
-        &self,
-        prepared_start: PreparedStart,
-    ) -> Result<TaskRunOutcome, Error> {
-        let PreparedStart {
-            project_dir,
-            task,
-            retry_of,
-            request,
-            prepared,
-            _lock_guard,
-        } = prepared_start;
-
-        let record = self.execution.run(prepared, request).await?;
-
-        // Tasks declaring an analysis flow register a result from the run's
-        // workspace-relative outputs (ADR-016). A registration failure must not
-        // hide the run itself from the user, so it is reported beside the
-        // record.
-        let analysis = if task.analysis.is_some() {
-            register(&project_dir, &task, &record, retry_of)
-        } else {
-            None
-        };
-
-        Ok(TaskRunOutcome {
-            run: record,
-            analysis,
-        })
-    }
-
-    /// Runs a saved task, or retries the task behind an analysis.
-    ///
-    /// Retained for synchronous callers and tests; the IPC async path splits
-    /// the same steps across `try_prepare_start` and `execute_prepared`.
-    pub async fn start(
-        &self,
-        trigger: RunTrigger,
-        preferred_run_id: Option<String>,
-    ) -> Result<TaskRunOutcome, Error> {
-        let prepared = self.try_prepare_start(trigger, preferred_run_id).await?;
-        self.execute_prepared(prepared).await
-    }
-}
-
-async fn resolve(
-    project_dir: PathBuf,
-    trigger: RunTrigger,
-) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
-    match trigger {
-        RunTrigger::Task(id) => {
-            let task = blocking(move || load_task(&project_dir, &id)).await??;
-            Ok((task, None))
-        }
-        RunTrigger::AnalysisRetry(id) => {
-            blocking(move || resolve_retry(&project_dir, &id)).await?
-        }
-    }
-}
-
-fn load_task(project_dir: &Path, id: &str) -> Result<RepeatableTask, Error> {
-    ledger_workspace::workbench::tasks::list(project_dir)
-        .map_err(|error| Error::internal(error.to_string()))?
-        .into_iter()
-        .find(|task| task.id == id)
-        .ok_or_else(|| Error::not_found("task not found"))
-}
-
-fn resolve_retry(
-    project_dir: &Path,
-    analysis_id: &str,
-) -> Result<(RepeatableTask, Option<RecordRef>), Error> {
-    let analysis = ledger_workspace::analysis::load_blocking(project_dir, analysis_id)
-        .map_err(|error| Error::not_found(error.to_string()))?;
-    let run_id = analysis
-        .run_id
-        .clone()
-        .ok_or_else(|| Error::invalid_request("this analysis is not linked to a run"))?;
-    let run = execution::find_run(project_dir, &run_id)?;
-    let task_id = run
-        .task_id
-        .clone()
-        .ok_or_else(|| Error::invalid_request("this analysis was not produced by a saved task"))?;
-    let task = ledger_workspace::workbench::tasks::list(project_dir)
-        .map_err(|error| Error::internal(error.to_string()))?
-        .into_iter()
-        .find(|task| task.id == task_id)
-        .ok_or_else(|| Error::not_found("the task that produced this analysis is gone"))?;
-    if task.analysis.is_none() {
-        return Err(Error::invalid_request(
-            "the task no longer declares an analysis flow",
-        ));
-    }
-
-    let retry_of = Some(RecordRef {
-        kind: RecordKind::Analysis,
-        id: analysis_id.to_string(),
-    });
-    Ok((task, retry_of))
-}
-
-fn register(
-    project_dir: &Path,
-    task: &RepeatableTask,
-    record: &RunRecord,
-    retry_of: Option<RecordRef>,
-) -> Option<ledger_types::AnalysisAttempt> {
-    let params = task
-        .analysis
-        .as_ref()
-        .map(ledger_workspace::analysis::params_from_spec)
-        .unwrap_or_default();
-    let context = ledger_workspace::analysis::RunContext {
-        id: &record.id,
-        started_at: &record.started_at,
-        finished_at: &record.finished_at,
-        exit_code: record.exit_code,
-        timed_out: record.timed_out,
-        retry_of,
-    };
-    match ledger_workspace::analysis::register_from_run(project_dir, task, context, &params) {
-        Ok(attempt) => Some(attempt),
-        Err(error) => {
-            eprintln!(
-                "analysis registration failed for run {}: {error}",
-                record.id
-            );
-            None
-        }
+    #[cfg(test)]
+    fn with_execution(
+        lock: Arc<Mutex<()>>,
+        execution: Arc<dyn Execution>,
+    ) -> Self {
+        Self { lock, execution }
     }
 }
 
@@ -367,7 +148,7 @@ pub fn report_covers(report: &SelfCheckReport, engine: EngineKind, digest: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_types::{EngineKind, NetworkPolicy, OutputStream, RepeatableTask, TaskAnalysisSpec};
+    use ledger_types::{NetworkPolicy, OutputStream, ResourceLimits};
 
     fn report(engine: EngineKind, digest: &str, passed: bool) -> SelfCheckReport {
         SelfCheckReport {
@@ -458,59 +239,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn registration_finishes_before_the_workspace_lock_is_released() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let project_dir = directory.path().to_path_buf();
-        let task = RepeatableTask {
-            id: String::from("task-1"),
-            name: String::from("nightly"),
-            command: String::from("python pipeline.py"),
-            network: NetworkPolicy::Disabled,
-            origin_run_id: String::from("run-0"),
-            created_at: String::from("2026-01-01T00:00:00Z"),
-            analysis: Some(TaskAnalysisSpec {
-                name: String::from("sales"),
-                requires_review: false,
-                result_path: String::from("out/result.parquet"),
-                evidence_path: None,
-                inputs_path: None,
-                implementation_paths: Vec::new(),
-                params: Vec::new(),
-            }),
-        };
-        ledger_workspace::workbench::tasks::add(&project_dir, task).expect("task");
-
+    async fn manual_runs_take_the_workspace_lock_before_execute() {
         let lock = Arc::new(Mutex::new(()));
         let running = Arc::new(tokio::sync::Notify::new());
-        let service = Arc::new(RunService::with_execution(
-            Some(project_dir.clone()),
-            lock.clone(),
-            Arc::new(RecordingExecution {
-                lock: lock.clone(),
-                running: running.clone(),
-            }),
-        ));
+        let recorder = Arc::new(RecordingExecution {
+            lock: lock.clone(),
+            running: running.clone(),
+        });
+        let service = RunService::with_execution(lock.clone(), recorder);
+        let request = RunRequest {
+            project_dir: String::from("/workspace"),
+            command: String::from("python pipeline.py"),
+            network: NetworkPolicy::Disabled,
+            limits: ResourceLimits::default(),
+            task_id: None,
+            run_id: None,
+        };
 
         let started = {
             let service = service.clone();
-            tokio::spawn(async move { service.start(RunTrigger::Task(String::from("task-1")), None).await })
+            tokio::spawn(async move { service.execute(request).await })
         };
-        // `run` only starts once the gate holds the lock, so the waiter queued
-        // below can only acquire it after `start` has released it.
+        // The recorder's `run` asserts the lock is held, so if we reach the
+        // notify the gate has already acquired it.
         running.notified().await;
+
+        // A second workspace-mutating operation must wait on the lock.
         let waiter = {
             let lock = lock.clone();
-            let project_dir = project_dir.clone();
             tokio::spawn(async move {
                 let _guard = lock.lock().await;
-                ledger_workspace::analysis::list(&project_dir)
-                    .map(|records| records.len())
+                1
             })
         };
 
-        let outcome = started.await.expect("join").expect("start");
-        assert!(outcome.analysis.is_some(), "analysis must be registered");
-        assert_eq!(waiter.await.expect("join").expect("list"), 1);
-        assert!(lock.try_lock().is_ok(), "the lock is released after start");
+        let record = started.await.expect("join").expect("execute");
+        assert_eq!(record.exit_code, Some(0));
+        assert!(lock.try_lock().is_ok(), "the lock is released after execute");
+        assert_eq!(waiter.await.expect("join"), 1);
     }
 }

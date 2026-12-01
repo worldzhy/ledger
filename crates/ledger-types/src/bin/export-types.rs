@@ -65,7 +65,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SnapshotInfo => "SnapshotInfo",
         SnapshotUsage => "SnapshotUsage",
         RunRecord => "RunRecord",
-        RepeatableTask => "RepeatableTask",
         RunRequest => "RunRequest",
         AppSnapshot => "AppSnapshot",
         ToolCategory => "ToolCategory",

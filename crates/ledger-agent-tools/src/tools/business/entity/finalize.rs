@@ -195,8 +195,7 @@ fn describe_source(source: &DataSetRef) -> String {
 mod tests {
     use super::*;
     use ledger_types::{
-        ColumnSchema, Connection, ConnectionKind, DeliverColumnMap, LogicalType, NetworkPolicy,
-        RepeatableTask, WriteStrategy,
+        ColumnSchema, Connection, ConnectionKind, DeliverColumnMap, LogicalType, WriteStrategy,
     };
 
     fn context(project_dir: &std::path::Path) -> ToolContext {
@@ -222,17 +221,31 @@ mod tests {
         .expect("tool context")
     }
 
+    /// Seeds an exploring task row directly in ledger.db; the old
+    /// `workbench::tasks::add` wrapper was removed in ADR-028.
     fn seed_task(project_dir: &std::path::Path, task_id: &str) {
-        let task = RepeatableTask {
-            id: task_id.to_string(),
-            name: String::from("monthly"),
-            command: format!("python3 report_{task_id}.py"),
-            network: NetworkPolicy::Disabled,
-            origin_run_id: String::from("run-1"),
-            created_at: ledger_workspace::store::now(),
-            analysis: None,
-        };
-        ledger_workspace::workbench::tasks::add(project_dir, task).expect("seed task");
+        let task_id = task_id.to_string();
+        ledger_db::run_sync(project_dir, move |pool| {
+            let task_id = task_id.clone();
+            Box::pin(async move {
+                ledger_db::insert_task(
+                    &pool,
+                    &ledger_db::TaskRow {
+                        task_id,
+                        name: String::from("monthly"),
+                        command: String::from("python3 report.py"),
+                        network: String::from("disabled"),
+                        origin_run_id: String::from("run-1"),
+                        analysis_spec: None,
+                        status: String::from("exploring"),
+                        created_at: ledger_workspace::store::now(),
+                    },
+                )
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            })
+        })
+        .expect("seed task");
     }
 
     fn arguments(task_id: &str, dag: &DagWriteBack) -> String {
@@ -304,8 +317,18 @@ mod tests {
             .expect("dag present");
         assert_eq!(loaded, sample_dag());
 
-        let tasks = ledger_workspace::workbench::tasks::list(project_dir).expect("tasks");
-        assert_eq!(tasks.len(), 1);
+        // The task row itself must have transitioned to `deliverable`.
+        let status = ledger_db::run_sync(project_dir, |pool| {
+            Box::pin(async move {
+                let task = ledger_db::get_task(&pool, "task-1")
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                    .expect("task row present");
+                Ok::<String, ledger_db::DbError>(task.status)
+            })
+        })
+        .expect("read task status");
+        assert_eq!(status, "deliverable");
     }
 
     #[tokio::test]

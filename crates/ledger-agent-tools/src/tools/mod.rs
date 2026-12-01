@@ -185,7 +185,7 @@ impl Registry {
     }
 
     fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
-        use business::entity::{SkillCreateTool, TaskCreateTool, TaskFinalizeTool};
+        use business::entity::{SkillCreateTool, TaskFinalizeTool};
         use business::orchestration::DataDiffTool;
         use primitive::data::{
             DataCallTool, DataDiscoverTool, DataExtractTool, DataFetchTool, DbQueryTool,
@@ -197,7 +197,6 @@ impl Registry {
             Arc::new(ProjectReadTool),
             Arc::new(ProjectWriteTool),
             Arc::new(SkillCreateTool),
-            Arc::new(TaskCreateTool),
             Arc::new(TaskFinalizeTool),
             Arc::new(DbQueryTool::new(client.clone())),
             Arc::new(DataFetchTool),

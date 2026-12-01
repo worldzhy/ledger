@@ -21,12 +21,13 @@ import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/featu
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
 import { useDictionary } from "@/i18n/locale";
-import { api } from "@/lib/api";
-import type { AppSnapshot, EngineKind, RepeatableTask, RunRecord } from "@/lib/generated";
+import { api, errorMessage } from "@/lib/api";
+import type { AppSnapshot, ConversationSession, EngineKind, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { MessageList } from "./message-list";
 import { ConversationSidePanel } from "./sidebar";
+import { TaskCreateCard } from "./task-create-card";
 import { useConversation } from "./use-conversation";
 import { useConversationSidebar } from "./sidebar/use-conversation-sidebar";
 
@@ -51,8 +52,6 @@ export function ConversationView({
   onRefreshSnapshot,
   onSelectEngine,
   onPrepareEnvironment,
-  onRunTask,
-  onRetryAnalysis,
 }: {
   snapshot: AppSnapshot | null;
   projectDir: string | null;
@@ -70,10 +69,10 @@ export function ConversationView({
   onRefreshSnapshot: () => void;
   onSelectEngine: (kind: EngineKind) => void;
   onPrepareEnvironment: () => Promise<string | null>;
-  onRunTask: (task: RepeatableTask) => void;
-  onRetryAnalysis: (analysisId: string) => void | Promise<void>;
 }) {
   const [tasksRevision, setTasksRevision] = useState(0);
+  const [creatingInSession, setCreatingInSession] = useState<ConversationSession | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const {
     active,
@@ -86,7 +85,6 @@ export function ConversationView({
     error,
     clearError,
     restoreCardOpen,
-    openRestoreCard,
     closeRestoreCard,
     dataFiles,
     policy,
@@ -102,6 +100,7 @@ export function ConversationView({
     importFile,
     insertReference,
     refreshContext,
+    openSession,
   } = useConversation({
     projectDir,
     disabled,
@@ -128,7 +127,21 @@ export function ConversationView({
     importFile,
     insertReference,
     previewDiff,
-    onRunTask,
+    onNewTask: () => {
+      void (async () => {
+        setCreateError(null);
+        try {
+          const session = await api.createSession();
+          setCreatingInSession(session);
+        } catch (caught) {
+          setCreateError(errorMessage(caught));
+        }
+      })();
+    },
+    onOpenSession: (sessionId) => {
+      setCreatingInSession(null);
+      void openSession(sessionId);
+    },
     onOpenSettings: () => onSettingsStateChange("project"),
     onInspectorTab: onInspectorTabChange,
   });
@@ -252,17 +265,27 @@ export function ConversationView({
 
             {/* Middle: messages scroll */}
             <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide px-6 pb-2 pt-4">
-              <MessageList
-                active={active}
-                streaming={streaming}
-                approvals={approvals}
-                records={records}
-                bottom={bottom}
-                disabled={disabled}
-                restoreCardOpen={restoreCardOpen}
-                onCloseRestoreCard={closeRestoreCard}
-                onDecide={(id, action) => void decide(id, action)}
-              />
+              {createError && (
+                <ErrorNotice className="mb-2" message={createError} onDismiss={() => setCreateError(null)} />
+              )}
+              {creatingInSession ? (
+                <TaskCreateCard
+                  session={creatingInSession}
+                  onTasksChanged={() => setTasksRevision((current) => current + 1)}
+                />
+              ) : (
+                <MessageList
+                  active={active}
+                  streaming={streaming}
+                  approvals={approvals}
+                  records={records}
+                  bottom={bottom}
+                  disabled={disabled}
+                  restoreCardOpen={restoreCardOpen}
+                  onCloseRestoreCard={closeRestoreCard}
+                  onDecide={(id, action) => void decide(id, action)}
+                />
+              )}
             </div>
 
             {/* Bottom: composer fixed */}
@@ -277,7 +300,6 @@ export function ConversationView({
                 onChange={setDraft}
                 onSend={(skillIds) => void send(skillIds)}
                 onImportFile={() => void importFile()}
-                onOpenRestoreCard={openRestoreCard}
               />
             </div>
           </div>
@@ -317,7 +339,7 @@ export function ConversationView({
               onClear: sidebar.clearPreview,
               onClearDiff: clearDiffPreview,
             }}
-            review={{ onRetryAnalysis }}
+            review={{ onRetryAnalysis: () => undefined }}
           />
         ) : undefined
       }

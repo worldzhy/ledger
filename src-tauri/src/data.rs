@@ -415,6 +415,32 @@ pub async fn task_run_start(
     Ok(row.into())
 }
 
+/// Lists every task_run row for one task, newest first. Powers the task
+/// detail view's run history (both exploring and deliverable runs).
+#[tauri::command]
+#[specta::specta]
+pub async fn list_task_runs_by_task(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> CommandResult<Vec<TaskRunDto>> {
+    let project_dir = project(&state)?;
+    let rows = ledger_db::run_sync(&project_dir, move |pool| {
+        let task_id = task_id.clone();
+        Box::pin(async move {
+            ledger_db::list_task_runs_by_task(&pool, &task_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+    Ok(rows.into_iter().map(TaskRunDto::from).collect())
+}
+
 /// Flips a running task_run to `failed` with the given message, swallowing
 /// DB errors (the outer error path is what surfaces to the user).
 fn fail_task_run(project_dir: &std::path::Path, task_run_id: &str, message: String) {

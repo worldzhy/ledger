@@ -216,21 +216,6 @@ export interface AppCopy {
     /** aria-label for the right side splitter */
     resizeRight: string;
   };
-  pendingTasks: {
-    title: string;
-    refresh: string;
-    loading: string;
-    empty: string;
-    taskIdLabel: string;
-    dagLabel: string;
-    execute: string;
-    status: {
-      awaiting_confirmation: string;
-      running: string;
-      completed: string;
-      failed: string;
-    };
-  };
   restore: {
     title: string;
     refresh: string;
@@ -695,6 +680,29 @@ export interface AppCopy {
       auto: string;
       rerun: string;
       deleteAria: string;
+      statusExploring: string;
+      statusDeliverable: string;
+      statusArchived: string;
+      openSession: string;
+      archive: string;
+    };
+    /** In-flow TaskCreateCard (new-session guided create) */
+    taskCreate: {
+      title: string;
+      goalLabel: string;
+      goalPlaceholder: string;
+      templateAnalysis: string;
+      templateAnalysisDescription: string;
+      templateRestore: string;
+      templateRestoreDescription: string;
+      backupIdLabel: string;
+      backupIdPlaceholder: string;
+      connectionIdLabel: string;
+      connectionIdPlaceholder: string;
+      submit: string;
+      creating: string;
+      success: string;
+      missingGoal: string;
     };
     /** TraceCard */
     trace: {
