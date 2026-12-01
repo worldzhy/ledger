@@ -233,9 +233,11 @@ pub async fn execute_graph(
                 });
             }
             GraphNode::Transform(c) => {
-                outcome = execute_transform(project_dir, c, &registry, task_run_id).map(|runtime| {
-                    registry.insert(c.id.clone(), runtime);
-                });
+                outcome = execute_transform(project_dir, c, &registry, task_run_id)
+                    .await
+                    .map(|runtime| {
+                        registry.insert(c.id.clone(), runtime);
+                    });
             }
             GraphNode::Load(c) => {
                 outcome = execute_load(client, project_dir, c, &registry, task_run_id).await;
@@ -344,9 +346,11 @@ pub async fn preview_graph(
                 registry.insert(c.id.clone(), runtime);
             }),
             GraphNode::Transform(c) => {
-                execute_transform(project_dir, c, &registry, task_run_id).map(|runtime| {
-                    registry.insert(c.id.clone(), runtime);
-                })
+                execute_transform(project_dir, c, &registry, task_run_id)
+                    .await
+                    .map(|runtime| {
+                        registry.insert(c.id.clone(), runtime);
+                    })
             }
             GraphNode::Load(_) => unreachable!("load nodes are handled in phase 2"),
         };
@@ -466,10 +470,10 @@ async fn execute_extract(
 ///   every upstream/input dataset path to DuckDB's `allowed_paths` so the
 ///   SQL can freely `read_parquet` and `COPY TO` without hitting DuckDB's
 ///   sandbox.
-/// * [`TransformSpec::PythonScript`] — spawn a python subprocess with the
-///   script; input/output paths are supplied via env vars. Batch-2 minimal
-///   runner currently stubs this.
-fn execute_transform(
+/// * [`TransformSpec::PythonScript`] — spawn a `python3` subprocess with the
+///   script; input/output paths are supplied via `LEDGER_INPUT_PATH` and
+///   `LEDGER_OUTPUT_PATH` so no path is ever hard-coded.
+async fn execute_transform(
     project_dir: &Path,
     config: &TransformNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
@@ -522,18 +526,103 @@ fn execute_transform(
             })
         }
         TransformSpec::PythonScript { script } => {
-            // Stub: pass for now. The real runner spawns a python subprocess
-            // with LEDGER_INPUT_PATH and LEDGER_OUTPUT_PATH env vars.
-            Err(data_error(
-                ErrorCode::Internal,
-                format!(
-                    "python script transform not yet implemented in batch-2 S4 executor (node {}: {} chars)",
-                    config.id,
-                    script.len()
-                ),
-            ))
+            run_python_transform(&config.id, script, &input_path, &output_path).await?;
+            Ok(NodeRuntime {
+                output_path: Some(output_path),
+            })
         }
     }
+}
+
+/// Upper bound on a python transform subprocess. A hung script must not wedge
+/// the whole run, so we kill it (`kill_on_drop`) and fail the node.
+const PYTHON_TRANSFORM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Runs an agent-generated python script as a subprocess.
+///
+/// The script reads its input parquet and writes its output parquet at the
+/// paths we inject, so it stays location-agnostic. Success means: exit status
+/// 0 *and* a non-empty output file — a script that silently writes nothing
+/// would otherwise hand an empty dataset to the downstream node.
+async fn run_python_transform(
+    node_id: &str,
+    script: &str,
+    input_path: &Path,
+    output_path: &Path,
+) -> Result<(), DataError> {
+    use tokio::process::Command;
+
+    let child = Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .env("LEDGER_INPUT_PATH", input_path)
+        .env("LEDGER_OUTPUT_PATH", output_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| {
+            data_error(
+                ErrorCode::Internal,
+                format!("spawn python3 for transform node {node_id}: {e}"),
+            )
+        })?;
+
+    let output = tokio::time::timeout(PYTHON_TRANSFORM_TIMEOUT, child.wait_with_output())
+        .await
+        .map_err(|_| {
+            data_error(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "python transform node {node_id} timed out after {}s",
+                    PYTHON_TRANSFORM_TIMEOUT.as_secs()
+                ),
+            )
+        })?
+        .map_err(|e| {
+            data_error(
+                ErrorCode::Internal,
+                format!("wait for python transform node {node_id}: {e}"),
+            )
+        })?;
+
+    if !output.status.success() {
+        // Keep the tail only — a stack trace's useful lines are at the end and
+        // an unbounded dump would bury the error message in the UI.
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let chars: Vec<char> = stderr.trim().chars().collect();
+        let tail: String = chars[chars.len().saturating_sub(2000)..].iter().collect();
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "python transform node {node_id} exited with {}: {tail}",
+                output.status
+            ),
+        ));
+    }
+
+    let size = std::fs::metadata(output_path)
+        .map_err(|e| {
+            data_error(
+                ErrorCode::InvalidRequest,
+                format!(
+                    "python transform node {node_id} wrote no output at {}: {e}",
+                    output_path.display()
+                ),
+            )
+        })?
+        .len();
+    if size == 0 {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "python transform node {node_id} wrote an empty output at {}",
+                output_path.display()
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Load node execution — delivers this node's input parquet to the target
@@ -1154,5 +1243,142 @@ mod tests {
             .expect("row present");
         assert_eq!(row.second_gate_passed, Some(true));
         assert_eq!(row.written_rows, Some(42));
+    }
+
+    /// `python3` is an external runtime, so a machine without it would turn
+    /// these checks into environment failures rather than code failures.
+    fn python_available() -> bool {
+        std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+
+    /// A python transform node runs its script with the injected input/output
+    /// paths and its output becomes the node's dataset.
+    #[tokio::test]
+    async fn python_transform_runs_script_and_writes_its_output() {
+        if !python_available() {
+            eprintln!("skipping: python3 is not on PATH");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-py-1").await;
+
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+
+        // Copying the parquet through python needs no third-party library, so
+        // the check exercises the subprocess contract without pip.
+        let script = String::from(
+            "import os, shutil\n\
+             shutil.copyfile(os.environ[\"LEDGER_INPUT_PATH\"], os.environ[\"LEDGER_OUTPUT_PATH\"])\n",
+        );
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                id: String::from("transform-py"),
+                input: InputPort::Dataset {
+                    dataset: DataSetRef::ProjectFile {
+                        path: String::from("input.parquet"),
+                        sha256,
+                    },
+                },
+                transform: TransformSpec::PythonScript { script },
+                output: OutputPort { name: String::from("main"), dataset_ref: None },
+            })],
+            edges: vec![],
+        };
+
+        let client = UnavailableConnectorClient::new();
+        let state = execute_graph(
+            &client,
+            project_dir,
+            &graph,
+            ExecutionMode::Full,
+            "run-py-1",
+            None,
+        )
+        .await
+        .expect("python transform runs");
+        assert_eq!(state.completed_nodes, vec![String::from("transform-py")]);
+
+        let output_path = project_dir
+            .join("tmp")
+            .join("dag")
+            .join("run-py-1")
+            .join("transform-py.parquet");
+        assert_eq!(
+            std::fs::read(&output_path).expect("read python transform output"),
+            std::fs::read(&input_path).expect("read input parquet"),
+        );
+    }
+
+    /// A failing script must not report success — the node fails with the
+    /// script's stderr so the run is debuggable.
+    #[tokio::test]
+    async fn python_transform_failure_surfaces_stderr() {
+        if !python_available() {
+            eprintln!("skipping: python3 is not on PATH");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-py-2").await;
+
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                id: String::from("transform-py"),
+                input: InputPort::Dataset {
+                    dataset: DataSetRef::ProjectFile {
+                        path: String::from("input.parquet"),
+                        sha256,
+                    },
+                },
+                transform: TransformSpec::PythonScript {
+                    script: String::from("import sys; sys.exit(\"boom\")\n"),
+                },
+                output: OutputPort { name: String::from("main"), dataset_ref: None },
+            })],
+            edges: vec![],
+        };
+
+        let client = UnavailableConnectorClient::new();
+        let err = execute_graph(
+            &client,
+            project_dir,
+            &graph,
+            ExecutionMode::Full,
+            "run-py-2",
+            None,
+        )
+        .await
+        .expect_err("a failing script fails the node");
+        let message = err.to_string();
+        assert!(
+            message.contains("boom"),
+            "stderr should ride the error message: {message}"
+        );
     }
 }
