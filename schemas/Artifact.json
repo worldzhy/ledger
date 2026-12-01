@@ -1,8 +1,17 @@
 {
+  "$defs": {
+    "ArtifactChange": {
+      "description": "What kind of change a run produced on a workspace file.",
+      "enum": [
+        "created",
+        "modified"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/Artifact.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Artifact",
   "description": "A file produced or changed by one run.",
-  "type": "object",
   "properties": {
     "change": {
       "$ref": "#/$defs/ArtifactChange"
@@ -15,9 +24,9 @@
       "type": "string"
     },
     "sizeBytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
@@ -26,14 +35,6 @@
     "contentHash",
     "change"
   ],
-  "$defs": {
-    "ArtifactChange": {
-      "description": "What kind of change a run produced on a workspace file.",
-      "type": "string",
-      "enum": [
-        "created",
-        "modified"
-      ]
-    }
-  }
+  "title": "Artifact",
+  "type": "object"
 }

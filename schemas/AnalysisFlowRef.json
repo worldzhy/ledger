@@ -1,8 +1,7 @@
 {
+  "$id": "/schemas/AnalysisFlowRef.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AnalysisFlowRef",
   "description": "The named, versioned flow that produced an analysis result (ADR-016 decision two).",
-  "type": "object",
   "properties": {
     "name": {
       "type": "string"
@@ -25,5 +24,7 @@
     "scriptHash",
     "paramHash",
     "requiresReview"
-  ]
+  ],
+  "title": "AnalysisFlowRef",
+  "type": "object"
 }

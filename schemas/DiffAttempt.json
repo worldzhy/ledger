@@ -1,28 +1,9 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DiffAttempt",
-  "description": "One diff attempt as the workbench sees it: the persisted record plus the\nhuman-readable failure detail that manifests do not store.",
-  "type": "object",
-  "properties": {
-    "message": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "record": {
-      "$ref": "#/$defs/DiffRecord"
-    }
-  },
-  "required": [
-    "record"
-  ],
   "$defs": {
     "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "connectionId": {
               "type": "string"
@@ -31,8 +12,8 @@
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "extractionBatch"
+              "const": "extractionBatch",
+              "type": "string"
             },
             "resource": {
               "type": "string"
@@ -43,14 +24,14 @@
             "connectionId",
             "resource",
             "extractionId"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "projectFile"
+              "const": "projectFile",
+              "type": "string"
             },
             "path": {
               "type": "string"
@@ -63,14 +44,14 @@
             "kind",
             "path",
             "sha256"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "queryResult"
+              "const": "queryResult",
+              "type": "string"
             },
             "queryId": {
               "type": "string"
@@ -83,18 +64,18 @@
             "kind",
             "queryId",
             "sha256"
-          ]
+          ],
+          "type": "object"
         },
         {
           "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
-          "type": "object",
           "properties": {
             "backupId": {
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "backup"
+              "const": "backup",
+              "type": "string"
             },
             "sha256": {
               "type": "string"
@@ -104,33 +85,33 @@
             "kind",
             "backupId",
             "sha256"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
     "DiffCounts": {
       "description": "Row and key counts of a diff. `changed` and `unchanged` count keys; the\nother two count rows (ADR-013 decision five).",
-      "type": "object",
       "properties": {
         "added": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "changed": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "removed": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "unchanged": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -138,11 +119,11 @@
         "removed",
         "changed",
         "unchanged"
-      ]
+      ],
+      "type": "object"
     },
     "DiffRecord": {
       "description": "Record of one record-level diff (ledger.db `diff_run` row).",
-      "type": "object",
       "properties": {
         "counts": {
           "anyOf": [
@@ -175,13 +156,13 @@
         },
         "keyColumns": {
           "description": "Present once the inputs parsed; empty means set comparison.",
+          "items": {
+            "type": "string"
+          },
           "type": [
             "array",
             "null"
-          ],
-          "items": {
-            "type": "string"
-          }
+          ]
         },
         "left": {
           "$ref": "#/$defs/DataSetRef"
@@ -243,20 +224,20 @@
         "initiatedBy",
         "startedAt",
         "finishedAt"
-      ]
+      ],
+      "type": "object"
     },
     "DiffStatus": {
-      "type": "string",
       "enum": [
         "succeeded",
         "failed"
-      ]
+      ],
+      "type": "string"
     },
     "ErrorCode": {
       "description": "Failure code understood by every process of the ingestion pipeline.",
       "oneOf": [
         {
-          "type": "string",
           "enum": [
             "RESOURCE_NOT_FOUND",
             "SCHEMA_MISMATCH",
@@ -277,52 +258,53 @@
             "UNREACHABLE",
             "CANCELLED",
             "INTERNAL"
-          ]
+          ],
+          "type": "string"
         },
         {
+          "const": "INVALID_REQUEST",
           "description": "The request envelope or its payload is malformed.",
-          "type": "string",
-          "const": "INVALID_REQUEST"
+          "type": "string"
         },
         {
+          "const": "VERSION_UNSUPPORTED",
           "description": "The request names a protocol version this build does not speak.",
-          "type": "string",
-          "const": "VERSION_UNSUPPORTED"
+          "type": "string"
         },
         {
+          "const": "CONNECTOR_UNAVAILABLE",
           "description": "No connector implementation is registered for the connection kind.",
-          "type": "string",
-          "const": "CONNECTOR_UNAVAILABLE"
+          "type": "string"
         },
         {
+          "const": "NOT_FOUND",
           "description": "No record, task, analysis or connection carries the requested id.",
-          "type": "string",
-          "const": "NOT_FOUND"
+          "type": "string"
         },
         {
+          "const": "DENIED",
           "description": "The caller may not perform this action.",
-          "type": "string",
-          "const": "DENIED"
+          "type": "string"
         },
         {
+          "const": "UNKNOWN_TOOL",
           "description": "No tool is registered under the requested name.",
-          "type": "string",
-          "const": "UNKNOWN_TOOL"
+          "type": "string"
         },
         {
+          "const": "READ_BUSY",
           "description": "Another request holds the same connection or resource.",
-          "type": "string",
-          "const": "READ_BUSY"
+          "type": "string"
         },
         {
+          "const": "TOO_LARGE",
           "description": "The source holds more rows than the request's cap; no partial batch is\ncommitted.",
-          "type": "string",
-          "const": "TOO_LARGE"
+          "type": "string"
         },
         {
+          "const": "COMMAND_FAILED",
           "description": "A command exited non-zero.",
-          "type": "string",
-          "const": "COMMAND_FAILED"
+          "type": "string"
         }
       ]
     },
@@ -330,11 +312,10 @@
       "description": "Who triggered a data event (ADR-014 decision two).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "agent"
+              "const": "agent",
+              "type": "string"
             },
             "sessionId": {
               "type": "string"
@@ -347,19 +328,20 @@
             "kind",
             "sessionId",
             "toolCallId"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "manual"
+              "const": "manual",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
@@ -367,138 +349,137 @@
       "description": "Logical type of one column (ADR-015 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "boolean"
+              "const": "boolean",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "int64"
+              "const": "int64",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "double"
+              "const": "double",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "decimal"
+              "const": "decimal",
+              "type": "string"
             },
             "precision": {
-              "type": "integer",
               "format": "uint32",
-              "minimum": 0
+              "minimum": 0,
+              "type": "integer"
             },
             "scale": {
-              "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "type": "integer"
             }
           },
           "required": [
             "kind",
             "precision",
             "scale"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "string"
+              "const": "string",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "binary"
+              "const": "binary",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "date"
+              "const": "date",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithTimezone"
+              "const": "timestampWithTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithoutTimezone"
+              "const": "timestampWithoutTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
     "RecordKind": {
       "description": "Kind of a persisted record that can be referenced from another record.",
-      "type": "string",
       "enum": [
         "extraction",
         "diff",
         "analysis"
-      ]
+      ],
+      "type": "string"
     },
     "RecordRef": {
       "description": "A typed reference to one persisted record.",
-      "type": "object",
       "properties": {
         "id": {
           "type": "string"
@@ -510,31 +491,31 @@
       "required": [
         "kind",
         "id"
-      ]
+      ],
+      "type": "object"
     },
     "SchemaDelta": {
       "description": "Columns that exist on one side only, sorted by name.",
-      "type": "object",
       "properties": {
         "leftOnly": {
-          "type": "array",
           "default": [],
           "items": {
             "$ref": "#/$defs/SchemaDeltaEntry"
-          }
+          },
+          "type": "array"
         },
         "rightOnly": {
-          "type": "array",
           "default": [],
           "items": {
             "$ref": "#/$defs/SchemaDeltaEntry"
-          }
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "SchemaDeltaEntry": {
       "description": "One side-only column of a diff (ADR-013 decision five).",
-      "type": "object",
       "properties": {
         "logicalType": {
           "$ref": "#/$defs/LogicalType"
@@ -546,7 +527,27 @@
       "required": [
         "name",
         "logicalType"
-      ]
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "/schemas/DiffAttempt.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One diff attempt as the workbench sees it: the persisted record plus the\nhuman-readable failure detail that manifests do not store.",
+  "properties": {
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "record": {
+      "$ref": "#/$defs/DiffRecord"
+    }
+  },
+  "required": [
+    "record"
+  ],
+  "title": "DiffAttempt",
+  "type": "object"
 }

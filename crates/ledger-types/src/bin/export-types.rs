@@ -147,7 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         DiffCounts => "DiffCounts",
         DiffRecord => "DiffRecord",
         DiffAttempt => "DiffAttempt",
-        ChangeType => "ChangeType",
+        ChangeKind => "ChangeKind",
         WriteStrategy => "WriteStrategy",
         ActivityKind => "ActivityKind",
         DeliverColumnMap => "DeliverColumnMap",
@@ -178,7 +178,19 @@ fn write_schema<T: schemars::JsonSchema>(
     name: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let schema = schemars::schema_for!(T);
-    let text = serde_json::to_string_pretty(&schema)?;
+    // schemars 1.x 直接输出 serde_json::Value。注入 $id 让跨文件 $ref 能按
+    // URI 解析，并在缺 title 时兜底（schemars 只在有 Rust doc comment 时落 title）。
+    let mut value = serde_json::to_value(&schema)?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert(
+            "$id".to_string(),
+            serde_json::json!(format!("/schemas/{name}.json")),
+        );
+        if !obj.contains_key("title") {
+            obj.insert("title".to_string(), serde_json::json!(name));
+        }
+    }
+    let text = serde_json::to_string_pretty(&value)?;
     fs::write(dir.join(format!("{name}.json")), format!("{text}\n"))?;
     Ok(())
 }

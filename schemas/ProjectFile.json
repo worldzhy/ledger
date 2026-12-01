@@ -1,13 +1,12 @@
 {
+  "$id": "/schemas/ProjectFile.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ProjectFile",
   "description": "One data file the conversation may reference, as listed from the project directory.",
-  "type": "object",
   "properties": {
     "bytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "modifiedAt": {
       "type": "string"
@@ -20,5 +19,7 @@
     "path",
     "bytes",
     "modifiedAt"
-  ]
+  ],
+  "title": "ProjectFile",
+  "type": "object"
 }

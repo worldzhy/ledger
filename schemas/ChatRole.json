@@ -1,11 +1,12 @@
 {
+  "$id": "/schemas/ChatRole.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChatRole",
-  "type": "string",
   "enum": [
     "system",
     "user",
     "assistant",
     "tool"
-  ]
+  ],
+  "title": "ChatRole",
+  "type": "string"
 }

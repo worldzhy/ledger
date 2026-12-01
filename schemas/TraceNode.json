@@ -1,8 +1,34 @@
 {
+  "$defs": {
+    "TraceNodeKind": {
+      "description": "What one node of the trace graph represents.",
+      "oneOf": [
+        {
+          "const": "toolCall",
+          "description": "One recorded host-side tool call.",
+          "type": "string"
+        },
+        {
+          "const": "run",
+          "description": "One recorded container run.",
+          "type": "string"
+        },
+        {
+          "const": "artifact",
+          "description": "One workspace file touched by a call or changed by a run.",
+          "type": "string"
+        },
+        {
+          "const": "analysis",
+          "description": "One recorded analysis result produced by a project-defined flow\n(ADR-016).",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "/schemas/TraceNode.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "TraceNode",
   "description": "One observed step or file in the graph.",
-  "type": "object",
   "properties": {
     "detail": {
       "description": "Secondary detail such as the target or the exit code.",
@@ -26,31 +52,6 @@
     "label",
     "detail"
   ],
-  "$defs": {
-    "TraceNodeKind": {
-      "description": "What one node of the trace graph represents.",
-      "oneOf": [
-        {
-          "description": "One recorded host-side tool call.",
-          "type": "string",
-          "const": "toolCall"
-        },
-        {
-          "description": "One recorded container run.",
-          "type": "string",
-          "const": "run"
-        },
-        {
-          "description": "One workspace file touched by a call or changed by a run.",
-          "type": "string",
-          "const": "artifact"
-        },
-        {
-          "description": "One recorded analysis result produced by a project-defined flow\n(ADR-016).",
-          "type": "string",
-          "const": "analysis"
-        }
-      ]
-    }
-  }
+  "title": "TraceNode",
+  "type": "object"
 }

@@ -1,8 +1,16 @@
 {
+  "$defs": {
+    "PromptCapabilitySource": {
+      "enum": [
+        "global",
+        "project"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/PromptCapability.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "PromptCapability",
   "description": "One Markdown-backed command or skill.",
-  "type": "object",
   "properties": {
     "content": {
       "description": "Markdown body without frontmatter.",
@@ -29,13 +37,6 @@
     "source",
     "content"
   ],
-  "$defs": {
-    "PromptCapabilitySource": {
-      "type": "string",
-      "enum": [
-        "global",
-        "project"
-      ]
-    }
-  }
+  "title": "PromptCapability",
+  "type": "object"
 }

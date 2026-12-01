@@ -1,8 +1,7 @@
 {
+  "$id": "/schemas/ColumnInfo.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ColumnInfo",
   "description": "One column of a tabular tool result.",
-  "type": "object",
   "properties": {
     "kind": {
       "type": "string"
@@ -14,5 +13,7 @@
   "required": [
     "name",
     "kind"
-  ]
+  ],
+  "title": "ColumnInfo",
+  "type": "object"
 }

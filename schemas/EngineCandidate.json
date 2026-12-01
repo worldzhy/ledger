@@ -1,8 +1,17 @@
 {
+  "$defs": {
+    "EngineKind": {
+      "description": "Container engine that runs generated code.",
+      "enum": [
+        "docker",
+        "podman"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/EngineCandidate.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "EngineCandidate",
   "description": "Result of probing one engine on the host.",
-  "type": "object",
   "properties": {
     "available": {
       "type": "boolean"
@@ -25,14 +34,6 @@
     "available",
     "detail"
   ],
-  "$defs": {
-    "EngineKind": {
-      "description": "Container engine that runs generated code.",
-      "type": "string",
-      "enum": [
-        "docker",
-        "podman"
-      ]
-    }
-  }
+  "title": "EngineCandidate",
+  "type": "object"
 }

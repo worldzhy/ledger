@@ -1,32 +1,33 @@
 {
+  "$id": "/schemas/ToolCategory.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ToolCategory",
   "description": "Direction of a tool call across the workspace boundary.",
   "oneOf": [
     {
+      "const": "inboundRead",
       "description": "Reading from an external system into the workspace.",
-      "type": "string",
-      "const": "inboundRead"
+      "type": "string"
     },
     {
+      "const": "outboundWrite",
       "description": "Writing to an external system or sending data out.",
-      "type": "string",
-      "const": "outboundWrite"
+      "type": "string"
     },
     {
+      "const": "localRead",
       "description": "Reading a file that already lives in the workspace.",
-      "type": "string",
-      "const": "localRead"
+      "type": "string"
     },
     {
+      "const": "localWrite",
       "description": "Creating or changing a file inside the workspace.",
-      "type": "string",
-      "const": "localWrite"
+      "type": "string"
     },
     {
+      "const": "execute",
       "description": "Running code inside the workspace container.",
-      "type": "string",
-      "const": "execute"
+      "type": "string"
     }
-  ]
+  ],
+  "title": "ToolCategory"
 }

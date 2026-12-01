@@ -1,8 +1,7 @@
 {
+  "$id": "/schemas/MountSpec.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "MountSpec",
   "description": "One bind mount handed to the container.",
-  "type": "object",
   "properties": {
     "containerPath": {
       "type": "string"
@@ -18,5 +17,7 @@
     "hostPath",
     "containerPath",
     "readOnly"
-  ]
+  ],
+  "title": "MountSpec",
+  "type": "object"
 }

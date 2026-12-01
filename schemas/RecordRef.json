@@ -1,8 +1,18 @@
 {
+  "$defs": {
+    "RecordKind": {
+      "description": "Kind of a persisted record that can be referenced from another record.",
+      "enum": [
+        "extraction",
+        "diff",
+        "analysis"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/RecordRef.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RecordRef",
   "description": "A typed reference to one persisted record.",
-  "type": "object",
   "properties": {
     "id": {
       "type": "string"
@@ -15,15 +25,6 @@
     "kind",
     "id"
   ],
-  "$defs": {
-    "RecordKind": {
-      "description": "Kind of a persisted record that can be referenced from another record.",
-      "type": "string",
-      "enum": [
-        "extraction",
-        "diff",
-        "analysis"
-      ]
-    }
-  }
+  "title": "RecordRef",
+  "type": "object"
 }

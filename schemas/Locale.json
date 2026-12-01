@@ -1,10 +1,11 @@
 {
+  "$id": "/schemas/Locale.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Locale",
   "description": "The resolved, effective language the interface renders in (ADR-017\ndecision two).\n\nUnlike `LanguagePreference` this never contains `System`: it is resolved\nonce at startup by the host and re-resolved on an in-app switch.",
-  "type": "string",
   "enum": [
     "chinese",
     "english"
-  ]
+  ],
+  "title": "Locale",
+  "type": "string"
 }

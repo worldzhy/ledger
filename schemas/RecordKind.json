@@ -1,11 +1,12 @@
 {
+  "$id": "/schemas/RecordKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RecordKind",
   "description": "Kind of a persisted record that can be referenced from another record.",
-  "type": "string",
   "enum": [
     "extraction",
     "diff",
     "analysis"
-  ]
+  ],
+  "title": "RecordKind",
+  "type": "string"
 }

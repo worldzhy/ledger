@@ -1,27 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ModelSettings",
-  "type": "object",
-  "properties": {
-    "endpointId": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "default": null
-    },
-    "endpoints": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/ModelEndpoint"
-      }
-    }
-  },
   "$defs": {
     "ModelEndpoint": {
       "description": "An OpenAI-compatible endpoint without its API key.",
-      "type": "object",
       "properties": {
         "baseUrl": {
           "description": "Base URL including the version segment, e.g. `http://127.0.0.1:11434/v1`.",
@@ -47,7 +27,28 @@
         "baseUrl",
         "model",
         "credentialRef"
-      ]
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "/schemas/ModelSettings.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "endpointId": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "endpoints": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ModelEndpoint"
+      },
+      "type": "array"
+    }
+  },
+  "title": "ModelSettings",
+  "type": "object"
 }

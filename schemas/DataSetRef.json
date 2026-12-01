@@ -1,10 +1,9 @@
 {
+  "$id": "/schemas/DataSetRef.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DataSetRef",
   "description": "What a diff reads (ADR-013 decision one).",
   "oneOf": [
     {
-      "type": "object",
       "properties": {
         "connectionId": {
           "type": "string"
@@ -13,8 +12,8 @@
           "type": "string"
         },
         "kind": {
-          "type": "string",
-          "const": "extractionBatch"
+          "const": "extractionBatch",
+          "type": "string"
         },
         "resource": {
           "type": "string"
@@ -25,14 +24,14 @@
         "connectionId",
         "resource",
         "extractionId"
-      ]
+      ],
+      "type": "object"
     },
     {
-      "type": "object",
       "properties": {
         "kind": {
-          "type": "string",
-          "const": "projectFile"
+          "const": "projectFile",
+          "type": "string"
         },
         "path": {
           "type": "string"
@@ -45,14 +44,14 @@
         "kind",
         "path",
         "sha256"
-      ]
+      ],
+      "type": "object"
     },
     {
-      "type": "object",
       "properties": {
         "kind": {
-          "type": "string",
-          "const": "queryResult"
+          "const": "queryResult",
+          "type": "string"
         },
         "queryId": {
           "type": "string"
@@ -65,18 +64,18 @@
         "kind",
         "queryId",
         "sha256"
-      ]
+      ],
+      "type": "object"
     },
     {
       "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
-      "type": "object",
       "properties": {
         "backupId": {
           "type": "string"
         },
         "kind": {
-          "type": "string",
-          "const": "backup"
+          "const": "backup",
+          "type": "string"
         },
         "sha256": {
           "type": "string"
@@ -86,7 +85,9 @@
         "kind",
         "backupId",
         "sha256"
-      ]
+      ],
+      "type": "object"
     }
-  ]
+  ],
+  "title": "DataSetRef"
 }

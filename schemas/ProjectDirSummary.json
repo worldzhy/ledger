@@ -1,26 +1,27 @@
 {
+  "$id": "/schemas/ProjectDirSummary.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ProjectDirSummary",
   "description": "Summary of the selected project directory.",
-  "type": "object",
   "properties": {
     "fileCount": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "path": {
       "type": "string"
     },
     "totalBytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
     "path",
     "fileCount",
     "totalBytes"
-  ]
+  ],
+  "title": "ProjectDirSummary",
+  "type": "object"
 }

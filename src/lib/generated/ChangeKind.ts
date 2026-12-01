@@ -3,4 +3,4 @@
 /**
  * `_change_type` values written to the diff result (ADR-013 decision five).
  */
-export type ChangeType = "added" | "removed" | "changed_before" | "changed_after";
+export type ChangeKind = "added" | "removed" | "changed_before" | "changed_after";

@@ -1,43 +1,167 @@
 {
+  "$defs": {
+    "ContextFileDetail": {
+      "description": "One file's contribution to a model request (ADR-008 decision four).\n\nRecords composition, never the sampled values themselves.",
+      "properties": {
+        "columns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "document": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocumentSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "L2 document statistics; absent for tabular files."
+        },
+        "estimatedTokens": {
+          "default": 0,
+          "description": "Estimated tokens this file's entry and sample contributed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layers": {
+          "description": "Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rows": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sampledColumns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sampledRows": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sensitiveColumns": {
+          "default": [],
+          "description": "Whitelisted columns withheld because their values matched a sensitive\npattern. Only names are recorded, never values.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "layers",
+        "columns",
+        "rows",
+        "sampledRows",
+        "sampledColumns"
+      ],
+      "type": "object"
+    },
+    "DocumentSummary": {
+      "description": "Structure statistics for one PDF or Word document (ADR-008 L2).\n\nOnly counts are recorded; the document text never enters the context.",
+      "properties": {
+        "characters": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "headings": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "images": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pages": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paragraphs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tables": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "/schemas/ContextRecord.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ContextRecord",
   "description": "One line of `context.jsonl`: what was actually sent to a model (ADR-008).",
-  "type": "object",
   "properties": {
     "bytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "compressedFiles": {
-      "description": "Files kept with fewer details than their full L2 entry.",
-      "type": "integer",
-      "format": "uint64",
       "default": 0,
-      "minimum": 0
+      "description": "Files kept with fewer details than their full L2 entry.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
     },
     "details": {
-      "description": "Per-file composition; empty when the caller only logs totals.",
-      "type": "array",
       "default": [],
+      "description": "Per-file composition; empty when the caller only logs totals.",
       "items": {
         "$ref": "#/$defs/ContextFileDetail"
-      }
+      },
+      "type": "array"
     },
     "endpoint": {
       "type": "string"
     },
     "estimatedTokens": {
-      "description": "Estimated tokens of the context that was actually sent.",
-      "type": "integer",
-      "format": "uint64",
       "default": 0,
-      "minimum": 0
+      "description": "Estimated tokens of the context that was actually sent.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
     },
     "files": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "hash": {
       "type": "string"
@@ -66,19 +190,19 @@
     },
     "tokenBudget": {
       "description": "Budget applied to this call; absent when it was unlimited.",
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "trimmedFiles": {
-      "description": "Files discovered but not listed because the budget ran out.",
-      "type": "integer",
-      "format": "uint64",
       "default": 0,
-      "minimum": 0
+      "description": "Files discovered but not listed because the budget ran out.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
@@ -92,129 +216,6 @@
     "recordedAt",
     "sessionId"
   ],
-  "$defs": {
-    "ContextFileDetail": {
-      "description": "One file's contribution to a model request (ADR-008 decision four).\n\nRecords composition, never the sampled values themselves.",
-      "type": "object",
-      "properties": {
-        "columns": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "document": {
-          "description": "L2 document statistics; absent for tabular files.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DocumentSummary"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "estimatedTokens": {
-          "description": "Estimated tokens this file's entry and sample contributed.",
-          "type": "integer",
-          "format": "uint64",
-          "default": 0,
-          "minimum": 0
-        },
-        "layers": {
-          "description": "Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.",
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        },
-        "rows": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "sampledColumns": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "sampledRows": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "sensitiveColumns": {
-          "description": "Whitelisted columns withheld because their values matched a sensitive\npattern. Only names are recorded, never values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "path",
-        "layers",
-        "columns",
-        "rows",
-        "sampledRows",
-        "sampledColumns"
-      ]
-    },
-    "DocumentSummary": {
-      "description": "Structure statistics for one PDF or Word document (ADR-008 L2).\n\nOnly counts are recorded; the document text never enters the context.",
-      "type": "object",
-      "properties": {
-        "characters": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "headings": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "images": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "pages": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "paragraphs": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "tables": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        }
-      }
-    }
-  }
+  "title": "ContextRecord",
+  "type": "object"
 }

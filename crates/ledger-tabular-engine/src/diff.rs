@@ -6,7 +6,7 @@ use std::path::Path;
 use ledger_error_codes::ErrorCode;
 use ledger_parquet_io::{compare_rows, record_batch, BatchError, BatchSink, Row};
 use ledger_types::{
-    encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeType,
+    encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeKind,
     ColumnSchema, DiffCounts, DiffHashHeader, DiffHasher, EncodingError, LogicalType, ScalarValue,
     CHANGE_TYPE_COLUMN,
 };
@@ -85,7 +85,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
     let delta = schema_delta(&left_columns, &right_columns).map_err(encoding_failure)?;
     let shared = shared_columns(&left_columns, &right_columns, &keys);
 
-    let mut output: Vec<(ChangeType, Row)> = Vec::new();
+    let mut output: Vec<(ChangeKind, Row)> = Vec::new();
     let mut counts = DiffCounts::default();
 
     if keyed {
@@ -121,7 +121,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
             match right_map.get(&key) {
                 None => {
                     counts.removed += 1;
-                    output.push((ChangeType::Removed, map_row(&left_columns, row, &union)));
+                    output.push((ChangeKind::Removed, map_row(&left_columns, row, &union)));
                 }
                 Some(right_index) => {
                     matched_right[*right_index] = true;
@@ -140,11 +140,11 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
                     if changed {
                         counts.changed += 1;
                         output.push((
-                            ChangeType::ChangedBefore,
+                            ChangeKind::ChangedBefore,
                             map_row(&left_columns, row, &union),
                         ));
                         output.push((
-                            ChangeType::ChangedAfter,
+                            ChangeKind::ChangedAfter,
                             map_row(&right_columns, right_row, &union),
                         ));
                     } else {
@@ -157,7 +157,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
         for (index, row) in right_rows.iter().enumerate() {
             if !matched_right[index] {
                 counts.added += 1;
-                output.push((ChangeType::Added, map_row(&right_columns, row, &union)));
+                output.push((ChangeKind::Added, map_row(&right_columns, row, &union)));
             }
         }
     } else {
@@ -174,14 +174,14 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
                 Some(index) => remaining[index] = false,
                 None => {
                     counts.added += 1;
-                    output.push((ChangeType::Added, map_row(&right_columns, row, &union)));
+                    output.push((ChangeKind::Added, map_row(&right_columns, row, &union)));
                 }
             }
         }
         for (index, row) in left_rows.iter().enumerate() {
             if remaining[index] {
                 counts.removed += 1;
-                output.push((ChangeType::Removed, map_row(&left_columns, row, &union)));
+                output.push((ChangeKind::Removed, map_row(&left_columns, row, &union)));
             }
         }
     }

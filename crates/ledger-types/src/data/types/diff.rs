@@ -1,7 +1,7 @@
 //! Record-level diff domain models (ADR-013).
 //!
 //! A [`DiffRecord`] is the authority manifest of one left-vs-right row diff;
-//! [`ChangeType`] tags each row of the result so the workbench can render
+//! [`ChangeKind`] tags each row of the result so the workbench can render
 //! added / removed / changed-before / changed-after rows.
 
 use schemars::JsonSchema;
@@ -111,30 +111,30 @@ pub struct DiffAttempt {
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "snake_case")]
-pub enum ChangeType {
+pub enum ChangeKind {
     Added,
     Removed,
     ChangedBefore,
     ChangedAfter,
 }
 
-impl ChangeType {
+impl ChangeKind {
     /// Single-byte code used in the canonical row stream.
     pub fn code(self) -> u8 {
         match self {
-            ChangeType::Added => 1,
-            ChangeType::Removed => 2,
-            ChangeType::ChangedBefore => 3,
-            ChangeType::ChangedAfter => 4,
+            ChangeKind::Added => 1,
+            ChangeKind::Removed => 2,
+            ChangeKind::ChangedBefore => 3,
+            ChangeKind::ChangedAfter => 4,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            ChangeType::Added => "added",
-            ChangeType::Removed => "removed",
-            ChangeType::ChangedBefore => "changed_before",
-            ChangeType::ChangedAfter => "changed_after",
+            ChangeKind::Added => "added",
+            ChangeKind::Removed => "removed",
+            ChangeKind::ChangedBefore => "changed_before",
+            ChangeKind::ChangedAfter => "changed_after",
         }
     }
 

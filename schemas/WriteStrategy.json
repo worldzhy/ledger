@@ -1,47 +1,48 @@
 {
+  "$id": "/schemas/WriteStrategy.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WriteStrategy",
   "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\nComposite variants (`...AndDeleteNotListed`) upsert batch rows and delete\ntarget rows not listed in the batch — the target becomes the batch.",
   "oneOf": [
     {
+      "const": "insertListed",
       "description": "Only insert the batch rows into the target; existing rows untouched.",
-      "type": "string",
-      "const": "insertListed"
+      "type": "string"
     },
     {
+      "const": "insertAndDeleteNotListed",
       "description": "Insert the batch rows, then delete target rows not listed in the batch.",
-      "type": "string",
-      "const": "insertAndDeleteNotListed"
+      "type": "string"
     },
     {
+      "const": "updateListed",
       "description": "Only update target rows matched by the batch; unmatched rows untouched.",
-      "type": "string",
-      "const": "updateListed"
+      "type": "string"
     },
     {
+      "const": "updateAndDeleteNotListed",
       "description": "Update matched rows, then delete target rows not listed in the batch.",
-      "type": "string",
-      "const": "updateAndDeleteNotListed"
+      "type": "string"
     },
     {
+      "const": "upsertListed",
       "description": "Batch rows: update if the match key exists, insert if it does not.",
-      "type": "string",
-      "const": "upsertListed"
+      "type": "string"
     },
     {
+      "const": "upsertAndDeleteNotListed",
       "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not listed in the batch.",
-      "type": "string",
-      "const": "upsertAndDeleteNotListed"
+      "type": "string"
     },
     {
+      "const": "deleteListed",
       "description": "Delete target rows matched by the batch's match keys; others untouched.",
-      "type": "string",
-      "const": "deleteListed"
+      "type": "string"
     },
     {
+      "const": "deleteAll",
       "description": "Delete every row in the target table (the batch is not read for values).",
-      "type": "string",
-      "const": "deleteAll"
+      "type": "string"
     }
-  ]
+  ],
+  "title": "WriteStrategy"
 }

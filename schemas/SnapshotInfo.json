@@ -1,13 +1,21 @@
 {
+  "$defs": {
+    "SnapshotGranularity": {
+      "description": "Granularity of the workspace snapshot taken before a run (ADR-004).",
+      "enum": [
+        "full"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/SnapshotInfo.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SnapshotInfo",
   "description": "Workspace snapshot captured before a run started.",
-  "type": "object",
   "properties": {
     "fileCount": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "granularity": {
       "$ref": "#/$defs/SnapshotGranularity"
@@ -20,9 +28,9 @@
       "type": "string"
     },
     "totalBytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
@@ -32,13 +40,6 @@
     "fileCount",
     "totalBytes"
   ],
-  "$defs": {
-    "SnapshotGranularity": {
-      "description": "Granularity of the workspace snapshot taken before a run (ADR-004).",
-      "type": "string",
-      "enum": [
-        "full"
-      ]
-    }
-  }
+  "title": "SnapshotInfo",
+  "type": "object"
 }

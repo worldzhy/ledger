@@ -1,22 +1,23 @@
 {
+  "$id": "/schemas/SnapshotUsage.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SnapshotUsage",
   "description": "Disk usage of the snapshots kept for one workspace.",
-  "type": "object",
   "properties": {
     "bytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "count": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
     "count",
     "bytes"
-  ]
+  ],
+  "title": "SnapshotUsage",
+  "type": "object"
 }

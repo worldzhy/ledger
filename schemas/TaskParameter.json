@@ -1,8 +1,7 @@
 {
+  "$id": "/schemas/TaskParameter.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "TaskParameter",
   "description": "One declared input parameter of a task-defined analysis flow (ADR-016 decision two).",
-  "type": "object",
   "properties": {
     "default": {
       "type": [
@@ -22,5 +21,7 @@
   },
   "required": [
     "name"
-  ]
+  ],
+  "title": "TaskParameter",
+  "type": "object"
 }

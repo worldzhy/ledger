@@ -1,28 +1,27 @@
 {
+  "$id": "/schemas/ConnectionTransport.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ConnectionTransport",
   "description": "How one connection reaches its external system (ADR-020 decision two).\n\nThe transport is chosen per connection, never per resource or per action:\nevery read, query, deliver and tool call of one connection travels the\nsame path. `Direct` is the ledger-first driver (REST SQL API, native\nclient); `Mcp` delegates the whole connection to a Model Context\nProtocol server whose URL replaces the `endpoint`.",
   "oneOf": [
     {
       "description": "Ledger-first driver implementation.",
-      "type": "object",
       "properties": {
         "kind": {
-          "type": "string",
-          "const": "direct"
+          "const": "direct",
+          "type": "string"
         }
       },
       "required": [
         "kind"
-      ]
+      ],
+      "type": "object"
     },
     {
       "description": "MCP server URL (https) this connection is delegated to.",
-      "type": "object",
       "properties": {
         "kind": {
-          "type": "string",
-          "const": "mcp"
+          "const": "mcp",
+          "type": "string"
         },
         "url": {
           "type": "string"
@@ -31,7 +30,9 @@
       "required": [
         "kind",
         "url"
-      ]
+      ],
+      "type": "object"
     }
-  ]
+  ],
+  "title": "ConnectionTransport"
 }

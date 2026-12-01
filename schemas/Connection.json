@@ -1,8 +1,64 @@
 {
+  "$defs": {
+    "ConnectionKind": {
+      "description": "Kind of an external connection.\n\nDeclared order is the reporting order of `Registry::kinds`, so a host's\n`Health` answer does not depend on registration order.",
+      "oneOf": [
+        {
+          "enum": [
+            "postgres",
+            "sqlite",
+            "s3",
+            "http",
+            "snowflake"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "mcp",
+          "description": "Universal MCP-backed connection (ADR-020 decision three); one\nconnector serves every MCP server, the concrete system is read from\nthe connection's backend and tool catalog.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConnectionTransport": {
+      "description": "How one connection reaches its external system (ADR-020 decision two).\n\nThe transport is chosen per connection, never per resource or per action:\nevery read, query, deliver and tool call of one connection travels the\nsame path. `Direct` is the ledger-first driver (REST SQL API, native\nclient); `Mcp` delegates the whole connection to a Model Context\nProtocol server whose URL replaces the `endpoint`.",
+      "oneOf": [
+        {
+          "description": "Ledger-first driver implementation.",
+          "properties": {
+            "kind": {
+              "const": "direct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "MCP server URL (https) this connection is delegated to.",
+          "properties": {
+            "kind": {
+              "const": "mcp",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "/schemas/Connection.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Connection",
   "description": "A stored connection; secrets live in the keychain, never here.\n\nA connection carries **no read/write capability** (ADR-019 decision\nthree): the application does not care whether a connection is read-only\nor read-write. Read runs open a read-only transaction and write runs open\na writable one; if a connection cannot honor a given run, the failure\nsurfaces during execution instead of being pre-declared on the connection.",
-  "type": "object",
   "properties": {
     "connectionId": {
       "type": "string"
@@ -21,11 +77,11 @@
       "type": "string"
     },
     "transport": {
-      "description": "Transport chosen at connection level (ADR-020 decision two); older\nstored connections default to `Direct`.",
       "$ref": "#/$defs/ConnectionTransport",
       "default": {
         "kind": "direct"
-      }
+      },
+      "description": "Transport chosen at connection level (ADR-020 decision two); older\nstored connections default to `Direct`."
     }
   },
   "required": [
@@ -35,61 +91,6 @@
     "endpoint",
     "credentialRef"
   ],
-  "$defs": {
-    "ConnectionKind": {
-      "description": "Kind of an external connection.\n\nDeclared order is the reporting order of `Registry::kinds`, so a host's\n`Health` answer does not depend on registration order.",
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "postgres",
-            "sqlite",
-            "s3",
-            "http",
-            "snowflake"
-          ]
-        },
-        {
-          "description": "Universal MCP-backed connection (ADR-020 decision three); one\nconnector serves every MCP server, the concrete system is read from\nthe connection's backend and tool catalog.",
-          "type": "string",
-          "const": "mcp"
-        }
-      ]
-    },
-    "ConnectionTransport": {
-      "description": "How one connection reaches its external system (ADR-020 decision two).\n\nThe transport is chosen per connection, never per resource or per action:\nevery read, query, deliver and tool call of one connection travels the\nsame path. `Direct` is the ledger-first driver (REST SQL API, native\nclient); `Mcp` delegates the whole connection to a Model Context\nProtocol server whose URL replaces the `endpoint`.",
-      "oneOf": [
-        {
-          "description": "Ledger-first driver implementation.",
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "direct"
-            }
-          },
-          "required": [
-            "kind"
-          ]
-        },
-        {
-          "description": "MCP server URL (https) this connection is delegated to.",
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "mcp"
-            },
-            "url": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "url"
-          ]
-        }
-      ]
-    }
-  }
+  "title": "Connection",
+  "type": "object"
 }

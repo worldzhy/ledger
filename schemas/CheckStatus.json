@@ -1,11 +1,12 @@
 {
+  "$id": "/schemas/CheckStatus.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CheckStatus",
   "description": "Outcome of one declared check (ADR-009).",
-  "type": "string",
   "enum": [
     "passed",
     "failed",
     "error"
-  ]
+  ],
+  "title": "CheckStatus",
+  "type": "string"
 }

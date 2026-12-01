@@ -1,8 +1,19 @@
 {
+  "$defs": {
+    "ReviewStatus": {
+      "description": "Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).",
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected",
+        "deferred"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/ReviewEntry.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ReviewEntry",
   "description": "One appended line of `reviews.jsonl`: an immutable audit entry for a\nrow-level review action on one analysis result (ADR-016 decision four).",
-  "type": "object",
   "properties": {
     "action": {
       "$ref": "#/$defs/ReviewStatus"
@@ -34,16 +45,6 @@
     "actor",
     "at"
   ],
-  "$defs": {
-    "ReviewStatus": {
-      "description": "Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).",
-      "type": "string",
-      "enum": [
-        "pending",
-        "accepted",
-        "rejected",
-        "deferred"
-      ]
-    }
-  }
+  "title": "ReviewEntry",
+  "type": "object"
 }

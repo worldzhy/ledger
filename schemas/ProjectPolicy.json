@@ -1,44 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ProjectPolicy",
-  "type": "object",
-  "properties": {
-    "connectionGrants": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/ConnectionGrant"
-      }
-    },
-    "context": {
-      "$ref": "#/$defs/ContextPolicy",
-      "default": {
-        "samples": {
-          "allowedEndpoints": [],
-          "columns": [],
-          "rows": 3
-        },
-        "tokenBudget": 12000
-      }
-    },
-    "grants": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/PolicyGrant"
-      }
-    },
-    "version": {
-      "type": "integer",
-      "format": "uint32",
-      "default": 4,
-      "minimum": 0
-    }
-  },
   "$defs": {
     "ConnectionGrant": {
       "description": "A permanent approval for one connection resource (ADR-011 decision five).\n\n`fingerprint` is the destination key of the connection at grant time, so\nchanging the DSN or endpoint invalidates the grant.",
-      "type": "object",
       "properties": {
         "action": {
           "$ref": "#/$defs/PolicyAction"
@@ -62,11 +25,11 @@
         "action",
         "fingerprint",
         "createdAt"
-      ]
+      ],
+      "type": "object"
     },
     "ContextPolicy": {
       "description": "Which layers may leave the device (ADR-008 decision two).",
-      "type": "object",
       "properties": {
         "samples": {
           "$ref": "#/$defs/SamplePolicy",
@@ -77,25 +40,25 @@
           }
         },
         "tokenBudget": {
-          "description": "Approximate cap on the assembled workspace context, in tokens.\n`0` disables the cap; the default protects against unbounded growth.",
-          "type": "integer",
-          "format": "uint32",
           "default": 12000,
-          "minimum": 0
+          "description": "Approximate cap on the assembled workspace context, in tokens.\n`0` disables the cap; the default protects against unbounded growth.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
-      }
+      },
+      "type": "object"
     },
     "PolicyAction": {
       "description": "Which external effect a connection grant covers (ADR-011 decision five).",
-      "type": "string",
       "enum": [
         "read",
         "write"
-      ]
+      ],
+      "type": "string"
     },
     "PolicyGrant": {
       "description": "A permanent project-level approval (ADR-007 decision three).",
-      "type": "object",
       "properties": {
         "category": {
           "$ref": "#/$defs/ToolCategory"
@@ -115,65 +78,103 @@
         "target",
         "category",
         "createdAt"
-      ]
+      ],
+      "type": "object"
     },
     "SamplePolicy": {
       "description": "L3 sample policy (ADR-008 decisions two and three).\n\nThe default is closed: no samples leave the device until a project names\nboth the endpoints that may receive them and the columns that may be sent.\nPrivate and public endpoints are granted alike, so a local model is not\npreferred implicitly. `rows` is clamped by the assembler to 1..=5.",
-      "type": "object",
       "properties": {
         "allowedEndpoints": {
-          "description": "Endpoint ids that may receive samples; empty means no samples at all.",
-          "type": "array",
           "default": [],
+          "description": "Endpoint ids that may receive samples; empty means no samples at all.",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
         },
         "columns": {
-          "description": "Column names explicitly allowed to leave the device; empty means none.",
-          "type": "array",
           "default": [],
+          "description": "Column names explicitly allowed to leave the device; empty means none.",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
         },
         "rows": {
-          "type": "integer",
-          "format": "uint32",
           "default": 3,
-          "minimum": 0
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
-      }
+      },
+      "type": "object"
     },
     "ToolCategory": {
       "description": "Direction of a tool call across the workspace boundary.",
       "oneOf": [
         {
+          "const": "inboundRead",
           "description": "Reading from an external system into the workspace.",
-          "type": "string",
-          "const": "inboundRead"
+          "type": "string"
         },
         {
+          "const": "outboundWrite",
           "description": "Writing to an external system or sending data out.",
-          "type": "string",
-          "const": "outboundWrite"
+          "type": "string"
         },
         {
+          "const": "localRead",
           "description": "Reading a file that already lives in the workspace.",
-          "type": "string",
-          "const": "localRead"
+          "type": "string"
         },
         {
+          "const": "localWrite",
           "description": "Creating or changing a file inside the workspace.",
-          "type": "string",
-          "const": "localWrite"
+          "type": "string"
         },
         {
+          "const": "execute",
           "description": "Running code inside the workspace container.",
-          "type": "string",
-          "const": "execute"
+          "type": "string"
         }
       ]
     }
-  }
+  },
+  "$id": "/schemas/ProjectPolicy.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "connectionGrants": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ConnectionGrant"
+      },
+      "type": "array"
+    },
+    "context": {
+      "$ref": "#/$defs/ContextPolicy",
+      "default": {
+        "samples": {
+          "allowedEndpoints": [],
+          "columns": [],
+          "rows": 3
+        },
+        "tokenBudget": 12000
+      }
+    },
+    "grants": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PolicyGrant"
+      },
+      "type": "array"
+    },
+    "version": {
+      "default": 4,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "ProjectPolicy",
+  "type": "object"
 }

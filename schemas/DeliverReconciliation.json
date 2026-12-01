@@ -1,20 +1,19 @@
 {
+  "$id": "/schemas/DeliverReconciliation.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DeliverReconciliation",
   "description": "Outcome of post-execution target row-count reconciliation.",
-  "type": "object",
   "properties": {
     "actual": {
       "description": "Rows the target table actually holds after execution.",
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "expected": {
       "description": "Rows the host reported writing (the expected count).",
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "matched": {
       "description": "Whether `actual == expected`.",
@@ -30,5 +29,7 @@
     "expected",
     "actual",
     "matched"
-  ]
+  ],
+  "title": "DeliverReconciliation",
+  "type": "object"
 }

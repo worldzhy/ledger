@@ -1,14 +1,13 @@
 {
+  "$id": "/schemas/Initiator.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Initiator",
   "description": "Who triggered a data event (ADR-014 decision two).",
   "oneOf": [
     {
-      "type": "object",
       "properties": {
         "kind": {
-          "type": "string",
-          "const": "agent"
+          "const": "agent",
+          "type": "string"
         },
         "sessionId": {
           "type": "string"
@@ -21,19 +20,21 @@
         "kind",
         "sessionId",
         "toolCallId"
-      ]
+      ],
+      "type": "object"
     },
     {
-      "type": "object",
       "properties": {
         "kind": {
-          "type": "string",
-          "const": "manual"
+          "const": "manual",
+          "type": "string"
         }
       },
       "required": [
         "kind"
-      ]
+      ],
+      "type": "object"
     }
-  ]
+  ],
+  "title": "Initiator"
 }

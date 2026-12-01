@@ -1,8 +1,43 @@
 {
+  "$defs": {
+    "NetworkPolicy": {
+      "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
+      "enum": [
+        "enabled",
+        "disabled"
+      ],
+      "type": "string"
+    },
+    "ResourceLimits": {
+      "description": "Resource ceilings applied to one execution.",
+      "properties": {
+        "cpuCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memoryBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timeLimitSeconds": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memoryBytes",
+        "cpuCount",
+        "timeLimitSeconds"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "/schemas/RunRequest.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RunRequest",
   "description": "Request for one execution, sent from the interface layer.",
-  "type": "object",
   "properties": {
     "command": {
       "type": "string"
@@ -17,20 +52,20 @@
       "type": "string"
     },
     "runId": {
+      "default": null,
       "description": "Pre-generated run identity. When absent the execution layer builds one,\nso asynchronous triggers can hand the caller the id before the run starts.",
       "type": [
         "string",
         "null"
-      ],
-      "default": null
+      ]
     },
     "taskId": {
+      "default": null,
       "description": "Task that triggered this run, when re-running a saved task.",
       "type": [
         "string",
         "null"
-      ],
-      "default": null
+      ]
     }
   },
   "required": [
@@ -39,40 +74,6 @@
     "network",
     "limits"
   ],
-  "$defs": {
-    "NetworkPolicy": {
-      "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
-      "type": "string",
-      "enum": [
-        "enabled",
-        "disabled"
-      ]
-    },
-    "ResourceLimits": {
-      "description": "Resource ceilings applied to one execution.",
-      "type": "object",
-      "properties": {
-        "cpuCount": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "memoryBytes": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "timeLimitSeconds": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "memoryBytes",
-        "cpuCount",
-        "timeLimitSeconds"
-      ]
-    }
-  }
+  "title": "RunRequest",
+  "type": "object"
 }

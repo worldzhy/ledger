@@ -19,7 +19,7 @@ export type { ArtifactPreview } from "./ArtifactPreview";
 export type { AuthorizationSource } from "./AuthorizationSource";
 export type { BatchFile } from "./BatchFile";
 export type { Catalog } from "./Catalog";
-export type { ChangeType } from "./ChangeType";
+export type { ChangeKind } from "./ChangeKind";
 export type { ChatMessage } from "./ChatMessage";
 export type { ChatRole } from "./ChatRole";
 export type { CheckRuleResult } from "./CheckRuleResult";

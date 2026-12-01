@@ -1,16 +1,70 @@
 {
+  "$defs": {
+    "DocumentSummary": {
+      "description": "Structure statistics for one PDF or Word document (ADR-008 L2).\n\nOnly counts are recorded; the document text never enters the context.",
+      "properties": {
+        "characters": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "headings": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "images": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pages": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paragraphs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tables": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "/schemas/ContextFileDetail.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ContextFileDetail",
   "description": "One file's contribution to a model request (ADR-008 decision four).\n\nRecords composition, never the sampled values themselves.",
-  "type": "object",
   "properties": {
     "columns": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "document": {
-      "description": "L2 document statistics; absent for tabular files.",
       "anyOf": [
         {
           "$ref": "#/$defs/DocumentSummary"
@@ -19,14 +73,15 @@
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "description": "L2 document statistics; absent for tabular files."
     },
     "estimatedTokens": {
-      "description": "Estimated tokens this file's entry and sample contributed.",
-      "type": "integer",
-      "format": "uint64",
       "default": 0,
-      "minimum": 0
+      "description": "Estimated tokens this file's entry and sample contributed.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
     },
     "layers": {
       "description": "Layers this file contributed, e.g. `L1+L2` or `L1+L2+L3`.",
@@ -36,28 +91,28 @@
       "type": "string"
     },
     "rows": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "sampledColumns": {
-      "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
     "sampledRows": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "sensitiveColumns": {
-      "description": "Whitelisted columns withheld because their values matched a sensitive\npattern. Only names are recorded, never values.",
-      "type": "array",
       "default": [],
+      "description": "Whitelisted columns withheld because their values matched a sensitive\npattern. Only names are recorded, never values.",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     }
   },
   "required": [
@@ -68,60 +123,6 @@
     "sampledRows",
     "sampledColumns"
   ],
-  "$defs": {
-    "DocumentSummary": {
-      "description": "Structure statistics for one PDF or Word document (ADR-008 L2).\n\nOnly counts are recorded; the document text never enters the context.",
-      "type": "object",
-      "properties": {
-        "characters": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "headings": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "images": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "pages": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "paragraphs": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "tables": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        }
-      }
-    }
-  }
+  "title": "ContextFileDetail",
+  "type": "object"
 }

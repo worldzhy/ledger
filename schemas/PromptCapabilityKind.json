@@ -1,9 +1,10 @@
 {
+  "$id": "/schemas/PromptCapabilityKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "PromptCapabilityKind",
-  "type": "string",
   "enum": [
     "command",
     "skill"
-  ]
+  ],
+  "title": "PromptCapabilityKind",
+  "type": "string"
 }

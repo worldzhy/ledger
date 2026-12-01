@@ -1,61 +1,16 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "VerificationResult",
-  "description": "Trust verdict for one run, produced only by executing the check list.",
-  "type": "object",
-  "properties": {
-    "applicable": {
-      "description": "False when the run produced no artifacts, so checks were not applied.",
-      "type": "boolean",
-      "default": true
-    },
-    "durationMs": {
-      "type": "integer",
-      "format": "uint64",
-      "minimum": 0
-    },
-    "evaluatedAt": {
-      "type": "string"
-    },
-    "passed": {
-      "type": "boolean"
-    },
-    "rules": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/CheckRuleResult"
-      }
-    },
-    "rulesHash": {
-      "description": "Hash of the rules copy captured before the run started.",
-      "type": "string"
-    },
-    "rulesPath": {
-      "description": "Workspace-relative path of that copy.",
-      "type": "string"
-    }
-  },
-  "required": [
-    "rulesHash",
-    "rulesPath",
-    "passed",
-    "evaluatedAt",
-    "durationMs",
-    "rules"
-  ],
   "$defs": {
     "CheckRuleResult": {
       "description": "Result of one rule from `ledger.checks.json`.",
-      "type": "object",
       "properties": {
         "detail": {
           "type": "string"
         },
         "index": {
           "description": "Zero-based position in the rule list.",
-          "type": "integer",
           "format": "uint",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "rule": {
           "description": "Rule kind, e.g. `rowCountConserved`.",
@@ -75,16 +30,62 @@
         "target",
         "status",
         "detail"
-      ]
+      ],
+      "type": "object"
     },
     "CheckStatus": {
       "description": "Outcome of one declared check (ADR-009).",
-      "type": "string",
       "enum": [
         "passed",
         "failed",
         "error"
-      ]
+      ],
+      "type": "string"
     }
-  }
+  },
+  "$id": "/schemas/VerificationResult.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Trust verdict for one run, produced only by executing the check list.",
+  "properties": {
+    "applicable": {
+      "default": true,
+      "description": "False when the run produced no artifacts, so checks were not applied.",
+      "type": "boolean"
+    },
+    "durationMs": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "evaluatedAt": {
+      "type": "string"
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "rules": {
+      "items": {
+        "$ref": "#/$defs/CheckRuleResult"
+      },
+      "type": "array"
+    },
+    "rulesHash": {
+      "description": "Hash of the rules copy captured before the run started.",
+      "type": "string"
+    },
+    "rulesPath": {
+      "description": "Workspace-relative path of that copy.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "rulesHash",
+    "rulesPath",
+    "passed",
+    "evaluatedAt",
+    "durationMs",
+    "rules"
+  ],
+  "title": "VerificationResult",
+  "type": "object"
 }

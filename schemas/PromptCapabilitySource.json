@@ -1,9 +1,10 @@
 {
+  "$id": "/schemas/PromptCapabilitySource.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "PromptCapabilitySource",
-  "type": "string",
   "enum": [
     "global",
     "project"
-  ]
+  ],
+  "title": "PromptCapabilitySource",
+  "type": "string"
 }

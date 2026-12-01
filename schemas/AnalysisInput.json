@@ -1,53 +1,9 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AnalysisInput",
-  "description": "One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
-  "oneOf": [
-    {
-      "description": "A tabular artifact referenced through the shared [`DataSetRef`] contract.",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "table"
-        },
-        "table": {
-          "$ref": "#/$defs/DataSetRef"
-        }
-      },
-      "required": [
-        "kind",
-        "table"
-      ]
-    },
-    {
-      "description": "A prior successful analysis, fixed by the semantic hash it published.",
-      "type": "object",
-      "properties": {
-        "analysisId": {
-          "type": "string"
-        },
-        "kind": {
-          "type": "string",
-          "const": "analysisResult"
-        },
-        "semanticHash": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "analysisId",
-        "semanticHash"
-      ]
-    }
-  ],
   "$defs": {
     "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "connectionId": {
               "type": "string"
@@ -56,8 +12,8 @@
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "extractionBatch"
+              "const": "extractionBatch",
+              "type": "string"
             },
             "resource": {
               "type": "string"
@@ -68,14 +24,14 @@
             "connectionId",
             "resource",
             "extractionId"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "projectFile"
+              "const": "projectFile",
+              "type": "string"
             },
             "path": {
               "type": "string"
@@ -88,14 +44,14 @@
             "kind",
             "path",
             "sha256"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "queryResult"
+              "const": "queryResult",
+              "type": "string"
             },
             "queryId": {
               "type": "string"
@@ -108,18 +64,18 @@
             "kind",
             "queryId",
             "sha256"
-          ]
+          ],
+          "type": "object"
         },
         {
           "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
-          "type": "object",
           "properties": {
             "backupId": {
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "backup"
+              "const": "backup",
+              "type": "string"
             },
             "sha256": {
               "type": "string"
@@ -129,9 +85,54 @@
             "kind",
             "backupId",
             "sha256"
-          ]
+          ],
+          "type": "object"
         }
       ]
     }
-  }
+  },
+  "$id": "/schemas/AnalysisInput.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+  "oneOf": [
+    {
+      "description": "A tabular artifact referenced through the shared [`DataSetRef`] contract.",
+      "properties": {
+        "kind": {
+          "const": "table",
+          "type": "string"
+        },
+        "table": {
+          "$ref": "#/$defs/DataSetRef"
+        }
+      },
+      "required": [
+        "kind",
+        "table"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "A prior successful analysis, fixed by the semantic hash it published.",
+      "properties": {
+        "analysisId": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "analysisResult",
+          "type": "string"
+        },
+        "semanticHash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "analysisId",
+        "semanticHash"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "AnalysisInput"
 }

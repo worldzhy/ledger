@@ -26,7 +26,7 @@ pub use connection::{
     Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
 };
 pub use diff::{
-    ChangeType, DiffAttempt, DiffCounts, DiffRecord, DiffStatus, SchemaDelta, SchemaDeltaEntry,
+    ChangeKind, DiffAttempt, DiffCounts, DiffRecord, DiffStatus, SchemaDelta, SchemaDeltaEntry,
     CHANGE_TYPE_COLUMN,
 };
 pub use extraction::{

@@ -1,7 +1,17 @@
 {
+  "$defs": {
+    "ApprovalAction": {
+      "description": "What the user chose on an approval card.",
+      "enum": [
+        "allowOnce",
+        "allowProject",
+        "deny"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/ApprovalDecision.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ApprovalDecision",
-  "type": "object",
   "properties": {
     "action": {
       "$ref": "#/$defs/ApprovalAction"
@@ -14,15 +24,6 @@
     "action",
     "decidedAt"
   ],
-  "$defs": {
-    "ApprovalAction": {
-      "description": "What the user chose on an approval card.",
-      "type": "string",
-      "enum": [
-        "allowOnce",
-        "allowProject",
-        "deny"
-      ]
-    }
-  }
+  "title": "ApprovalDecision",
+  "type": "object"
 }

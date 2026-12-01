@@ -1,28 +1,27 @@
 {
+  "$id": "/schemas/ReviewCounts.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ReviewCounts",
   "description": "Row counts by review state; present only when the flow requires review.",
-  "type": "object",
   "properties": {
     "accepted": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "deferred": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "pending": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "rejected": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
@@ -30,5 +29,7 @@
     "accepted",
     "rejected",
     "deferred"
-  ]
+  ],
+  "title": "ReviewCounts",
+  "type": "object"
 }

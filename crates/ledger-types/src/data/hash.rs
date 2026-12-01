@@ -11,7 +11,7 @@ use super::codec::{
     ENCODING_VERSION,
 };
 use super::types::{
-    ChangeType, ColumnSchema, DiffCounts, LogicalType, ScalarValue, SchemaDelta, SchemaDeltaEntry,
+    ChangeKind, ColumnSchema, DiffCounts, LogicalType, ScalarValue, SchemaDelta, SchemaDeltaEntry,
 };
 
 fn put_u32(out: &mut Vec<u8>, value: u32) {
@@ -119,7 +119,7 @@ impl DiffHasher {
 
     pub fn push_row(
         &mut self,
-        change: ChangeType,
+        change: ChangeKind,
         columns: &[LogicalType],
         values: &[Option<&ScalarValue>],
     ) -> Result<(), EncodingError> {
@@ -276,7 +276,7 @@ mod tests {
         let flag_none: Option<ScalarValue> = None;
         first
             .push_row(
-                ChangeType::Added,
+                ChangeKind::Added,
                 &types,
                 &[flag_none.as_ref(), Some(&id_one), Some(&name_one)],
             )
@@ -286,7 +286,7 @@ mod tests {
         let mut second = DiffHasher::new(&header).expect("hasher");
         second
             .push_row(
-                ChangeType::Added,
+                ChangeKind::Added,
                 &types,
                 &[None, Some(&id_one), Some(&name_one)],
             )
@@ -346,13 +346,13 @@ mod tests {
         let flag = ScalarValue::Boolean(true);
         hasher
             .push_row(
-                ChangeType::Added,
+                ChangeKind::Added,
                 &types,
                 &[Some(&flag), Some(&id), Some(&name)],
             )
             .expect("row");
         hasher
-            .push_row(ChangeType::Removed, &types, &[None, Some(&id), Some(&name)])
+            .push_row(ChangeKind::Removed, &types, &[None, Some(&id), Some(&name)])
             .expect("row");
         assert_eq!(
             hasher.finish(),

@@ -1,28 +1,29 @@
 {
+  "$id": "/schemas/ResourceLimits.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ResourceLimits",
   "description": "Resource ceilings applied to one execution.",
-  "type": "object",
   "properties": {
     "cpuCount": {
-      "type": "integer",
       "format": "uint32",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "memoryBytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "timeLimitSeconds": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
     "memoryBytes",
     "cpuCount",
     "timeLimitSeconds"
-  ]
+  ],
+  "title": "ResourceLimits",
+  "type": "object"
 }

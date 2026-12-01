@@ -1,10 +1,11 @@
 {
+  "$id": "/schemas/NetworkPolicy.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "NetworkPolicy",
   "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
-  "type": "string",
   "enum": [
     "enabled",
     "disabled"
-  ]
+  ],
+  "title": "NetworkPolicy",
+  "type": "string"
 }

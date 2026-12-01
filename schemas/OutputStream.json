@@ -1,13 +1,12 @@
 {
+  "$id": "/schemas/OutputStream.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "OutputStream",
   "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
-  "type": "object",
   "properties": {
     "bytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "inline": {
       "description": "Content when it fits the inline limit, otherwise `null`.",
@@ -24,5 +23,7 @@
   "required": [
     "path",
     "bytes"
-  ]
+  ],
+  "title": "OutputStream",
+  "type": "object"
 }

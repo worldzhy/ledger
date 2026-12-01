@@ -1,26 +1,62 @@
 {
+  "$defs": {
+    "Artifact": {
+      "description": "A file produced or changed by one run.",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/ArtifactChange"
+        },
+        "contentHash": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Path relative to the workspace root.",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "sizeBytes",
+        "contentHash",
+        "change"
+      ],
+      "type": "object"
+    },
+    "ArtifactChange": {
+      "description": "What kind of change a run produced on a workspace file.",
+      "enum": [
+        "created",
+        "modified"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/RunObservation.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RunObservation",
   "description": "Compact view of one container run, safe to feed back to the model.",
-  "type": "object",
   "properties": {
     "artifacts": {
-      "type": "array",
       "items": {
         "$ref": "#/$defs/Artifact"
-      }
+      },
+      "type": "array"
     },
     "durationMs": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "exitCode": {
+      "format": "int32",
       "type": [
         "integer",
         "null"
-      ],
-      "format": "int32"
+      ]
     },
     "runId": {
       "type": "string"
@@ -63,41 +99,6 @@
     "stdoutTail",
     "stderrTail"
   ],
-  "$defs": {
-    "Artifact": {
-      "description": "A file produced or changed by one run.",
-      "type": "object",
-      "properties": {
-        "change": {
-          "$ref": "#/$defs/ArtifactChange"
-        },
-        "contentHash": {
-          "type": "string"
-        },
-        "path": {
-          "description": "Path relative to the workspace root.",
-          "type": "string"
-        },
-        "sizeBytes": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "path",
-        "sizeBytes",
-        "contentHash",
-        "change"
-      ]
-    },
-    "ArtifactChange": {
-      "description": "What kind of change a run produced on a workspace file.",
-      "type": "string",
-      "enum": [
-        "created",
-        "modified"
-      ]
-    }
-  }
+  "title": "RunObservation",
+  "type": "object"
 }

@@ -1,56 +1,57 @@
 {
+  "$id": "/schemas/DocumentSummary.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DocumentSummary",
   "description": "Structure statistics for one PDF or Word document (ADR-008 L2).\n\nOnly counts are recorded; the document text never enters the context.",
-  "type": "object",
   "properties": {
     "characters": {
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "headings": {
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "images": {
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "pages": {
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "paragraphs": {
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "tables": {
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     }
-  }
+  },
+  "title": "DocumentSummary",
+  "type": "object"
 }

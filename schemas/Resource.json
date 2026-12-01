@@ -1,46 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Resource",
-  "description": "One declared resource of a connection (ADR-011).",
-  "type": "object",
-  "properties": {
-    "kind": {
-      "$ref": "#/$defs/ResourceKind"
-    },
-    "primaryKey": {
-      "description": "Empty means keyless; only set diff is available (ADR-013).",
-      "type": "array",
-      "default": [],
-      "items": {
-        "type": "string"
-      }
-    },
-    "resource": {
-      "type": "string"
-    },
-    "schema": {
-      "description": "Empty when the connector cannot declare a schema, e.g. object storage.",
-      "type": [
-        "array",
-        "null"
-      ],
-      "items": {
-        "$ref": "#/$defs/ColumnSchema"
-      }
-    },
-    "writeMode": {
-      "$ref": "#/$defs/WriteMode"
-    }
-  },
-  "required": [
-    "resource",
-    "kind",
-    "writeMode"
-  ],
   "$defs": {
     "ColumnSchema": {
       "description": "One column of a normalized schema.\n\nNullability is recorded for display but never participates in type equality\nor in the schema hash (ADR-015 decision four).",
-      "type": "object",
       "properties": {
         "logicalType": {
           "$ref": "#/$defs/LogicalType"
@@ -56,129 +17,130 @@
         "name",
         "logicalType",
         "nullable"
-      ]
+      ],
+      "type": "object"
     },
     "LogicalType": {
       "description": "Logical type of one column (ADR-015 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "boolean"
+              "const": "boolean",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "int64"
+              "const": "int64",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "double"
+              "const": "double",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "decimal"
+              "const": "decimal",
+              "type": "string"
             },
             "precision": {
-              "type": "integer",
               "format": "uint32",
-              "minimum": 0
+              "minimum": 0,
+              "type": "integer"
             },
             "scale": {
-              "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "type": "integer"
             }
           },
           "required": [
             "kind",
             "precision",
             "scale"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "string"
+              "const": "string",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "binary"
+              "const": "binary",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "date"
+              "const": "date",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithTimezone"
+              "const": "timestampWithTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithoutTimezone"
+              "const": "timestampWithoutTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
@@ -186,27 +148,66 @@
       "description": "Kind of a catalog resource.",
       "oneOf": [
         {
-          "type": "string",
           "enum": [
             "table",
             "objectPrefix",
             "httpResource"
-          ]
+          ],
+          "type": "string"
         },
         {
+          "const": "mcpAction",
           "description": "An MCP tool the connector classified as an action (one-shot, not a\nrow set). Surfaced on the catalog so the inference result is\npersisted with the connection's discovery record (ADR-020 decision\nthree) instead of living only in the host process memory.",
-          "type": "string",
-          "const": "mcpAction"
+          "type": "string"
         }
       ]
     },
     "WriteMode": {
       "description": "Whether a resource receives whole snapshots or incremental rows (ADR-011).",
-      "type": "string",
       "enum": [
         "replace",
         "append"
-      ]
+      ],
+      "type": "string"
     }
-  }
+  },
+  "$id": "/schemas/Resource.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One declared resource of a connection (ADR-011).",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/ResourceKind"
+    },
+    "primaryKey": {
+      "default": [],
+      "description": "Empty means keyless; only set diff is available (ADR-013).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "resource": {
+      "type": "string"
+    },
+    "schema": {
+      "description": "Empty when the connector cannot declare a schema, e.g. object storage.",
+      "items": {
+        "$ref": "#/$defs/ColumnSchema"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "writeMode": {
+      "$ref": "#/$defs/WriteMode"
+    }
+  },
+  "required": [
+    "resource",
+    "kind",
+    "writeMode"
+  ],
+  "title": "Resource",
+  "type": "object"
 }

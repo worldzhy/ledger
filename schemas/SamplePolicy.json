@@ -1,30 +1,31 @@
 {
+  "$id": "/schemas/SamplePolicy.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SamplePolicy",
   "description": "L3 sample policy (ADR-008 decisions two and three).\n\nThe default is closed: no samples leave the device until a project names\nboth the endpoints that may receive them and the columns that may be sent.\nPrivate and public endpoints are granted alike, so a local model is not\npreferred implicitly. `rows` is clamped by the assembler to 1..=5.",
-  "type": "object",
   "properties": {
     "allowedEndpoints": {
-      "description": "Endpoint ids that may receive samples; empty means no samples at all.",
-      "type": "array",
       "default": [],
+      "description": "Endpoint ids that may receive samples; empty means no samples at all.",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
     "columns": {
-      "description": "Column names explicitly allowed to leave the device; empty means none.",
-      "type": "array",
       "default": [],
+      "description": "Column names explicitly allowed to leave the device; empty means none.",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
     "rows": {
-      "type": "integer",
-      "format": "uint32",
       "default": 3,
-      "minimum": 0
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
     }
-  }
+  },
+  "title": "SamplePolicy",
+  "type": "object"
 }

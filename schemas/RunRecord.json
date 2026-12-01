@@ -1,172 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RunRecord",
-  "description": "Complete record of one execution (ADR-006).",
-  "type": "object",
-  "properties": {
-    "artifacts": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/Artifact"
-      }
-    },
-    "command": {
-      "type": "string"
-    },
-    "contentHash": {
-      "description": "Combined hash over all artifacts of this run.",
-      "type": "string"
-    },
-    "deliver": {
-      "description": "Outcome of the deliver two-gate chain; analysis-only runs have none.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/DeliverRecord"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
-    "dependencies": {
-      "description": "Dependencies installed before the run; older records have none.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/DependencyInfo"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
-    "dependencyLockHash": {
-      "description": "Hash of the dependency lock file found in the workspace, if any.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "durationMs": {
-      "type": "integer",
-      "format": "uint64",
-      "minimum": 0
-    },
-    "engine": {
-      "$ref": "#/$defs/EngineKind"
-    },
-    "engineVersion": {
-      "type": "string"
-    },
-    "exitCode": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "format": "int32"
-    },
-    "finishedAt": {
-      "type": "string"
-    },
-    "id": {
-      "type": "string"
-    },
-    "image": {
-      "type": "string"
-    },
-    "imageDigest": {
-      "type": "string"
-    },
-    "limits": {
-      "$ref": "#/$defs/ResourceLimits"
-    },
-    "mounts": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/MountSpec"
-      }
-    },
-    "network": {
-      "$ref": "#/$defs/NetworkPolicy"
-    },
-    "runDirectory": {
-      "description": "Directory holding the record and captured streams.",
-      "type": "string"
-    },
-    "snapshot": {
-      "description": "Workspace snapshot taken before the run; older records have none.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/SnapshotInfo"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
-    "startedAt": {
-      "type": "string"
-    },
-    "stderr": {
-      "$ref": "#/$defs/OutputStream"
-    },
-    "stdout": {
-      "$ref": "#/$defs/OutputStream"
-    },
-    "taskId": {
-      "description": "Task that triggered this run, when re-running a saved task.",
-      "type": [
-        "string",
-        "null"
-      ],
-      "default": null
-    },
-    "timedOut": {
-      "type": "boolean"
-    },
-    "verification": {
-      "description": "Outcome of the project check list; older records have none.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/VerificationResult"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
-    "workingDirectory": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "id",
-    "startedAt",
-    "finishedAt",
-    "durationMs",
-    "engine",
-    "engineVersion",
-    "image",
-    "imageDigest",
-    "mounts",
-    "network",
-    "limits",
-    "command",
-    "workingDirectory",
-    "timedOut",
-    "stdout",
-    "stderr",
-    "artifacts",
-    "contentHash",
-    "runDirectory"
-  ],
   "$defs": {
     "Artifact": {
       "description": "A file produced or changed by one run.",
-      "type": "object",
       "properties": {
         "change": {
           "$ref": "#/$defs/ArtifactChange"
@@ -179,9 +14,9 @@
           "type": "string"
         },
         "sizeBytes": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -189,28 +24,28 @@
         "sizeBytes",
         "contentHash",
         "change"
-      ]
+      ],
+      "type": "object"
     },
     "ArtifactChange": {
       "description": "What kind of change a run produced on a workspace file.",
-      "type": "string",
       "enum": [
         "created",
         "modified"
-      ]
+      ],
+      "type": "string"
     },
     "CheckRuleResult": {
       "description": "Result of one rule from `ledger.checks.json`.",
-      "type": "object",
       "properties": {
         "detail": {
           "type": "string"
         },
         "index": {
           "description": "Zero-based position in the rule list.",
-          "type": "integer",
           "format": "uint",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "rule": {
           "description": "Rule kind, e.g. `rowCountConserved`.",
@@ -230,20 +65,20 @@
         "target",
         "status",
         "detail"
-      ]
+      ],
+      "type": "object"
     },
     "CheckStatus": {
       "description": "Outcome of one declared check (ADR-009).",
-      "type": "string",
       "enum": [
         "passed",
         "failed",
         "error"
-      ]
+      ],
+      "type": "string"
     },
     "DeliverColumnMap": {
       "description": "Mapping of one processed column onto the target table.",
-      "type": "object",
       "properties": {
         "source": {
           "description": "Source column in the processed Parquet batch.",
@@ -257,18 +92,18 @@
       "required": [
         "source",
         "target"
-      ]
+      ],
+      "type": "object"
     },
     "DeliverPlan": {
       "description": "Dialect-independent logical plan for writing processed results back to a\nproduction connection (ADR-019 decision one).\n\nThe plan carries no credentials: execution uses the connection resolved by\n`connection_id`, and write access is granted only for a `deliver` run\n(ADR-019 decision three). When attached to a task as\n`TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver\ntask can never exist with an unresolved target (ADR-019 decision one addendum).",
-      "type": "object",
       "properties": {
         "columnMap": {
           "description": "Column mapping from processed batch to target table.",
-          "type": "array",
           "items": {
             "$ref": "#/$defs/DeliverColumnMap"
-          }
+          },
+          "type": "array"
         },
         "connectionId": {
           "description": "Target connection the plan writes to.",
@@ -276,14 +111,14 @@
         },
         "matchKeys": {
           "description": "Columns joining the processed batch to the target row; required for\n`UpdateListed`, used as the natural key for `InsertListed`.",
-          "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
         },
         "strategy": {
-          "description": "Strategy interpreting the processed batch against the target.",
-          "$ref": "#/$defs/WriteStrategy"
+          "$ref": "#/$defs/WriteStrategy",
+          "description": "Strategy interpreting the processed batch against the target."
         },
         "targetTable": {
           "description": "Destination table name on the target connection.",
@@ -296,23 +131,23 @@
         "strategy",
         "matchKeys",
         "columnMap"
-      ]
+      ],
+      "type": "object"
     },
     "DeliverReconciliation": {
       "description": "Outcome of post-execution target row-count reconciliation.",
-      "type": "object",
       "properties": {
         "actual": {
           "description": "Rows the target table actually holds after execution.",
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "expected": {
           "description": "Rows the host reported writing (the expected count).",
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "matched": {
           "description": "Whether `actual == expected`.",
@@ -328,22 +163,21 @@
         "expected",
         "actual",
         "matched"
-      ]
+      ],
+      "type": "object"
     },
     "DeliverRecord": {
       "description": "Persisted outcome of a deliver run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved row\nimpact N, the execution-time rerun M, whether the gate passed, the rows\nactually written, the before-image reference for restore points, and the\npost-execution target reconciliation. An analysis-only run (no deliver\nplan) leaves this `None`.",
-      "type": "object",
       "properties": {
         "approvedRowImpact": {
-          "description": "The dry-run row impact the user approved (first gate).",
-          "$ref": "#/$defs/RowImpact"
+          "$ref": "#/$defs/RowImpact",
+          "description": "The dry-run row impact the user approved (first gate)."
         },
         "plan": {
-          "description": "The logical plan that was approved and executed.",
-          "$ref": "#/$defs/DeliverPlan"
+          "$ref": "#/$defs/DeliverPlan",
+          "description": "The logical plan that was approved and executed."
         },
         "reconciliation": {
-          "description": "Post-execution target row-count reconciliation.",
           "anyOf": [
             {
               "$ref": "#/$defs/DeliverReconciliation"
@@ -351,10 +185,10 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Post-execution target row-count reconciliation."
         },
         "rerunRowImpact": {
-          "description": "The dry-run row impact the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute.",
           "anyOf": [
             {
               "$ref": "#/$defs/RowImpact"
@@ -362,7 +196,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The dry-run row impact the execution-time rerun measured (second gate);\n`None` when the user approved but never clicked execute."
         },
         "secondGatePassed": {
           "description": "Whether the second gate passed (breakdown fields all match). `None`\nwhen execute never ran.",
@@ -373,22 +208,22 @@
         },
         "writtenRows": {
           "description": "Rows the host reported writing; `None` when execute never ran or was blocked.",
+          "format": "uint64",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+          ]
         }
       },
       "required": [
         "plan",
         "approvedRowImpact"
-      ]
+      ],
+      "type": "object"
     },
     "DependencyInfo": {
       "description": "Dependencies assembled before a run (ADR-003).",
-      "type": "object",
       "properties": {
         "cacheHit": {
           "type": "boolean"
@@ -398,9 +233,9 @@
           "type": "string"
         },
         "durationMs": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "installLog": {
           "anyOf": [
@@ -456,26 +291,26 @@
         "cacheKey",
         "cacheHit",
         "durationMs"
-      ]
+      ],
+      "type": "object"
     },
     "DependencyKind": {
       "description": "Dependency ecosystem prepared before a run.",
-      "type": "string",
       "enum": [
         "python"
-      ]
+      ],
+      "type": "string"
     },
     "EngineKind": {
       "description": "Container engine that runs generated code.",
-      "type": "string",
       "enum": [
         "docker",
         "podman"
-      ]
+      ],
+      "type": "string"
     },
     "MountSpec": {
       "description": "One bind mount handed to the container.",
-      "type": "object",
       "properties": {
         "containerPath": {
           "type": "string"
@@ -491,24 +326,24 @@
         "hostPath",
         "containerPath",
         "readOnly"
-      ]
+      ],
+      "type": "object"
     },
     "NetworkPolicy": {
       "description": "Network policy applied to the execution stage.\n\nExecution is offline by default (ADR-010); enabling it is an explicit\nper-run decision recorded in the run record.",
-      "type": "string",
       "enum": [
         "enabled",
         "disabled"
-      ]
+      ],
+      "type": "string"
     },
     "OutputStream": {
       "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
-      "type": "object",
       "properties": {
         "bytes": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "inline": {
           "description": "Content when it fits the inline limit, otherwise `null`.",
@@ -525,43 +360,43 @@
       "required": [
         "path",
         "bytes"
-      ]
+      ],
+      "type": "object"
     },
     "ResourceLimits": {
       "description": "Resource ceilings applied to one execution.",
-      "type": "object",
       "properties": {
         "cpuCount": {
-          "type": "integer",
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "memoryBytes": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "timeLimitSeconds": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "memoryBytes",
         "cpuCount",
         "timeLimitSeconds"
-      ]
+      ],
+      "type": "object"
     },
     "RowImpact": {
       "description": "Outcome of one dry-run pass against the target (2026-12-01 rename from\n`DeliverPreview` → `RowImpact`).\n\nCaptured twice per deliver execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
-      "type": "object",
       "properties": {
         "affectedRows": {
           "description": "Rows the operation would touch on the target.",
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "backupId": {
           "description": "Reference to the backup captured during dry-run (ADR-032).\n`None` for `InsertListed` where restore is batch-level deletion.",
@@ -572,21 +407,21 @@
         },
         "deletedRows": {
           "description": "Deleted row count; `None` when the strategy cannot report it,\n`Some(0)` when the strategy does not delete.",
+          "format": "uint64",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+          ]
         },
         "insertedRows": {
           "description": "Inserted row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not insert.",
+          "format": "uint64",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+          ]
         },
         "takenAt": {
           "description": "When this row impact was measured (ISO 8601).",
@@ -594,34 +429,34 @@
         },
         "updatedRows": {
           "description": "Updated row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not update.",
+          "format": "uint64",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+          ]
         }
       },
       "required": [
         "affectedRows",
         "takenAt"
-      ]
+      ],
+      "type": "object"
     },
     "SnapshotGranularity": {
       "description": "Granularity of the workspace snapshot taken before a run (ADR-004).",
-      "type": "string",
       "enum": [
         "full"
-      ]
+      ],
+      "type": "string"
     },
     "SnapshotInfo": {
       "description": "Workspace snapshot captured before a run started.",
-      "type": "object",
       "properties": {
         "fileCount": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "granularity": {
           "$ref": "#/$defs/SnapshotGranularity"
@@ -634,9 +469,9 @@
           "type": "string"
         },
         "totalBytes": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -645,21 +480,21 @@
         "path",
         "fileCount",
         "totalBytes"
-      ]
+      ],
+      "type": "object"
     },
     "VerificationResult": {
       "description": "Trust verdict for one run, produced only by executing the check list.",
-      "type": "object",
       "properties": {
         "applicable": {
+          "default": true,
           "description": "False when the run produced no artifacts, so checks were not applied.",
-          "type": "boolean",
-          "default": true
+          "type": "boolean"
         },
         "durationMs": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "evaluatedAt": {
           "type": "string"
@@ -668,10 +503,10 @@
           "type": "boolean"
         },
         "rules": {
-          "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRuleResult"
-          }
+          },
+          "type": "array"
         },
         "rulesHash": {
           "description": "Hash of the rules copy captured before the run started.",
@@ -689,52 +524,218 @@
         "evaluatedAt",
         "durationMs",
         "rules"
-      ]
+      ],
+      "type": "object"
     },
     "WriteStrategy": {
       "description": "Strategy that interprets one processed batch against the target table\n(ADR-019, extended beyond the original Update/Insert two-variant design).\n\nEach variant tells the connector host what the batch *means*; the host\nderives the concrete SQL (INSERT / UPDATE / DELETE / upsert) from it.\nComposite variants (`...AndDeleteNotListed`) upsert batch rows and delete\ntarget rows not listed in the batch — the target becomes the batch.",
       "oneOf": [
         {
+          "const": "insertListed",
           "description": "Only insert the batch rows into the target; existing rows untouched.",
-          "type": "string",
-          "const": "insertListed"
+          "type": "string"
         },
         {
+          "const": "insertAndDeleteNotListed",
           "description": "Insert the batch rows, then delete target rows not listed in the batch.",
-          "type": "string",
-          "const": "insertAndDeleteNotListed"
+          "type": "string"
         },
         {
+          "const": "updateListed",
           "description": "Only update target rows matched by the batch; unmatched rows untouched.",
-          "type": "string",
-          "const": "updateListed"
+          "type": "string"
         },
         {
+          "const": "updateAndDeleteNotListed",
           "description": "Update matched rows, then delete target rows not listed in the batch.",
-          "type": "string",
-          "const": "updateAndDeleteNotListed"
+          "type": "string"
         },
         {
+          "const": "upsertListed",
           "description": "Batch rows: update if the match key exists, insert if it does not.",
-          "type": "string",
-          "const": "upsertListed"
+          "type": "string"
         },
         {
+          "const": "upsertAndDeleteNotListed",
           "description": "The batch is the target's final state — upsert batch rows and delete\nevery target row not listed in the batch.",
-          "type": "string",
-          "const": "upsertAndDeleteNotListed"
+          "type": "string"
         },
         {
+          "const": "deleteListed",
           "description": "Delete target rows matched by the batch's match keys; others untouched.",
-          "type": "string",
-          "const": "deleteListed"
+          "type": "string"
         },
         {
+          "const": "deleteAll",
           "description": "Delete every row in the target table (the batch is not read for values).",
-          "type": "string",
-          "const": "deleteAll"
+          "type": "string"
         }
       ]
     }
-  }
+  },
+  "$id": "/schemas/RunRecord.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Complete record of one execution (ADR-006).",
+  "properties": {
+    "artifacts": {
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      },
+      "type": "array"
+    },
+    "command": {
+      "type": "string"
+    },
+    "contentHash": {
+      "description": "Combined hash over all artifacts of this run.",
+      "type": "string"
+    },
+    "deliver": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeliverRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Outcome of the deliver two-gate chain; analysis-only runs have none."
+    },
+    "dependencies": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DependencyInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Dependencies installed before the run; older records have none."
+    },
+    "dependencyLockHash": {
+      "description": "Hash of the dependency lock file found in the workspace, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "durationMs": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineKind"
+    },
+    "engineVersion": {
+      "type": "string"
+    },
+    "exitCode": {
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "finishedAt": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "image": {
+      "type": "string"
+    },
+    "imageDigest": {
+      "type": "string"
+    },
+    "limits": {
+      "$ref": "#/$defs/ResourceLimits"
+    },
+    "mounts": {
+      "items": {
+        "$ref": "#/$defs/MountSpec"
+      },
+      "type": "array"
+    },
+    "network": {
+      "$ref": "#/$defs/NetworkPolicy"
+    },
+    "runDirectory": {
+      "description": "Directory holding the record and captured streams.",
+      "type": "string"
+    },
+    "snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SnapshotInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Workspace snapshot taken before the run; older records have none."
+    },
+    "startedAt": {
+      "type": "string"
+    },
+    "stderr": {
+      "$ref": "#/$defs/OutputStream"
+    },
+    "stdout": {
+      "$ref": "#/$defs/OutputStream"
+    },
+    "taskId": {
+      "default": null,
+      "description": "Task that triggered this run, when re-running a saved task.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "timedOut": {
+      "type": "boolean"
+    },
+    "verification": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VerificationResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Outcome of the project check list; older records have none."
+    },
+    "workingDirectory": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "startedAt",
+    "finishedAt",
+    "durationMs",
+    "engine",
+    "engineVersion",
+    "image",
+    "imageDigest",
+    "mounts",
+    "network",
+    "limits",
+    "command",
+    "workingDirectory",
+    "timedOut",
+    "stdout",
+    "stderr",
+    "artifacts",
+    "contentHash",
+    "runDirectory"
+  ],
+  "title": "RunRecord",
+  "type": "object"
 }

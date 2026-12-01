@@ -1,43 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ConversationSession",
-  "description": "Full transcript of one conversation.",
-  "type": "object",
-  "properties": {
-    "createdAt": {
-      "type": "string"
-    },
-    "id": {
-      "type": "string"
-    },
-    "messages": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/ChatMessage"
-      }
-    },
-    "pinned": {
-      "type": "boolean",
-      "default": false
-    },
-    "title": {
-      "type": "string"
-    },
-    "updatedAt": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "id",
-    "title",
-    "createdAt",
-    "updatedAt",
-    "messages"
-  ],
   "$defs": {
     "Artifact": {
       "description": "A file produced or changed by one run.",
-      "type": "object",
       "properties": {
         "change": {
           "$ref": "#/$defs/ArtifactChange"
@@ -50,9 +14,9 @@
           "type": "string"
         },
         "sizeBytes": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -60,19 +24,19 @@
         "sizeBytes",
         "contentHash",
         "change"
-      ]
+      ],
+      "type": "object"
     },
     "ArtifactChange": {
       "description": "What kind of change a run produced on a workspace file.",
-      "type": "string",
       "enum": [
         "created",
         "modified"
-      ]
+      ],
+      "type": "string"
     },
     "ChatMessage": {
       "description": "One persisted message of a conversation.",
-      "type": "object",
       "properties": {
         "content": {
           "type": "string"
@@ -87,25 +51,25 @@
           "$ref": "#/$defs/ChatRole"
         },
         "toolCallId": {
+          "default": null,
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "toolCalls": {
-          "type": "array",
           "default": [],
           "items": {
             "$ref": "#/$defs/ModelToolCall"
-          }
+          },
+          "type": "array"
         },
         "toolName": {
+          "default": null,
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "toolResult": {
           "anyOf": [
@@ -124,20 +88,20 @@
         "role",
         "createdAt",
         "content"
-      ]
+      ],
+      "type": "object"
     },
     "ChatRole": {
-      "type": "string",
       "enum": [
         "system",
         "user",
         "assistant",
         "tool"
-      ]
+      ],
+      "type": "string"
     },
     "ColumnInfo": {
       "description": "One column of a tabular tool result.",
-      "type": "object",
       "properties": {
         "kind": {
           "type": "string"
@@ -149,13 +113,13 @@
       "required": [
         "name",
         "kind"
-      ]
+      ],
+      "type": "object"
     },
     "ErrorCode": {
       "description": "Failure code understood by every process of the ingestion pipeline.",
       "oneOf": [
         {
-          "type": "string",
           "enum": [
             "RESOURCE_NOT_FOUND",
             "SCHEMA_MISMATCH",
@@ -176,58 +140,58 @@
             "UNREACHABLE",
             "CANCELLED",
             "INTERNAL"
-          ]
+          ],
+          "type": "string"
         },
         {
+          "const": "INVALID_REQUEST",
           "description": "The request envelope or its payload is malformed.",
-          "type": "string",
-          "const": "INVALID_REQUEST"
+          "type": "string"
         },
         {
+          "const": "VERSION_UNSUPPORTED",
           "description": "The request names a protocol version this build does not speak.",
-          "type": "string",
-          "const": "VERSION_UNSUPPORTED"
+          "type": "string"
         },
         {
+          "const": "CONNECTOR_UNAVAILABLE",
           "description": "No connector implementation is registered for the connection kind.",
-          "type": "string",
-          "const": "CONNECTOR_UNAVAILABLE"
+          "type": "string"
         },
         {
+          "const": "NOT_FOUND",
           "description": "No record, task, analysis or connection carries the requested id.",
-          "type": "string",
-          "const": "NOT_FOUND"
+          "type": "string"
         },
         {
+          "const": "DENIED",
           "description": "The caller may not perform this action.",
-          "type": "string",
-          "const": "DENIED"
+          "type": "string"
         },
         {
+          "const": "UNKNOWN_TOOL",
           "description": "No tool is registered under the requested name.",
-          "type": "string",
-          "const": "UNKNOWN_TOOL"
+          "type": "string"
         },
         {
+          "const": "READ_BUSY",
           "description": "Another request holds the same connection or resource.",
-          "type": "string",
-          "const": "READ_BUSY"
+          "type": "string"
         },
         {
+          "const": "TOO_LARGE",
           "description": "The source holds more rows than the request's cap; no partial batch is\ncommitted.",
-          "type": "string",
-          "const": "TOO_LARGE"
+          "type": "string"
         },
         {
+          "const": "COMMAND_FAILED",
           "description": "A command exited non-zero.",
-          "type": "string",
-          "const": "COMMAND_FAILED"
+          "type": "string"
         }
       ]
     },
     "ModelToolCall": {
       "description": "A tool call requested by the model, with raw JSON arguments.",
-      "type": "object",
       "properties": {
         "arguments": {
           "type": "string"
@@ -243,29 +207,29 @@
         "id",
         "tool",
         "arguments"
-      ]
+      ],
+      "type": "object"
     },
     "RunObservation": {
       "description": "Compact view of one container run, safe to feed back to the model.",
-      "type": "object",
       "properties": {
         "artifacts": {
-          "type": "array",
           "items": {
             "$ref": "#/$defs/Artifact"
-          }
+          },
+          "type": "array"
         },
         "durationMs": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "exitCode": {
+          "format": "int32",
           "type": [
             "integer",
             "null"
-          ],
-          "format": "int32"
+          ]
         },
         "runId": {
           "type": "string"
@@ -307,11 +271,11 @@
         "stderrPath",
         "stdoutTail",
         "stderrTail"
-      ]
+      ],
+      "type": "object"
     },
     "ToolResult": {
       "description": "Structured result of one tool call.",
-      "type": "object",
       "properties": {
         "artifactPath": {
           "description": "Workspace-relative path of the produced file.",
@@ -321,20 +285,20 @@
           ]
         },
         "bytesIn": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "bytesOut": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "columns": {
-          "type": "array",
           "items": {
             "$ref": "#/$defs/ColumnInfo"
-          }
+          },
+          "type": "array"
         },
         "contentHash": {
           "type": [
@@ -343,9 +307,9 @@
           ]
         },
         "durationMs": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "errorCode": {
           "anyOf": [
@@ -367,15 +331,14 @@
           "type": "string"
         },
         "rowCount": {
+          "format": "uint64",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+          ]
         },
         "run": {
-          "description": "Present when the call ran code in the workspace container.",
           "anyOf": [
             {
               "$ref": "#/$defs/RunObservation"
@@ -384,28 +347,29 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Present when the call ran code in the workspace container."
         },
         "status": {
           "$ref": "#/$defs/ToolStatus"
         },
         "statusCode": {
           "description": "HTTP status code for `data.fetch`.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0
+          ]
         },
         "text": {
+          "default": null,
           "description": "Bounded text returned to the model for small workspace reads.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "truncated": {
           "type": "boolean"
@@ -419,18 +383,55 @@
         "columns",
         "truncated",
         "durationMs"
-      ]
+      ],
+      "type": "object"
     },
     "ToolStatus": {
       "description": "Lifecycle of one tool call.",
-      "type": "string",
       "enum": [
         "pendingApproval",
         "running",
         "succeeded",
         "failed",
         "denied"
-      ]
+      ],
+      "type": "string"
     }
-  }
+  },
+  "$id": "/schemas/ConversationSession.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Full transcript of one conversation.",
+  "properties": {
+    "createdAt": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "messages": {
+      "items": {
+        "$ref": "#/$defs/ChatMessage"
+      },
+      "type": "array"
+    },
+    "pinned": {
+      "default": false,
+      "type": "boolean"
+    },
+    "title": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "createdAt",
+    "updatedAt",
+    "messages"
+  ],
+  "title": "ConversationSession",
+  "type": "object"
 }

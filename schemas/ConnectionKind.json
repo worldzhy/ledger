@@ -1,22 +1,23 @@
 {
+  "$id": "/schemas/ConnectionKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ConnectionKind",
   "description": "Kind of an external connection.\n\nDeclared order is the reporting order of `Registry::kinds`, so a host's\n`Health` answer does not depend on registration order.",
   "oneOf": [
     {
-      "type": "string",
       "enum": [
         "postgres",
         "sqlite",
         "s3",
         "http",
         "snowflake"
-      ]
+      ],
+      "type": "string"
     },
     {
+      "const": "mcp",
       "description": "Universal MCP-backed connection (ADR-020 decision three); one\nconnector serves every MCP server, the concrete system is read from\nthe connection's backend and tool catalog.",
-      "type": "string",
-      "const": "mcp"
+      "type": "string"
     }
-  ]
+  ],
+  "title": "ConnectionKind"
 }

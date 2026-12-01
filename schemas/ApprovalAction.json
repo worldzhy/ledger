@@ -1,11 +1,12 @@
 {
+  "$id": "/schemas/ApprovalAction.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ApprovalAction",
   "description": "What the user chose on an approval card.",
-  "type": "string",
   "enum": [
     "allowOnce",
     "allowProject",
     "deny"
-  ]
+  ],
+  "title": "ApprovalAction",
+  "type": "string"
 }

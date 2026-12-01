@@ -1,8 +1,7 @@
 {
+  "$id": "/schemas/AgentEventKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AgentEventKind",
   "description": "Event kind pushed to the interface while a turn runs.",
-  "type": "string",
   "enum": [
     "turnStarted",
     "delta",
@@ -11,5 +10,7 @@
     "toolFinished",
     "turnFinished",
     "failed"
-  ]
+  ],
+  "title": "AgentEventKind",
+  "type": "string"
 }

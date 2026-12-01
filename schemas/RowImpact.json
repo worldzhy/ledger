@@ -1,14 +1,13 @@
 {
+  "$id": "/schemas/RowImpact.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RowImpact",
   "description": "Outcome of one dry-run pass against the target (2026-12-01 rename from\n`DeliverPreview` → `RowImpact`).\n\nCaptured twice per deliver execution: once as the user's approval basis,\nand again automatically right before execution. When the row counts diverge\nthe execution is blocked — the approval basis is stale.",
-  "type": "object",
   "properties": {
     "affectedRows": {
       "description": "Rows the operation would touch on the target.",
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "backupId": {
       "description": "Reference to the backup captured during dry-run (ADR-032).\n`None` for `InsertListed` where restore is batch-level deletion.",
@@ -19,21 +18,21 @@
     },
     "deletedRows": {
       "description": "Deleted row count; `None` when the strategy cannot report it,\n`Some(0)` when the strategy does not delete.",
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "insertedRows": {
       "description": "Inserted row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not insert.",
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     },
     "takenAt": {
       "description": "When this row impact was measured (ISO 8601).",
@@ -41,16 +40,18 @@
     },
     "updatedRows": {
       "description": "Updated row count; `None` when the strategy cannot split insert from\nupdate (upsert classes), `Some(0)` when the strategy does not update.",
+      "format": "uint64",
+      "minimum": 0,
       "type": [
         "integer",
         "null"
-      ],
-      "format": "uint64",
-      "minimum": 0
+      ]
     }
   },
   "required": [
     "affectedRows",
     "takenAt"
-  ]
+  ],
+  "title": "RowImpact",
+  "type": "object"
 }

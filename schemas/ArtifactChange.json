@@ -1,10 +1,11 @@
 {
+  "$id": "/schemas/ArtifactChange.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ArtifactChange",
   "description": "What kind of change a run produced on a workspace file.",
-  "type": "string",
   "enum": [
     "created",
     "modified"
-  ]
+  ],
+  "title": "ArtifactChange",
+  "type": "string"
 }

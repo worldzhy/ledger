@@ -1,11 +1,12 @@
 {
+  "$id": "/schemas/LanguagePreference.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "LanguagePreference",
   "description": "How the user wants the interface to be localized (ADR-017 decision one).\n\n`System` follows the host locale at startup; `Chinese` / `English` pin the\ninterface. Stored in the application config, never in a project directory.",
-  "type": "string",
   "enum": [
     "system",
     "chinese",
     "english"
-  ]
+  ],
+  "title": "LanguagePreference",
+  "type": "string"
 }

@@ -1,17 +1,16 @@
 {
+  "$id": "/schemas/BatchFile.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "BatchFile",
   "description": "One file of an extraction batch (ADR-011).",
-  "type": "object",
   "properties": {
     "path": {
       "description": "Path relative to the batch directory.",
       "type": "string"
     },
     "rowCount": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "sha256": {
       "type": "string"
@@ -21,5 +20,7 @@
     "path",
     "sha256",
     "rowCount"
-  ]
+  ],
+  "title": "BatchFile",
+  "type": "object"
 }

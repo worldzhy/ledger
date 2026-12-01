@@ -1,28 +1,27 @@
 {
+  "$id": "/schemas/DiffCounts.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DiffCounts",
   "description": "Row and key counts of a diff. `changed` and `unchanged` count keys; the\nother two count rows (ADR-013 decision five).",
-  "type": "object",
   "properties": {
     "added": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "changed": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "removed": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "unchanged": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "required": [
@@ -30,5 +29,7 @@
     "removed",
     "changed",
     "unchanged"
-  ]
+  ],
+  "title": "DiffCounts",
+  "type": "object"
 }

@@ -1,11 +1,12 @@
 {
+  "$id": "/schemas/PreviewKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "PreviewKind",
   "description": "How the interface should render a bounded artifact preview.",
-  "type": "string",
   "enum": [
     "table",
     "text",
     "binary"
-  ]
+  ],
+  "title": "PreviewKind",
+  "type": "string"
 }

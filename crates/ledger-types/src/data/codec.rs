@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::types::{
-    ChangeType, ColumnSchema, LogicalType, ScalarValue, SchemaDelta, SchemaDeltaEntry,
+    ChangeKind, ColumnSchema, LogicalType, ScalarValue, SchemaDelta, SchemaDeltaEntry,
 };
 
 /// Version of the canonical byte layout.
@@ -252,7 +252,7 @@ pub fn frame_row(row: &[u8]) -> Vec<u8> {
 /// One diff row frame: `_change_type` byte first, then the union schema
 /// values in column order (ADR-013 decision five).
 pub fn frame_diff_row(
-    change: ChangeType,
+    change: ChangeKind,
     columns: &[LogicalType],
     values: &[Option<&ScalarValue>],
 ) -> Result<Vec<u8>, EncodingError> {

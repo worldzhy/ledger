@@ -1,9 +1,10 @@
 {
+  "$id": "/schemas/ExtractionStatus.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ExtractionStatus",
-  "type": "string",
   "enum": [
     "committed",
     "failed"
-  ]
+  ],
+  "title": "ExtractionStatus",
+  "type": "string"
 }

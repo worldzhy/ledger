@@ -1,26 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AnalysisAttempt",
-  "description": "One analysis attempt as the workbench sees it: the persisted record plus the\nhuman-readable failure detail that manifests do not store.",
-  "type": "object",
-  "properties": {
-    "message": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "record": {
-      "$ref": "#/$defs/AnalysisRecord"
-    }
-  },
-  "required": [
-    "record"
-  ],
   "$defs": {
     "AnalysisFlowRef": {
       "description": "The named, versioned flow that produced an analysis result (ADR-016 decision two).",
-      "type": "object",
       "properties": {
         "name": {
           "type": "string"
@@ -43,18 +24,18 @@
         "scriptHash",
         "paramHash",
         "requiresReview"
-      ]
+      ],
+      "type": "object"
     },
     "AnalysisInput": {
       "description": "One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
       "oneOf": [
         {
           "description": "A tabular artifact referenced through the shared [`DataSetRef`] contract.",
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "table"
+              "const": "table",
+              "type": "string"
             },
             "table": {
               "$ref": "#/$defs/DataSetRef"
@@ -63,18 +44,18 @@
           "required": [
             "kind",
             "table"
-          ]
+          ],
+          "type": "object"
         },
         {
           "description": "A prior successful analysis, fixed by the semantic hash it published.",
-          "type": "object",
           "properties": {
             "analysisId": {
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "analysisResult"
+              "const": "analysisResult",
+              "type": "string"
             },
             "semanticHash": {
               "type": "string"
@@ -84,13 +65,13 @@
             "kind",
             "analysisId",
             "semanticHash"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
     "AnalysisRecord": {
       "description": "Authority record of one project-defined analysis run (ledger.db\n`analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype\n(ADR-014, ADR-016 decision one).",
-      "type": "object",
       "properties": {
         "analysisId": {
           "type": "string"
@@ -123,10 +104,10 @@
         },
         "inputs": {
           "description": "Content-fixed inputs in declaration order.",
-          "type": "array",
           "items": {
             "$ref": "#/$defs/AnalysisInput"
-          }
+          },
+          "type": "array"
         },
         "resultHash": {
           "type": [
@@ -152,7 +133,6 @@
           ]
         },
         "reviewCounts": {
-          "description": "Present only when `flow.requires_review` is true.",
           "anyOf": [
             {
               "$ref": "#/$defs/ReviewCounts"
@@ -160,15 +140,16 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Present only when `flow.requires_review` is true."
         },
         "rowCount": {
+          "format": "uint64",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
+          ]
         },
         "runId": {
           "type": [
@@ -177,13 +158,13 @@
           ]
         },
         "schema": {
+          "items": {
+            "$ref": "#/$defs/ColumnSchema"
+          },
           "type": [
             "array",
             "null"
-          ],
-          "items": {
-            "$ref": "#/$defs/ColumnSchema"
-          }
+          ]
         },
         "semanticHash": {
           "description": "Semantic hash over the flow version, inputs and parameters; `None` on failure.",
@@ -207,19 +188,19 @@
         "initiatedBy",
         "startedAt",
         "finishedAt"
-      ]
+      ],
+      "type": "object"
     },
     "AnalysisStatus": {
       "description": "Lifecycle state of one project-defined analysis run.",
-      "type": "string",
       "enum": [
         "succeeded",
         "failed"
-      ]
+      ],
+      "type": "string"
     },
     "ColumnSchema": {
       "description": "One column of a normalized schema.\n\nNullability is recorded for display but never participates in type equality\nor in the schema hash (ADR-015 decision four).",
-      "type": "object",
       "properties": {
         "logicalType": {
           "$ref": "#/$defs/LogicalType"
@@ -235,13 +216,13 @@
         "name",
         "logicalType",
         "nullable"
-      ]
+      ],
+      "type": "object"
     },
     "DataSetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "connectionId": {
               "type": "string"
@@ -250,8 +231,8 @@
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "extractionBatch"
+              "const": "extractionBatch",
+              "type": "string"
             },
             "resource": {
               "type": "string"
@@ -262,14 +243,14 @@
             "connectionId",
             "resource",
             "extractionId"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "projectFile"
+              "const": "projectFile",
+              "type": "string"
             },
             "path": {
               "type": "string"
@@ -282,14 +263,14 @@
             "kind",
             "path",
             "sha256"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "queryResult"
+              "const": "queryResult",
+              "type": "string"
             },
             "queryId": {
               "type": "string"
@@ -302,18 +283,18 @@
             "kind",
             "queryId",
             "sha256"
-          ]
+          ],
+          "type": "object"
         },
         {
           "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
-          "type": "object",
           "properties": {
             "backupId": {
               "type": "string"
             },
             "kind": {
-              "type": "string",
-              "const": "backup"
+              "const": "backup",
+              "type": "string"
             },
             "sha256": {
               "type": "string"
@@ -323,7 +304,8 @@
             "kind",
             "backupId",
             "sha256"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
@@ -331,7 +313,6 @@
       "description": "Failure code understood by every process of the ingestion pipeline.",
       "oneOf": [
         {
-          "type": "string",
           "enum": [
             "RESOURCE_NOT_FOUND",
             "SCHEMA_MISMATCH",
@@ -352,52 +333,53 @@
             "UNREACHABLE",
             "CANCELLED",
             "INTERNAL"
-          ]
+          ],
+          "type": "string"
         },
         {
+          "const": "INVALID_REQUEST",
           "description": "The request envelope or its payload is malformed.",
-          "type": "string",
-          "const": "INVALID_REQUEST"
+          "type": "string"
         },
         {
+          "const": "VERSION_UNSUPPORTED",
           "description": "The request names a protocol version this build does not speak.",
-          "type": "string",
-          "const": "VERSION_UNSUPPORTED"
+          "type": "string"
         },
         {
+          "const": "CONNECTOR_UNAVAILABLE",
           "description": "No connector implementation is registered for the connection kind.",
-          "type": "string",
-          "const": "CONNECTOR_UNAVAILABLE"
+          "type": "string"
         },
         {
+          "const": "NOT_FOUND",
           "description": "No record, task, analysis or connection carries the requested id.",
-          "type": "string",
-          "const": "NOT_FOUND"
+          "type": "string"
         },
         {
+          "const": "DENIED",
           "description": "The caller may not perform this action.",
-          "type": "string",
-          "const": "DENIED"
+          "type": "string"
         },
         {
+          "const": "UNKNOWN_TOOL",
           "description": "No tool is registered under the requested name.",
-          "type": "string",
-          "const": "UNKNOWN_TOOL"
+          "type": "string"
         },
         {
+          "const": "READ_BUSY",
           "description": "Another request holds the same connection or resource.",
-          "type": "string",
-          "const": "READ_BUSY"
+          "type": "string"
         },
         {
+          "const": "TOO_LARGE",
           "description": "The source holds more rows than the request's cap; no partial batch is\ncommitted.",
-          "type": "string",
-          "const": "TOO_LARGE"
+          "type": "string"
         },
         {
+          "const": "COMMAND_FAILED",
           "description": "A command exited non-zero.",
-          "type": "string",
-          "const": "COMMAND_FAILED"
+          "type": "string"
         }
       ]
     },
@@ -405,11 +387,10 @@
       "description": "Who triggered a data event (ADR-014 decision two).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "agent"
+              "const": "agent",
+              "type": "string"
             },
             "sessionId": {
               "type": "string"
@@ -422,19 +403,20 @@
             "kind",
             "sessionId",
             "toolCallId"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "manual"
+              "const": "manual",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
@@ -442,138 +424,137 @@
       "description": "Logical type of one column (ADR-015 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "boolean"
+              "const": "boolean",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "int64"
+              "const": "int64",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "double"
+              "const": "double",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "decimal"
+              "const": "decimal",
+              "type": "string"
             },
             "precision": {
-              "type": "integer",
               "format": "uint32",
-              "minimum": 0
+              "minimum": 0,
+              "type": "integer"
             },
             "scale": {
-              "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "type": "integer"
             }
           },
           "required": [
             "kind",
             "precision",
             "scale"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "string"
+              "const": "string",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "binary"
+              "const": "binary",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "date"
+              "const": "date",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithTimezone"
+              "const": "timestampWithTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithoutTimezone"
+              "const": "timestampWithoutTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
     "RecordKind": {
       "description": "Kind of a persisted record that can be referenced from another record.",
-      "type": "string",
       "enum": [
         "extraction",
         "diff",
         "analysis"
-      ]
+      ],
+      "type": "string"
     },
     "RecordRef": {
       "description": "A typed reference to one persisted record.",
-      "type": "object",
       "properties": {
         "id": {
           "type": "string"
@@ -585,31 +566,31 @@
       "required": [
         "kind",
         "id"
-      ]
+      ],
+      "type": "object"
     },
     "ReviewCounts": {
       "description": "Row counts by review state; present only when the flow requires review.",
-      "type": "object",
       "properties": {
         "accepted": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "deferred": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "pending": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         },
         "rejected": {
-          "type": "integer",
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -617,7 +598,27 @@
         "accepted",
         "rejected",
         "deferred"
-      ]
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "/schemas/AnalysisAttempt.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One analysis attempt as the workbench sees it: the persisted record plus the\nhuman-readable failure detail that manifests do not store.",
+  "properties": {
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "record": {
+      "$ref": "#/$defs/AnalysisRecord"
+    }
+  },
+  "required": [
+    "record"
+  ],
+  "title": "AnalysisAttempt",
+  "type": "object"
 }

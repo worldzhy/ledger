@@ -1,20 +1,21 @@
 {
+  "$id": "/schemas/ResourceKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ResourceKind",
   "description": "Kind of a catalog resource.",
   "oneOf": [
     {
-      "type": "string",
       "enum": [
         "table",
         "objectPrefix",
         "httpResource"
-      ]
+      ],
+      "type": "string"
     },
     {
+      "const": "mcpAction",
       "description": "An MCP tool the connector classified as an action (one-shot, not a\nrow set). Surfaced on the catalog so the inference result is\npersisted with the connection's discovery record (ADR-020 decision\nthree) instead of living only in the host process memory.",
-      "type": "string",
-      "const": "mcpAction"
+      "type": "string"
     }
-  ]
+  ],
+  "title": "ResourceKind"
 }

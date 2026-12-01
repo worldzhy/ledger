@@ -1,13 +1,119 @@
 {
+  "$defs": {
+    "DataSetRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "extractionBatch",
+              "type": "string"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "projectFile",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "queryResult",
+              "type": "string"
+            },
+            "queryId": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
+          "properties": {
+            "backupId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "backup",
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "backupId",
+            "sha256"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExtractionStatus": {
+      "enum": [
+        "committed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "WriteMode": {
+      "description": "Whether a resource receives whole snapshots or incremental rows (ADR-011).",
+      "enum": [
+        "replace",
+        "append"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/ExtractionBatchSummary.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ExtractionBatchSummary",
   "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops watermarks and file details and\ncarries the [`DataSetRef`] that preview and diff commands accept.",
-  "type": "object",
   "properties": {
     "bytes": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "connectionId": {
       "type": "string"
@@ -22,26 +128,26 @@
       ]
     },
     "files": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "finishedAt": {
       "type": "string"
     },
     "primaryKey": {
-      "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
     "resource": {
       "type": "string"
     },
     "rowCount": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "startedAt": {
       "type": "string"
@@ -70,111 +176,6 @@
     "finishedAt",
     "table"
   ],
-  "$defs": {
-    "DataSetRef": {
-      "description": "What a diff reads (ADR-013 decision one).",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "connectionId": {
-              "type": "string"
-            },
-            "extractionId": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "extractionBatch"
-            },
-            "resource": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "connectionId",
-            "resource",
-            "extractionId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "projectFile"
-            },
-            "path": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "path",
-            "sha256"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "queryResult"
-            },
-            "queryId": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "queryId",
-            "sha256"
-          ]
-        },
-        {
-          "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
-          "type": "object",
-          "properties": {
-            "backupId": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "backup"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "backupId",
-            "sha256"
-          ]
-        }
-      ]
-    },
-    "ExtractionStatus": {
-      "type": "string",
-      "enum": [
-        "committed",
-        "failed"
-      ]
-    },
-    "WriteMode": {
-      "description": "Whether a resource receives whole snapshots or incremental rows (ADR-011).",
-      "type": "string",
-      "enum": [
-        "replace",
-        "append"
-      ]
-    }
-  }
+  "title": "ExtractionBatchSummary",
+  "type": "object"
 }

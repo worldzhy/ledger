@@ -1,8 +1,7 @@
 {
+  "$id": "/schemas/TestOutcome.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "TestOutcome",
   "description": "Result of testing an endpoint or a connection.",
-  "type": "object",
   "properties": {
     "detail": {
       "type": "string"
@@ -14,5 +13,7 @@
   "required": [
     "ok",
     "detail"
-  ]
+  ],
+  "title": "TestOutcome",
+  "type": "object"
 }

@@ -1,152 +1,131 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SchemaDelta",
-  "description": "Columns that exist on one side only, sorted by name.",
-  "type": "object",
-  "properties": {
-    "leftOnly": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/SchemaDeltaEntry"
-      }
-    },
-    "rightOnly": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/SchemaDeltaEntry"
-      }
-    }
-  },
   "$defs": {
     "LogicalType": {
       "description": "Logical type of one column (ADR-015 decision one).",
       "oneOf": [
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "boolean"
+              "const": "boolean",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "int64"
+              "const": "int64",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "double"
+              "const": "double",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "decimal"
+              "const": "decimal",
+              "type": "string"
             },
             "precision": {
-              "type": "integer",
               "format": "uint32",
-              "minimum": 0
+              "minimum": 0,
+              "type": "integer"
             },
             "scale": {
-              "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "type": "integer"
             }
           },
           "required": [
             "kind",
             "precision",
             "scale"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "string"
+              "const": "string",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "binary"
+              "const": "binary",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "date"
+              "const": "date",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithTimezone"
+              "const": "timestampWithTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         },
         {
-          "type": "object",
           "properties": {
             "kind": {
-              "type": "string",
-              "const": "timestampWithoutTimezone"
+              "const": "timestampWithoutTimezone",
+              "type": "string"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "type": "object"
         }
       ]
     },
     "SchemaDeltaEntry": {
       "description": "One side-only column of a diff (ADR-013 decision five).",
-      "type": "object",
       "properties": {
         "logicalType": {
           "$ref": "#/$defs/LogicalType"
@@ -158,7 +137,29 @@
       "required": [
         "name",
         "logicalType"
-      ]
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "/schemas/SchemaDelta.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Columns that exist on one side only, sorted by name.",
+  "properties": {
+    "leftOnly": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SchemaDeltaEntry"
+      },
+      "type": "array"
+    },
+    "rightOnly": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SchemaDeltaEntry"
+      },
+      "type": "array"
+    }
+  },
+  "title": "SchemaDelta",
+  "type": "object"
 }

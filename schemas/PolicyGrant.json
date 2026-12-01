@@ -1,8 +1,39 @@
 {
+  "$defs": {
+    "ToolCategory": {
+      "description": "Direction of a tool call across the workspace boundary.",
+      "oneOf": [
+        {
+          "const": "inboundRead",
+          "description": "Reading from an external system into the workspace.",
+          "type": "string"
+        },
+        {
+          "const": "outboundWrite",
+          "description": "Writing to an external system or sending data out.",
+          "type": "string"
+        },
+        {
+          "const": "localRead",
+          "description": "Reading a file that already lives in the workspace.",
+          "type": "string"
+        },
+        {
+          "const": "localWrite",
+          "description": "Creating or changing a file inside the workspace.",
+          "type": "string"
+        },
+        {
+          "const": "execute",
+          "description": "Running code inside the workspace container.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "/schemas/PolicyGrant.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "PolicyGrant",
   "description": "A permanent project-level approval (ADR-007 decision three).",
-  "type": "object",
   "properties": {
     "category": {
       "$ref": "#/$defs/ToolCategory"
@@ -23,36 +54,6 @@
     "category",
     "createdAt"
   ],
-  "$defs": {
-    "ToolCategory": {
-      "description": "Direction of a tool call across the workspace boundary.",
-      "oneOf": [
-        {
-          "description": "Reading from an external system into the workspace.",
-          "type": "string",
-          "const": "inboundRead"
-        },
-        {
-          "description": "Writing to an external system or sending data out.",
-          "type": "string",
-          "const": "outboundWrite"
-        },
-        {
-          "description": "Reading a file that already lives in the workspace.",
-          "type": "string",
-          "const": "localRead"
-        },
-        {
-          "description": "Creating or changing a file inside the workspace.",
-          "type": "string",
-          "const": "localWrite"
-        },
-        {
-          "description": "Running code inside the workspace container.",
-          "type": "string",
-          "const": "execute"
-        }
-      ]
-    }
-  }
+  "title": "PolicyGrant",
+  "type": "object"
 }

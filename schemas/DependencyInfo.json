@@ -1,8 +1,42 @@
 {
+  "$defs": {
+    "DependencyKind": {
+      "description": "Dependency ecosystem prepared before a run.",
+      "enum": [
+        "python"
+      ],
+      "type": "string"
+    },
+    "OutputStream": {
+      "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "inline": {
+          "description": "Content when it fits the inline limit, otherwise `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Absolute path of the captured file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "/schemas/DependencyInfo.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DependencyInfo",
   "description": "Dependencies assembled before a run (ADR-003).",
-  "type": "object",
   "properties": {
     "cacheHit": {
       "type": "boolean"
@@ -12,9 +46,9 @@
       "type": "string"
     },
     "durationMs": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "installLog": {
       "anyOf": [
@@ -71,39 +105,6 @@
     "cacheHit",
     "durationMs"
   ],
-  "$defs": {
-    "DependencyKind": {
-      "description": "Dependency ecosystem prepared before a run.",
-      "type": "string",
-      "enum": [
-        "python"
-      ]
-    },
-    "OutputStream": {
-      "description": "A captured output stream. Content above the inline limit is kept on disk\nand only the path is returned (ADR-006).",
-      "type": "object",
-      "properties": {
-        "bytes": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "inline": {
-          "description": "Content when it fits the inline limit, otherwise `null`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "description": "Absolute path of the captured file.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "bytes"
-      ]
-    }
-  }
+  "title": "DependencyInfo",
+  "type": "object"
 }

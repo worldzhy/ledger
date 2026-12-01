@@ -1,27 +1,28 @@
 {
+  "$id": "/schemas/TraceNodeKind.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "TraceNodeKind",
   "description": "What one node of the trace graph represents.",
   "oneOf": [
     {
+      "const": "toolCall",
       "description": "One recorded host-side tool call.",
-      "type": "string",
-      "const": "toolCall"
+      "type": "string"
     },
     {
+      "const": "run",
       "description": "One recorded container run.",
-      "type": "string",
-      "const": "run"
+      "type": "string"
     },
     {
+      "const": "artifact",
       "description": "One workspace file touched by a call or changed by a run.",
-      "type": "string",
-      "const": "artifact"
+      "type": "string"
     },
     {
+      "const": "analysis",
       "description": "One recorded analysis result produced by a project-defined flow\n(ADR-016).",
-      "type": "string",
-      "const": "analysis"
+      "type": "string"
     }
-  ]
+  ],
+  "title": "TraceNodeKind"
 }

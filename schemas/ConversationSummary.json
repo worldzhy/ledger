@@ -1,20 +1,19 @@
 {
+  "$id": "/schemas/ConversationSummary.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ConversationSummary",
   "description": "Compact entry for the session list.",
-  "type": "object",
   "properties": {
     "id": {
       "type": "string"
     },
     "messageCount": {
-      "type": "integer",
       "format": "uint64",
-      "minimum": 0
+      "minimum": 0,
+      "type": "integer"
     },
     "pinned": {
-      "type": "boolean",
-      "default": false
+      "default": false,
+      "type": "boolean"
     },
     "title": {
       "type": "string"
@@ -28,5 +27,7 @@
     "title",
     "updatedAt",
     "messageCount"
-  ]
+  ],
+  "title": "ConversationSummary",
+  "type": "object"
 }

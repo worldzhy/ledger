@@ -1,10 +1,11 @@
 {
+  "$id": "/schemas/WriteMode.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WriteMode",
   "description": "Whether a resource receives whole snapshots or incremental rows (ADR-011).",
-  "type": "string",
   "enum": [
     "replace",
     "append"
-  ]
+  ],
+  "title": "WriteMode",
+  "type": "string"
 }

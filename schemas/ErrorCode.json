@@ -1,10 +1,9 @@
 {
+  "$id": "/schemas/ErrorCode.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ErrorCode",
   "description": "Failure code understood by every process of the ingestion pipeline.",
   "oneOf": [
     {
-      "type": "string",
       "enum": [
         "RESOURCE_NOT_FOUND",
         "SCHEMA_MISMATCH",
@@ -25,52 +24,54 @@
         "UNREACHABLE",
         "CANCELLED",
         "INTERNAL"
-      ]
+      ],
+      "type": "string"
     },
     {
+      "const": "INVALID_REQUEST",
       "description": "The request envelope or its payload is malformed.",
-      "type": "string",
-      "const": "INVALID_REQUEST"
+      "type": "string"
     },
     {
+      "const": "VERSION_UNSUPPORTED",
       "description": "The request names a protocol version this build does not speak.",
-      "type": "string",
-      "const": "VERSION_UNSUPPORTED"
+      "type": "string"
     },
     {
+      "const": "CONNECTOR_UNAVAILABLE",
       "description": "No connector implementation is registered for the connection kind.",
-      "type": "string",
-      "const": "CONNECTOR_UNAVAILABLE"
+      "type": "string"
     },
     {
+      "const": "NOT_FOUND",
       "description": "No record, task, analysis or connection carries the requested id.",
-      "type": "string",
-      "const": "NOT_FOUND"
+      "type": "string"
     },
     {
+      "const": "DENIED",
       "description": "The caller may not perform this action.",
-      "type": "string",
-      "const": "DENIED"
+      "type": "string"
     },
     {
+      "const": "UNKNOWN_TOOL",
       "description": "No tool is registered under the requested name.",
-      "type": "string",
-      "const": "UNKNOWN_TOOL"
+      "type": "string"
     },
     {
+      "const": "READ_BUSY",
       "description": "Another request holds the same connection or resource.",
-      "type": "string",
-      "const": "READ_BUSY"
+      "type": "string"
     },
     {
+      "const": "TOO_LARGE",
       "description": "The source holds more rows than the request's cap; no partial batch is\ncommitted.",
-      "type": "string",
-      "const": "TOO_LARGE"
+      "type": "string"
     },
     {
+      "const": "COMMAND_FAILED",
       "description": "A command exited non-zero.",
-      "type": "string",
-      "const": "COMMAND_FAILED"
+      "type": "string"
     }
-  ]
+  ],
+  "title": "ErrorCode"
 }

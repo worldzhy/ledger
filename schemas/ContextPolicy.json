@@ -1,8 +1,37 @@
 {
+  "$defs": {
+    "SamplePolicy": {
+      "description": "L3 sample policy (ADR-008 decisions two and three).\n\nThe default is closed: no samples leave the device until a project names\nboth the endpoints that may receive them and the columns that may be sent.\nPrivate and public endpoints are granted alike, so a local model is not\npreferred implicitly. `rows` is clamped by the assembler to 1..=5.",
+      "properties": {
+        "allowedEndpoints": {
+          "default": [],
+          "description": "Endpoint ids that may receive samples; empty means no samples at all.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "columns": {
+          "default": [],
+          "description": "Column names explicitly allowed to leave the device; empty means none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "default": 3,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "/schemas/ContextPolicy.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ContextPolicy",
   "description": "Which layers may leave the device (ADR-008 decision two).",
-  "type": "object",
   "properties": {
     "samples": {
       "$ref": "#/$defs/SamplePolicy",
@@ -13,41 +42,13 @@
       }
     },
     "tokenBudget": {
-      "description": "Approximate cap on the assembled workspace context, in tokens.\n`0` disables the cap; the default protects against unbounded growth.",
-      "type": "integer",
-      "format": "uint32",
       "default": 12000,
-      "minimum": 0
+      "description": "Approximate cap on the assembled workspace context, in tokens.\n`0` disables the cap; the default protects against unbounded growth.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
     }
   },
-  "$defs": {
-    "SamplePolicy": {
-      "description": "L3 sample policy (ADR-008 decisions two and three).\n\nThe default is closed: no samples leave the device until a project names\nboth the endpoints that may receive them and the columns that may be sent.\nPrivate and public endpoints are granted alike, so a local model is not\npreferred implicitly. `rows` is clamped by the assembler to 1..=5.",
-      "type": "object",
-      "properties": {
-        "allowedEndpoints": {
-          "description": "Endpoint ids that may receive samples; empty means no samples at all.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "columns": {
-          "description": "Column names explicitly allowed to leave the device; empty means none.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "rows": {
-          "type": "integer",
-          "format": "uint32",
-          "default": 3,
-          "minimum": 0
-        }
-      }
-    }
-  }
+  "title": "ContextPolicy",
+  "type": "object"
 }

@@ -1,29 +1,7 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "PromptCapabilities",
-  "type": "object",
-  "properties": {
-    "commands": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/PromptCapability"
-      }
-    },
-    "skills": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/PromptCapability"
-      }
-    }
-  },
-  "required": [
-    "commands",
-    "skills"
-  ],
   "$defs": {
     "PromptCapability": {
       "description": "One Markdown-backed command or skill.",
-      "type": "object",
       "properties": {
         "content": {
           "description": "Markdown body without frontmatter.",
@@ -49,14 +27,37 @@
         "description",
         "source",
         "content"
-      ]
+      ],
+      "type": "object"
     },
     "PromptCapabilitySource": {
-      "type": "string",
       "enum": [
         "global",
         "project"
-      ]
+      ],
+      "type": "string"
     }
-  }
+  },
+  "$id": "/schemas/PromptCapabilities.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "commands": {
+      "items": {
+        "$ref": "#/$defs/PromptCapability"
+      },
+      "type": "array"
+    },
+    "skills": {
+      "items": {
+        "$ref": "#/$defs/PromptCapability"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "commands",
+    "skills"
+  ],
+  "title": "PromptCapabilities",
+  "type": "object"
 }
