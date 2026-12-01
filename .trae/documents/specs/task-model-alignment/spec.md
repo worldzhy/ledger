@@ -13,8 +13,8 @@
 
 ## Non-Goals
 - NG1: 不做「克隆派生（derived_from_task_id）」血缘链的 UI（ADR-028 已定移除自引用列，本期不建）。
-- NG2: 不改 DB schema（`task`/`task_run`/`analysis_dag` 表已落地，本期纯服务层 + 前端）。
-- NG3: 不重做 DAG 物理定义（`dag_schema` 结构沿用现有 ADR-028 JSON 范式）。
+- NG2（batch-1）: 不做 DB schema 变更——batch-1 纯服务层 + 前端，沿用已落地的 `task`/`task_run`/`analysis_dag` 表。**batch-2 解禁**（见 FR-7）：新增 `task_run.dag_state` JSON 列以承载分步暂停状态。
+- NG3（batch-1）: 不重做 DAG 物理定义。**batch-2 解禁**（见 FR-7）：`task` 表新增 `dag` JSON 列存定稿 `{nodes, edges}` 多节点图；删除 `analysis_dag` 整表；定义 extract/transform/load 三类节点契约。
 - NG4: 不动 restore 链路（`/restore` slash + `restoreCreateTask` 已独立成 task 的业务标签，本期仅保证它落成 `task` 行而非旧实体）。
 
 ## Background & Context
@@ -35,7 +35,23 @@
 - **FR-4**: 任务列表改造——左栏 tasks tab 从旧 `RepeatableTask` 列表换成新 `task` 列表：显示 name + status 徽标（exploring/deliverable/archived）+ created_at；每条可「打开会话」、可「归档」（exploring/deliverable → archived）、可「删除」。tasks tab 头部的旧 `+` 占位按钮（`onRun({} as RepeatableTask)`）随本改造移除。
 - **FR-5**: 状态机贯通——新增 `update_task_status` Tauri 命令（exploring→deliverable→archived 合法流转，非法跳转拒绝）；DAG 定稿时自动把 task 从 exploring 推到 deliverable。
 - **FR-6**: task_run 按 task 可视——新增 `list_task_runs_by_task` 命令；任务详情（会话窗口或右栏）能列出该 task 的 exploring/deliverable run 历史与当前状态。
-- **FR-7**: DAG 执行器支持节点级暂停/继续——当前 `task_run_start`（[data.rs:264-416](file:///Users/worldzhy/src/ledger/src-tauri/src/data.rs#L264)）一次性跑完整个 DAG，改为支持「执行到指定节点处暂停等待确认」。一次 task run = 执行一次完整 DAG，但执行器可：①按节点逐个推进；②在写入类节点（deliver/write-back 节点）前暂停，在对话流内渲染「写入确认卡片」（预览该节点要写的 DAG write-back 内容 + 执行/放弃按钮）；③用户在对话流内确认后继续推进下一节点，放弃则终止本次 task_run 为 failed。**不再使用独立 PendingTasksPage**（用户拍板 2026-12-01）；删除 [pending-tasks-page.tsx](file:///Users/worldzhy/src/ledger/src/features/pending-tasks/pending-tasks-page.tsx) 与对应 i18n `pendingTasks.*` 字典项。
+- **FR-7**: DAG 图执行器 + 分步/整体双模式（用户拍板 2026-12-01）——DAG 是 task 的图形化表示，定稿产物为 `{"nodes":[...],"edges":[...]}` 的多节点图（非单次 write-back）。
+  - **节点类型（D1）**：三类，一个 DAG 中可含多个同类节点——`extract`（抽取）、`transform`（转换：逻辑处理 / script / sql）、`load`（装载：write customer system / report）。
+  - **双模式（D2）**：①「整体执行」= 按拓扑序跑完整个 DAG；②「分步执行」= 每执行完一个节点就暂停，等用户点「下一步」再推进，一次只跑一个节点。
+  - **暂停状态持久化（D3）**：`task_run` 行新增 `dag_state` JSON 列，承载当前节点索引 + 已完成节点列表 + 暂停原因；不新建 step 子表。
+  - **DAG 定稿落库（用户拍板 2026-12-01）**：**一个 task 只有一个稳态 DAG**——exploring 期会话内 AI 产出的多个候选 DAG 只存在于内存/会话（临时态，不落库）；用户必须选定唯一一个，写入 `task.dag` JSON 列（存 `{nodes, edges}`）；选定后 task 才从 exploring 推到 deliverable。**`analysis_dag` 独立表整表删除**（含 `analysis_dag.rs` 模块、`task_run.source_dag_id` FK、`reference` 表里 `source_type='analysis_dag'` 的语义）——DAG 蓝图归 `task.dag`，DAG 执行产出的 parquet 批次仍由现有 `extraction`/`parquet`/`reference` 溯源。
+  - **本期范围（D4）**：三类节点全实现（extract / transform / load 的真实执行路径），非 stub。
+    - `extract`：复用各连接器的 extract 能力 + MCP 抽取（读源系统出 parquet）。
+    - `transform`：执行 Agent 生成的 python 脚本（真实容器执行）；sql 节点对 sqlite 真实执行。
+    - `load`：connector write-back（写客户系统）+ report（真实导出报表文件）。
+  - **不切分（用户拍板 2026-12-01）**：图 schema + 三节点全真实执行 + React Flow 图面板 + 分步/整体双模式一次性做，不分 2a/2b。
+  - **DAG 操作面板（用户拍板 2026-12-01）**：右栏已有 dag tab 占位（[inspector-panel.tsx:123](file:///Users/worldzhy/src/ledger/src/features/inspector/inspector-panel.tsx#L123)、[conversation-view.tsx:154](file:///Users/worldzhy/src/ledger/src/features/conversation/conversation-view.tsx#L154)），本期填充为完整操作面板（P1–P4）：
+    - P1 图可视化：React Flow 渲染 `nodes/edges`，节点框标状态（未跑/运行中/完成/失败/暂停）。
+    - P2 执行控制：整体执行 / 分步执行（下一步）/ 暂停 / 中止按钮。
+    - P3 节点详情：点节点显示配置（extract 源 / transform 脚本 / load 目标）与产物。
+    - P4 暂停状态：展示当前 task_run 的 `dag_state`（停在哪个节点、已完成哪些）。
+  - **取消旧的「写入前暂停」语义**：分步模式下每个节点完成即停，不再特指写入节点前停；写入类节点的预览仍在节点执行时产生，但暂停点 = 节点边界。
+  - **不再使用独立 PendingTasksPage**（用户拍板 2026-12-01）：删除 [pending-tasks-page.tsx](file:///Users/worldzhy/src/ledger/src/features/pending-tasks/pending-tasks-page.tsx) 与对应 i18n `pendingTasks.*` 字典项（已在 batch-1 删除，留证）。
 
 ## Non-Functional Requirements
 - **NFR-1**: 关键路径行为覆盖——`task_run_start` / `update_task_status` / `create_task` 的改动必须同 PR 带行为级测试（Rust 集成测试或前端组件测试），延续现有 task.rs/task_run.rs 测试风格。
@@ -89,18 +105,18 @@
 ### AC-3: 三态流转
 - **Type**: `rule`
 - **Given**: 一个 exploring task
-- **When**: DAG 定稿插入 analysis_dag 行；或用户手动触发归档
-- **Then**: task.status 分别变为 deliverable / archived；非法跳转（如 archived→exploring）被拒绝
-- **Pass Condition**: Rust 单元测试覆盖 exploring→deliverable、deliverable→archived、非法跳转拒绝三例
-- **Evidence**: 测试输出
+- **When**: 用户在会话内选定唯一一个候选 DAG，其 `{nodes, edges}` 写入 `task.dag`；或用户手动触发归档
+- **Then**: task.status 分别变为 deliverable / archived；非法跳转（如 archived→exploring）被拒绝；`analysis_dag` 表已整表删除（schema.sql + ledger-db 模块零残留）
+- **Pass Condition**: Rust 单元测试覆盖 exploring→deliverable（写 task.dag 后）、deliverable→archived、非法跳转拒绝三例；schema 不含 analysis_dag
+- **Evidence**: 测试输出 + schema.sql 无 analysis_dag
 
-### AC-4: DAG 节点级暂停 + 对话流内确认
+### AC-4: DAG 图执行器分步/整体双模式
 - **Type**: `rule`
-- **Given**: 一次 task_run 执行 DAG，到达一个写入类节点
-- **When**: 执行器在该节点前暂停
-- **Then**: 对话流消息列表中渲染一张写入确认卡片（预览该节点要写的 DAG write-back 内容 + 执行/放弃按钮）；点执行后执行器继续推进下一节点，全部节点完成后 task_run 推到 completed；放弃则 task_run 终止为 failed；pending-tasks-page.tsx 文件与 i18n pendingTasks.* 字典项已删除
-- **Pass Condition**: Rust 集成测试断言执行器在写入节点前暂停、确认后继续、放弃后终止；前端组件测试断言暂停状态 → 对话流内确认卡片渲染 → 执行按钮推进；grep 全仓无 PendingTasksPage / pendingTasks 引用
-- **Evidence**: 测试输出 + grep 结果
+- **Given**: 一个 deliverable task，其定稿 DAG 含多个 extract/transform/load 节点
+- **When**: 以「分步模式」发起 task_run
+- **Then**: 执行器按拓扑序执行一个节点 → 暂停（`task_run.dag_state` 记录当前节点 + 已完成列表 + 暂停原因）；用户点「下一步」→ 执行下一个节点再停；所有节点完成后 task_run 推到 completed；以「整体模式」发起时一把跑完所有节点不中途停
+- **Pass Condition**: Rust 集成测试断言——①分步模式执行第一个节点后暂停、`dag_state` 正确、第二步继续推进；②整体模式一次跑完且 `dag_state` 终态正确；③非法拓扑（环、悬空边）被拒绝
+- **Evidence**: 测试输出 + `dag_state` JSON 列 schema 定义
 
 ### AC-5: 生命周期 UI 完整性
 - **Type**: `rubric`
