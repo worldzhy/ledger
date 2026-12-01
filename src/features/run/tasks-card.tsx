@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
+import { DagPanel } from "@/features/run/dag-panel";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { TaskDto } from "@/lib/bindings";
@@ -157,9 +158,7 @@ export function TasksCard({
                           variant={openTaskId === task.taskId ? "secondary" : "outline"}
                           className="h-6 gap-1 px-2 text-[11px]"
                           disabled={disabled || busy}
-                          onClick={() =>
-                            setOpenTaskId((current) => (current === task.taskId ? null : task.taskId))
-                          }
+                          onClick={() => setOpenTaskId((current) => (current === task.taskId ? null : task.taskId))}
                         >
                           <Play className="size-3" />
                           {approvalDict.execute}
@@ -192,11 +191,14 @@ export function TasksCard({
                     </div>
                   </div>
                   {openTaskId === task.taskId && task.status === "deliverable" && (
-                    <TaskApprovalPanel
-                      taskId={task.taskId}
-                      disabled={disabled || busy}
-                      onDone={() => void refresh()}
-                    />
+                    <>
+                      <TaskApprovalPanel
+                        taskId={task.taskId}
+                        disabled={disabled || busy}
+                        onDone={() => void refresh()}
+                      />
+                      <DagPanel taskId={task.taskId} disabled={disabled || busy} onDone={() => void refresh()} />
+                    </>
                   )}
                 </li>
               );

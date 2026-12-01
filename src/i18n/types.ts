@@ -254,6 +254,18 @@ export interface AppCopy {
     /** Empty state for the dag tab */
     noDag: string;
     loadingPreview: string;
+    /** DAG panel: controls, node status and progress labels. */
+    dagNoGraph: string;
+    dagRunFull: string;
+    dagRunStep: string;
+    dagNext: string;
+    dagAbort: string;
+    dagNodeCurrent: string;
+    dagNodeCompleted: string;
+    dagNodeFailed: string;
+    dagNodePending: string;
+    dagPaused: string;
+    dagOutputs: string;
   };
   conversation: {
     /** Right panel tab labels */

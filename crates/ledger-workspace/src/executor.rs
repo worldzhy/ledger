@@ -259,7 +259,9 @@ pub async fn execute_graph(
         state.completed_nodes.push(node_id.clone());
         state.current_node = None;
 
-        if matches!(mode, ExecutionMode::Stepwise) {
+        // A stepwise run pauses only while a node remains: pausing after the
+        // last node would report "paused" on a graph that is actually done.
+        if should_pause_after(mode, state.completed_nodes.len(), graph.nodes.len()) {
             state.paused_reason = Some(format!("stepwise pause after node `{node_id}`"));
             break;
         }
@@ -275,6 +277,14 @@ pub async fn execute_graph(
 pub struct PreviewOutcome {
     pub impact: RowImpact,
     pub state: DagState,
+}
+
+/// Whether the executor stops after the node that just finished.
+///
+/// Only a stepwise run pauses, and only while a node remains: pausing after the
+/// final node would leave a finished graph looking paused.
+fn should_pause_after(mode: ExecutionMode, completed: usize, total: usize) -> bool {
+    matches!(mode, ExecutionMode::Stepwise) && completed < total
 }
 
 /// Dry-runs the graph's write-back step without writing anything.
@@ -1540,5 +1550,14 @@ mod tests {
             message.contains("boom"),
             "stderr should ride the error message: {message}"
         );
+    }
+
+    #[test]
+    fn a_stepwise_run_pauses_only_while_a_node_remains() {
+        assert!(should_pause_after(ExecutionMode::Stepwise, 1, 3));
+        // The last node completes the graph; a pause here would look stuck.
+        assert!(!should_pause_after(ExecutionMode::Stepwise, 3, 3));
+        // A full run never pauses.
+        assert!(!should_pause_after(ExecutionMode::Full, 1, 3));
     }
 }

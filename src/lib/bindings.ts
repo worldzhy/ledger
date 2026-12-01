@@ -102,10 +102,42 @@ export const commands = {
 	 *  incremental, so a second extraction would hand the second gate a different
 	 *  batch and block the write. Otherwise a fresh run executes the whole graph.
 	 * 
+	 *  Returns the task's finalized DAG in the shape the graph panel renders.
+	 * 
+	 *  `None` when the task has no finalized graph yet; the panel then shows the
+	 *  empty state instead of calling the run commands.
+	 */
+	taskGraph: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<DagGraphDto | null>("task_graph", { taskId }, options),
+	/**
+	 *  Starts one deliverable run for the task's finalized DAG.
+	 * 
 	 *  Any error after the row exists flips it to `failed` with the error code, so
 	 *  a crash never leaves a `running` row orphaned.
+	 * 
+	 *  `mode` selects `full` (run every node to completion) or `stepwise` (pause
+	 *  after each node so the user can inspect the intermediate output).
 	 */
-	taskRunStart: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_start", { taskId }, options),
+	taskRunStart: (taskId: string, mode: ExecutionMode | null, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_start", { taskId, mode }, options),
+	/**
+	 *  Advances a paused stepwise run by exactly one node.
+	 * 
+	 *  The executor resumes from the `dag_state` already on the row, so the nodes
+	 *  that ran before are not re-executed; the pause reason is refreshed with the
+	 *  node that just finished. A `full` run cannot be advanced this way, and a run
+	 *  that is not `running` (preview, cancelled, completed, failed) is refused
+	 *  rather than silently restarted.
+	 */
+	taskRunNext: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_next", { taskRunId }, options),
+	/**
+	 *  Aborts a run the executor is not currently holding.
+	 * 
+	 *  A stepwise run pauses between nodes, so nothing is executing when this is
+	 *  called; a previewed run waits for the second approval gate. A `full` run
+	 *  executes inside [`task_run_start`] while the project lock is held, so it is
+	 *  not abortable here — the caller aborts by stopping the app, not by racing
+	 *  the executor.
+	 */
+	taskRunAbort: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_abort", { taskRunId }, options),
 	/**
 	 *  Previews the finalized DAG's write-back step for an awaiting task_run:
 	 *  runs the dry-run with the user-edited plan (if any) and returns the new
@@ -533,6 +565,58 @@ export type ConversationSession = {
 	messages: ChatMessage[],
 };
 
+/**  One dependency edge of the task's DAG. */
+export type DagEdgeDto = {
+	fromNode: string,
+	toNode: string,
+};
+
+/**  The task's finalized DAG in the shape the graph panel renders. */
+export type DagGraphDto = {
+	nodes: DagNodeDto[],
+	edges: DagEdgeDto[],
+};
+
+/**  One node of the task's finalized DAG, flattened for the graph panel. */
+export type DagNodeDto = {
+	nodeId: string,
+	/**  `extract` | `transform` | `load`. */
+	kind: string,
+	/**
+	 *  One-line description: the pulled source, the transform mode, or the
+	 *  target table.
+	 */
+	label: string,
+};
+
+/**  One node output recorded in `dag_state`. */
+export type DagOutputDto = {
+	nodeId: string,
+	/**  Parquet path relative to the project root. */
+	path: string,
+};
+
+/**
+ *  Flattened, specta-visible view of `task_run.dag_state`.
+ * 
+ *  The stored JSON is a `DagState`; the command surface keeps a plain shape so
+ *  the frontend renders progress without the whole DAG type graph.
+ */
+export type DagProgressDto = {
+	/**  `full` or `stepwise`. */
+	mode: string,
+	/**  Node ids that already ran, in topological order. */
+	completedNodes: string[],
+	/**  The node the executor is running, or `None` between steps. */
+	currentNode: string | null,
+	/**  Why the run stopped before the graph finished. */
+	pausedReason: string | null,
+	/**  Node ids whose execution failed. */
+	failedNodes: string[],
+	/**  Datasets the completed nodes produced. */
+	outputs: DagOutputDto[],
+};
+
 /**  What a diff reads (ADR-013 decision one). */
 export type DataSetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string } | 
 /**
@@ -735,6 +819,22 @@ export type ErrorCode =
 "TOO_LARGE" | 
 /**  A command exited non-zero. */
 "COMMAND_FAILED" | "TIMEOUT" | "UNAUTHORIZED" | "UNREACHABLE" | "CANCELLED" | "INTERNAL";
+
+/**
+ *  DAG execution mode — whether the executor runs every node in one pass or
+ *  pauses at each boundary so the user can inspect intermediate results.
+ */
+export type ExecutionMode = 
+/**
+ *  Run every node without stopping; the `dag_state` row will only appear
+ *  after a failure or at completion.
+ */
+"full" | 
+/**
+ *  Run one node, persist its output and this state, then stop. The
+ *  caller (Tauri) polls the row between steps.
+ */
+"stepwise";
 
 /**
  *  Read model of one extraction batch for the workbench list and for picking
@@ -1228,6 +1328,8 @@ export type TaskRunDto = {
 	approvedRowImpact: RowImpact | null,
 	/**  The frozen source for a direct-dataset load; `None` for upstream graphs. */
 	sourceRef: DataSetRef | null,
+	/**  The stepwise pause state persisted on the row, when the run has one. */
+	dagProgress: DagProgressDto | null,
 };
 
 /**  Result of testing an endpoint or a connection. */

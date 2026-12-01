@@ -347,7 +347,9 @@ pub struct OutputPort {
 
 /// DAG execution mode — whether the executor runs every node in one pass or
 /// pauses at each boundary so the user can inspect intermediate results.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ExecutionMode {
     /// Run every node without stopping; the `dag_state` row will only appear

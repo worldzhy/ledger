@@ -6,9 +6,9 @@
 
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, DagState, DeliverPlan, DiffAttempt, DiffRecord, ExecutionMode,
-    RowImpact, ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
-    LoadNodeConfig, TaskGraph,
+    ArtifactPreview, Catalog, ConnectorSource, DagState, DeliverPlan, DiffAttempt, DiffRecord,
+    ExecutionMode, ExtractionBatchSummary, GraphNode, InputPort, LoadNodeConfig, QueryAttempt,
+    QueryInput, DataSetRef, RowImpact, TaskGraph, TransformSpec,
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
@@ -42,6 +42,8 @@ pub struct TaskRunDto {
     pub approved_row_impact: Option<RowImpact>,
     /// The frozen source for a direct-dataset load; `None` for upstream graphs.
     pub source_ref: Option<DataSetRef>,
+    /// The stepwise pause state persisted on the row, when the run has one.
+    pub dag_progress: Option<DagProgressDto>,
 }
 
 impl From<TaskRunRow> for TaskRunDto {
@@ -64,8 +66,153 @@ impl From<TaskRunRow> for TaskRunDto {
             source_ref: row
                 .source_ref
                 .and_then(|value| serde_json::from_value(value).ok()),
+            dag_progress: row
+                .dag_state
+                .and_then(|value| serde_json::from_value::<DagState>(value).ok())
+                .map(DagProgressDto::from),
         }
     }
+}
+
+/// Flattened, specta-visible view of `task_run.dag_state`.
+///
+/// The stored JSON is a `DagState`; the command surface keeps a plain shape so
+/// the frontend renders progress without the whole DAG type graph.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagProgressDto {
+    /// `full` or `stepwise`.
+    pub mode: String,
+    /// Node ids that already ran, in topological order.
+    pub completed_nodes: Vec<String>,
+    /// The node the executor is running, or `None` between steps.
+    pub current_node: Option<String>,
+    /// Why the run stopped before the graph finished.
+    pub paused_reason: Option<String>,
+    /// Node ids whose execution failed.
+    pub failed_nodes: Vec<String>,
+    /// Datasets the completed nodes produced.
+    pub outputs: Vec<DagOutputDto>,
+}
+
+/// One node output recorded in `dag_state`.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagOutputDto {
+    pub node_id: String,
+    /// Parquet path relative to the project root.
+    pub path: String,
+}
+
+impl From<DagState> for DagProgressDto {
+    fn from(state: DagState) -> Self {
+        Self {
+            mode: match state.mode {
+                ExecutionMode::Full => String::from("full"),
+                ExecutionMode::Stepwise => String::from("stepwise"),
+            },
+            completed_nodes: state.completed_nodes,
+            current_node: state.current_node,
+            paused_reason: state.paused_reason,
+            failed_nodes: state.failed_nodes,
+            outputs: state
+                .node_outputs
+                .into_iter()
+                .map(|output| DagOutputDto {
+                    node_id: output.node_id,
+                    path: output.path,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// One node of the task's finalized DAG, flattened for the graph panel.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagNodeDto {
+    pub node_id: String,
+    /// `extract` | `transform` | `load`.
+    pub kind: String,
+    /// One-line description: the pulled source, the transform mode, or the
+    /// target table.
+    pub label: String,
+}
+
+/// One dependency edge of the task's DAG.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagEdgeDto {
+    pub from_node: String,
+    pub to_node: String,
+}
+
+/// The task's finalized DAG in the shape the graph panel renders.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagGraphDto {
+    pub nodes: Vec<DagNodeDto>,
+    pub edges: Vec<DagEdgeDto>,
+}
+
+impl From<&TaskGraph> for DagGraphDto {
+    fn from(graph: &TaskGraph) -> Self {
+        Self {
+            nodes: graph
+                .nodes
+                .iter()
+                .map(|node| match node {
+                    GraphNode::Extract(config) => DagNodeDto {
+                        node_id: config.id.clone(),
+                        kind: String::from("extract"),
+                        label: match &config.connector {
+                            ConnectorSource::Connector {
+                                connection_id,
+                                resource,
+                            } => format!("{connection_id} · {resource}"),
+                            ConnectorSource::Mcp {
+                                connection_id,
+                                tool,
+                                ..
+                            } => format!("{connection_id} · {tool}"),
+                        },
+                    },
+                    GraphNode::Transform(config) => DagNodeDto {
+                        node_id: config.id.clone(),
+                        kind: String::from("transform"),
+                        label: match &config.transform {
+                            TransformSpec::Sql { query } => format!("sql · {}", first_line(query)),
+                            TransformSpec::PythonScript { .. } => String::from("python"),
+                        },
+                    },
+                    GraphNode::Load(config) => DagNodeDto {
+                        node_id: config.id.clone(),
+                        kind: String::from("load"),
+                        label: config.delivery.target_table.clone(),
+                    },
+                })
+                .collect(),
+            edges: graph
+                .edges
+                .iter()
+                .map(|edge| DagEdgeDto {
+                    from_node: edge.from_node.clone(),
+                    to_node: edge.to_node.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// First line of a multi-line script, shortened for a node label.
+fn first_line(text: &str) -> String {
+    const LIMIT: usize = 48;
+    let line = text.lines().next().unwrap_or_default().trim();
+    let mut label: String = line.chars().take(LIMIT).collect();
+    if line.chars().count() > LIMIT {
+        label.push('…');
+    }
+    label
 }
 
 #[tauri::command]
@@ -275,14 +422,36 @@ pub async fn task_run_list_pending(
 /// incremental, so a second extraction would hand the second gate a different
 /// batch and block the write. Otherwise a fresh run executes the whole graph.
 ///
+/// Returns the task's finalized DAG in the shape the graph panel renders.
+///
+/// `None` when the task has no finalized graph yet; the panel then shows the
+/// empty state instead of calling the run commands.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_graph(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> CommandResult<Option<DagGraphDto>> {
+    let project_dir = project(&state)?;
+    Ok(ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
+        .map(|graph| DagGraphDto::from(&graph)))
+}
+
+/// Starts one deliverable run for the task's finalized DAG.
+///
 /// Any error after the row exists flips it to `failed` with the error code, so
 /// a crash never leaves a `running` row orphaned.
+///
+/// `mode` selects `full` (run every node to completion) or `stepwise` (pause
+/// after each node so the user can inspect the intermediate output).
 #[tauri::command]
 #[specta::specta]
 pub async fn task_run_start(
     state: State<'_, AppState>,
     task_id: String,
+    mode: Option<ExecutionMode>,
 ) -> CommandResult<TaskRunDto> {
+    let mode = mode.unwrap_or(ExecutionMode::Full);
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
@@ -314,7 +483,7 @@ pub async fn task_run_start(
             state.connector.as_ref(),
             &project_dir,
             &graph,
-            ExecutionMode::Full,
+            mode,
             &task_run_id,
             resume,
         )
@@ -323,6 +492,7 @@ pub async fn task_run_start(
             fail_task_run(&project_dir, &task_run_id, error.to_string());
             return Err(AppError::from(error));
         }
+        complete_when_graph_finished(&project_dir, &task_run_id, &graph)?;
         return read_task_run(&project_dir, &task_run_id);
     }
 
@@ -343,7 +513,7 @@ pub async fn task_run_start(
         state.connector.as_ref(),
         &project_dir,
         &graph,
-        ExecutionMode::Full,
+        mode,
         &task_run_id,
         None,
     )
@@ -353,7 +523,197 @@ pub async fn task_run_start(
         return Err(AppError::from(error));
     }
 
+    complete_when_graph_finished(&project_dir, &task_run_id, &graph)?;
     read_task_run(&project_dir, &task_run_id)
+}
+
+/// Advances a paused stepwise run by exactly one node.
+///
+/// The executor resumes from the `dag_state` already on the row, so the nodes
+/// that ran before are not re-executed; the pause reason is refreshed with the
+/// node that just finished. A `full` run cannot be advanced this way, and a run
+/// that is not `running` (preview, cancelled, completed, failed) is refused
+/// rather than silently restarted.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_run_next(
+    state: State<'_, AppState>,
+    task_run_id: String,
+) -> CommandResult<TaskRunDto> {
+    let project_dir = project(&state)?;
+    let _guard = state.project_dir_lock.lock().await;
+
+    let row = get_task_run_row(&project_dir, &task_run_id)?.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task_run `{task_run_id}` not found"),
+        ))
+    })?;
+    if row.status != "running" {
+        return Err(AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!(
+                "task_run `{task_run_id}` is `{}`; only a stepwise run in progress can advance",
+                row.status
+            ),
+        )));
+    }
+    let task_id = row.task_id.clone().ok_or_else(|| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task_run `{task_run_id}` has no task"),
+        ))
+    })?;
+    let graph = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task `{task_id}` has no finalized DAG; finalize it first"),
+        ))
+    })?;
+    let resume = match row.dag_state {
+        Some(value) => Some(serde_json::from_value::<DagState>(value).map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("decode dag_state for task_run `{task_run_id}`: {e}"),
+            ))
+        })?),
+        None => None,
+    };
+
+    if let Err(error) = ledger_workspace::executor::execute_graph(
+        state.connector.as_ref(),
+        &project_dir,
+        &graph,
+        ExecutionMode::Stepwise,
+        &task_run_id,
+        resume,
+    )
+    .await
+    {
+        fail_task_run(&project_dir, &task_run_id, error.to_string());
+        return Err(AppError::from(error));
+    }
+
+    complete_when_graph_finished(&project_dir, &task_run_id, &graph)?;
+    read_task_run(&project_dir, &task_run_id)
+}
+
+/// Aborts a run the executor is not currently holding.
+///
+/// A stepwise run pauses between nodes, so nothing is executing when this is
+/// called; a previewed run waits for the second approval gate. A `full` run
+/// executes inside [`task_run_start`] while the project lock is held, so it is
+/// not abortable here — the caller aborts by stopping the app, not by racing
+/// the executor.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_run_abort(
+    state: State<'_, AppState>,
+    task_run_id: String,
+) -> CommandResult<TaskRunDto> {
+    let project_dir = project(&state)?;
+    let _guard = state.project_dir_lock.lock().await;
+
+    let row = get_task_run_row(&project_dir, &task_run_id)?.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task_run `{task_run_id}` not found"),
+        ))
+    })?;
+    if row.status != "running" && row.status != "awaiting_confirmation" {
+        return Err(AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!(
+                "task_run `{task_run_id}` is `{}`; only a running or awaiting run can be aborted",
+                row.status
+            ),
+        )));
+    }
+
+    let project_dir_owned = project_dir.clone();
+    let task_run_id_owned = task_run_id.clone();
+    let finished_at = ledger_workspace::store::now();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        let finished_at = finished_at.clone();
+        Box::pin(async move {
+            ledger_db::update_task_run_status(
+                &pool,
+                &task_run_id,
+                "cancelled",
+                Some(&finished_at),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+
+    read_task_run(&project_dir, &task_run_id)
+}
+
+/// Stamps `completed` once every node of the graph has run.
+///
+/// A graph ending in a load node is already stamped by `finalize_execute`; an
+/// extract/transform-only graph — and a stepwise run that just executed its
+/// last node — has nothing else to do it, so the run would otherwise stay
+/// `running` forever.
+fn complete_when_graph_finished(
+    project_dir: &std::path::Path,
+    task_run_id: &str,
+    graph: &TaskGraph,
+) -> Result<(), AppError> {
+    let Some(value) = get_task_run_row(project_dir, task_run_id)?.and_then(|row| row.dag_state)
+    else {
+        return Ok(());
+    };
+    let Ok(state) = serde_json::from_value::<DagState>(value) else {
+        return Ok(());
+    };
+    if state.completed_nodes.len() < graph.nodes.len() {
+        return Ok(());
+    }
+
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    let finished_at = ledger_workspace::store::now();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        let finished_at = finished_at.clone();
+        Box::pin(async move {
+            ledger_db::update_task_run_status(
+                &pool,
+                &task_run_id,
+                "completed",
+                Some(&finished_at),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })
 }
 
 /// Inserts a deliverable task_run row for a finalized task.

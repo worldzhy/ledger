@@ -223,6 +223,17 @@ export const zh: AppCopy = {
     noPreview: "点击文件、批次、查询或 Diff 结果来预览表格内容。",
     noDag: "暂无脚本链路。定稿一个数据版本后，AI 会提炼并呈现有效链路供确认。",
     loadingPreview: "正在加载预览…",
+    dagNoGraph: "该任务还没有定稿的 DAG。",
+    dagRunFull: "整体执行",
+    dagRunStep: "分步执行",
+    dagNext: "下一步",
+    dagAbort: "中止",
+    dagNodeCurrent: "执行中",
+    dagNodeCompleted: "已完成",
+    dagNodeFailed: "失败",
+    dagNodePending: "待执行",
+    dagPaused: "已暂停",
+    dagOutputs: "产物",
   },
   conversation: {
     tabs: {

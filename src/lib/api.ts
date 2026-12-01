@@ -2,6 +2,8 @@ import {
   commands,
   type AuthSnapshot,
   type BackupRowDto,
+  type DagGraphDto,
+  type ExecutionMode,
   type StartLoginResult,
   type RestoreTaskDto,
   type TaskDto,
@@ -166,7 +168,13 @@ export const api = {
     same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
   dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
   taskRunListPending: () => same<TaskRunDto[]>(commands.taskRunListPending()),
-  taskRunStart: (taskId: string) => same<TaskRunDto>(commands.taskRunStart(taskId)),
+  /** The task's finalized DAG, for the graph panel; null before finalization. */
+  taskGraph: (taskId: string) => same<DagGraphDto | null>(commands.taskGraph(taskId)),
+  taskRunStart: (taskId: string, mode: ExecutionMode = "full") => same<TaskRunDto>(commands.taskRunStart(taskId, mode)),
+  /** Runs the next node of a stepwise run and pauses again. */
+  taskRunNext: (taskRunId: string) => same<TaskRunDto>(commands.taskRunNext(taskRunId)),
+  /** Aborts a stepwise run paused between nodes (or a previewed run). */
+  taskRunAbort: (taskRunId: string) => same<TaskRunDto>(commands.taskRunAbort(taskRunId)),
   taskRunPreview: (taskId: string, editedPlan: DeliverPlan | null) =>
     same<RowImpact>(commands.taskRunPreview(taskId, editedPlan)),
   taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
