@@ -443,18 +443,16 @@ export interface AppCopy {
       sections: {
         tasks: string;
         dataSources: string;
-        sql: string;
-        rules: string;
+        parquet: string;
       };
       newTask: string;
       empty: string;
-      /** SQL section in sidebar */
-      sql: {
-        noBatches: string;
-        inputHint: string;
-        run: string;
-        rowsSuffix: string;
-        failed: string;
+      parquet: {
+        extractionsTitle: string;
+        noExtractions: string;
+        backupsTitle: string;
+        noBackups: string;
+        rowsUnit: string;
       };
       /** DataSources sidebar panel */
       dataSources: {
@@ -497,24 +495,6 @@ export interface AppCopy {
       rename: string;
       unpin: string;
       pin: string;
-    };
-    /** Rules summary */
-    rules: {
-      loading: string;
-      sampling: string;
-      sampleRowsUnit: string;
-      samplingOff: string;
-      whitelistColumns: string;
-      columnsUnit: string;
-      none: string;
-      toolGrants: string;
-      grantsUnit: string;
-      connectionGrants: string;
-      sampleEndpoints: string;
-      endpointsUnit: string;
-      tokenBudget: string;
-      budgetUnlimited: string;
-      footer: string;
     };
   };
   data: {

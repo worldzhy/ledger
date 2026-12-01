@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { useDataWorkbench } from "@/features/data/use-data-workbench";
 import { api, errorMessage } from "@/lib/api";
-import type { ArtifactPreview, DiffRecord, ProjectPolicy, ProjectFile } from "@/lib/generated";
+import type { BackupRowDto, ProjectFile } from "@/lib/bindings";
+import type { ArtifactPreview, DiffRecord } from "@/lib/generated";
 
 import type { ConversationSidePanelProps } from "./index";
 
@@ -13,7 +14,6 @@ export type ConversationSidebarOptions = {
   loading: boolean;
   dataFiles: ProjectFile[] | null;
   diffs: DiffRecord[];
-  policy: ProjectPolicy | null;
   tasksRevision: number;
   importFile: () => Promise<void>;
   insertReference: (text: string) => void;
@@ -34,12 +34,32 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [backups, setBackups] = useState<BackupRowDto[]>([]);
   // Monotonic request id so a stale fetch can never overwrite a newer one.
   const previewRequest = useRef(0);
 
   useEffect(() => {
     setPreview(null);
     setPreviewError(null);
+    setBackups([]);
+  }, [options.projectDir]);
+
+  useEffect(() => {
+    if (!options.projectDir) {
+      return;
+    }
+    let active = true;
+    api
+      .backupList()
+      .then((rows) => {
+        if (active) setBackups(rows);
+      })
+      .catch(() => {
+        if (active) setBackups([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [options.projectDir]);
 
   function clearPreview() {
@@ -83,7 +103,6 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
 
   const panel: ConversationSidePanelProps = {
     projectDir: options.projectDir,
-    policy: options.policy,
     busy: options.locked || workbench.busy !== null,
     loading: options.loading,
     data: {
@@ -103,16 +122,9 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
       onPreviewBatch: (batch) => void workbench.previewTable(batch),
       onOpenSettings: options.onOpenSettings,
     },
-    sql: {
+    parquet: {
       batches: workbench.batches,
-      queryAttempt: workbench.queryAttempt,
-      onRunQuery: workbench.runQuery,
-      onPreviewQuery: () => {
-        if (workbench.preview?.value) {
-          setPreview(workbench.preview.value);
-          options.onInspectorTab("preview");
-        }
-      },
+      backups,
     },
     tasks: {
       revision: options.tasksRevision,

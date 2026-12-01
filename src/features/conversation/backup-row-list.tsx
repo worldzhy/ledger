@@ -73,7 +73,7 @@ export function BackupRowList({
             <p className="font-mono text-[11px] text-muted-foreground">{row.backupId}</p>
             <p className="mt-0.5 text-xs">
               <span className="font-medium">{row.targetTable}</span>
-              <span className="text-muted-foreground"> · {row.createdAt}</span>
+              <span className="text-muted-foreground"> · {row.finishedAt}</span>
             </p>
             <p className="text-[11px] text-muted-foreground">
               {dict.connectionLabel}: {row.connectionId ?? "—"}

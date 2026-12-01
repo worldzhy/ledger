@@ -1,26 +1,23 @@
-import { Database, Table2, ListChecks, ClipboardList, Plus } from "lucide-react";
+import { Database, ClipboardList, DatabaseZap, Plus } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TasksCard } from "@/features/run/tasks-card";
 import { useDictionary } from "@/i18n/locale";
-import type { ProjectPolicy } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
-import { Rules } from "./rules";
-import { SqlSection, type SqlSectionProps } from "./sql-section";
+import { ParquetPanel, type ParquetPanelProps } from "./parquet-panel";
 
-type SidebarTabKey = "tasks" | "dataSources" | "sql" | "rules";
+type SidebarTabKey = "tasks" | "dataSources" | "parquet";
 
 export type ConversationSidePanelProps = {
   projectDir: string | null;
-  policy: ProjectPolicy | null;
   /** Anything that blocks data mutations: conversation lock or a running workbench action. */
   busy: boolean;
   loading: boolean;
   data: Omit<DataSourcesProps, "busy">;
-  sql: Omit<SqlSectionProps, "busy">;
+  parquet: ParquetPanelProps;
   tasks: {
     revision: number;
     onNewTask: () => void;
@@ -31,8 +28,7 @@ export type ConversationSidePanelProps = {
 const TABS: { key: SidebarTabKey; icon: React.ReactNode }[] = [
   { key: "tasks", icon: <ClipboardList className="size-4" /> },
   { key: "dataSources", icon: <Database className="size-4" /> },
-  { key: "sql", icon: <Table2 className="size-4" /> },
-  { key: "rules", icon: <ListChecks className="size-4" /> },
+  { key: "parquet", icon: <DatabaseZap className="size-4" /> },
 ];
 
 export function ConversationSidePanel(props: ConversationSidePanelProps) {
@@ -86,8 +82,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
           />
         )}
         {activeTab === "dataSources" && <DataSources {...props.data} busy={locked} />}
-        {activeTab === "sql" && <SqlSection {...props.sql} busy={locked} />}
-        {activeTab === "rules" && <Rules policy={props.policy} />}
+        {activeTab === "parquet" && <ParquetPanel {...props.parquet} />}
       </div>
     </div>
   );

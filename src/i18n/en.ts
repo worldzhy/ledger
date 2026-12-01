@@ -408,18 +408,16 @@ export const en: AppCopy = {
       sections: {
         tasks: "Tasks",
         dataSources: "Data sources",
-        sql: "SQL queries",
-        rules: "Rules",
+        parquet: "Parquet",
       },
       newTask: "New task",
-      empty: "After creating or selecting a task, data sources, rules, and tasks appear here.",
-      sql: {
-        noBatches:
-          "Extract at least one table in Data sources first (expand a connection → Extract), then you can run SQL.",
-        inputHint: "Pick input batches → aliases are assigned automatically (input1 / input2 …), then write SQL",
-        run: "Run SQL",
-        rowsSuffix: "rows",
-        failed: "failed",
+      empty: "After creating or selecting a task, data sources and tasks appear here.",
+      parquet: {
+        extractionsTitle: "Extracted batches",
+        noExtractions: "No extracted batches yet.",
+        backupsTitle: "Backups",
+        noBackups: "No backups yet.",
+        rowsUnit: "rows",
       },
       dataSources: {
         localFiles: "Local files",
@@ -461,24 +459,6 @@ export const en: AppCopy = {
       rename: "Rename",
       unpin: "Unpin",
       pin: "Pin session",
-    },
-    rules: {
-      loading: "Loading policy…",
-      sampling: "Sampling",
-      sampleRowsUnit: "rows",
-      samplingOff: "off",
-      whitelistColumns: "Whitelist columns",
-      columnsUnit: "cols",
-      none: "none",
-      toolGrants: "Tool grants",
-      grantsUnit: "",
-      connectionGrants: "Connection grants",
-      sampleEndpoints: "Sample endpoints",
-      endpointsUnit: "",
-      tokenBudget: "Token budget",
-      budgetUnlimited: "unlimited",
-      footer:
-        "Default authorization rules for connections and tools. Edit in project settings (gear icon), or ask the agent to adjust them during a session.",
     },
   },
   data: {

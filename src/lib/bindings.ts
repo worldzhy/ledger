@@ -315,11 +315,13 @@ export type AuthSnapshot = {
 /**  Specta-visible DTO for one backup row. */
 export type BackupRowDto = {
 	backupId: string,
-	parquetHash: string,
+	fileHash: string,
+	rowsHash: string | null,
 	taskRunId: string | null,
 	connectionId: string | null,
 	targetTable: string,
-	createdAt: string,
+	startedAt: string,
+	finishedAt: string,
 };
 
 /**  Output of `discover` (ADR-011). */

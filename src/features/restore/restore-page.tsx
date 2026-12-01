@@ -100,7 +100,7 @@ export function RestorePage() {
                     <p className="font-mono text-xs text-muted-foreground">{row.backupId}</p>
                     <p className="mt-1">
                       <span className="text-muted-foreground">{dict.createdAtLabel}: </span>
-                      <span className="font-mono">{row.createdAt}</span>
+                      <span className="font-mono">{row.finishedAt}</span>
                     </p>
                     <p>
                       <span className="text-muted-foreground">{dict.connectionLabel}: </span>
