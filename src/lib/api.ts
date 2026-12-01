@@ -165,7 +165,7 @@ export const api = {
     same<RowImpact>(commands.taskRunPreview(taskId, editedPlan)),
   taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
     same<void>(commands.taskRunApprove(taskRunId, plan, approvedRowImpact)),
-  restoreCreateTask: (backupId: string, connectionId: string) =>
+  restoreCreateTask: (backupId: string, connectionId: string | null) =>
     same<RestoreTaskDto>(commands.restoreCreateTask(backupId, connectionId)),
 
   projectPolicy: () => same<ProjectPolicy>(commands.projectPolicy()),

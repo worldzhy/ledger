@@ -587,7 +587,7 @@ pub struct RestoreTaskDto {
 pub async fn restore_create_task(
     state: State<'_, AppState>,
     backup_id: String,
-    connection_id: String,
+    connection_id: Option<String>,
 ) -> CommandResult<RestoreTaskDto> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
@@ -615,6 +615,20 @@ pub async fn restore_create_task(
             format!("backup `{backup_id}` not found"),
         ))
     })?;
+
+    // Resolve the target connection: explicit argument wins; fall back to
+    // the connection the backup was originally captured against. Old backup
+    // rows (pre-migration 0008) have connection_id = None — then we must ask.
+    let connection_id = connection_id
+        .or_else(|| backup.connection_id.clone())
+        .ok_or_else(|| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!(
+                    "backup `{backup_id}` has no recorded connection; pass connection_id explicitly"
+                ),
+            ))
+        })?;
 
     // 2. Deterministic task id; idempotent on repeated calls.
     let short: String = backup_id.chars().take(12).collect();

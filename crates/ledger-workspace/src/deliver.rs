@@ -98,6 +98,7 @@ fn persist_backup(context: &DeliverContext<'_>, backup_path: &str) -> Result<Str
         backup_id: backup_id.clone(),
         parquet_hash: hash,
         task_run_id: None,
+        connection_id: Some(context.connection.connection_id.clone()),
         target_table,
         created_at: crate::store::now(),
     };

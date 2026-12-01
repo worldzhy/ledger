@@ -16,23 +16,28 @@ pub struct BackupRow {
     /// The task_run this backup was captured by; `None` until the run
     /// finalizes — a dry-run backup may never be approved (ADR-032 decision).
     pub task_run_id: Option<String>,
+    /// The connection the before-image was captured against. Soft reference
+    /// (no FK): lets restore prefill "same connection" without forcing the
+    /// user to re-pick it. `None` for rows captured before migration 0008.
+    pub connection_id: Option<String>,
     pub target_table: String,
     pub created_at: String,
 }
 
 const SELECT_COLS: &str =
-    "backup_id, parquet_hash, task_run_id, target_table, created_at";
+    "backup_id, parquet_hash, task_run_id, connection_id, target_table, created_at";
 
 /// Inserts a backup row. The caller is responsible for having already
 /// registered the parquet blob via `ParquetStore::put`.
 pub async fn insert(pool: &SqlitePool, row: &BackupRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO backup (backup_id, parquet_hash, task_run_id, target_table, created_at)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO backup (backup_id, parquet_hash, task_run_id, connection_id, target_table, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.backup_id)
     .bind(&row.parquet_hash)
     .bind(&row.task_run_id)
+    .bind(&row.connection_id)
     .bind(&row.target_table)
     .bind(&row.created_at)
     .execute(pool)
@@ -60,6 +65,7 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<BackupRow> {
         backup_id: r.try_get("backup_id")?,
         parquet_hash: r.try_get("parquet_hash")?,
         task_run_id: r.try_get("task_run_id")?,
+        connection_id: r.try_get("connection_id")?,
         target_table: r.try_get("target_table")?,
         created_at: r.try_get("created_at")?,
     })

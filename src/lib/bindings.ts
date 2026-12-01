@@ -154,7 +154,7 @@ export const commands = {
 	 *  The frontend then drives the existing `task_run_start(task_id)` flow for
 	 *  preview + second-gate approval.
 	 */
-	restoreCreateTask: (backupId: string, connectionId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("restore_create_task", { backupId, connectionId }, options),
+	restoreCreateTask: (backupId: string, connectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("restore_create_task", { backupId, connectionId }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
