@@ -185,6 +185,23 @@ impl Connector for McpSource {
     }
 }
 
+/// The bearer token behind one connection's credential material.
+///
+/// A `kind=Mcp` connection stores the bare token. A kind-owned connection that
+/// delegates to MCP keeps its own credential shape instead — a Snowflake
+/// connection stores `{"token": ..., "database": ..., "schema": ...}` for both
+/// backends (ADR-020 decision five) — so the token is its `token` field, never
+/// the whole object.
+fn bearer(material: &str) -> String {
+    let trimmed = material.trim();
+    if let Ok(Value::Object(object)) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(token) = object.get("token").and_then(Value::as_str) {
+            return token.trim().to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
 /// Extracts the `Transport::Mcp` URL from the connection.
 ///
 /// The host accepts both `https://` (production) and `http://` (localhost
@@ -571,7 +588,7 @@ impl Transport {
         let mut transport = Self {
             client,
             endpoint: endpoint.to_string(),
-            auth: auth.material.trim().to_string(),
+            auth: bearer(&auth.material),
             session_id: None,
             request_id: 0,
         };

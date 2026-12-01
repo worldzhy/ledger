@@ -300,6 +300,37 @@ async fn action_tool_call_returns_content_inline() {
     assert_eq!(outcome.content[0]["text"], json!("message posted"));
 }
 
+/// A Snowflake connection that delegates to MCP stores its native credential
+/// object; only the token may reach the wire as the bearer value.
+#[tokio::test]
+async fn a_kind_owned_credential_object_sends_only_its_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"initialize\""))
+        .and(header("authorization", "Bearer sf-token"))
+        .respond_with(initialize_response())
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"tools/list\""))
+        .respond_with(tools_list_response())
+        .mount(&server)
+        .await;
+
+    let mut connection = connection(&server);
+    connection.kind = ConnectionKind::Snowflake;
+    let auth = ResolvedAuth {
+        material: json!({ "token": "sf-token", "database": "db", "schema": "s" }).to_string(),
+    };
+    let catalog = McpSource
+        .discover(&connection, &auth)
+        .await
+        .expect("discover with a Snowflake credential object");
+    assert_eq!(catalog.resources.len(), 2);
+}
+
 #[tokio::test]
 async fn a_missing_tool_maps_to_resource_not_found() {
     let server = MockServer::start().await;
