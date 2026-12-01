@@ -30,13 +30,18 @@ export function TaskApprovalPanel({
   const dict = useDictionary().run.taskApproval;
   const strategyDict = useDictionary().run.tasks;
   const [run, setRun] = useState<TaskRunDto | null>(null);
-  const [executed, setExecuted] = useState<TaskRunDto | null>(null);
+  const [latest, setLatest] = useState<TaskRunDto | null>(null);
   const [busy, setBusy] = useState<"preview" | "execute" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const pending = await api.taskRunListPending();
+    const [pending, runs] = await Promise.all([
+      api.taskRunListPending(),
+      api.listTaskRunsByTask(taskId),
+    ]);
     setRun(pending.find((row) => row.taskId === taskId) ?? null);
+    // The history is newest-first; the first deliverable row is the last run.
+    setLatest(runs.find((row) => row.phase === "deliverable") ?? null);
   }, [taskId]);
 
   useEffect(() => {
@@ -44,10 +49,7 @@ export function TaskApprovalPanel({
     setError(null);
     void (async () => {
       try {
-        const pending = await api.taskRunListPending();
-        if (!cancelled) {
-          setRun(pending.find((row) => row.taskId === taskId) ?? null);
-        }
+        await load();
       } catch (caught) {
         if (!cancelled) {
           setError(errorMessage(caught));
@@ -57,12 +59,11 @@ export function TaskApprovalPanel({
     return () => {
       cancelled = true;
     };
-  }, [taskId, refreshKey]);
+  }, [load, refreshKey]);
 
   async function preview() {
     setBusy("preview");
     setError(null);
-    setExecuted(null);
     try {
       await api.taskRunPreview(taskId, null);
       await load();
@@ -78,8 +79,7 @@ export function TaskApprovalPanel({
     setBusy("execute");
     setError(null);
     try {
-      const finished = await api.taskRunStart(taskId);
-      setExecuted(finished);
+      await api.taskRunStart(taskId);
       await load();
       onDone();
     } catch (caught) {
@@ -95,7 +95,6 @@ export function TaskApprovalPanel({
     }
     setBusy("cancel");
     setError(null);
-    setExecuted(null);
     try {
       await api.taskRunCancel(run.taskRunId);
       await load();
@@ -146,9 +145,21 @@ export function TaskApprovalPanel({
         <p className="text-[11px] text-muted-foreground">{dict.noPreview}</p>
       )}
 
-      {executed && (
-        <p className="text-[11px] text-success">
-          {dict.executed.replace("{rows}", String(executed.writtenRows ?? 0))}
+      {!run && latest && (
+        <p
+          className={
+            latest.status === "failed"
+              ? "text-[11px] break-words text-destructive"
+              : "text-[11px] break-words text-muted-foreground"
+          }
+        >
+          {latest.status === "completed"
+            ? dict.lastCompleted.replace("{rows}", String(latest.writtenRows ?? 0))
+            : latest.status === "failed"
+              ? `${dict.lastFailed}${latest.errorCode ? `: ${latest.errorCode}` : ""}`
+              : latest.status === "cancelled"
+                ? dict.lastCancelled
+                : dict.lastRunning}
         </p>
       )}
 

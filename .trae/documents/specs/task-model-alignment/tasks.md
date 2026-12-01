@@ -1,5 +1,14 @@
 # Task 模型对齐 — 实施任务队列
 
+> **2026-12-01 现状快照**（已按代码核实，未逐条改 Status；剩余项见末尾）
+>
+> - Task 1 已完成：生产代码零 `RepeatableTask`/`run_task`/`list_tasks`/`save_task`/`delete_task` 旧链命中；本轮删除了孤儿产物 `schemas/RepeatableTask.json`。
+> - Task 2 部分完成：`create_task` / `list_tasks` / `update_task_status` / `delete_task` 已在 [commands.rs](../../../../src-tauri/src/commands.rs)，`list_task_runs_by_task` 已在 [data.rs](../../../../src-tauri/src/data.rs)；**通用 `update_task_run_status` 未实现**，只补了 `task_run_cancel`（仅取消 `awaiting_confirmation`）。
+> - Task 3 / Task 5 已完成：`task-create-card.tsx`、`tasks-card.tsx` 已接 `listTasks` / `createTask` / `updateTaskStatus` / `deleteTask`。
+> - Task 6 语义已变：`PendingTasksPage` 已删除；deliverable 审批改为任务列表内联 `TaskApprovalPanel`（预览 / 执行 / 放弃），不再回对话流。
+> - 执行器侧已完成：多节点 DAG（extract → transform → load）、`task_run_preview` 复用上游产物、`task_run_start` 从 `dag_state` 续跑。
+> - 剩余：P2 能力项（Python transform、MCP extract、Stepwise 入口、多 load 节点）、通用 `update_task_run_status`、Task 7 全量验证 / Task 8 独立评审。
+
 ## 依赖顺序：后端先行（前端依赖命令契约），再前端，最后验证。
 
 ## Task 1: 删除旧 RepeatableTask 执行链（FR-1，AC-1）

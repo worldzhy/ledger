@@ -634,7 +634,10 @@ export const en: AppCopy = {
       rePreview: "Preview",
       execute: "Execute",
       cancel: "Discard",
-      executed: "Done — {rows} rows written.",
+      lastCompleted: "Last run succeeded — {rows} rows written.",
+      lastFailed: "Last run failed",
+      lastCancelled: "Last run was discarded.",
+      lastRunning: "Last run is still in progress.",
     },
     taskCreate: {
       title: "New task",

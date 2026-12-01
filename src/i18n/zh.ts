@@ -612,7 +612,10 @@ export const zh: AppCopy = {
       rePreview: "重新预览",
       execute: "执行",
       cancel: "放弃",
-      executed: "已完成，写入 {rows} 行。",
+      lastCompleted: "上次执行成功，写入 {rows} 行。",
+      lastFailed: "上次执行失败",
+      lastCancelled: "上次执行已放弃。",
+      lastRunning: "上次执行仍在进行中。",
     },
     taskCreate: {
       title: "新建任务",

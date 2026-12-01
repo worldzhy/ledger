@@ -677,7 +677,10 @@ export interface AppCopy {
       rePreview: string;
       execute: string;
       cancel: string;
-      executed: string;
+      lastCompleted: string;
+      lastFailed: string;
+      lastCancelled: string;
+      lastRunning: string;
     };
     /** In-flow TaskCreateCard (new-session guided create) */
     taskCreate: {

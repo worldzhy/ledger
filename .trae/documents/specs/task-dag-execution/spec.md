@@ -1,5 +1,7 @@
 # Spec: task 状态机 + DAG 执行器（方案 B）
 
+> **状态：已被取代（2026-12-01）。** 本文件的「单步写回 / analysis_dag 行存 JSON」形态是早期方案；实际落地的是 ADR-028 的多节点 DAG（`task.dag` 存 `TaskGraph`，extract → transform → load 拓扑执行，`task_run.dag_state` 记录进度与节点输出）。保留此文件仅作历史参考。
+
 - 状态：approved（待实施）
 - 日期：2026-12-01
 - 前置：dev 分支 5 个 commit（`1cfbbe4` / `71c500c` / `aff89ff` / `9ff5006` / `f981791`）待推送 origin/dev
