@@ -21,13 +21,11 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 ## 4. task_run 合并遗留尾巴（2026-12-01 落地收口）
 
-task_run 单表合并（commit `1cfbbe4`）已落地，但有三处衔接未闭环：
+task_run 单表合并（commit `1cfbbe4`）已落地，2026-12-01 task state machine + DAG executor 重构后前两条已闭环，仅剩第三条：
 
-1. **Tauri 查询命令缺失**：审批卡无法枚举待审批 deliver。需要新增命令（如 `data_list_pending_delivers`）读 `task_run` 表 `phase=deliverable & status=awaiting_confirmation` 行，前端提供"待审批 deliver 列表"入口。当前审批卡只能从 agent 推送事件触发，用户无法在不对话的情况下看到历史 pending。
-2. **agent 路由层 task_run_id 回填断链**：`PreparedCall.deliver_task_run_id` 在 prepare() 阶段恒为 `None`——task_run_id 是在 execute() 阶段 dry_run 真正执行后才生成的。用户批准后 agent 调 execute 时，当前靠 `extract_task_run_id` 从 `source.extraction_id` 里"借"，是 hack。需要在 dry_run 的 tool result 输出里把 task_run_id 带回 session state，下一次 execute 调用时从 state 读回。
-3. **backup 行 task_run_id 未回填**：dry_run 阶段 `persist_backup` 写 `task_run_id=None`；`finalize_execute` 时没有调用 `ledger_db::attach_run`。backup 行永远不知道自己属于哪次 task_run——血缘断裂。
-
-为什么不能随便补：①需要前端 UI 决策（待审批列表放哪、长什么样）；②需要改 agent 路由层 session state 契约（不是纯后端）；③是一行 fix 但依赖①②的 task_run_id 真值就位后才有意义。
+1. ~~Tauri 查询命令缺失~~ → ✅ 已由 `task_run_list_pending`（commit `9b5c9a4`）+ 前端独立审批页（`f0ad2d4`）解决。
+2. ~~agent 路由层 task_run_id 回填断链~~ → ✅ 随 DAG executor 落地失效：`PreparedCall.deliver_task_run_id` 字段已在 commit `a988ce9` 删除，整条链路重写为 task_id + frozen DAG 模式。
+3. **backup 行 task_run_id 未回填**：dry_run 阶段 `persist_backup` 写 `task_run_id=None`；`finalize_execute` 时没有调用 `ledger_db::attach_run`。backup 行永远不知道自己属于哪次 task_run——血缘断裂。是一行 fix，但等 restore 在真实环境跑过一次后再补。
 
 ## 5. Restore 落地（原"Rollback 触发流程与 UI"）
 
@@ -36,11 +34,12 @@ task_run 单表合并（commit `1cfbbe4`）已落地，但有三处衔接未闭�
 已就绪的地基：
 - backup 在 deliver dry-run 阶段自动拍 before-image（内容寻址 blob）。
 - ADR-032 `backup` 表（`parquet_hash` / `task_run_id` / `target_table` / `created_at`）已实施（migration 0006，2026-12-01）。
+- `backup.connection_id` 软引用列已落地（migration 0008，commit `331f1d6`）：restore 默认预填原连接，用户可改选。
 
 落地状态（2026-12-01）：
 1. ✅ 系统层：Deliver 的输入产物源除 DAG 产物外，能引用一个 backup blob（`DataSetRef::Backup` 变体 + dry_run/execute 放行，commit `473b669` 之前已就绪）。
 2. ✅ 数据层：实施 `backup` 表（ADR-032 决策二；migration 0006 落地）。
-3. ⏳ 前端：一个选 backup 的列表入口（时间 / 来源 task_run / 目标表），选中即当 Deliver 输入；restore 作为预填该选择的业务标签快捷方式（推荐写策略 `UpsertAndDeleteNotListed`）。
+3. ✅ 前端：`/restore` slash 命令在会话流内弹出 RestoreCard，列出 backup 快照（时间 / 来源连接 / 目标表），点"创建"生成 deliverable task（推荐写策略 `UpsertAndDeleteNotListed`），创建成功后该行原地显示"已创建"状态（commit `6d07dc4` `d97c79a` `adfa82b` `8a71439`）。
 
 不做：不建 `data.restore` 命令、不建 RestoreTask 实体、不建 task 类型标记、不做派生血缘入口。
 
