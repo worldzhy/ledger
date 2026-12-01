@@ -4,9 +4,10 @@
 //! Covers the initialize handshake, the tool catalog, the data/action split,
 //! row materialization into Parquet, and the action tool call.
 
-use ledger_connector_protocol::{DeliverMode, ErrorCode};
+use ledger_connector_protocol::{DeliverMode, ErrorCode, QueryMode};
 use ledger_connector_runtime::connector::{
-    CallToolRequest, Connector, DeliverRequest, ExtractionRequest, ResolvedAuth,
+    CallToolRequest, Connector, DeliverRequest, ExtractionRequest, QueryRequest, QuerySink,
+    ResolvedAuth,
 };
 use ledger_connector_runtime::connectors::mcp::McpSource;
 use ledger_parquet_io::{read_table, record_batch, BatchSink};
@@ -527,7 +528,11 @@ fn rows(values: &[Vec<Option<ScalarValue>>]) -> Vec<Vec<Option<ScalarValue>>> {
     values.to_vec()
 }
 
-fn write_batch(directory: &std::path::Path, columns: &[ColumnSchema], rows: &[Vec<Option<ScalarValue>>]) {
+fn write_batch(
+    directory: &std::path::Path,
+    columns: &[ColumnSchema],
+    rows: &[Vec<Option<ScalarValue>>],
+) {
     let path = directory.join("part-0001.parquet");
     let mut sink = BatchSink::create(&path, columns).expect("sink");
     let batch = record_batch(columns, rows).expect("batch");
@@ -655,10 +660,7 @@ async fn deliver_dry_run_measures_matched_rows_without_writing() {
         rows_dir: &rows_dir,
         should_backup: false,
     };
-    let outcome = McpSource
-        .deliver(&request, &auth())
-        .await
-        .expect("dry run");
+    let outcome = McpSource.deliver(&request, &auth()).await.expect("dry run");
 
     assert_eq!(outcome.affected_rows, 2);
     assert_eq!(outcome.written_rows, 0);
@@ -800,13 +802,7 @@ async fn deliver_delete_all_clears_the_table() {
         None,
     )
     .await;
-    mount_statement(
-        &server,
-        "DELETE FROM \"DB\".\"S\".\"T\"",
-        executed(),
-        None,
-    )
-    .await;
+    mount_statement(&server, "DELETE FROM \"DB\".\"S\".\"T\"", executed(), None).await;
 
     let directory = tempfile::tempdir().expect("temp");
     let columns = vec![column("id", LogicalType::Int64, false)];
@@ -910,4 +906,135 @@ async fn deliver_fails_closed_without_a_sql_tool() {
         .await
         .expect_err("no sql tool");
     assert_eq!(error.code, ErrorCode::InvalidRequest);
+}
+
+// -------------------------------------------------------------------- query
+//
+// The reconciliation pass reads `SELECT COUNT(*) ...` back through the same
+// SQL tool, so a query has to work on a default (read-only) server too.
+
+/// A default Snowflake MCP server: the SQL tool is annotated read-only.
+fn read_only_tools_list_response() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "tools": [{
+                "name": "sql_exec_tool",
+                "description": "A tool to execute SQL queries against the connected Snowflake database.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "sql": { "type": "string" } },
+                    "required": ["sql"]
+                },
+                "annotations": { "readOnlyHint": true }
+            }]
+        }
+    }))
+}
+
+#[tokio::test]
+async fn query_runs_the_statement_and_materializes_rows() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, read_only_tools_list_response()).await;
+    mount_statement(
+        &server,
+        "SELECT id, name FROM orders",
+        json!([{
+            "columns": [{ "name": "ID" }, { "name": "NAME" }],
+            "rows": [[1, "alpha"], [2, "beta"]]
+        }]),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let path = directory.path().join("query-result.parquet");
+    let mut sink = QuerySink::new(path.clone(), 100);
+    let connection = connection(&server);
+    let request = QueryRequest {
+        connection: &connection,
+        sql: "SELECT id, name FROM orders",
+        params: vec![],
+        max_rows: 100,
+        mode: QueryMode::Preview,
+    };
+    let outcome = McpSource
+        .query(&request, &auth(), &mut sink)
+        .await
+        .expect("query");
+    assert!(!outcome.truncated);
+
+    let written = sink.finish().expect("finish");
+    assert_eq!(written.columns.len(), 2);
+    assert_eq!(written.columns[0].name, "ID");
+    assert_eq!(written.columns[0].logical_type, LogicalType::Int64);
+    let (_, rows) = read_table(&path).expect("read");
+    assert_eq!(rows.len(), 2);
+    assert!(matches!(rows[0][1], Some(ScalarValue::String(ref value)) if value == "alpha"));
+}
+
+#[tokio::test]
+async fn query_reports_truncation_instead_of_writing_past_the_cap() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, read_only_tools_list_response()).await;
+    mount_statement(
+        &server,
+        "SELECT id FROM orders",
+        json!([{
+            "columns": [{ "name": "ID" }],
+            "rows": [[1], [2]]
+        }]),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let path = directory.path().join("query-result.parquet");
+    let mut sink = QuerySink::new(path.clone(), 1);
+    let connection = connection(&server);
+    let request = QueryRequest {
+        connection: &connection,
+        sql: "SELECT id FROM orders",
+        params: vec![],
+        max_rows: 1,
+        mode: QueryMode::Preview,
+    };
+    let outcome = McpSource
+        .query(&request, &auth(), &mut sink)
+        .await
+        .expect("query");
+    assert!(outcome.truncated);
+
+    sink.finish().expect("finish");
+    let (_, rows) = read_table(&path).expect("read");
+    assert_eq!(rows.len(), 1);
+}
+
+#[tokio::test]
+async fn query_with_bind_parameters_fails_closed_before_any_call() {
+    let server = MockServer::start().await;
+    // No mocks are mounted: a request carrying a parameter must be rejected
+    // before the first RPC, because an MCP SQL call has nowhere to bind it.
+    let directory = tempfile::tempdir().expect("temp");
+    let path = directory.path().join("query-result.parquet");
+    let mut sink = QuerySink::new(path, 10);
+    let connection = connection(&server);
+    let request = QueryRequest {
+        connection: &connection,
+        sql: "SELECT * FROM orders WHERE id = ?",
+        params: vec![json!(1)],
+        max_rows: 10,
+        mode: QueryMode::Preview,
+    };
+    let error = McpSource
+        .query(&request, &auth(), &mut sink)
+        .await
+        .expect_err("bind parameter");
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+    assert!(
+        error.message.contains("no bind parameters"),
+        "{}",
+        error.message
+    );
 }

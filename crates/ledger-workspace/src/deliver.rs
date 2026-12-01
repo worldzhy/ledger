@@ -13,7 +13,7 @@
 use std::path::Path;
 
 use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
-use ledger_types::{ActivityKind, Connection, DeliverPlan, RowImpact};
+use ledger_types::{ActivityKind, Connection, DeliverPlan, RowImpact, ScalarValue};
 
 use crate::error::{data_error, DataError, ErrorCode};
 use ledger_connector_client::ConnectorClient;
@@ -222,7 +222,12 @@ pub enum SecondGateOutcome {
 /// This is deliberately a **control-plane step**, not an ADR-009 check: the
 /// existing checks mechanism evaluates project_dir files synchronously and
 /// cannot reach an external connection. The reconciliation query goes through
-/// the same connector client, so it uses the same transport and credentials.
+/// the same connector client, so it uses the same transport and credentials —
+/// including MCP connections, whose SQL tool serves the count query.
+///
+/// The host writes the result set as Parquet, so the count is read back from
+/// that file: `QueryResponse::row_count()` is the number of result **rows**
+/// (one), not the value inside the single `COUNT(*)` row.
 pub async fn reconcile_target_row_count(
     client: &dyn ConnectorClient,
     connection: &Connection,
@@ -230,6 +235,12 @@ pub async fn reconcile_target_row_count(
     target_table: &str,
     written_rows: u64,
 ) -> Result<ReconciliationOutcome, DataError> {
+    // A unique temp file keeps concurrent reconciliations from reading each
+    // other's count; it is removed as soon as the value is read.
+    let path = std::env::temp_dir().join(format!(
+        "ledger-reconcile-{}.parquet",
+        ledger_parquet_catalog::new_record_id()
+    ));
     let request = ledger_connector_protocol::QueryRequest {
         connection: connection.clone(),
         auth: if auth.is_empty() {
@@ -240,12 +251,17 @@ pub async fn reconcile_target_row_count(
         sql: format!("SELECT COUNT(*) AS row_count FROM {target_table}"),
         params: vec![],
         output: ledger_connector_protocol::QueryOutput::Preview {
-            path: String::from(".ledger/snapshots/reconcile_count.parquet"),
+            path: path.to_string_lossy().into_owned(),
             max_rows: 1,
         },
     };
-    let response = client.query(&request).await?;
-    let actual = response.row_count();
+    let actual = match client.query(&request).await {
+        Ok(_) => read_count(&path),
+        Err(error) => Err(error.into()),
+    };
+    let _ = std::fs::remove_file(&path);
+    let actual = actual?;
+
     Ok(if actual == written_rows {
         ReconciliationOutcome::Matched {
             target_table: target_table.to_string(),
@@ -259,6 +275,45 @@ pub async fn reconcile_target_row_count(
             actual,
         }
     })
+}
+
+/// Reads the single numeric cell of a `SELECT COUNT(*)` result set.
+fn read_count(path: &Path) -> Result<u64, DataError> {
+    let (_, rows) = ledger_parquet_io::read_table(path).map_err(|error| {
+        data_error(
+            ErrorCode::Internal,
+            format!("cannot read the reconciliation result: {error}"),
+        )
+    })?;
+    let value = rows
+        .first()
+        .and_then(|row| row.first())
+        .and_then(Option::as_ref)
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::Internal,
+                "the reconciliation query returned no count",
+            )
+        })?;
+    match value {
+        ScalarValue::Int64(count) => Ok((*count).max(0) as u64),
+        ScalarValue::Double(count) => Ok(count.max(0.0) as u64),
+        ScalarValue::Decimal { unscaled, scale } => Ok(decimal_count(*unscaled, *scale)),
+        other => Err(data_error(
+            ErrorCode::Internal,
+            format!("the reconciliation count is not numeric: {other:?}"),
+        )),
+    }
+}
+
+/// Truncates a fixed-point count toward zero.
+fn decimal_count(unscaled: i128, scale: i32) -> u64 {
+    let value = if scale <= 0 {
+        unscaled.saturating_mul(10i128.saturating_pow(scale.unsigned_abs()))
+    } else {
+        unscaled / 10i128.pow(scale as u32)
+    };
+    value.max(0) as u64
 }
 
 /// Outcome of [`reconcile_target_row_count`].
@@ -642,6 +697,22 @@ mod tests {
         }
     }
 
+    /// Writes the one-cell result set a reconciliation query produces.
+    fn write_count_parquet(path: &str, count: i64) {
+        let columns = vec![ledger_types::ColumnSchema {
+            name: String::from("row_count"),
+            logical_type: ledger_types::LogicalType::Int64,
+            nullable: false,
+        }];
+        let mut sink = ledger_parquet_io::BatchSink::create(std::path::Path::new(path), &columns)
+            .expect("count sink");
+        let batch =
+            ledger_parquet_io::record_batch(&columns, &[vec![Some(ScalarValue::Int64(count))]])
+                .expect("count batch");
+        sink.write(&batch).expect("count write");
+        sink.finish().expect("count finish");
+    }
+
     /// Captures the stamped request and replays a fixed dry-run outcome.
     struct StubClient {
         response: DeliverResponse,
@@ -671,15 +742,27 @@ mod tests {
         ) -> Result<ExtractResponse, ConnectorClientError> {
             Err(coded(ErrorCode::Internal, "stub"))
         }
-        async fn query(&self, _: &QueryRequest) -> Result<QueryResponse, ConnectorClientError> {
+        async fn query(
+            &self,
+            request: &QueryRequest,
+        ) -> Result<QueryResponse, ConnectorClientError> {
             match self.query_row_count {
-                Some(n) => Ok(QueryResponse::Preview {
-                    columns: vec![],
-                    row_count: n,
-                    bytes: 0,
-                    truncated: false,
-                    sha256: String::new(),
-                }),
+                Some(count) => {
+                    let ledger_connector_protocol::QueryOutput::Preview { path, .. } =
+                        &request.output
+                    else {
+                        return Err(coded(ErrorCode::InvalidRequest, "stub expects a preview"));
+                    };
+                    write_count_parquet(path, count as i64);
+                    Ok(QueryResponse::Preview {
+                        columns: vec![],
+                        // The result set holds one row whatever the count is.
+                        row_count: 1,
+                        bytes: 0,
+                        truncated: false,
+                        sha256: String::new(),
+                    })
+                }
                 None => Err(coded(ErrorCode::Internal, "stub")),
             }
         }

@@ -19,6 +19,10 @@
 //! configured with `read_only: false` the same tool executes DML/DDL, which is
 //! the write path here. Because an SQL tool call carries no bind parameters,
 //! every statement is assembled by [`sql`] with inline literals.
+//!
+//! The same tool serves ad-hoc queries and the post-write row-count check: a
+//! read-only tool is preferred for those, and a request carrying bind
+//! parameters fails closed because an MCP call has nowhere to bind them.
 
 mod sql;
 
@@ -162,14 +166,59 @@ impl Connector for McpSource {
 
     async fn query(
         &self,
-        _request: &QueryRequest<'_>,
-        _auth: &ResolvedAuth,
-        _sink: &mut QuerySink,
+        request: &QueryRequest<'_>,
+        auth: &ResolvedAuth,
+        sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError> {
-        Err(ConnectorError::new(
-            ErrorCode::InvalidRequest,
-            "MCP connections expose tools, not free-form SQL",
-        ))
+        // The managed MCP SQL tool takes one statement string; a positional
+        // parameter has nowhere to go, so a request carrying one fails closed
+        // instead of silently dropping it.
+        if !request.params.is_empty() {
+            return Err(invalid(
+                "an MCP SQL tool takes no bind parameters; inline the values into the statement",
+            ));
+        }
+        let url = backend_url(request.connection)?;
+        let mut transport = Transport::connect(&url, auth).await?;
+        let tools = transport.list_tools().await?;
+        let (tool, argument) = sql_query_tool(&tools)?;
+        let mut session = SqlSession {
+            transport: &mut transport,
+            tool: tool.name.as_str(),
+            argument: &argument,
+        };
+        let outcome = session.run(request.sql).await?;
+        let rows = rows_of(&outcome).unwrap_or_default();
+        // The result set declares its own shape: an ad-hoc query has no
+        // committed schema, exactly like schema-on-read extraction.
+        let columns = infer_columns(&outcome, &rows)?;
+        sink.begin(&columns).map_err(batch_failure)?;
+
+        let max_rows = request.max_rows as usize;
+        let truncated = rows.len() > max_rows;
+        let mut stream = RowStream::new();
+        for row in rows.iter().take(max_rows) {
+            if row.len() != columns.len() {
+                return Err(invalid(format!(
+                    "the MCP SQL tool returned a row with {} values but {} columns",
+                    row.len(),
+                    columns.len()
+                )));
+            }
+            let mut values = Vec::with_capacity(columns.len());
+            for (index, column) in columns.iter().enumerate() {
+                values.push(convert(&row[index], column)?);
+            }
+            stream.push(values, |batch| {
+                sink.write(&columns, batch).map_err(batch_failure)?;
+                Ok(batch.len() as u64)
+            })?;
+        }
+        stream.finish(|batch| {
+            sink.write(&columns, batch).map_err(batch_failure)?;
+            Ok(batch.len() as u64)
+        })?;
+        Ok(QueryOutcome { truncated })
     }
 
     async fn call_tool(
@@ -321,10 +370,7 @@ fn count_of(value: &Value) -> Option<u64> {
 fn sql_execution_tool<'a>(
     tools: &'a [ToolDescription],
 ) -> Result<(&'a ToolDescription, String), ConnectorError> {
-    let candidates: Vec<(&ToolDescription, String)> = tools
-        .iter()
-        .filter_map(|tool| sql_argument(tool).map(|argument| (tool, argument)))
-        .collect();
+    let candidates = sql_candidates(tools);
     if candidates.is_empty() {
         return Err(invalid(
             "the MCP server exposes no tool taking a SQL statement (`sql`); a delivery needs the Snowflake SYSTEM_EXECUTE_SQL tool",
@@ -338,6 +384,35 @@ fn sql_execution_tool<'a>(
     Err(invalid(
         "every SQL tool is annotated readOnlyHint: true, so no delivery can be written; configure the MCP server's SYSTEM_EXECUTE_SQL tool with `config.read_only: false`",
     ))
+}
+
+/// Picks the SQL tool an ad-hoc query drives.
+///
+/// A read-only tool is preferred so a query can never take a write path by
+/// accident; when the server exposes only a writable SQL tool, that tool still
+/// serves reads (a `read_only: false` server runs `SELECT` like any other).
+fn sql_query_tool<'a>(
+    tools: &'a [ToolDescription],
+) -> Result<(&'a ToolDescription, String), ConnectorError> {
+    let candidates = sql_candidates(tools);
+    if candidates.is_empty() {
+        return Err(invalid(
+            "the MCP server exposes no tool taking a SQL statement (`sql`)",
+        ));
+    }
+    if let Some(found) = candidates.iter().find(|(tool, _)| tool.is_read_only()) {
+        return Ok((found.0, found.1.clone()));
+    }
+    let (tool, argument) = &candidates[0];
+    Ok((tool, argument.clone()))
+}
+
+/// Every tool taking a SQL statement, in server order.
+fn sql_candidates(tools: &[ToolDescription]) -> Vec<(&ToolDescription, String)> {
+    tools
+        .iter()
+        .filter_map(|tool| sql_argument(tool).map(|argument| (tool, argument)))
+        .collect()
 }
 
 /// The name of the tool's SQL statement parameter, when it takes one.
@@ -1525,6 +1600,22 @@ mod tests {
         let tools = vec![tool("post_message", Some("Posts a message"), None, None)];
         let error = sql_execution_tool(&tools).expect_err("no sql tool");
         assert_eq!(error.code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn a_query_prefers_a_read_only_sql_tool() {
+        let tools = vec![sql_tool(Some(false)), sql_tool(Some(true))];
+        let (tool, argument) = sql_query_tool(&tools).expect("query tool");
+        assert_eq!(argument, "sql");
+        assert!(
+            tool.is_read_only(),
+            "an ad-hoc query must not pick the writable tool when a read-only one exists"
+        );
+
+        // A server that only exposes a writable SQL tool still serves reads.
+        let tools = vec![sql_tool(Some(false))];
+        let (tool, _) = sql_query_tool(&tools).expect("query tool");
+        assert!(!tool.is_read_only());
     }
 
     #[test]
