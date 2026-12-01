@@ -9,7 +9,7 @@
 --! migrations.
 
 -- connection: connection configuration.
-CREATE TABLE connection (
+CREATE TABLE IF NOT EXISTS connection (
     connection_id TEXT PRIMARY KEY,
     label         TEXT NOT NULL,
     kind          TEXT NOT NULL,          -- postgres / sqlite / snowflake / http / mcp / s3
@@ -19,7 +19,7 @@ CREATE TABLE connection (
 );
 
 -- extraction_watermark: current cursor per connection+resource.
-CREATE TABLE extraction_watermark (
+CREATE TABLE IF NOT EXISTS extraction_watermark (
     connection_id      TEXT NOT NULL,
     resource           TEXT NOT NULL,
     watermark          TEXT NOT NULL,    -- JSON
@@ -30,7 +30,7 @@ CREATE TABLE extraction_watermark (
 );
 
 -- extraction: a batch read from a customer database.
-CREATE TABLE extraction (
+CREATE TABLE IF NOT EXISTS extraction (
     extraction_id    TEXT PRIMARY KEY,
     connection_id    TEXT NOT NULL,
     resource         TEXT NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE extraction (
 );
 
 -- parquet: unified content-addressed index of every parquet file.
-CREATE TABLE parquet (
+CREATE TABLE IF NOT EXISTS parquet (
     sha256     TEXT PRIMARY KEY,            -- full 64-char hash; filename = first 12
     size_bytes INTEGER NOT NULL,
     row_count  INTEGER,
@@ -64,7 +64,7 @@ CREATE TABLE parquet (
 );
 
 -- reference: many-to-many reference index (replaces directory scans).
-CREATE TABLE reference (
+CREATE TABLE IF NOT EXISTS reference (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     source_type TEXT NOT NULL,               -- extraction / task_run / analysis_dag / backup
     source_id   TEXT NOT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE reference (
 );
 
 -- diff_run: one record-level diff execution.
-CREATE TABLE diff_run (
+CREATE TABLE IF NOT EXISTS diff_run (
     diff_id       TEXT PRIMARY KEY,
     left          TEXT NOT NULL,          -- JSON TableRef
     right         TEXT NOT NULL,          -- JSON TableRef
@@ -94,7 +94,7 @@ CREATE TABLE diff_run (
 );
 
 -- query_run: one local SQL query execution.
-CREATE TABLE query_run (
+CREATE TABLE IF NOT EXISTS query_run (
     query_id      TEXT PRIMARY KEY,
     sql           TEXT NOT NULL,
     inputs        TEXT NOT NULL,          -- JSON array of QueryInput
@@ -112,6 +112,19 @@ CREATE TABLE query_run (
     FOREIGN KEY (result_hash) REFERENCES parquet(sha256)
 );
 
+-- task: repeatable task aligned to the Task state machine (exploring -> deliverable -> archived).
+-- Placed before task_run because task_run carries a FK back to task.
+CREATE TABLE IF NOT EXISTS task (
+    task_id         TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    command         TEXT NOT NULL,
+    network         TEXT NOT NULL,       -- NetworkPolicy serialized as string
+    origin_run_id   TEXT NOT NULL,
+    analysis_spec   TEXT,               -- TaskAnalysisSpec as JSON, nullable
+    status          TEXT NOT NULL DEFAULT 'exploring',
+    created_at      TEXT NOT NULL
+);
+
 -- task_run: one row per execution of a task (exploring or deliverable phase).
 --
 -- Status is shared across phases; only certain statuses are valid per phase
@@ -121,7 +134,7 @@ CREATE TABLE query_run (
 -- Common fields carry the audit trail; deliverable-only fields (plan,
 -- approved_row_impact, rerun_row_impact, second_gate_passed, written_rows,
 -- reconciliation) are NULL on exploring runs.
-CREATE TABLE task_run (
+CREATE TABLE IF NOT EXISTS task_run (
     task_run_id           TEXT PRIMARY KEY,
     task_id               TEXT,                  -- FK -> task(task_id); NULL for exploring runs not yet tied to a finalized task
     phase                 TEXT NOT NULL,         -- 'exploring' | 'deliverable'
@@ -167,7 +180,7 @@ CREATE TABLE task_run (
 );
 
 -- analysis_dag: a finalized DAG product.
-CREATE TABLE analysis_dag (
+CREATE TABLE IF NOT EXISTS analysis_dag (
     dag_id                TEXT PRIMARY KEY,  -- = blob hash prefix (12 chars)
     blob_hash             TEXT NOT NULL,
     note                  TEXT,
@@ -179,22 +192,10 @@ CREATE TABLE analysis_dag (
     FOREIGN KEY (source_task_run_id) REFERENCES task_run(task_run_id)
 );
 
--- task: repeatable task aligned to the Task state machine (exploring -> deliverable -> archived).
-CREATE TABLE task (
-    task_id         TEXT PRIMARY KEY,
-    name            TEXT NOT NULL,
-    command         TEXT NOT NULL,
-    network         TEXT NOT NULL,       -- NetworkPolicy serialized as string
-    origin_run_id   TEXT NOT NULL,
-    analysis_spec   TEXT,               -- TaskAnalysisSpec as JSON, nullable
-    status          TEXT NOT NULL DEFAULT 'exploring',
-    created_at      TEXT NOT NULL
-);
-
 -- backup: before-image captured during deliver dry-run (ADR-032).
 -- connection_id is a soft reference (no FK) so deleting a connection must
 -- not break backup history.
-CREATE TABLE backup (
+CREATE TABLE IF NOT EXISTS backup (
     backup_id       TEXT PRIMARY KEY,
     parquet_hash    TEXT NOT NULL,          -- FK -> parquet(sha256)
     task_run_id     TEXT,                   -- FK -> task_run(task_run_id); NULL until the run finalizes
