@@ -5,15 +5,18 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useDictionary } from "@/i18n/locale";
 import { api, commandError } from "@/lib/api";
+import type { BackupRowDto } from "@/lib/bindings";
 import type { ConversationSession } from "@/lib/generated";
+
+import { BackupRowList } from "./backup-row-list";
 
 /**
  * In-flow guided create card rendered as the first message of a freshly
  * created session. Two templates:
  *
  * - "analysis" → AI runs the one-line goal inside the linked session.
- * - "restore"  → minimal picker (backupId + optional connectionId) that
- *   calls `restoreCreateTask` to materialize a restore task.
+ * - "restore"  → pick a backup snapshot from the shared row list (with
+ *   per-row connection override) and call `restoreCreateTask`.
  *
  * On submit, `api.createTask` is invoked with the goal as the task name,
  * the new session's id, and the chosen template — then `onTasksChanged`
@@ -29,8 +32,8 @@ export function TaskCreateCard({
   const dict = useDictionary().run.taskCreate;
   const [template, setTemplate] = useState<"analysis" | "restore">("analysis");
   const [goal, setGoal] = useState("");
-  const [backupId, setBackupId] = useState("");
-  const [connectionId, setConnectionId] = useState("");
+  const [selectedBackup, setSelectedBackup] = useState<BackupRowDto | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,13 +51,16 @@ export function TaskCreateCard({
     setError(null);
     try {
       if (template === "restore") {
-        const id = backupId.trim();
-        if (!id) {
-          setError(dict.backupIdPlaceholder);
+        if (!selectedBackup) {
+          setError(dict.backupRequired);
           return;
         }
-        const conn = connectionId.trim();
-        await api.restoreCreateTask(id, conn.length > 0 ? conn : null);
+        const override = overrides[selectedBackup.backupId] ?? null;
+        if (!selectedBackup.connectionId && !override) {
+          setError(dict.connectionRequired);
+          return;
+        }
+        await api.restoreCreateTask(selectedBackup.backupId, override);
       }
       await api.createTask(name, session.id, template);
       setDone(true);
@@ -105,19 +111,12 @@ export function TaskCreateCard({
 
         {template === "restore" && (
           <div className="space-y-2 rounded border bg-background/60 p-2">
-            <label className="block text-[11px] text-muted-foreground">{dict.backupIdLabel}</label>
-            <input
-              className="h-8 w-full rounded border border-input bg-transparent px-2 text-xs"
-              value={backupId}
-              placeholder={dict.backupIdPlaceholder}
-              onChange={(event) => setBackupId(event.target.value)}
-            />
-            <label className="block text-[11px] text-muted-foreground">{dict.connectionIdLabel}</label>
-            <input
-              className="h-8 w-full rounded border border-input bg-transparent px-2 text-xs"
-              value={connectionId}
-              placeholder={dict.connectionIdPlaceholder}
-              onChange={(event) => setConnectionId(event.target.value)}
+            <p className="text-[11px] text-muted-foreground">{dict.backupPickerHint}</p>
+            <BackupRowList
+              overrides={overrides}
+              onOverride={(backupId, connectionId) => setOverrides((prev) => ({ ...prev, [backupId]: connectionId }))}
+              selectedBackupId={selectedBackup?.backupId}
+              onRowClick={(row) => setSelectedBackup(row)}
             />
           </div>
         )}

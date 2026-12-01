@@ -695,10 +695,9 @@ export interface AppCopy {
       templateAnalysisDescription: string;
       templateRestore: string;
       templateRestoreDescription: string;
-      backupIdLabel: string;
-      backupIdPlaceholder: string;
-      connectionIdLabel: string;
-      connectionIdPlaceholder: string;
+      backupPickerHint: string;
+      backupRequired: string;
+      connectionRequired: string;
       submit: string;
       creating: string;
       success: string;
