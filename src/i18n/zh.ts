@@ -221,7 +221,6 @@ export const zh: AppCopy = {
     exitCode: "退出码",
     taskRerun: "任务重跑",
     noPreview: "点击文件、批次、查询或 Diff 结果来预览表格内容。",
-    noDag: "暂无脚本链路。定稿一个数据版本后，AI 会提炼并呈现有效链路供确认。",
     loadingPreview: "正在加载预览…",
     dagNoGraph: "该任务还没有定稿的 DAG。",
     dagRunFull: "整体执行",

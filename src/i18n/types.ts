@@ -252,7 +252,6 @@ export interface AppCopy {
     /** Empty state for the preview tab */
     noPreview: string;
     /** Empty state for the dag tab */
-    noDag: string;
     loadingPreview: string;
     /** DAG panel: controls, node status and progress labels. */
     dagNoGraph: string;

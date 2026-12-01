@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import type { DataWorkbench } from "@/features/data/use-data-workbench";
 import { ReviewPanel } from "@/features/data/review-panel";
+import { DagTab } from "@/features/inspector/dag-tab";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
@@ -121,7 +122,7 @@ export function InspectorPanel({
         ) : tab === "lineage" ? (
           <TraceCard projectDir={lineage.projectDir} refreshKey={lineage.refreshKey} />
         ) : tab === "dag" ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.inspector.noDag}</p>
+          <DagTab disabled={runs.actionsDisabled} />
         ) : tab === "review" ? (
           <ReviewPanel
             disabled={runs.actionsDisabled}
