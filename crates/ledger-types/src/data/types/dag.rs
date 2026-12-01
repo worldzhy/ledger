@@ -217,7 +217,7 @@ pub struct LoadNodeConfig {
     pub input: InputPort,
     /// The write-back payload — reuses the existing preview/execute/reconcile
     /// path. Either a customer-system write or a report export.
-    pub write: LoadNodePayload,
+    pub load: LoadNodePayload,
 }
 
 /// A named input port: which upstream node's output this node consumes.

@@ -137,7 +137,7 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGr
 /// zero or more than one load node.
 pub fn load_node_write_back(graph: &TaskGraph) -> Result<&LoadNodePayload, DataError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
-        GraphNode::Load(c) => Some(&c.write),
+        GraphNode::Load(c) => Some(&c.load),
         _ => None,
     });
     let first = loads.next().ok_or_else(|| {
@@ -341,7 +341,7 @@ mod tests {
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
                     input: InputPort { from_node: String::from("extract-1") },
-                    write: wb,
+                    load: wb,
                 }),
             ],
             edges: vec![GraphEdge {
@@ -382,7 +382,7 @@ mod tests {
         seed_task(project_dir, "task-2");
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
-            c.write.source = DataSetRef::ProjectFile {
+            c.load.source = DataSetRef::ProjectFile {
                 path: String::from("x.parquet"),
                 sha256: String::from("abc"),
             };
@@ -420,7 +420,7 @@ mod tests {
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
                     input: InputPort { from_node: String::from("extract-1") },
-                    write: LoadNodePayload {
+                    load: LoadNodePayload {
                         source: DataSetRef::Backup {
                             backup_id: String::from("bak-abc123"),
                             sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),

@@ -778,7 +778,7 @@ pub async fn restore_create_task(
             GraphNode::Load(LoadNodeConfig {
                 id: "load-1".into(),
                 input: InputPort { from_node: "extract-1".into() },
-                write: dag,
+                load: dag,
             }),
         ],
         edges: vec![ledger_types::GraphEdge {

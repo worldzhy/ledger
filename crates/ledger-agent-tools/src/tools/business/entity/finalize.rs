@@ -26,7 +26,7 @@ struct FinalizeTaskInput {
 /// the workspace helper) for prepare-time validation and summary.
 fn graph_write_back(graph: &TaskGraph) -> Result<&ledger_types::LoadNodePayload, ToolError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
-        ledger_types::GraphNode::Load(c) => Some(&c.write),
+        ledger_types::GraphNode::Load(c) => Some(&c.load),
         _ => None,
     });
     let first = loads.next().ok_or_else(|| {
@@ -309,7 +309,7 @@ mod tests {
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
                     input: InputPort { from_node: String::from("extract-1") },
-                    write: wb,
+                    load: wb,
                 }),
             ],
             edges: vec![GraphEdge {
@@ -403,7 +403,7 @@ mod tests {
         // must be an extraction batch or a backup).
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
-            c.write.source = DataSetRef::ProjectFile {
+            c.load.source = DataSetRef::ProjectFile {
                 path: String::from("x.parquet"),
                 sha256: String::from("abc"),
             };
