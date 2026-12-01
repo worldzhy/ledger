@@ -545,9 +545,9 @@ fn query_failure(context: &str, error: duckdb::Error) -> WorkerError {
 /// datasets via `read_parquet('/path/to/upstream.parquet')` and writes its
 /// output with `COPY (...) TO '/path/to/output.parquet' (FORMAT PARQUET)`.
 ///
-/// `input_paths` are all directories DuckDB must be allowed to read from;
-/// `output_path` is the parquet file this SQL produces (its parent directory
-/// is added to the allowed paths so DuckDB can write there).
+/// `input_paths` are the files DuckDB must be allowed to read (their
+/// directories are added to the allow-list too); `output_path` is the parquet
+/// file this SQL produces (its parent directory is added as well).
 ///
 /// The returned path is the absolute path the SQL wrote to (same as
 /// `output_path`), so the caller can bind it to the transform node's
@@ -561,18 +561,23 @@ pub fn run_executor_sql(
         return Err(failure(ErrorCode::InvalidRequest, "SQL must not be empty"));
     }
 
-    // Compute allowed_paths: every input directory plus the output directory.
-    let mut dirs: Vec<PathBuf> = input_paths
-        .iter()
-        .filter_map(|p| p.parent())
-        .map(|p| p.to_path_buf())
-        .collect();
-    if let Some(parent) = output_path.parent() {
-        dirs.push(parent.to_path_buf());
+    // Compute allowed_paths: every input file, each input's directory, plus
+    // the output directory. DuckDB's `allowed_paths` matches its entries
+    // literally — a bare directory does not grant access to the files inside
+    // it — so the input files themselves must be listed.
+    let mut allowed_entries: Vec<PathBuf> = Vec::new();
+    for path in input_paths {
+        allowed_entries.push(path.to_path_buf());
+        if let Some(parent) = path.parent() {
+            allowed_entries.push(parent.to_path_buf());
+        }
     }
-    dirs.push(output_path.to_path_buf());
+    if let Some(parent) = output_path.parent() {
+        allowed_entries.push(parent.to_path_buf());
+    }
+    allowed_entries.push(output_path.to_path_buf());
 
-    let allowed = dirs
+    let allowed = allowed_entries
         .iter()
         .map(|p| {
             let s = p.to_string_lossy().into_owned();

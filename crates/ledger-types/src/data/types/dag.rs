@@ -333,6 +333,22 @@ pub enum ExecutionMode {
     Stepwise,
 }
 
+/// One node's stored output, so a resumed run can rebuild its runtime registry
+/// without re-executing the node.
+///
+/// Extract nodes are incremental (their watermark advances), so re-running one
+/// between preview and execute would hand the second gate a *different* batch.
+/// Pinning the produced parquet path here is what makes preview → execute
+/// operate on the same rows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeOutput {
+    pub node_id: String,
+    /// Parquet path relative to `project_dir`, e.g.
+    /// `tmp/dag/<task_run_id>/<node_id>.parquet`.
+    pub path: String,
+}
+
 /// The runtime state persisted in `task_run.dag_state` while a DAG executes.
 ///
 /// Immutable from the outside — only the executor writes it before each node
@@ -354,6 +370,10 @@ pub struct DagState {
     /// Node ids whose execution failed and whose downstream was blocked as a
     /// result. `None` (JSON `null`) while the graph still has no failure.
     pub failed_nodes: Vec<String>,
+    /// Outputs of the nodes that have run so far. Defaulted on deserialize so
+    /// rows written before this field existed still decode.
+    #[serde(default)]
+    pub node_outputs: Vec<NodeOutput>,
 }
 
 #[cfg(test)]
@@ -480,5 +500,20 @@ mod tests {
     #[test]
     fn node_id_accessor_reads_variant_field() {
         assert_eq!(sample_graph().nodes[0].node_id(), "extract-1");
+    }
+
+    /// Rows written before `node_outputs` existed must still decode — the
+    /// field is defaulted, not required.
+    #[test]
+    fn dag_state_decodes_without_node_outputs() {
+        let legacy = serde_json::json!({
+            "mode": "full",
+            "completedNodes": ["extract-1"],
+            "currentNode": null,
+            "pausedReason": null,
+            "failedNodes": [],
+        });
+        let state: DagState = serde_json::from_value(legacy).expect("legacy dag_state decodes");
+        assert!(state.node_outputs.is_empty());
     }
 }

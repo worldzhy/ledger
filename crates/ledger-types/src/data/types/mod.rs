@@ -43,8 +43,8 @@ pub use deliver::{
 };
 pub use dag::{
     ConnectorSource, DagState, ExecutionMode, ExtractNodeConfig, GraphEdge, GraphNode,
-    GraphValidationError, InputPort, LoadNodeConfig, OutputPort, TaskGraph, TransformNodeConfig,
-    TransformSpec,
+    GraphValidationError, InputPort, LoadNodeConfig, NodeOutput, OutputPort, TaskGraph,
+    TransformNodeConfig, TransformSpec,
 };
 
 #[cfg(test)]

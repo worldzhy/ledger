@@ -6,8 +6,8 @@
 
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, DeliverPlan, DiffAttempt, DiffRecord, ExecutionMode, RowImpact,
-    ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
+    ArtifactPreview, Catalog, DagState, DeliverPlan, DiffAttempt, DiffRecord, ExecutionMode,
+    RowImpact, ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
     LoadNodeConfig, TaskGraph,
 };
 use ledger_workspace::credentials::KeychainStore;
@@ -253,11 +253,14 @@ pub async fn task_run_list_pending(
 /// Starts one deliverable task_run for a finalized task and runs its DAG
 /// write-back step end-to-end (2026-12-01 spec, `task_run_start`).
 ///
-/// The user clicks "execute" on the approval page; we insert a task_run row
-/// (`phase=deliverable, status=running`), run the DAG executor (second gate
-/// → execute → reconciliation), and update the row to `completed` on
-/// success. Any error after the row is inserted flips it to `failed` with
-/// the error code, so a crash never leaves a `running` row orphaned.
+/// When the approval page already previewed the task there is an
+/// `awaiting_confirmation` row carrying the upstream node outputs. We resume
+/// that row so the producers do not run a second time — extract is
+/// incremental, so a second extraction would hand the second gate a different
+/// batch and block the write. Otherwise a fresh run executes the whole graph.
+///
+/// Any error after the row exists flips it to `failed` with the error code, so
+/// a crash never leaves a `running` row orphaned.
 #[tauri::command]
 #[specta::specta]
 pub async fn task_run_start(
@@ -277,93 +280,49 @@ pub async fn task_run_start(
             ))
         })?;
 
-    // Insert the running task_run row up front so the approval page can
-    // observe the execution start, then drive the DAG executor.
-    let task_run_id = ledger_parquet_catalog::new_record_id();
-    let started_at = ledger_workspace::store::now();
-    // Record the frozen delivery plan for display. The source is only known
-    // for a direct-dataset load node; an upstream input's dataset does not
-    // exist until the executor runs its producers.
-    let load_node = graph.nodes.iter().find_map(|node| match node {
-        GraphNode::Load(config) => Some(config),
-        _ => None,
-    });
-    let plan_value = load_node
-        .map(|config| serde_json::to_value(&config.delivery))
-        .transpose()
-        .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("encode plan: {e}"),
-            ))
-        })?;
-    let source_value = load_node
-        .and_then(|config| match &config.input {
-            InputPort::Dataset { dataset } => Some(dataset),
-            InputPort::Upstream { .. } => None,
-        })
-        .map(serde_json::to_value)
-        .transpose()
-        .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("encode source: {e}"),
-            ))
-        })?;
-    {
-        let project_dir_owned = project_dir.clone();
-        let task_run_id_owned = task_run_id.clone();
-        let row = ledger_db::TaskRunRow {
-            task_run_id: task_run_id_owned.clone(),
-            task_id: Some(task_id.clone()),
-            phase: "deliverable".to_string(),
-            status: "running".to_string(),
-            inputs: None,
-            initiated_by: serde_json::json!({"kind": "user"}),
-            retry_of: None,
-            started_at: started_at.clone(),
-            finished_at: None,
-            error_code: None,
-            flow_name: None,
-            script_hash: None,
-            param_hash: None,
-            requires_review: None,
-            result_ref: None,
-            result_hash: None,
-            schema: None,
-            row_count: None,
-            semantic_hash: None,
-            evidence_ref: None,
-            evidence_hash: None,
-            review_counts: None,
-            plan: plan_value,
-            approved_row_impact: None,
-            rerun_row_impact: None,
-            second_gate_passed: None,
-            written_rows: None,
-            reconciliation: None,
-            dag_state: None,
-            source_ref: source_value,
+    // Resume a previewed run: the upstream outputs are already pinned in its
+    // dag_state, so we only run the remaining (load) node.
+    if let Some(row) = find_awaiting_task_run(&project_dir, &task_id)? {
+        let task_run_id = row.task_run_id.clone();
+        let resume = match row.dag_state {
+            Some(value) => Some(serde_json::from_value::<DagState>(value).map_err(|e| {
+                AppError::from(ledger_workspace::error::data_error(
+                    ledger_workspace::error::ErrorCode::Internal,
+                    format!("decode dag_state for task_run `{task_run_id}`: {e}"),
+                ))
+            })?),
+            None => None,
         };
-        ledger_db::run_sync(&project_dir_owned, move |pool| {
-            let row = row.clone();
-            Box::pin(async move {
-                ledger_db::insert_task_run(&pool, &row)
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))
-            })
-        })
-        .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("ledger.db: {e}"),
-            ))
-        })?;
+        mark_task_run_running(&project_dir, &task_run_id)?;
+        if let Err(error) = ledger_workspace::executor::execute_graph(
+            state.connector.as_ref(),
+            &project_dir,
+            &graph,
+            ExecutionMode::Full,
+            &task_run_id,
+            resume,
+        )
+        .await
+        {
+            fail_task_run(&project_dir, &task_run_id, error.to_string());
+            return Err(AppError::from(error));
+        }
+        return read_task_run(&project_dir, &task_run_id);
     }
 
-    // Drive the whole graph: extract → transform → load, topologically, with
-    // dag_state persisted after every node. The load node reuses the shared
-    // write-back path, so the second gate and reconciliation still apply.
+    // Fresh run: insert the running row up front so the approval page can
+    // observe the execution start, then drive the whole graph.
+    let task_run_id = ledger_parquet_catalog::new_record_id();
+    let (plan_value, source_value) = frozen_plan_and_source(&graph)?;
+    insert_deliverable_run(
+        &project_dir,
+        &task_id,
+        &task_run_id,
+        "running",
+        plan_value,
+        source_value,
+    )?;
+
     if let Err(error) = ledger_workspace::executor::execute_graph(
         state.connector.as_ref(),
         &project_dir,
@@ -378,9 +337,149 @@ pub async fn task_run_start(
         return Err(AppError::from(error));
     }
 
-    let project_dir_owned = project_dir.clone();
-    let task_run_id_owned = task_run_id.clone();
-    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+    read_task_run(&project_dir, &task_run_id)
+}
+
+/// Inserts a deliverable task_run row for a finalized task.
+///
+/// `status` is the state the run starts in: `running` for a direct execute,
+/// `awaiting_confirmation` for a previewed run waiting on the approval page.
+fn insert_deliverable_run(
+    project_dir: &std::path::Path,
+    task_id: &str,
+    task_run_id: &str,
+    status: &str,
+    plan: Option<serde_json::Value>,
+    source_ref: Option<serde_json::Value>,
+) -> Result<(), AppError> {
+    let row = TaskRunRow {
+        task_run_id: task_run_id.to_string(),
+        task_id: Some(task_id.to_string()),
+        phase: "deliverable".to_string(),
+        status: status.to_string(),
+        inputs: None,
+        initiated_by: serde_json::json!({"kind": "user"}),
+        retry_of: None,
+        started_at: ledger_workspace::store::now(),
+        finished_at: None,
+        error_code: None,
+        flow_name: None,
+        script_hash: None,
+        param_hash: None,
+        requires_review: None,
+        result_ref: None,
+        result_hash: None,
+        schema: None,
+        row_count: None,
+        semantic_hash: None,
+        evidence_ref: None,
+        evidence_hash: None,
+        review_counts: None,
+        plan,
+        approved_row_impact: None,
+        rerun_row_impact: None,
+        second_gate_passed: None,
+        written_rows: None,
+        reconciliation: None,
+        dag_state: None,
+        source_ref,
+    };
+    let project_dir_owned = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let row = row.clone();
+        Box::pin(async move {
+            ledger_db::insert_task_run(&pool, &row)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })
+}
+
+/// Finds the newest `awaiting_confirmation` deliverable run for a task, if
+/// one exists — the previewed run that an execute should resume.
+fn find_awaiting_task_run(
+    project_dir: &std::path::Path,
+    task_id: &str,
+) -> Result<Option<TaskRunRow>, AppError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_id_owned = task_id.to_string();
+    let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_id = task_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::list_task_runs_by_task(&pool, &task_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+    Ok(rows
+        .into_iter()
+        .find(|row| row.phase == "deliverable" && row.status == "awaiting_confirmation"))
+}
+
+/// Flips an awaiting run to `running` before its execute pass resumes.
+fn mark_task_run_running(
+    project_dir: &std::path::Path,
+    task_run_id: &str,
+) -> Result<(), AppError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::update_task_run_status(
+                &pool,
+                &task_run_id,
+                "running",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })
+}
+
+/// Reads a task_run row back as a DTO — used right after an execute pass.
+fn read_task_run(
+    project_dir: &std::path::Path,
+    task_run_id: &str,
+) -> CommandResult<TaskRunDto> {
+    let row = get_task_run_row(project_dir, task_run_id)?
+        .expect("task_run row re-read after execute");
+    Ok(row.into())
+}
+
+/// Reads one task_run row, or `None` when it does not exist.
+fn get_task_run_row(
+    project_dir: &std::path::Path,
+    task_run_id: &str,
+) -> Result<Option<TaskRunRow>, AppError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_run_id = task_run_id_owned.clone();
         Box::pin(async move {
             ledger_db::get_task_run(&pool, &task_run_id)
@@ -393,9 +492,36 @@ pub async fn task_run_start(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
-    })?
-    .expect("task_run row re-read after execute");
-    Ok(row.into())
+    })
+}
+
+/// The load node's frozen delivery plan and, when it reads a dataset directly,
+/// that dataset — recorded on the run row for display.
+fn frozen_plan_and_source(
+    graph: &TaskGraph,
+) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), AppError> {
+    let Some(load_node) = graph.nodes.iter().find_map(|node| match node {
+        GraphNode::Load(config) => Some(config),
+        _ => None,
+    }) else {
+        return Ok((None, None));
+    };
+    let plan = serde_json::to_value(&load_node.delivery).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode plan: {e}"),
+        ))
+    })?;
+    let source = match &load_node.input {
+        InputPort::Dataset { dataset } => Some(serde_json::to_value(dataset).map_err(|e| {
+            AppError::from(ledger_workspace::error::data_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("encode source: {e}"),
+            ))
+        })?),
+        InputPort::Upstream { .. } => None,
+    };
+    Ok((Some(plan), source))
 }
 
 /// Lists every task_run row for one task, newest first. Powers the task
@@ -452,12 +578,19 @@ fn fail_task_run(project_dir: &std::path::Path, task_run_id: &str, message: Stri
 }
 
 /// Previews the finalized DAG's write-back step for an awaiting task_run:
-/// re-runs the dry-run with the user-edited plan (if any) and returns the
-/// new `RowImpact` without writing anything. Replaces the old
+/// runs the dry-run with the user-edited plan (if any) and returns the new
+/// `RowImpact` without writing anything. Replaces the old
 /// `data_deliver_dry_run_rerun` command (2026-12-01 spec).
 ///
 /// When `edited_plan` is provided it rides the preview instead of the frozen
-/// plan; the source batch is always the frozen DAG source.
+/// plan.
+///
+/// Graphs whose load node reads a dataset directly are measured in place. A
+/// graph with producers (extract/transform) needs their real rows, so the
+/// preview runs them once and pins their outputs on an
+/// `awaiting_confirmation` task_run — the execute pass then resumes from that
+/// row instead of re-extracting (extract is incremental, so a second pass
+/// would see a different batch and trip the second gate).
 #[tauri::command]
 #[specta::specta]
 pub async fn task_run_preview(
@@ -475,15 +608,148 @@ pub async fn task_run_preview(
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let (plan, dataset) = ledger_workspace::dag::load_node_delivery(&graph)?;
-    let mut plan = plan.clone();
-    if let Some(edited_plan) = edited_plan {
-        plan = edited_plan;
+
+    // Nothing upstream to run: measure the frozen (or edited) plan directly.
+    if has_only_dataset_loads(&graph) {
+        let (plan, dataset) = ledger_workspace::dag::load_node_delivery(&graph)?;
+        let plan = edited_plan.unwrap_or_else(|| plan.clone());
+        let rows_dir =
+            ledger_workspace::dataset::resolve_data_set_ref(&project_dir, &dataset)?;
+        return ledger_workspace::dag::preview_write_back(
+            state.connector.as_ref(),
+            &project_dir,
+            &plan,
+            &rows_dir,
+        )
+        .await
+        .map_err(AppError::from);
     }
-    let rows_dir = ledger_workspace::dataset::resolve_data_set_ref(&project_dir, &dataset)?;
-    let impact = ledger_workspace::dag::preview_write_back(state.connector.as_ref(), &project_dir, &plan, &rows_dir)
-        .await?;
-    Ok(impact)
+
+    // Reuse the awaiting row so a repeated preview keeps the pinned upstream
+    // outputs instead of extracting a fresh (incremental) batch.
+    let (task_run_id, resume) = match find_awaiting_task_run(&project_dir, &task_id)? {
+        Some(row) => {
+            let resume = match row.dag_state {
+                Some(value) => Some(serde_json::from_value::<DagState>(value).map_err(|e| {
+                    AppError::from(ledger_workspace::error::data_error(
+                        ledger_workspace::error::ErrorCode::Internal,
+                        format!("decode dag_state for task_run `{}`: {e}", row.task_run_id),
+                    ))
+                })?),
+                None => None,
+            };
+            (row.task_run_id, resume)
+        }
+        None => {
+            let task_run_id = ledger_parquet_catalog::new_record_id();
+            let (plan_value, source_value) = frozen_plan_and_source(&graph)?;
+            insert_deliverable_run(
+                &project_dir,
+                &task_id,
+                &task_run_id,
+                "awaiting_confirmation",
+                plan_value,
+                source_value,
+            )?;
+            (task_run_id, None)
+        }
+    };
+
+    let outcome = match ledger_workspace::executor::preview_graph(
+        state.connector.as_ref(),
+        &project_dir,
+        &graph,
+        &task_run_id,
+        edited_plan.as_ref(),
+        resume,
+    )
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            fail_task_run(&project_dir, &task_run_id, error.to_string());
+            return Err(AppError::from(error));
+        }
+    };
+
+    // Persist the basis the second gate will compare against: exactly the plan
+    // that was measured and the row impact it produced.
+    let plan = edited_plan.unwrap_or_else(|| {
+        graph
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                GraphNode::Load(config) => Some(config.delivery.clone()),
+                _ => None,
+            })
+            .expect("validated graph has a load node")
+    });
+    persist_run_approval(
+        &project_dir,
+        &task_run_id,
+        &plan,
+        serde_json::Value::Null,
+        &outcome.impact,
+    )?;
+    Ok(outcome.impact)
+}
+
+/// A graph whose load nodes all read a dataset directly has no producers, so
+/// preview can measure it without creating a run row.
+fn has_only_dataset_loads(graph: &TaskGraph) -> bool {
+    !graph.nodes.is_empty()
+        && graph.nodes.iter().all(|node| match node {
+            GraphNode::Load(config) => matches!(config.input, InputPort::Dataset { .. }),
+            _ => false,
+        })
+}
+
+/// Stamps the approved plan, source, and re-measured row impact on an awaiting
+/// run row.
+fn persist_run_approval(
+    project_dir: &std::path::Path,
+    task_run_id: &str,
+    plan: &DeliverPlan,
+    source_ref: serde_json::Value,
+    impact: &RowImpact,
+) -> Result<(), AppError> {
+    let plan_value = serde_json::to_value(plan).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode plan: {e}"),
+        ))
+    })?;
+    let impact_value = serde_json::to_value(impact).map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("encode row impact: {e}"),
+        ))
+    })?;
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        let plan_value = plan_value.clone();
+        let impact_value = impact_value.clone();
+        let source_ref = source_ref.clone();
+        Box::pin(async move {
+            ledger_db::update_task_run_approval(
+                &pool,
+                &task_run_id,
+                &plan_value,
+                &source_ref,
+                &impact_value,
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::data_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })
 }
 
 /// Persists the user-approved (and possibly edited) plan + re-measured row
@@ -501,76 +767,23 @@ pub async fn task_run_approve(
 ) -> CommandResult<()> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
-    let plan_value = serde_json::to_value(&plan).map_err(|e| {
+
+    // The frozen source exists only for a direct-dataset load; an upstream
+    // graph's source is the producer output recorded in dag_state, so the row
+    // carries none. Keep whatever is there.
+    let existing = get_task_run_row(&project_dir, &task_run_id)?.ok_or_else(|| {
         AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode plan: {e}"),
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task_run `{task_run_id}` not found"),
         ))
     })?;
-    let row_impact_value = serde_json::to_value(&approved_row_impact).map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode row impact: {e}"),
-        ))
-    })?;
-    // The source is the frozen DAG source; read it back from the row so the
-    // update path does not need to re-derive it.
-    let source_value = {
-        let project_dir_owned = project_dir.clone();
-        let task_run_id_owned = task_run_id.clone();
-        let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
-            let task_run_id = task_run_id_owned.clone();
-            Box::pin(async move {
-                ledger_db::get_task_run(&pool, &task_run_id)
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))
-            })
-        })
-        .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("ledger.db: {e}"),
-            ))
-        })?
-        .ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                format!("task_run `{task_run_id}` not found"),
-            ))
-        })?;
-        row.source_ref.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                format!("task_run `{task_run_id}` has no frozen source"),
-            ))
-        })?
-    };
-    let project_dir_owned = project_dir.clone();
-    let task_run_id_owned = task_run_id.clone();
-    ledger_db::run_sync(&project_dir_owned, move |pool| {
-        let plan_value = plan_value.clone();
-        let source_value = source_value.clone();
-        let row_impact_value = row_impact_value.clone();
-        let task_run_id = task_run_id_owned.clone();
-        Box::pin(async move {
-            ledger_db::update_task_run_approval(
-                &pool,
-                &task_run_id,
-                &plan_value,
-                &source_value,
-                &row_impact_value,
-            )
-            .await
-            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
-        })
-    })
-    .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("ledger.db: {e}"),
-        ))
-    })?;
-    Ok(())
+    persist_run_approval(
+        &project_dir,
+        &task_run_id,
+        &plan,
+        existing.source_ref.unwrap_or(serde_json::Value::Null),
+        &approved_row_impact,
+    )
 }
 
 /// Specta-visible DTO for the task produced by a restore template.

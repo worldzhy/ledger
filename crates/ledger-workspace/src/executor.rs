@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    ConnectorSource, DagState, DataSetRef, ExecutionMode, GraphNode, InputPort, LoadNodeConfig,
-    RowImpact, TaskGraph, TransformNodeConfig, TransformSpec,
+    ConnectorSource, DagState, DataSetRef, DeliverPlan, ExecutionMode, GraphNode, InputPort,
+    LoadNodeConfig, NodeOutput, RowImpact, TaskGraph, TransformNodeConfig, TransformSpec,
 };
 
 use crate::dataset;
@@ -31,6 +31,51 @@ struct NodeRuntime {
     /// The parquet path this node wrote its output to (if it has one — load
     /// nodes don't produce a parquet, they deliver to a target connection).
     output_path: Option<PathBuf>,
+}
+
+/// Records a node's parquet output on the state as a `project_dir`-relative
+/// path, so a later resume can rebuild the runtime registry from it.
+fn record_output(
+    project_dir: &Path,
+    node_id: &str,
+    registry: &HashMap<String, NodeRuntime>,
+    state: &mut DagState,
+) {
+    let Some(path) = registry.get(node_id).and_then(|r| r.output_path.as_ref()) else {
+        return;
+    };
+    let relative = path
+        .strip_prefix(project_dir)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned();
+    state.node_outputs.retain(|output| output.node_id != node_id);
+    state.node_outputs.push(NodeOutput {
+        node_id: node_id.to_string(),
+        path: relative,
+    });
+}
+
+/// Rebuilds the runtime registry from a resumed run's recorded node outputs.
+///
+/// Without this, a resumed run would see its skipped upstream nodes as
+/// "not yet executed" and fail to resolve their downstream inputs.
+fn seed_registry_from_state(
+    project_dir: &Path,
+    state: &DagState,
+) -> HashMap<String, NodeRuntime> {
+    state
+        .node_outputs
+        .iter()
+        .map(|output| {
+            (
+                output.node_id.clone(),
+                NodeRuntime {
+                    output_path: Some(project_dir.join(&output.path)),
+                },
+            )
+        })
+        .collect()
 }
 
 /// Resolve a non-extract node's input to a parquet path the DuckDB runner can
@@ -140,12 +185,6 @@ pub async fn execute_graph(
         .validate()
         .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
 
-    // Seed runtime registry with already-completed nodes (resume scenario).
-    let mut registry: HashMap<String, NodeRuntime> = HashMap::new();
-
-    // If resuming, skip already-completed nodes and re-populate registry from
-    // their frozen OutputPorts (a full executor would have persisted these
-    // into task_run; batch-2 minimal stubs this).
     let skip: HashSet<String> = resume_from
         .as_ref()
         .map(|s| s.completed_nodes.iter().cloned().collect())
@@ -157,11 +196,20 @@ pub async fn execute_graph(
         current_node: None,
         paused_reason: None,
         failed_nodes: Vec::new(),
+        node_outputs: Vec::new(),
     });
+
+    // A resumed run reuses the upstream outputs recorded when they ran; it
+    // must not re-execute them (an incremental extract would otherwise
+    // produce a different batch than the one the user approved).
+    let mut registry = seed_registry_from_state(project_dir, &state);
 
     for node_id in &order {
         if skip.contains(node_id) {
-            state.completed_nodes.push(node_id.clone());
+            // Keep the id once — a resumed state already lists it.
+            if !state.completed_nodes.contains(node_id) {
+                state.completed_nodes.push(node_id.clone());
+            }
             continue;
         }
         state.current_node = Some(node_id.clone());
@@ -205,6 +253,7 @@ pub async fn execute_graph(
             return Err(err);
         }
 
+        record_output(project_dir, node_id, &registry, &mut state);
         state.completed_nodes.push(node_id.clone());
         state.current_node = None;
 
@@ -216,6 +265,143 @@ pub async fn execute_graph(
 
     persist_dag_state(project_dir, task_run_id, &state)?;
     Ok(state)
+}
+
+/// Outcome of [`preview_graph`]: the measured row impact plus the state that
+/// pins the upstream outputs for the later execute pass.
+#[derive(Debug, Clone)]
+pub struct PreviewOutcome {
+    pub impact: RowImpact,
+    pub state: DagState,
+}
+
+/// Dry-runs the graph's write-back step without writing anything.
+///
+/// Upstream nodes genuinely execute — a dry run needs the real rows — but the
+/// load node only measures. Their outputs are recorded in
+/// [`DagState::node_outputs`], so the execute pass can resume at the load node
+/// and reuse exactly the rows that were previewed.
+///
+/// `plan_override` lets the approval card's edited plan ride the measurement.
+/// `resume_from` reuses upstream outputs from a previous preview of the same
+/// task, so repeated previews do not re-extract.
+pub async fn preview_graph(
+    client: &dyn ConnectorClient,
+    project_dir: &Path,
+    graph: &TaskGraph,
+    task_run_id: &str,
+    plan_override: Option<&DeliverPlan>,
+    resume_from: Option<DagState>,
+) -> Result<PreviewOutcome, DataError> {
+    let order = topological_order(graph)?;
+    graph
+        .validate()
+        .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
+
+    let skip: HashSet<String> = resume_from
+        .as_ref()
+        .map(|s| s.completed_nodes.iter().cloned().collect())
+        .unwrap_or_default();
+
+    let mut state = resume_from.unwrap_or(DagState {
+        mode: ExecutionMode::Full,
+        completed_nodes: Vec::new(),
+        current_node: None,
+        paused_reason: None,
+        failed_nodes: Vec::new(),
+        node_outputs: Vec::new(),
+    });
+    state.current_node = None;
+    state.paused_reason = None;
+    state.failed_nodes.clear();
+
+    let mut registry = seed_registry_from_state(project_dir, &state);
+
+    // Phase 1: every producer node runs for real. Load nodes are skipped here
+    // and measured in phase 2, so the result is never written.
+    for node_id in &order {
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| n.node_id() == node_id)
+            .ok_or_else(|| {
+                data_error(ErrorCode::Internal, format!("node `{node_id}` missing from graph"))
+            })?;
+        if matches!(node, GraphNode::Load(_)) {
+            continue;
+        }
+        let already_done = skip.contains(node_id)
+            && registry
+                .get(node_id)
+                .is_some_and(|runtime| runtime.output_path.is_some());
+        if already_done {
+            continue;
+        }
+
+        state.current_node = Some(node_id.clone());
+        let outcome: Result<(), DataError> = match node {
+            GraphNode::Extract(c) => execute_extract(client, project_dir, c).await.map(|runtime| {
+                registry.insert(c.id.clone(), runtime);
+            }),
+            GraphNode::Transform(c) => {
+                execute_transform(project_dir, c, &registry, task_run_id).map(|runtime| {
+                    registry.insert(c.id.clone(), runtime);
+                })
+            }
+            GraphNode::Load(_) => unreachable!("load nodes are handled in phase 2"),
+        };
+
+        if let Err(err) = outcome {
+            state.failed_nodes.push(node_id.clone());
+            state.current_node = None;
+            state.paused_reason = Some(format!("node `{node_id}` failed"));
+            let _ = persist_dag_state(project_dir, task_run_id, &state);
+            return Err(err);
+        }
+
+        record_output(project_dir, node_id, &registry, &mut state);
+        if !state.completed_nodes.contains(node_id) {
+            state.completed_nodes.push(node_id.clone());
+        }
+        state.current_node = None;
+    }
+
+    // Phase 2: measure the load node's write-back — never execute it.
+    let load = graph
+        .nodes
+        .iter()
+        .find_map(|node| match node {
+            GraphNode::Load(config) => Some(config),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            data_error(
+                ErrorCode::InvalidRequest,
+                "graph has no load node; nothing to preview".to_string(),
+            )
+        })?;
+    state.current_node = Some(load.id.clone());
+    let measured = match resolve_input_path(project_dir, &load.input, &registry) {
+        Ok(rows_dir) => {
+            let plan = plan_override.unwrap_or(&load.delivery);
+            crate::dag::preview_write_back(client, project_dir, plan, &rows_dir).await
+        }
+        Err(err) => Err(err),
+    };
+    let impact = match measured {
+        Ok(impact) => impact,
+        Err(err) => {
+            state.failed_nodes.push(load.id.clone());
+            state.current_node = None;
+            state.paused_reason = Some(format!("node `{}` failed", load.id));
+            let _ = persist_dag_state(project_dir, task_run_id, &state);
+            return Err(err);
+        }
+    };
+    state.current_node = None;
+    state.paused_reason = Some("awaiting confirmation".to_string());
+    persist_dag_state(project_dir, task_run_id, &state)?;
+    Ok(PreviewOutcome { impact, state })
 }
 
 /// Extract node execution — pulls one connector resource into a fresh,
@@ -312,20 +498,11 @@ fn execute_transform(
             // Agent-generated DuckDB SQL: reads upstream parquet via
             // `read_parquet('...')` and writes its output with
             // `COPY (...) TO '...' (FORMAT PARQUET)`. `run_executor_sql`
-            // opens an in-process DuckDB, configures allowed_paths for
-            // both the input and output directories, and runs the DML.
-            let input_dir = input_path
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| PathBuf::from("/"));
-            let output_dir = output_path
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| PathBuf::from("/"));
-
+            // opens an in-process DuckDB, allow-lists the input file and the
+            // output path, and runs the DML.
             ledger_tabular_engine::sql::run_executor_sql(
                 query,
-                &[input_dir.as_path(), output_dir.as_path()],
+                &[input_path.as_path()],
                 &output_path,
             )
             .map_err(|e| {
@@ -366,8 +543,9 @@ fn execute_transform(
 /// guarantees as the direct path: second gate before writing, post-execution
 /// reconciliation, and a stamped `task_run` row.
 ///
-/// The approved row impact is read from the run row when the approval card
-/// persisted one; otherwise a fresh dry run measures it here.
+/// The plan and row impact come from the run row when the approval card
+/// persisted them; otherwise the frozen plan is used and a fresh dry run
+/// measures the impact here.
 async fn execute_load(
     client: &dyn ConnectorClient,
     project_dir: &Path,
@@ -376,19 +554,19 @@ async fn execute_load(
     task_run_id: &str,
 ) -> Result<(), DataError> {
     let rows_dir = resolve_input_path(project_dir, &config.input, registry)?;
-
-    let approved = match approved_row_impact(project_dir, task_run_id)? {
+    let (approved_plan, approved_impact) = read_run_approval(project_dir, task_run_id)?;
+    // An edited plan must ride both the second gate and the write, otherwise
+    // the gate re-measures with the frozen plan and reports false drift.
+    let plan = approved_plan.as_ref().unwrap_or(&config.delivery);
+    let approved = match approved_impact {
         Some(impact) => impact,
-        None => {
-            crate::dag::preview_write_back(client, project_dir, &config.delivery, &rows_dir)
-                .await?
-        }
+        None => crate::dag::preview_write_back(client, project_dir, plan, &rows_dir).await?,
     };
 
     match crate::dag::execute_write_back(
         client,
         project_dir,
-        &config.delivery,
+        plan,
         &rows_dir,
         &approved,
         task_run_id,
@@ -413,8 +591,12 @@ async fn execute_load(
     }
 }
 
-/// Reads the row impact the approval card approved, if the run carries one.
-fn approved_row_impact(project_dir: &Path, task_run_id: &str) -> Result<Option<RowImpact>, DataError> {
+/// Reads the approval basis the approval card stamped on the run row: the
+/// (possibly edited) delivery plan and the row impact the user approved.
+fn read_run_approval(
+    project_dir: &Path,
+    task_run_id: &str,
+) -> Result<(Option<DeliverPlan>, Option<RowImpact>), DataError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
     let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -427,14 +609,22 @@ fn approved_row_impact(project_dir: &Path, task_run_id: &str) -> Result<Option<R
     })
     .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let Some(row) = row else {
-        return Ok(None);
+        return Ok((None, None));
     };
-    let Some(value) = row.approved_row_impact else {
-        return Ok(None);
+    let plan = match row.plan {
+        Some(value) => Some(serde_json::from_value(value).map_err(|e| {
+            data_error(ErrorCode::Internal, format!("decode plan: {e}"))
+        })?),
+        None => None,
     };
-    serde_json::from_value(value)
-        .map(Some)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("decode approved_row_impact: {e}")))
+    let impact = match row.approved_row_impact {
+        Some(value) => Some(
+            serde_json::from_value(value)
+                .map_err(|e| data_error(ErrorCode::Internal, format!("decode approved_row_impact: {e}")))?,
+        ),
+        None => None,
+    };
+    Ok((plan, impact))
 }
 
 /// Stamps `dag_state` into `task_run.dag_state` so the Tauri layer can observe
@@ -466,17 +656,128 @@ mod tests {
     use super::*;
     use ledger_connector_client::UnavailableConnectorClient;
     use ledger_db::TaskRunRow;
-    use ledger_types::{ConnectorSource, DataSetRef, ExtractNodeConfig, OutputPort};
+    use ledger_types::{
+        ConnectorSource, DataSetRef, ExtractNodeConfig, GraphEdge, OutputPort, TransformNodeConfig,
+        TransformSpec, WriteStrategy,
+    };
+
+    /// Connector stub: every deliver dry-run reports 42 rows and every execute
+    /// writes 42, so the second gate is exercised without a real host.
+    struct DeliverStub;
+
+    #[async_trait::async_trait]
+    impl ConnectorClient for DeliverStub {
+        fn health(&self) -> ledger_connector_client::HostHealth {
+            ledger_connector_client::HostHealth {
+                protocol_version: 1,
+                connection_kinds: vec![ledger_types::ConnectionKind::Sqlite],
+            }
+        }
+        async fn discover(
+            &self,
+            _: &ledger_types::Connection,
+            _: &str,
+        ) -> Result<ledger_types::Catalog, ledger_connector_client::ConnectorClientError> {
+            Err(stub_error())
+        }
+        async fn extract(
+            &self,
+            _: &ledger_connector_protocol::ExtractRequest,
+        ) -> Result<ledger_connector_protocol::ExtractResponse, ledger_connector_client::ConnectorClientError>
+        {
+            Err(stub_error())
+        }
+        async fn query(
+            &self,
+            _: &ledger_connector_protocol::QueryRequest,
+        ) -> Result<ledger_connector_protocol::QueryResponse, ledger_connector_client::ConnectorClientError>
+        {
+            Ok(ledger_connector_protocol::QueryResponse::Preview {
+                columns: vec![],
+                row_count: 42,
+                bytes: 0,
+                truncated: false,
+                sha256: String::new(),
+            })
+        }
+        async fn call_tool(
+            &self,
+            _: &ledger_connector_protocol::CallToolRequest,
+        ) -> Result<ledger_connector_protocol::CallToolResponse, ledger_connector_client::ConnectorClientError>
+        {
+            Err(stub_error())
+        }
+        async fn deliver(
+            &self,
+            request: &ledger_connector_protocol::DeliverRequest,
+        ) -> Result<ledger_connector_protocol::DeliverResponse, ledger_connector_client::ConnectorClientError>
+        {
+            use ledger_connector_protocol::{DeliverMode, DeliverResponse};
+            Ok(match request.mode {
+                DeliverMode::DryRun => DeliverResponse {
+                    mode: DeliverMode::DryRun,
+                    affected_rows: 42,
+                    written_rows: 0,
+                    inserted_rows: Some(42),
+                    updated_rows: Some(0),
+                    deleted_rows: Some(0),
+                    backup_id: None,
+                },
+                DeliverMode::Execute => DeliverResponse {
+                    mode: DeliverMode::Execute,
+                    affected_rows: 42,
+                    written_rows: 42,
+                    inserted_rows: Some(42),
+                    updated_rows: Some(0),
+                    deleted_rows: Some(0),
+                    backup_id: None,
+                },
+            })
+        }
+    }
+
+    fn stub_error() -> ledger_connector_client::ConnectorClientError {
+        ledger_connector_client::ConnectorClientError::Coded {
+            code: ledger_error_codes::ErrorCode::Internal,
+            message: String::from("stub"),
+        }
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(bytes);
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Seeds a sqlite connection in settings and ledger.db — no credential
+    /// needed, so the write-back path resolves it in-process.
+    fn seed_connection(project_dir: &Path) {
+        let mut file = crate::config::ConnectionsFile::default();
+        file.connections.push(ledger_types::Connection {
+            connection_id: String::from("conn"),
+            label: String::from("sqlite"),
+            kind: ledger_types::ConnectionKind::Sqlite,
+            endpoint: String::from(":memory:"),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        });
+        crate::config::save_connections(project_dir, &file).expect("save connections");
+    }
 
     /// Seeds a running task_run row so dag_state persistence has a target.
     async fn seed_task_run(project_dir: &Path, task_run_id: &str) {
+        seed_task_run_with_status(project_dir, task_run_id, "running").await;
+    }
+
+    async fn seed_task_run_with_status(project_dir: &Path, task_run_id: &str, status: &str) {
         let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
         let row = TaskRunRow {
             task_run_id: task_run_id.to_string(),
             // Unbound run: keeps the FK to `task` out of the picture.
             task_id: None,
             phase: String::from("deliverable"),
-            status: String::from("running"),
+            status: status.to_string(),
             inputs: None,
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
@@ -676,5 +977,182 @@ mod tests {
 
         let order = topological_order(&graph).expect("topo");
         assert_eq!(order, vec!["e", "t", "l"]);
+    }
+
+    /// Regression: a resumed run must reuse the recorded upstream output, not
+    /// extract again. `UnavailableConnectorClient` cannot serve an extract, so
+    /// this only passes because the completed node is skipped.
+    #[tokio::test]
+    async fn resume_skips_completed_extract_instead_of_re_extracting() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-resume-1").await;
+
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Extract(ExtractNodeConfig {
+                id: String::from("extract-1"),
+                connector: ConnectorSource::Connector {
+                    connection_id: String::from("conn"),
+                    resource: String::from("public.customers"),
+                },
+                output: OutputPort { name: String::from("main"), dataset_ref: None },
+            })],
+            edges: Vec::new(),
+        };
+        let resume = DagState {
+            mode: ExecutionMode::Full,
+            completed_nodes: vec![String::from("extract-1")],
+            current_node: None,
+            paused_reason: None,
+            failed_nodes: Vec::new(),
+            node_outputs: vec![NodeOutput {
+                node_id: String::from("extract-1"),
+                path: String::from("tmp/extract-1.parquet"),
+            }],
+        };
+
+        let client = UnavailableConnectorClient::new();
+        let state = execute_graph(
+            &client,
+            project_dir,
+            &graph,
+            ExecutionMode::Full,
+            "run-resume-1",
+            Some(resume),
+        )
+        .await
+        .expect("resume skips the extract instead of calling the connector");
+        assert_eq!(state.completed_nodes, vec![String::from("extract-1")]);
+        assert_eq!(state.node_outputs.len(), 1);
+    }
+
+    /// The whole point of preview → execute: the previewed rows are the rows
+    /// the second gate re-measures, so the write is not blocked.
+    ///
+    /// The upstream transform runs for real during preview (SQL over a real
+    /// parquet, output under `tmp/dag/<run>`). Execute then resumes from the
+    /// recorded output instead of re-running it, so both dry runs see the same
+    /// file.
+    #[tokio::test]
+    async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run_with_status(project_dir, "run-preview-1", "awaiting_confirmation").await;
+        seed_connection(project_dir);
+
+        // A real one-row parquet stands in for the extracted input.
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id, 'a' AS name) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+
+        let output_path = project_dir
+            .join("tmp")
+            .join("dag")
+            .join("run-preview-1")
+            .join("transform-1.parquet");
+        let plan = ledger_types::DeliverPlan {
+            connection_id: String::from("conn"),
+            target_table: String::from("public.customers"),
+            strategy: WriteStrategy::UpdateListed,
+            match_keys: vec![String::from("id")],
+            column_map: vec![ledger_types::DeliverColumnMap {
+                source: String::from("name"),
+                target: String::from("name"),
+            }],
+        };
+        let graph = TaskGraph {
+            nodes: vec![
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    input: InputPort::Dataset {
+                        dataset: DataSetRef::ProjectFile {
+                            path: String::from("input.parquet"),
+                            sha256,
+                        },
+                    },
+                    transform: TransformSpec::Sql {
+                        query: format!(
+                            "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
+                            input_path.display(),
+                            output_path.display()
+                        ),
+                    },
+                    output: OutputPort { name: String::from("main"), dataset_ref: None },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort::Upstream { from_node: String::from("transform-1") },
+                    delivery: plan.clone(),
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("transform-1"),
+                to_node: String::from("load-1"),
+            }],
+        };
+
+        let client = DeliverStub;
+        let preview = preview_graph(
+            &client,
+            project_dir,
+            &graph,
+            "run-preview-1",
+            None,
+            None,
+        )
+        .await
+        .expect("preview");
+        assert_eq!(preview.impact.inserted_rows, Some(42));
+        assert_eq!(preview.state.completed_nodes, vec![String::from("transform-1")]);
+        assert!(output_path.is_file(), "transform output written during preview");
+        assert_eq!(
+            preview.state.node_outputs,
+            vec![NodeOutput {
+                node_id: String::from("transform-1"),
+                path: String::from("tmp/dag/run-preview-1/transform-1.parquet"),
+            }]
+        );
+
+        // What `task_run_preview` persists as the approval basis.
+        let pool = ledger_db::open(project_dir).await.expect("reopen ledger.db");
+        ledger_db::update_task_run_approval(
+            &pool,
+            "run-preview-1",
+            &serde_json::to_value(&plan).expect("plan json"),
+            &serde_json::Value::Null,
+            &serde_json::to_value(&preview.impact).expect("impact json"),
+        )
+        .await
+        .expect("persist approval");
+
+        let state = execute_graph(
+            &client,
+            project_dir,
+            &graph,
+            ExecutionMode::Full,
+            "run-preview-1",
+            Some(preview.state),
+        )
+        .await
+        .expect("execute resumes at the load node and passes the second gate");
+        assert_eq!(
+            state.completed_nodes,
+            vec![String::from("transform-1"), String::from("load-1")]
+        );
+
+        let row = ledger_db::get_task_run(&pool, "run-preview-1")
+            .await
+            .expect("read row")
+            .expect("row present");
+        assert_eq!(row.second_gate_passed, Some(true));
+        assert_eq!(row.written_rows, Some(42));
     }
 }
