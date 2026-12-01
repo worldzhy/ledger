@@ -231,6 +231,19 @@ export interface AppCopy {
       failed: string;
     };
   };
+  restore: {
+    title: string;
+    refresh: string;
+    loading: string;
+    empty: string;
+    createdAtLabel: string;
+    connectionLabel: string;
+    taskRunLabel: string;
+    restoreButton: string;
+    restoreRunning: string;
+    createdNotice: string;
+    connectionRequired: string;
+  };
   inspector: {
     /** Empty state for the approvals tab */
     noApprovals: string;

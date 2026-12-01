@@ -155,6 +155,8 @@ export const commands = {
 	 *  preview + second-gate approval.
 	 */
 	restoreCreateTask: (backupId: string, connectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("restore_create_task", { backupId, connectionId }, options),
+	/**  Lists backup rows newest-first. Powers the restore picker UI. */
+	backupList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupRowDto[]>("backup_list", undefined, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
 	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
@@ -306,6 +308,16 @@ export type AuthSnapshot = {
 	 *  to run before the next request.
 	 */
 	accessExpired: boolean,
+};
+
+/**  Specta-visible DTO for one backup row. */
+export type BackupRowDto = {
+	backupId: string,
+	parquetHash: string,
+	taskRunId: string | null,
+	connectionId: string | null,
+	targetTable: string,
+	createdAt: string,
 };
 
 /**  Output of `discover` (ADR-011). */
