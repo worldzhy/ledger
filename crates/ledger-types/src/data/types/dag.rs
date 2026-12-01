@@ -153,6 +153,9 @@ pub struct ExtractNodeConfig {
 pub enum ExtractSource {
     /// A connector resource pull (e.g. a SQL table, an API endpoint).
     Connector { connection_id: String, resource: String },
+    /// Restore-from-snapshot: reuses an existing backup parquet blob as the
+    /// extract's dataset without pulling from a live source.
+    Backup { backup_id: String },
     /// An MCP-driven extraction.
     Mcp { server: String, tool: String },
 }

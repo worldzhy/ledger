@@ -5,7 +5,9 @@
 //! `exploring` → `deliverable`.
 
 use async_trait::async_trait;
-use ledger_types::{DagWriteBack, DataSetRef, ToolCategory, ToolResult, ToolStatus};
+use ledger_types::{
+    DagWriteBack, DataSetRef, TaskGraph, ToolCategory, ToolResult, ToolStatus,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -16,8 +18,26 @@ use crate::error::ToolError;
 #[serde(rename_all = "camelCase")]
 struct FinalizeTaskInput {
     task_id: String,
-    /// The single-step write-back definition to freeze.
-    dag: DagWriteBack,
+    /// The candidate graph (nodes + edges) to freeze as the task's DAG.
+    graph: TaskGraph,
+}
+
+/// Extracts the single load node's write-back from a finalized graph (mirrors
+/// the workspace helper) for prepare-time validation and summary.
+fn graph_write_back(graph: &TaskGraph) -> Result<&ledger_types::DagWriteBack, ToolError> {
+    let mut loads = graph.nodes.iter().filter_map(|n| match n {
+        ledger_types::GraphNode::Load(c) => Some(&c.write),
+        _ => None,
+    });
+    let first = loads.next().ok_or_else(|| {
+        ToolError::InvalidRequest("graph has no load node".to_string())
+    })?;
+    if loads.next().is_some() {
+        return Err(ToolError::InvalidRequest(
+            "graph has more than one load node; multi-load graphs are not supported yet".to_string(),
+        ));
+    }
+    Ok(first)
 }
 
 pub struct TaskFinalizeTool;
@@ -99,11 +119,12 @@ impl Tool for TaskFinalizeTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
+        let write = graph_write_back(&input.graph)?;
         // The frozen target must resolve to a configured connection so the
         // prepare-time approval card can show where the write-back lands.
-        ctx.connection(&input.dag.connection_id)?;
+        ctx.connection(&write.connection_id)?;
         // The frozen source must be a deliver-capable dataset.
-        match &input.dag.source {
+        match &write.source {
             DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => {}
             _ => {
                 return Err(ToolError::InvalidRequest(
@@ -115,15 +136,15 @@ impl Tool for TaskFinalizeTool {
             tool: String::from("task.finalize"),
             target: format!(
                 "{}::{}",
-                input.dag.connection_id, input.dag.target_table
+                write.connection_id, write.target_table
             ),
             category: ToolCategory::LocalWrite,
             summary: format!(
                 "定稿任务「{}」的回写定义：{} → {}.{}",
                 input.task_id,
-                describe_source(&input.dag.source),
-                input.dag.connection_id,
-                input.dag.target_table
+                describe_source(&write.source),
+                write.connection_id,
+                write.target_table
             ),
             impact: String::from(
                 "将探索期通过的回写定义冻结为任务的定稿 DAG，任务状态由 exploring 迁移为 deliverable；不写入目标表",
@@ -131,10 +152,10 @@ impl Tool for TaskFinalizeTool {
             reversible: true,
             fields: vec![
                 format!("任务：{}", input.task_id),
-                format!("来源批次：{}", describe_source(&input.dag.source)),
-                format!("目标连接：{}", input.dag.connection_id),
-                format!("目标表：{}", input.dag.target_table),
-                format!("策略：{:?}", input.dag.plan.strategy),
+                format!("来源批次：{}", describe_source(&write.source)),
+                format!("目标连接：{}", write.connection_id),
+                format!("目标表：{}", write.target_table),
+                format!("策略：{:?}", write.plan.strategy),
             ],
             permanent_allowed: false,
             request_hash: String::new(),
@@ -149,7 +170,8 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
+        let write = graph_write_back(&input.graph)?;
+        ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.graph)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
@@ -167,9 +189,9 @@ impl Tool for TaskFinalizeTool {
             text: Some(format!(
                 "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
                 input.task_id,
-                describe_source(&input.dag.source),
-                input.dag.connection_id,
-                input.dag.target_table
+                describe_source(&write.source),
+                write.connection_id,
+                write.target_table
             )),
             run: None,
             duration_ms: 0,
@@ -194,7 +216,9 @@ fn describe_source(source: &DataSetRef) -> String {
 mod tests {
     use super::*;
     use ledger_types::{
-        ColumnSchema, Connection, ConnectionKind, DeliverColumnMap, LogicalType, WriteStrategy,
+        ColumnSchema, Connection, ConnectionKind, DeliverColumnMap, ExtractNodeConfig,
+        ExtractSource, GraphEdge, GraphNode, InputPort, LoadNodeConfig, LogicalType, OutputPort,
+        WriteStrategy,
     };
 
     fn context(project_dir: &std::path::Path) -> ToolContext {
@@ -236,8 +260,9 @@ mod tests {
                         network: String::from("disabled"),
                         origin_run_id: String::from("run-1"),
                         analysis_spec: None,
+                        dag: None,
                         status: String::from("exploring"),
-                        created_at: ledger_workspace::store::now(),
+                        created_at: String::from("2026-12-01T00:00:00Z"),
                     },
                 )
                 .await
@@ -247,12 +272,12 @@ mod tests {
         .expect("seed task");
     }
 
-    fn arguments(task_id: &str, dag: &DagWriteBack) -> String {
-        json!({ "taskId": task_id, "dag": dag }).to_string()
+    fn arguments(task_id: &str, graph: &TaskGraph) -> String {
+        json!({ "taskId": task_id, "graph": graph }).to_string()
     }
 
-    fn sample_dag() -> DagWriteBack {
-        DagWriteBack {
+    fn sample_graph() -> TaskGraph {
+        let wb = DagWriteBack {
             source: DataSetRef::ExtractionBatch {
                 connection_id: String::from("conn"),
                 resource: String::from("public.customers"),
@@ -270,6 +295,27 @@ mod tests {
                     target: String::from("name"),
                 }],
             },
+        };
+        TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("extract-1"),
+                    source: ExtractSource::Connector {
+                        connection_id: String::from("conn"),
+                        resource: String::from("public.customers"),
+                    },
+                    output: OutputPort { name: String::from("main"), dataset_ref: Some(wb.source.clone()) },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort { from_node: String::from("extract-1") },
+                    write: wb,
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("load-1"),
+            }],
         }
     }
 
@@ -302,7 +348,7 @@ mod tests {
         let plan = registry
             .plan(
                 "task.finalize",
-                &arguments("task-1", &sample_dag()),
+                &arguments("task-1", &sample_graph()),
                 &ctx,
             )
             .expect("plan");
@@ -314,7 +360,7 @@ mod tests {
         let loaded = ledger_workspace::dag::load_finalized(project_dir, "task-1")
             .expect("load")
             .expect("dag present");
-        assert_eq!(loaded, sample_dag());
+        assert_eq!(loaded, sample_graph());
 
         // The task row itself must have transitioned to `deliverable`.
         let status = ledger_db::run_sync(project_dir, |pool| {
@@ -342,25 +388,26 @@ mod tests {
         assert!(registry
             .plan(
                 "task.finalize",
-                &arguments("missing", &sample_dag()),
+                &arguments("missing", &sample_graph()),
                 &ctx,
             )
             .is_ok()); // prepare only validates shape; execute rejects.
         let result = registry
-            .plan("task.finalize", &arguments("missing", &sample_dag()), &ctx)
+            .plan("task.finalize", &arguments("missing", &sample_graph()), &ctx)
             .expect("plan")
             .execute(&ctx, "call-missing")
             .await;
         assert_eq!(result.status, ToolStatus::Failed);
 
-        // Non-deliver source fails at prepare time.
-        let bad = DagWriteBack {
-            source: DataSetRef::ProjectFile {
+        // Non-deliver source fails at prepare time (load node's write.source
+        // must be an extraction batch or a backup).
+        let mut bad = sample_graph();
+        if let GraphNode::Load(c) = &mut bad.nodes[1] {
+            c.write.source = DataSetRef::ProjectFile {
                 path: String::from("x.parquet"),
                 sha256: String::from("abc"),
-            },
-            ..sample_dag()
-        };
+            };
+        }
         assert!(registry
             .plan("task.finalize", &arguments("task-1", &bad), &ctx)
             .is_err());

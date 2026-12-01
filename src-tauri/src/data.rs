@@ -7,7 +7,8 @@
 use ledger_db::TaskRunRow;
 use ledger_types::{
     ArtifactPreview, Catalog, DagWriteBack, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
-    ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef,
+    ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
+    LoadNodeConfig, TaskGraph,
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
@@ -266,15 +267,16 @@ pub async fn task_run_start(
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
-    // Load the task's single finalized DAG from `task.dag` before touching
-    // the DB.
-    let dag: DagWriteBack = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
+    // Load the task's single finalized graph from `task.dag`, then extract the
+    // single load node's write-back (the current executor's only sink).
+    let graph = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
         .ok_or_else(|| {
             AppError::from(ledger_workspace::error::data_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
+    let dag: DagWriteBack = ledger_workspace::dag::load_node_write_back(&graph)?.clone();
 
     // Insert the running task_run row up front so the approval page can
     // observe the execution start, then drive the DAG executor.
@@ -478,13 +480,14 @@ pub async fn task_run_preview(
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
-    let mut dag = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
+    let graph = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
         .ok_or_else(|| {
             AppError::from(ledger_workspace::error::data_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
+    let mut dag = ledger_workspace::dag::load_node_write_back(&graph)?.clone();
     if let Some(plan) = edited_plan {
         dag.plan = plan;
     }
@@ -739,7 +742,9 @@ pub async fn restore_create_task(
         })?;
     }
 
-    // 5. Build the frozen DagWriteBack and finalize.
+    // 5. Build the DAG: extract(backup snapshot) -> load(target), and finalize.
+    //    The restore flow's extract source is the backup parquet; the load
+    //    node reuses the existing write-back path against the target connection.
     let dag = DagWriteBack {
         source: DataSetRef::Backup {
             backup_id: backup.backup_id.clone(),
@@ -755,8 +760,34 @@ pub async fn restore_create_task(
             column_map: Vec::new(),
         },
     };
+    let graph = TaskGraph {
+        nodes: vec![
+            GraphNode::Extract(ledger_types::ExtractNodeConfig {
+                id: "extract-1".into(),
+                source: ledger_types::ExtractSource::Backup {
+                    backup_id: backup.backup_id.clone(),
+                },
+                output: ledger_types::OutputPort {
+                    name: "main".into(),
+                    dataset_ref: Some(DataSetRef::Backup {
+                        backup_id: backup.backup_id.clone(),
+                        sha256: backup.file_hash.clone(),
+                    }),
+                },
+            }),
+            GraphNode::Load(LoadNodeConfig {
+                id: "load-1".into(),
+                input: InputPort { from_node: "extract-1".into() },
+                write: dag,
+            }),
+        ],
+        edges: vec![ledger_types::GraphEdge {
+            from_node: "extract-1".into(),
+            to_node: "load-1".into(),
+        }],
+    };
 
-    let finalized = ledger_workspace::dag::finalize(&project_dir, &task_id, &dag)
+    let finalized = ledger_workspace::dag::finalize(&project_dir, &task_id, &graph)
         .map_err(AppError::from)?;
 
     Ok(RestoreTaskDto {

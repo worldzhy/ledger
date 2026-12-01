@@ -15,43 +15,59 @@ use std::path::Path;
 
 use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
-use ledger_types::{DagWriteBack, DataSetRef, DeliverPlan, RowImpact};
+use ledger_types::{
+    DagWriteBack, DataSetRef, DeliverPlan, ExtractNodeConfig, ExtractSource, GraphEdge,
+    GraphNode, InputPort, LoadNodeConfig, OutputPort, RowImpact, TaskGraph,
+};
 
 use crate::credentials::KeychainStore;
 use crate::dataset;
 use crate::deliver;
 use crate::error::{data_error, DataError, ErrorCode};
 
-/// Outcome of [`finalize`]: the frozen DAG definition plus the updated task row.
+/// Outcome of [`finalize`]: the frozen graph plus the updated task row.
 #[derive(Debug, Clone)]
 pub struct FinalizedDag {
-    pub dag: DagWriteBack,
+    pub graph: TaskGraph,
     pub task: TaskRow,
 }
 
-/// Freezes one exploring-phase candidate write-back into the task's
-/// `dag` column and transitions the task `exploring` → `deliverable`.
+/// Freezes one exploring-phase candidate graph into the task's `dag` column
+/// and transitions the task `exploring` → `deliverable`.
 ///
-/// Fails closed when: the task does not exist; the task is not `exploring`
-/// (already finalized — a re-finalize is a separate decision, not a silent
-/// overwrite); or the source is neither an extraction batch nor a backup
-/// (only those can be a deliver source today).
+/// Validates the graph structure (unique node ids, edges reference real
+/// nodes, acyclic) before persisting. Fails closed when: the task does not
+/// exist; the task is not `exploring`; or the graph fails validation.
 pub fn finalize(
     project_dir: &Path,
     task_id: &str,
-    dag: &DagWriteBack,
+    graph: &TaskGraph,
 ) -> Result<FinalizedDag, DataError> {
-    validate_source(&dag.source)?;
+    graph
+        .validate()
+        .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
+    // Only an extraction batch or a backup can be the load node's deliver
+    // source today (mirrors `deliver::source_schema`).
+    let write = load_node_write_back(graph)?;
+    match &write.source {
+        DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => {}
+        _ => {
+            return Err(data_error(
+                ErrorCode::InvalidRequest,
+                "only an extraction batch or a backup can be the deliver source".to_string(),
+            ));
+        }
+    }
 
     let task_id_owned = task_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
-    let dag_value = serde_json::to_value(dag)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("encode dag: {e}")))?;
-    let dag_clone = dag.clone();
+    let graph_value = serde_json::to_value(graph)
+        .map_err(|e| data_error(ErrorCode::Internal, format!("encode graph: {e}")))?;
+    let graph_clone = graph.clone();
 
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_id = task_id_owned.clone();
-        let dag_value = dag_value.clone();
+        let graph_value = graph_value.clone();
         Box::pin(async move {
             let task = ledger_db::get_task(&pool, &task_id)
                 .await
@@ -65,9 +81,7 @@ pub fn finalize(
                     task.status
                 )));
             }
-            // Write the single finalized DAG straight into the task row,
-            // then drive the exploring -> deliverable transition.
-            ledger_db::update_task_dag(&pool, &task_id, dag_value)
+            ledger_db::update_task_dag(&pool, &task_id, graph_value)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             ledger_db::update_task_status(&pool, &task_id, "deliverable")
@@ -77,7 +91,7 @@ pub fn finalize(
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
                 .expect("task row re-read after finalize");
-            Ok(FinalizedDag { dag: dag_clone, task })
+            Ok(FinalizedDag { graph: graph_clone, task })
         })
     })
     .map_err(|e| match e {
@@ -88,11 +102,11 @@ pub fn finalize(
     })
 }
 
-/// Loads the task's single finalized DAG definition from `task.dag`.
+/// Loads the task's single finalized graph from `task.dag`.
 ///
 /// Returns `None` when the task has no finalized DAG (still exploring).
-/// Fails when `task.dag` is present but not a [`DagWriteBack`].
-pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<DagWriteBack>, DataError> {
+/// Fails when `task.dag` is present but not a [`TaskGraph`].
+pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGraph>, DataError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_id_owned = task_id.to_string();
     let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -110,21 +124,32 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<DagWri
     let Some(dag_value) = task.dag else {
         return Ok(None);
     };
-    let dag: DagWriteBack = serde_json::from_value(dag_value).map_err(|e| {
+    let graph: TaskGraph = serde_json::from_value(dag_value).map_err(|e| {
         data_error(ErrorCode::Internal, format!("decode task.dag for task `{task_id}`: {e}"))
     })?;
-    Ok(Some(dag))
+    Ok(Some(graph))
 }
 
-/// Shared source validity check: only an extraction batch or a backup can be
-/// the deliver source today (mirrors `deliver::source_schema`).
-fn validate_source(source: &DataSetRef) -> Result<(), DataError> {
-    match source {
-        DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => Ok(()),
-        _ => Err(DataError::InvalidRequest(
-            "only an extraction batch or a backup can be the deliver source".to_string(),
-        )),
+/// Extracts the single load node's [`DagWriteBack`] from a finalized graph.
+///
+/// The current executor only supports one load node (the write-back sink);
+/// multi-load graphs are out of scope for batch-2. Fails when the graph has
+/// zero or more than one load node.
+pub fn load_node_write_back(graph: &TaskGraph) -> Result<&DagWriteBack, DataError> {
+    let mut loads = graph.nodes.iter().filter_map(|n| match n {
+        GraphNode::Load(c) => Some(&c.write),
+        _ => None,
+    });
+    let first = loads.next().ok_or_else(|| {
+        data_error(ErrorCode::InvalidRequest, "graph has no load node".to_string())
+    })?;
+    if loads.next().is_some() {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            "graph has more than one load node; multi-load graphs are not supported yet".to_string(),
+        ));
     }
+    Ok(first)
 }
 
 /// Builds the [`deliver::DeliverContext`] the data-plane passes need, from a
@@ -274,7 +299,7 @@ mod tests {
         .expect("seed task");
     }
 
-    fn sample_dag() -> DagWriteBack {
+    fn sample_write_back() -> DagWriteBack {
         DagWriteBack {
             source: DataSetRef::ExtractionBatch {
                 connection_id: String::from("conn"),
@@ -296,20 +321,50 @@ mod tests {
         }
     }
 
+    /// Wraps a write-back into a single extract→load graph (batch-2 minimum
+    /// executor shape: one source node, one load sink).
+    fn sample_graph() -> TaskGraph {
+        let wb = sample_write_back();
+        TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("extract-1"),
+                    source: ExtractSource::Connector {
+                        connection_id: String::from("conn"),
+                        resource: String::from("public.customers"),
+                    },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: Some(wb.source.clone()),
+                    },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort { from_node: String::from("extract-1") },
+                    write: wb,
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("load-1"),
+            }],
+        }
+    }
+
     #[test]
     fn finalize_moves_exploring_task_to_deliverable_and_stores_dag() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         seed_task(project_dir, "task-1");
 
-        let finalized = finalize(project_dir, "task-1", &sample_dag()).expect("finalize");
+        let finalized = finalize(project_dir, "task-1", &sample_graph()).expect("finalize");
         assert_eq!(finalized.task.status, "deliverable");
-        assert_eq!(finalized.dag, sample_dag());
+        assert_eq!(finalized.graph, sample_graph());
 
         let loaded = load_finalized(project_dir, "task-1")
             .expect("load")
             .expect("dag present");
-        assert_eq!(loaded, sample_dag());
+        assert_eq!(loaded, sample_graph());
     }
 
     #[test]
@@ -319,65 +374,92 @@ mod tests {
         seed_task(project_dir, "task-1");
 
         // First finalize succeeds.
-        finalize(project_dir, "task-1", &sample_dag()).expect("first finalize");
+        finalize(project_dir, "task-1", &sample_graph()).expect("first finalize");
         // Second finalize on the now-deliverable task is rejected.
-        assert!(finalize(project_dir, "task-1", &sample_dag()).is_err());
+        assert!(finalize(project_dir, "task-1", &sample_graph()).is_err());
 
-        // A task with a non-deliver source cannot be finalized.
+        // A graph whose load node has a non-deliver source cannot be finalized.
         seed_task(project_dir, "task-2");
-        let bad = DagWriteBack {
-            source: DataSetRef::ProjectFile {
+        let mut bad = sample_graph();
+        if let GraphNode::Load(c) = &mut bad.nodes[1] {
+            c.write.source = DataSetRef::ProjectFile {
                 path: String::from("x.parquet"),
                 sha256: String::from("abc"),
-            },
-            ..sample_dag()
-        };
+            };
+        }
         assert!(finalize(project_dir, "task-2", &bad).is_err());
 
         // Unknown task id.
-        assert!(finalize(project_dir, "missing", &sample_dag()).is_err());
+        assert!(finalize(project_dir, "missing", &sample_graph()).is_err());
     }
 
-    /// Restore template scenario: a DagWriteBack whose source is a backup
-    /// blob, with UpsertAndDeleteNotListed strategy, must finalize cleanly.
-    /// Mirrors what `restore_create_task` builds in the Tauri layer.
+    /// Restore template scenario: a graph whose extract source is a backup
+    /// blob and whose load node writes UpsertAndDeleteNotListed, must finalize
+    /// cleanly. Mirrors what `restore_create_task` builds in the Tauri layer.
     #[test]
     fn finalize_accepts_backup_source_for_restore() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         seed_task(project_dir, "restore-task-1");
 
-        let restore_dag = DagWriteBack {
-            source: DataSetRef::Backup {
-                backup_id: String::from("bak-abc123"),
-                sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
-            },
-            connection_id: String::from("conn-target"),
-            target_table: String::from("public.customers"),
-            plan: ledger_types::DeliverPlan {
-                connection_id: String::from("conn-target"),
-                target_table: String::from("public.customers"),
-                strategy: WriteStrategy::UpsertAndDeleteNotListed,
-                match_keys: Vec::new(),
-                column_map: Vec::new(),
-            },
+        let restore_graph = TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("extract-1"),
+                    source: ExtractSource::Backup {
+                        backup_id: String::from("bak-abc123"),
+                    },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: Some(DataSetRef::Backup {
+                            backup_id: String::from("bak-abc123"),
+                            sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
+                        }),
+                    },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort { from_node: String::from("extract-1") },
+                    write: DagWriteBack {
+                        source: DataSetRef::Backup {
+                            backup_id: String::from("bak-abc123"),
+                            sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
+                        },
+                        connection_id: String::from("conn-target"),
+                        target_table: String::from("public.customers"),
+                        plan: ledger_types::DeliverPlan {
+                            connection_id: String::from("conn-target"),
+                            target_table: String::from("public.customers"),
+                            strategy: WriteStrategy::UpsertAndDeleteNotListed,
+                            match_keys: Vec::new(),
+                            column_map: Vec::new(),
+                        },
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("load-1"),
+            }],
         };
 
-        let finalized = finalize(project_dir, "restore-task-1", &restore_dag).expect("finalize restore dag");
+        let finalized = finalize(project_dir, "restore-task-1", &restore_graph)
+            .expect("finalize restore graph");
         assert_eq!(finalized.task.status, "deliverable");
 
         let loaded = load_finalized(project_dir, "restore-task-1")
             .expect("load")
-            .expect("dag present");
-        match &loaded.source {
+            .expect("graph present");
+        let write = load_node_write_back(&loaded).expect("load node");
+        match &write.source {
             DataSetRef::Backup { backup_id, sha256 } => {
                 assert_eq!(backup_id, "bak-abc123");
                 assert!(sha256.starts_with("deadbeef"));
             }
             other => panic!("expected Backup source, got {other:?}"),
         }
-        assert_eq!(loaded.plan.strategy, WriteStrategy::UpsertAndDeleteNotListed);
-        assert_eq!(loaded.target_table, "public.customers");
+        assert_eq!(write.plan.strategy, WriteStrategy::UpsertAndDeleteNotListed);
+        assert_eq!(write.target_table, "public.customers");
     }
 
     /// End-to-end smoke: task.finalize (exploring → deliverable + DAG row)
@@ -527,13 +609,13 @@ mod tests {
         seed_task(project_dir, "task-1");
 
         // 4. task.finalize: exploring → deliverable + DAG row persisted.
-        let finalized = finalize(project_dir, "task-1", &sample_dag()).expect("finalize");
+        let finalized = finalize(project_dir, "task-1", &sample_graph()).expect("finalize");
         assert_eq!(finalized.task.status, "deliverable");
         assert!(load_finalized(project_dir, "task-1").expect("load").is_some());
 
-        // 5. Preview: dry-run over the frozen DAG.
+        // 5. Preview: dry-run over the frozen write-back.
         let client = SmokeClient;
-        let impact = preview_write_back(&client, project_dir, &sample_dag())
+        let impact = preview_write_back(&client, project_dir, &sample_write_back())
             .await
             .expect("preview");
         assert_eq!(impact.inserted_rows, Some(42));
@@ -542,9 +624,9 @@ mod tests {
         //    Use a synthetic task_run_id (mirrors what Tauri task_run_start
         //    inserts before driving the executor).
         let task_run_id = String::from("run-smoke-1");
-        let plan_json = serde_json::to_value(&sample_dag().plan).expect("plan json");
-        let source_json = serde_json::to_value(&sample_dag().source).expect("source json");
-        let dag = sample_dag();
+        let wb = sample_write_back();
+        let plan_json = serde_json::to_value(&wb.plan).expect("plan json");
+        let source_json = serde_json::to_value(&wb.source).expect("source json");
 
         // Mimic task_run_start's insert.
         let row = ledger_db::TaskRunRow {
@@ -582,7 +664,7 @@ mod tests {
         ledger_db::insert_task_run(&pool, &row).await.expect("insert task_run");
 
         // Now drive the executor.
-        let outcome = execute_write_back(&SmokeClient, project_dir, &dag, &impact, &task_run_id)
+        let outcome = execute_write_back(&SmokeClient, project_dir, &wb, &impact, &task_run_id)
             .await
             .expect("execute");
         match outcome {
