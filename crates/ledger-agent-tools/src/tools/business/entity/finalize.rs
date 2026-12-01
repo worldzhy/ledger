@@ -1,12 +1,12 @@
 //! Finalizes an exploring task into its deliverable DAG (2026-12-01 spec,
 //! decision D2=A): the agent calls `task.finalize` when the exploring-phase
-//! dry-run previews have converged on a write-back the user accepted, and the
-//! tool freezes that definition into an `analysis_dag` row and moves the task
+//! dry-run previews have converged on a delivery the user accepted, and the
+//! tool freezes that graph into the task's `dag` column and moves the task
 //! `exploring` → `deliverable`.
 
 use async_trait::async_trait;
 use ledger_types::{
-    LoadNodePayload, DataSetRef, TaskGraph, ToolCategory, ToolResult, ToolStatus,
+    DataSetRef, DeliverPlan, InputPort, TaskGraph, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -22,14 +22,15 @@ struct FinalizeTaskInput {
     graph: TaskGraph,
 }
 
-/// Extracts the single load node's write-back from a finalized graph (mirrors
-/// the workspace helper) for prepare-time validation and summary.
-fn graph_write_back(graph: &TaskGraph) -> Result<&ledger_types::LoadNodePayload, ToolError> {
+/// Extracts the single load node's delivery plan and input dataset from a
+/// graph, for prepare-time validation and summary. Mirrors
+/// `ledger_workspace::dag::load_node_delivery`.
+fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef), ToolError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
-        ledger_types::GraphNode::Load(c) => Some(&c.load),
+        ledger_types::GraphNode::Load(c) => Some(c),
         _ => None,
     });
-    let first = loads.next().ok_or_else(|| {
+    let load = loads.next().ok_or_else(|| {
         ToolError::InvalidRequest("graph has no load node".to_string())
     })?;
     if loads.next().is_some() {
@@ -37,7 +38,27 @@ fn graph_write_back(graph: &TaskGraph) -> Result<&ledger_types::LoadNodePayload,
             "graph has more than one load node; multi-load graphs are not supported yet".to_string(),
         ));
     }
-    Ok(first)
+    let dataset = match &load.input {
+        InputPort::Dataset { dataset } => dataset.clone(),
+        InputPort::Upstream { from_node } => {
+            let upstream = graph.nodes.iter().find(|n| n.node_id() == from_node).ok_or_else(|| {
+                ToolError::InvalidRequest(format!(
+                    "load node's Upstream input references unknown node `{from_node}`"
+                ))
+            })?;
+            let dataset_ref = match upstream {
+                ledger_types::GraphNode::Extract(c) => c.output.dataset_ref.clone(),
+                ledger_types::GraphNode::Transform(c) => c.output.dataset_ref.clone(),
+                ledger_types::GraphNode::Load(_) => None,
+            };
+            dataset_ref.ok_or_else(|| {
+                ToolError::InvalidRequest(format!(
+                    "load node's Upstream input `{from_node}` has no bound dataset_ref"
+                ))
+            })?
+        }
+    };
+    Ok((&load.delivery, dataset))
 }
 
 pub struct TaskFinalizeTool;
@@ -53,7 +74,7 @@ impl Tool for TaskFinalizeTool {
             "type": "function",
             "function": {
                 "name": "task.finalize",
-                "description": "Freeze the exploring-phase write-back the user just accepted as the task's deliverable DAG and transition the task exploring -> deliverable. Call this only after the user has confirmed the dry-run preview; the frozen definition (source batch, target connection, target table, logical plan) is what every future deliverable task_run replays.",
+                "description": "Freeze the exploring-phase delivery the user just accepted as the task's deliverable DAG and transition the task exploring -> deliverable. Call this only after the user has confirmed the dry-run preview; the frozen graph is what every future deliverable task_run replays.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -63,48 +84,18 @@ impl Tool for TaskFinalizeTool {
                         },
                         "dag": {
                             "type": "object",
-                            "description": "The single-step write-back definition to freeze.",
+                            "description": "The finalized DAG graph (nodes + edges) to freeze.",
                             "properties": {
-                                "source": {
-                                    "type": "object",
-                                    "description": "The processed extraction batch (or backup) whose rows get written back.",
-                                    "required": ["kind"],
-                                    "properties": {
-                                        "kind": { "type": "string", "enum": ["extractionBatch", "backup"] }
-                                    }
+                                "nodes": {
+                                    "type": "array",
+                                    "description": "Graph nodes: extract (source), transform (middle), load (sink)."
                                 },
-                                "connectionId": {
-                                    "type": "string",
-                                    "description": "Target connection the write-back writes to."
-                                },
-                                "targetTable": {
-                                    "type": "string",
-                                    "description": "Target table name on the target connection."
-                                },
-                                "plan": {
-                                    "type": "object",
-                                    "description": "The logical plan (strategy, match keys, column map) as the user corrected it on the approval card.",
-                                    "required": ["connectionId", "targetTable", "strategy", "matchKeys", "columnMap"],
-                                    "properties": {
-                                        "connectionId": { "type": "string" },
-                                        "targetTable": { "type": "string" },
-                                        "strategy": { "type": "string" },
-                                        "matchKeys": { "type": "array", "items": { "type": "string" } },
-                                        "columnMap": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "object",
-                                                "required": ["source", "target"],
-                                                "properties": {
-                                                    "source": { "type": "string" },
-                                                    "target": { "type": "string" }
-                                                }
-                                            }
-                                        }
-                                    }
+                                "edges": {
+                                    "type": "array",
+                                    "description": "Directed edges between nodes."
                                 }
                             },
-                            "required": ["source", "connectionId", "targetTable", "plan"]
+                            "required": ["nodes", "edges"]
                         }
                     },
                     "required": ["taskId", "dag"]
@@ -119,16 +110,16 @@ impl Tool for TaskFinalizeTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let write = graph_write_back(&input.graph)?;
+        let (plan, dataset) = graph_delivery(&input.graph)?;
         // The frozen target must resolve to a configured connection so the
-        // prepare-time approval card can show where the write-back lands.
-        ctx.connection(&write.connection_id)?;
-        // The frozen source must be a deliver-capable dataset.
-        match &write.source {
+        // prepare-time approval card can show where the delivery lands.
+        ctx.connection(&plan.connection_id)?;
+        // The frozen dataset must be a deliver-capable dataset.
+        match &dataset {
             DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => {}
             _ => {
                 return Err(ToolError::InvalidRequest(
-                    "only an extraction batch or a backup can be the deliver source".to_string(),
+                    "only an extraction batch or a backup can be the deliver dataset".to_string(),
                 ));
             }
         }
@@ -136,26 +127,26 @@ impl Tool for TaskFinalizeTool {
             tool: String::from("task.finalize"),
             target: format!(
                 "{}::{}",
-                write.connection_id, write.target_table
+                plan.connection_id, plan.target_table
             ),
             category: ToolCategory::LocalWrite,
             summary: format!(
-                "定稿任务「{}」的回写定义：{} → {}.{}",
+                "定稿任务「{}」的交付定义：{} → {}.{}",
                 input.task_id,
-                describe_source(&write.source),
-                write.connection_id,
-                write.target_table
+                describe_dataset(&dataset),
+                plan.connection_id,
+                plan.target_table
             ),
             impact: String::from(
-                "将探索期通过的回写定义冻结为任务的定稿 DAG，任务状态由 exploring 迁移为 deliverable；不写入目标表",
+                "将探索期通过的交付定义冻结为任务的定稿 DAG，任务状态由 exploring 迁移为 deliverable；不写入目标表",
             ),
             reversible: true,
             fields: vec![
                 format!("任务：{}", input.task_id),
-                format!("来源批次：{}", describe_source(&write.source)),
-                format!("目标连接：{}", write.connection_id),
-                format!("目标表：{}", write.target_table),
-                format!("策略：{:?}", write.plan.strategy),
+                format!("数据集：{}", describe_dataset(&dataset)),
+                format!("目标连接：{}", plan.connection_id),
+                format!("目标表：{}", plan.target_table),
+                format!("策略：{:?}", plan.strategy),
             ],
             permanent_allowed: false,
             request_hash: String::new(),
@@ -170,7 +161,7 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let write = graph_write_back(&input.graph)?;
+        let (plan, dataset) = graph_delivery(&input.graph)?;
         ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.graph)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
         Ok(ToolResult {
@@ -189,9 +180,9 @@ impl Tool for TaskFinalizeTool {
             text: Some(format!(
                 "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
                 input.task_id,
-                describe_source(&write.source),
-                write.connection_id,
-                write.target_table
+                describe_dataset(&dataset),
+                plan.connection_id,
+                plan.target_table
             )),
             run: None,
             duration_ms: 0,
@@ -199,7 +190,7 @@ impl Tool for TaskFinalizeTool {
     }
 }
 
-fn describe_source(source: &DataSetRef) -> String {
+fn describe_dataset(source: &DataSetRef) -> String {
     match source {
         DataSetRef::ExtractionBatch {
             connection_id,
@@ -216,9 +207,9 @@ fn describe_source(source: &DataSetRef) -> String {
 mod tests {
     use super::*;
     use ledger_types::{
-        ColumnSchema, Connection, ConnectionKind, DeliverColumnMap, ExtractNodeConfig,
-        ExtractSource, GraphEdge, GraphNode, InputPort, LoadNodeConfig, LogicalType, OutputPort,
-        WriteStrategy,
+        ColumnSchema, Connection, ConnectionKind, ConnectorSource, DeliverColumnMap,
+        DeliverPlan, ExtractNodeConfig, GraphEdge, GraphNode, LoadNodeConfig, LogicalType,
+        OutputPort, TransformNodeConfig, TransformSpec, WriteStrategy,
     };
 
     fn context(project_dir: &std::path::Path) -> ToolContext {
@@ -276,40 +267,45 @@ mod tests {
         json!({ "taskId": task_id, "graph": graph }).to_string()
     }
 
-    fn sample_graph() -> TaskGraph {
-        let wb = LoadNodePayload {
-            source: DataSetRef::ExtractionBatch {
-                connection_id: String::from("conn"),
-                resource: String::from("public.customers"),
-                extraction_id: String::from("batch-1"),
-            },
+    fn sample_plan() -> DeliverPlan {
+        DeliverPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
-            plan: ledger_types::DeliverPlan {
-                connection_id: String::from("conn"),
-                target_table: String::from("public.customers"),
-                strategy: WriteStrategy::UpdateListed,
-                match_keys: vec![String::from("id")],
-                column_map: vec![DeliverColumnMap {
-                    source: String::from("name"),
-                    target: String::from("name"),
-                }],
-            },
-        };
+            strategy: WriteStrategy::UpdateListed,
+            match_keys: vec![String::from("id")],
+            column_map: vec![DeliverColumnMap {
+                source: String::from("name"),
+                target: String::from("name"),
+            }],
+        }
+    }
+
+    fn sample_dataset() -> DataSetRef {
+        DataSetRef::ExtractionBatch {
+            connection_id: String::from("conn"),
+            resource: String::from("public.customers"),
+            extraction_id: String::from("batch-1"),
+        }
+    }
+
+    /// Two-node graph: extract → load.
+    fn sample_graph() -> TaskGraph {
+        let dataset = sample_dataset();
+        let plan = sample_plan();
         TaskGraph {
             nodes: vec![
                 GraphNode::Extract(ExtractNodeConfig {
                     id: String::from("extract-1"),
-                    source: ExtractSource::Connector {
+                    connector: ConnectorSource::Connector {
                         connection_id: String::from("conn"),
                         resource: String::from("public.customers"),
                     },
-                    output: OutputPort { name: String::from("main"), dataset_ref: Some(wb.source.clone()) },
+                    output: OutputPort { name: String::from("main"), dataset_ref: Some(dataset.clone()) },
                 }),
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
-                    input: InputPort { from_node: String::from("extract-1") },
-                    load: wb,
+                    input: InputPort::Upstream { from_node: String::from("extract-1") },
+                    delivery: plan,
                 }),
             ],
             edges: vec![GraphEdge {
@@ -321,8 +317,6 @@ mod tests {
 
     #[test]
     fn draft_column_map_matches_same_named_columns_only() {
-        // Guard: the draft rules live in ledger-workspace::deliver; keep
-        // the same-named correspondence honest.
         let source = vec![ColumnSchema {
             name: String::from("id"),
             logical_type: LogicalType::Int64,
@@ -377,21 +371,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn finalize_rejects_unknown_task_and_non_deliver_source() {
+    async fn finalize_rejects_unknown_task_and_non_deliver_dataset() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         seed_task(project_dir, "task-1");
         let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
 
-        // Unknown task id.
+        // Unknown task id — execute rejects (prepare only validates shape).
         assert!(registry
             .plan(
                 "task.finalize",
                 &arguments("missing", &sample_graph()),
                 &ctx,
             )
-            .is_ok()); // prepare only validates shape; execute rejects.
+            .is_ok());
         let result = registry
             .plan("task.finalize", &arguments("missing", &sample_graph()), &ctx)
             .expect("plan")
@@ -399,17 +393,31 @@ mod tests {
             .await;
         assert_eq!(result.status, ToolStatus::Failed);
 
-        // Non-deliver source fails at prepare time (load node's write.source
-        // must be an extraction batch or a backup).
+        // Non-deliver dataset fails at prepare time (load node's InputPort
+        // must reference an extraction batch or backup).
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
-            c.load.source = DataSetRef::ProjectFile {
-                path: String::from("x.parquet"),
-                sha256: String::from("abc"),
+            c.input = InputPort::Dataset {
+                dataset: DataSetRef::ProjectFile {
+                    path: String::from("x.parquet"),
+                    sha256: String::from("abc"),
+                },
             };
+            bad.edges.clear();
         }
         assert!(registry
             .plan("task.finalize", &arguments("task-1", &bad), &ctx)
             .is_err());
+    }
+
+    /// Guard: a transform construct is still importable for future use.
+    #[test]
+    fn transform_constructs_compile() {
+        let _t = TransformNodeConfig {
+            id: "t".into(),
+            input: InputPort::Upstream { from_node: "e".into() },
+            transform: TransformSpec::Sql { query: "SELECT 1".into() },
+            output: OutputPort { name: "main".into(), dataset_ref: None },
+        };
     }
 }

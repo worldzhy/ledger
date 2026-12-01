@@ -38,11 +38,11 @@ pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
 pub use deliver::{
-    ActivityKind, LoadNodePayload, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord,
+    ActivityKind, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord,
     RowImpact, WriteStrategy,
 };
 pub use dag::{
-    ExtractNodeConfig, ExtractSource, GraphEdge, GraphNode, GraphValidationError, InputPort,
+    ConnectorSource, ExtractNodeConfig, GraphEdge, GraphNode, GraphValidationError, InputPort,
     LoadNodeConfig, OutputPort, TaskGraph, TransformNodeConfig, TransformSpec,
 };
 

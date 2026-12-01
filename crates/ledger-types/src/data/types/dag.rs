@@ -1,33 +1,42 @@
-//! Task DAG graph schema (ADR-028 batch-2, decision A1 + B1).
+//! Task DAG graph schema (ADR-028 batch-2, decision A1 + B1 + C2).
 //!
-//! A finalized task is an explicit directed graph of typed nodes — the
-//! industry-standard shape (Dagster asset graph / Airbyte source-destination /
-//! dbt model layers). The graph is stored in `task.dag` as a JSON
-//! [`TaskGraph`]. Candidate DAGs explored in-session stay in memory only;
-//! exactly one finalized graph is persisted per task.
+//! A finalized task is an explicit directed graph of typed nodes. Stored in
+//! `task.dag` as a JSON [`TaskGraph`]. Candidate DAGs explored in-session stay
+//! in memory only; exactly one finalized graph is persisted per task.
 //!
 //! Illegal states are unrepresentable: each node is a `#[serde(tag = "kind")]`
-//! tagged union, so an extract node can never carry a load config. A single
-//! extract node (`source`) has no input port; a single load node (sink) has no
-//! output port; transform nodes carry both — the enum variants enforce this at
-//! compile time rather than via runtime checks.
+//! tagged union, so an extract node can never carry a load config.
 //!
-//! The legacy single-step [`LoadNodePayload`](super::deliver::LoadNodePayload) is not
-//! discarded: it is reused as the `write` payload inside
-//! [`GraphNode::Load`], so the existing preview/execute/reconcile write-back
-//! path is the load node's execution backend.
+//! Three node kinds, each with exactly the fields it needs:
+//! * Extract — pulls data from an external connector or MCP tool. Has no input
+//!   port (it is a graph source). Fields: `connector: ConnectorSource`, `output`.
+//! * Transform — converts one upstream dataset into a downstream dataset. Input
+//!   is either a graph edge (`InputPort::Upstream`) or a directly referenced
+//!   dataset (`InputPort::Dataset`). Fields: `input`, `transform: TransformSpec`,
+//!   `output`.
+//! * Load — writes a dataset back to a target system. Input is either upstream
+//!   or direct. The delivery plan carries everything the executor needs
+//!   (connection, table, strategy, column map) — there is no separate payload
+//!   wrapper. Fields: `input`, `delivery: DeliverPlan`.
+//!
+//! An InputPort can be `Upstream` (the node consumes another node's output,
+//! and an edge must link them) or `Dataset` (the node reads a known dataset
+//! directly and has no incoming edge). This lets restore flows produce a
+//! single-node Load DAG without a no-op extract relay.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::deliver::LoadNodePayload;
+use super::deliver::{DeliverPlan, WriteStrategy};
 use super::extraction::DataSetRef;
 
 /// A finalized task DAG: an explicit directed graph of typed nodes.
 ///
 /// Stored in `task.dag`. The graph is valid when: every edge references
-/// existing nodes, node ids are unique, and the edges form a DAG (no cycle).
+/// existing nodes, node ids are unique, the edges form a DAG (no cycle), and
+/// every InputPort is consistent with the edge set (see
+/// [`TaskGraph::validate`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskGraph {
@@ -37,7 +46,11 @@ pub struct TaskGraph {
 
 impl TaskGraph {
     /// Validates structural soundness: unique node ids, edges reference real
-    /// nodes, and the edge relation is acyclic (topological sort succeeds).
+    /// nodes, the edge relation is acyclic (topological sort succeeds), and
+    /// every [`InputPort`] is consistent with the edge set — nodes with an
+    /// `Upstream` input must have an incoming edge from `from_node`, and
+    /// nodes with a `Dataset` input must have no incoming edge.
+    ///
     /// Called once at finalization — not as a per-run runtime gate.
     pub fn validate(&self) -> Result<(), GraphValidationError> {
         use std::collections::{HashMap, HashSet};
@@ -54,6 +67,62 @@ impl TaskGraph {
             }
             if !ids.contains(&edge.to_node) {
                 return Err(GraphValidationError::UnknownNode(edge.to_node.clone()));
+            }
+        }
+
+        // Index edges by to_node for InputPort consistency checks.
+        let mut incoming: HashMap<&str, Vec<&str>> = HashMap::new();
+        for node in &self.nodes {
+            incoming.entry(node.node_id()).or_default();
+        }
+        for edge in &self.edges {
+            incoming
+                .entry(edge.to_node.as_str())
+                .or_default()
+                .push(edge.from_node.as_str());
+        }
+
+        fn check_input_port(
+            node_id: &str,
+            input: &InputPort,
+            incoming: &HashMap<&str, Vec<&str>>,
+        ) -> Result<(), GraphValidationError> {
+            let in_edges = incoming.get(node_id).cloned().unwrap_or_default();
+            match input {
+                InputPort::Upstream { from_node } => {
+                    if !in_edges.contains(&from_node.as_str()) {
+                        return Err(GraphValidationError::MissingIncomingEdge {
+                            node: node_id.to_string(),
+                            expected_from: from_node.clone(),
+                        });
+                    }
+                    if in_edges.len() > 1 {
+                        return Err(GraphValidationError::TooManyIncomingEdges {
+                            node: node_id.to_string(),
+                            expected_from: from_node.clone(),
+                        });
+                    }
+                }
+                InputPort::Dataset { .. } => {
+                    if !in_edges.is_empty() {
+                        return Err(GraphValidationError::UnexpectedIncomingEdge {
+                            node: node_id.to_string(),
+                        });
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        for node in &self.nodes {
+            match node {
+                GraphNode::Extract(_) => {} // no input port, nothing to check
+                GraphNode::Transform(c) => {
+                    check_input_port(node.node_id(), &c.input, &incoming)?;
+                }
+                GraphNode::Load(c) => {
+                    check_input_port(node.node_id(), &c.input, &incoming)?;
+                }
             }
         }
 
@@ -99,6 +168,14 @@ pub enum GraphValidationError {
     UnknownNode(String),
     #[error("edge relation contains a cycle")]
     Cycle,
+    #[error(
+        "node `{node}` declares Upstream input from `{expected_from}` but no incoming edge matches"
+    )]
+    MissingIncomingEdge { node: String, expected_from: String },
+    #[error("node `{node}` declares Dataset input but has incoming edges")]
+    UnexpectedIncomingEdge { node: String },
+    #[error("node `{node}` declares Upstream input from `{expected_from}` but has multiple incoming edges")]
+    TooManyIncomingEdges { node: String, expected_from: String },
 }
 
 /// One directed edge: the `from` node's output feeds the `to` node's input.
@@ -120,8 +197,7 @@ pub enum GraphNode {
     /// Middle node: transforms an upstream parquet dataset (python script /
     /// sql / logical expression) into a downstream dataset.
     Transform(TransformNodeConfig),
-    /// Sink node: writes a processed dataset back to a customer system (or
-    /// exports a report). Reuses the legacy [`LoadNodePayload`] write-back path.
+    /// Sink node: delivers a processed dataset back to a target system.
     Load(LoadNodeConfig),
 }
 
@@ -136,26 +212,23 @@ impl GraphNode {
     }
 }
 
-/// Config for an extract node (source).
+/// Config for an extract node (graph source).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtractNodeConfig {
     pub id: String,
-    /// Where the data comes from: a connector resource or an MCP extraction.
-    pub source: ExtractSource,
+    /// How to pull the data: a connector resource or an MCP tool.
+    pub connector: ConnectorSource,
     /// The dataset this node produces (bound after execution).
     pub output: OutputPort,
 }
 
-/// Where an extract node pulls data from.
+/// How an extract node pulls data from outside the graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum ExtractSource {
+pub enum ConnectorSource {
     /// A connector resource pull (e.g. a SQL table, an API endpoint).
     Connector { connection_id: String, resource: String },
-    /// Restore-from-snapshot: reuses an existing backup parquet blob as the
-    /// extract's dataset without pulling from a live source.
-    Backup { backup_id: String },
     /// An MCP-driven extraction.
     Mcp { server: String, tool: String },
 }
@@ -178,7 +251,8 @@ pub enum ExtractSource {
 #[serde(rename_all = "camelCase")]
 pub struct TransformNodeConfig {
     pub id: String,
-    /// Which upstream node's output this transform consumes.
+    /// Where this node's input dataset comes from: an upstream graph node, or
+    /// a directly referenced dataset (e.g. a prior extraction batch).
     pub input: InputPort,
     /// The transform's implementation — DuckDB SQL (primary) or Python script
     /// (fallback).
@@ -208,23 +282,33 @@ pub enum TransformSpec {
     PythonScript { script: String },
 }
 
-/// Config for a load node (sink).
+/// Config for a load node (graph sink).
+///
+/// The delivery plan ([`DeliverPlan`]) carries everything the write-back
+/// backend needs: target connection, target table, merge strategy, and column
+/// mapping. No wrapper payload is needed — the plan is the spec.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadNodeConfig {
     pub id: String,
-    /// Which upstream node's output this load writes.
+    /// Where this node's input dataset comes from: an upstream graph node, or
+    /// a directly referenced dataset (e.g. a backup snapshot for restore).
     pub input: InputPort,
-    /// The write-back payload — reuses the existing preview/execute/reconcile
-    /// path. Either a customer-system write or a report export.
-    pub load: LoadNodePayload,
+    /// How to deliver the dataset: target connection, table, merge strategy,
+    /// column mapping.
+    pub delivery: DeliverPlan,
 }
 
-/// A named input port: which upstream node's output this node consumes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct InputPort {
-    pub from_node: String,
+/// Where a non-extract node's input dataset comes from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum InputPort {
+    /// Consumes the output of another node in this graph. A directed edge
+    /// from `from_node` must exist.
+    Upstream { from_node: String },
+    /// Reads a known dataset directly (e.g. a restore flow's backup snapshot,
+    /// or a previously-frozen extraction batch). No incoming edge.
+    Dataset { dataset: DataSetRef },
 }
 
 /// A named output port: the dataset this node produces (bound after execution).
@@ -245,7 +329,7 @@ mod tests {
             nodes: vec![
                 GraphNode::Extract(ExtractNodeConfig {
                     id: "extract-1".into(),
-                    source: ExtractSource::Connector {
+                    connector: ConnectorSource::Connector {
                         connection_id: "conn".into(),
                         resource: "public.customers".into(),
                     },
@@ -253,7 +337,7 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: "transform-1".into(),
-                    input: InputPort { from_node: "extract-1".into() },
+                    input: InputPort::Upstream { from_node: "extract-1".into() },
                     transform: TransformSpec::Sql { query: "COPY (SELECT * FROM read_parquet('input.parquet') WHERE id IS NOT NULL) TO 'output.parquet' (FORMAT PARQUET)".into() },
                     output: OutputPort { name: "main".into(), dataset_ref: None },
                 }),
@@ -284,7 +368,7 @@ mod tests {
         let mut g = sample_graph();
         g.nodes.push(GraphNode::Transform(TransformNodeConfig {
             id: "transform-2".into(),
-            input: InputPort { from_node: "transform-2".into() },
+            input: InputPort::Upstream { from_node: "transform-2".into() },
             transform: TransformSpec::PythonScript { script: String::from("pass") },
             output: OutputPort { name: "main".into(), dataset_ref: None },
         }));
@@ -293,6 +377,67 @@ mod tests {
             to_node: "transform-2".into(),
         });
         assert_eq!(g.validate(), Err(GraphValidationError::Cycle));
+    }
+
+    #[test]
+    fn validate_rejects_missing_upstream_edge() {
+        let mut g = sample_graph();
+        g.nodes[1] = GraphNode::Transform(TransformNodeConfig {
+            id: "transform-1".into(),
+            input: InputPort::Upstream { from_node: "extract-1".into() },
+            transform: TransformSpec::Sql { query: "SELECT 1".into() },
+            output: OutputPort { name: "main".into(), dataset_ref: None },
+        });
+        g.edges.clear();
+        assert!(matches!(
+            g.validate(),
+            Err(GraphValidationError::MissingIncomingEdge { .. })
+        ));
+    }
+
+    #[test]
+    fn validate_rejects_dataset_with_incoming_edge() {
+        let mut g = sample_graph();
+        g.nodes[1] = GraphNode::Transform(TransformNodeConfig {
+            id: "transform-1".into(),
+            input: InputPort::Dataset {
+                dataset: DataSetRef::ExtractionBatch {
+                    connection_id: "conn".into(),
+                    resource: "public.customers".into(),
+                    extraction_id: "ext-1".into(),
+                },
+            },
+            transform: TransformSpec::Sql { query: "SELECT 1".into() },
+            output: OutputPort { name: "main".into(), dataset_ref: None },
+        });
+        assert!(matches!(
+            g.validate(),
+            Err(GraphValidationError::UnexpectedIncomingEdge { .. })
+        ));
+    }
+
+    #[test]
+    fn validate_accepts_single_node_dataset_input() {
+        let g = TaskGraph {
+            nodes: vec![GraphNode::Load(LoadNodeConfig {
+                id: "load-1".into(),
+                input: InputPort::Dataset {
+                    dataset: DataSetRef::Backup {
+                        backup_id: "bak-1".into(),
+                        sha256: "deadbeef".into(),
+                    },
+                },
+                delivery: DeliverPlan {
+                    connection_id: "conn-target".into(),
+                    target_table: "public.customers".into(),
+                    strategy: WriteStrategy::UpsertAndDeleteNotListed,
+                    match_keys: vec![],
+                    column_map: vec![],
+                },
+            })],
+            edges: vec![],
+        };
+        g.validate().expect("single-node restore graph validates");
     }
 
     #[test]

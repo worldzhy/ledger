@@ -6,7 +6,7 @@
 
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, LoadNodePayload, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
+    ArtifactPreview, Catalog, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
     ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
     LoadNodeConfig, TaskGraph,
 };
@@ -268,7 +268,7 @@ pub async fn task_run_start(
     let _guard = state.project_dir_lock.lock().await;
 
     // Load the task's single finalized graph from `task.dag`, then extract the
-    // single load node's write-back (the current executor's only sink).
+    // single load node's delivery plan and input dataset.
     let graph = ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
         .ok_or_else(|| {
             AppError::from(ledger_workspace::error::data_error(
@@ -276,19 +276,19 @@ pub async fn task_run_start(
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let dag: LoadNodePayload = ledger_workspace::dag::load_node_write_back(&graph)?.clone();
+    let (plan, dataset) = ledger_workspace::dag::load_node_delivery(&graph)?;
 
     // Insert the running task_run row up front so the approval page can
     // observe the execution start, then drive the DAG executor.
     let task_run_id = ledger_parquet_catalog::new_record_id();
     let started_at = ledger_workspace::store::now();
-    let plan_value = serde_json::to_value(&dag.plan).map_err(|e| {
+    let plan_value = serde_json::to_value(plan).map_err(|e| {
         AppError::from(ledger_workspace::error::data_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("encode plan: {e}"),
         ))
     })?;
-    let source_value = serde_json::to_value(&dag.source).map_err(|e| {
+    let source_value = serde_json::to_value(&dataset).map_err(|e| {
         AppError::from(ledger_workspace::error::data_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("encode source: {e}"),
@@ -351,7 +351,8 @@ pub async fn task_run_start(
     let approved = match ledger_workspace::dag::preview_write_back(
         state.connector.as_ref(),
         &project_dir,
-        &dag,
+        plan,
+        &dataset,
     )
     .await
     {
@@ -365,7 +366,8 @@ pub async fn task_run_start(
     match ledger_workspace::dag::execute_write_back(
         state.connector.as_ref(),
         &project_dir,
-        &dag,
+        plan,
+        &dataset,
         &approved,
         &task_run_id,
     )
@@ -487,11 +489,12 @@ pub async fn task_run_preview(
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let mut dag = ledger_workspace::dag::load_node_write_back(&graph)?.clone();
-    if let Some(plan) = edited_plan {
-        dag.plan = plan;
+    let (plan, dataset) = ledger_workspace::dag::load_node_delivery(&graph)?;
+    let mut plan = plan.clone();
+    if let Some(edited_plan) = edited_plan {
+        plan = edited_plan;
     }
-    let impact = ledger_workspace::dag::preview_write_back(state.connector.as_ref(), &project_dir, &dag)
+    let impact = ledger_workspace::dag::preview_write_back(state.connector.as_ref(), &project_dir, &plan, &dataset)
         .await?;
     Ok(impact)
 }
@@ -742,49 +745,29 @@ pub async fn restore_create_task(
         })?;
     }
 
-    // 5. Build the DAG: extract(backup snapshot) -> load(target), and finalize.
-    //    The restore flow's extract source is the backup parquet; the load
-    //    node reuses the existing write-back path against the target connection.
-    let dag = LoadNodePayload {
-        source: DataSetRef::Backup {
-            backup_id: backup.backup_id.clone(),
-            sha256: backup.file_hash.clone(),
-        },
+    // 5. Build the DAG: a single load node whose InputPort is the backup
+    //    snapshot. No extract relay needed — the load node reads the backup
+    //    parquet directly via InputPort::Dataset.
+    let plan = DeliverPlan {
         connection_id: connection_id.clone(),
         target_table: backup.target_table.clone(),
-        plan: DeliverPlan {
-            connection_id: connection_id.clone(),
-            target_table: backup.target_table.clone(),
-            strategy: ledger_types::WriteStrategy::UpsertAndDeleteNotListed,
-            match_keys: Vec::new(),
-            column_map: Vec::new(),
-        },
+        strategy: ledger_types::WriteStrategy::UpsertAndDeleteNotListed,
+        match_keys: Vec::new(),
+        column_map: Vec::new(),
+    };
+    let dataset = DataSetRef::Backup {
+        backup_id: backup.backup_id.clone(),
+        sha256: backup.file_hash.clone(),
     };
     let graph = TaskGraph {
-        nodes: vec![
-            GraphNode::Extract(ledger_types::ExtractNodeConfig {
-                id: "extract-1".into(),
-                source: ledger_types::ExtractSource::Backup {
-                    backup_id: backup.backup_id.clone(),
-                },
-                output: ledger_types::OutputPort {
-                    name: "main".into(),
-                    dataset_ref: Some(DataSetRef::Backup {
-                        backup_id: backup.backup_id.clone(),
-                        sha256: backup.file_hash.clone(),
-                    }),
-                },
-            }),
-            GraphNode::Load(LoadNodeConfig {
-                id: "load-1".into(),
-                input: InputPort { from_node: "extract-1".into() },
-                load: dag,
-            }),
-        ],
-        edges: vec![ledger_types::GraphEdge {
-            from_node: "extract-1".into(),
-            to_node: "load-1".into(),
-        }],
+        nodes: vec![GraphNode::Load(LoadNodeConfig {
+            id: "load-1".into(),
+            input: InputPort::Dataset {
+                dataset: dataset.clone(),
+            },
+            delivery: plan,
+        })],
+        edges: vec![],
     };
 
     let finalized = ledger_workspace::dag::finalize(&project_dir, &task_id, &graph)
