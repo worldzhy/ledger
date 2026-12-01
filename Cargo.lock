@@ -3957,6 +3957,7 @@ dependencies = [
  "ledger-parquet-io",
  "ledger-settings",
  "ledger-tabular-client",
+ "ledger-tabular-engine",
  "ledger-tabular-protocol",
  "ledger-types",
  "lopdf",

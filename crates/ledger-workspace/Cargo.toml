@@ -10,6 +10,7 @@ ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 ledger-connector-client = { path = "../ledger-connector-client" }
 ledger-agent-context = { path = "../ledger-agent-context" }
 ledger-tabular-protocol = { path = "../ledger-tabular-protocol" }
+ledger-tabular-engine = { path = "../ledger-tabular-engine" }
 ledger-tabular-client = { path = "../ledger-tabular-client" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }
 ledger-parquet-catalog = { path = "../ledger-parquet-catalog" }

@@ -262,21 +262,41 @@ fn execute_transform(
 
     match &config.transform {
         TransformSpec::Sql { query } => {
-            // DuckDB runner stubbed for batch-2 S4 — the actual DuckDB entry
-            // point lives in `ledger_tabular_engine::sql::run_executor_sql`
-            // (added in the same commit). We stub here because DuckDB's
-            // bundled C++ build currently fails in this environment. Re-enable
-            // by restoring the tabular-engine dependency in Cargo.toml and
-            // calling that function.
-            Err(data_error(
-                ErrorCode::Internal,
-                format!(
-                    "transform SQL stubbed for batch-2 S4 executor (node {}: {} chars). Query body preserved: {:.80}...",
-                    config.id,
-                    query.len(),
-                    query
-                ),
-            ))
+            // Agent-generated DuckDB SQL: reads upstream parquet via
+            // `read_parquet('...')` and writes its output with
+            // `COPY (...) TO '...' (FORMAT PARQUET)`. `run_executor_sql`
+            // opens an in-process DuckDB, configures allowed_paths for
+            // both the input and output directories, and runs the DML.
+            let input_dir = input_path
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("/"));
+            let output_dir = output_path
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("/"));
+
+            ledger_tabular_engine::sql::run_executor_sql(
+                query,
+                &[input_dir.as_path(), output_dir.as_path()],
+                &output_path,
+            )
+            .map_err(|e| {
+                data_error(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "transform SQL failed for node {}: code={} message={}",
+                        config.id,
+                        e.code,
+                        e.message
+                    ),
+                )
+            })?;
+
+            Ok(NodeRuntime {
+                output_path: Some(output_path),
+                dataset_ref: None, // executor binds this after execution
+            })
         }
         TransformSpec::PythonScript { script } => {
             // Stub: pass for now. The real runner spawns a python subprocess
