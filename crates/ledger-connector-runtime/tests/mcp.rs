@@ -4,17 +4,18 @@
 //! Covers the initialize handshake, the tool catalog, the data/action split,
 //! row materialization into Parquet, and the action tool call.
 
-use ledger_connector_protocol::ErrorCode;
+use ledger_connector_protocol::{DeliverMode, ErrorCode};
 use ledger_connector_runtime::connector::{
-    CallToolRequest, Connector, ExtractionRequest, ResolvedAuth,
+    CallToolRequest, Connector, DeliverRequest, ExtractionRequest, ResolvedAuth,
 };
 use ledger_connector_runtime::connectors::mcp::McpSource;
-use ledger_parquet_io::{read_table, BatchSink};
+use ledger_parquet_io::{read_table, record_batch, BatchSink};
 use ledger_types::{
-    ColumnSchema, Connection, ConnectionKind, ConnectionTransport, LogicalType, ScalarValue,
+    ColumnSchema, Connection, ConnectionKind, ConnectionTransport, DeliverColumnMap, DeliverPlan,
+    LogicalType, ScalarValue, WriteStrategy,
 };
 use serde_json::{json, Value};
-use wiremock::matchers::{body_string_contains, header, method, path};
+use wiremock::matchers::{body_partial_json, body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn connection(server: &MockServer) -> Connection {
@@ -430,5 +431,483 @@ async fn a_data_tool_extracted_as_an_action_tool_is_refused() {
         .call_tool(&request, &auth())
         .await
         .expect_err("data tool called");
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+}
+
+// ------------------------------------------------------------------ deliver
+//
+// The Snowflake `SYSTEM_EXECUTE_SQL` tool is writable once its server config
+// sets `read_only: false`; the tests below assert the exact statement each
+// strategy sends, including inline literal escaping (there are no bind
+// parameters on the MCP path).
+
+/// A tool list shaped like Snowflake's managed MCP server: the SQL execution
+/// tool advertises its `sql` argument, and a non-SQL action tool sits beside it.
+fn writable_tools_list_response() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "tools": [
+                {
+                    "name": "sql_exec_tool",
+                    "description": "A tool to execute SQL queries against the connected Snowflake database.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "sql": { "type": "string", "description": "SQL statement to run" }
+                        },
+                        "required": ["sql"]
+                    }
+                },
+                {
+                    "name": "post_message",
+                    "description": "Posts a message to a Slack channel",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "text": { "type": "string" } }
+                    }
+                }
+            ]
+        }
+    }))
+}
+
+async fn mount_handshake_and_tools(server: &MockServer, tools: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"initialize\""))
+        .respond_with(initialize_response())
+        .mount(server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("\"method\":\"tools/list\""))
+        .respond_with(tools)
+        .mount(server)
+        .await;
+}
+
+/// Mounts one `tools/call` whose `sql` argument equals `statement` verbatim.
+///
+/// When `times` is set the mock stops matching after that many calls, so two
+/// identical statements (a before / after count) can answer differently.
+async fn mount_statement(server: &MockServer, statement: &str, content: Value, times: Option<u64>) {
+    let mut mock = Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_partial_json(json!({
+            "method": "tools/call",
+            "params": {
+                "name": "sql_exec_tool",
+                "arguments": { "sql": statement }
+            }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": { "content": content, "isError": false }
+        })));
+    if let Some(times) = times {
+        mock = mock.up_to_n_times(times);
+    }
+    mock.mount(server).await;
+}
+
+/// The content block of a successful DML statement.
+fn executed() -> Value {
+    json!([{ "type": "text", "text": "Statement executed successfully." }])
+}
+
+/// The content block of a count query.
+fn counted(count: i64) -> Value {
+    json!([{ "columns": [{ "name": "COUNT(*)" }], "rows": [[count]] }])
+}
+
+fn rows(values: &[Vec<Option<ScalarValue>>]) -> Vec<Vec<Option<ScalarValue>>> {
+    values.to_vec()
+}
+
+fn write_batch(directory: &std::path::Path, columns: &[ColumnSchema], rows: &[Vec<Option<ScalarValue>>]) {
+    let path = directory.join("part-0001.parquet");
+    let mut sink = BatchSink::create(&path, columns).expect("sink");
+    let batch = record_batch(columns, rows).expect("batch");
+    sink.write(&batch).expect("write");
+    sink.finish().expect("finish");
+}
+
+fn plan(strategy: WriteStrategy, match_keys: &[&str], mapping: &[(&str, &str)]) -> DeliverPlan {
+    DeliverPlan {
+        connection_id: String::from("contract"),
+        target_table: String::from("DB.S.T"),
+        strategy,
+        match_keys: match_keys.iter().map(|key| key.to_string()).collect(),
+        column_map: mapping
+            .iter()
+            .map(|(source, target)| DeliverColumnMap {
+                source: source.to_string(),
+                target: target.to_string(),
+            })
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn deliver_insert_inlines_escaped_literals() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, writable_tools_list_response()).await;
+    mount_statement(
+        &server,
+        "INSERT INTO \"DB\".\"S\".\"T\" (\"id\", \"name\") VALUES (1, 'O''Brien')",
+        executed(),
+        None,
+    )
+    .await;
+    mount_statement(
+        &server,
+        "INSERT INTO \"DB\".\"S\".\"T\" (\"id\", \"name\") VALUES (2, NULL)",
+        executed(),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![
+        column("id", LogicalType::Int64, false),
+        column("name", LogicalType::String, true),
+    ];
+    write_batch(
+        directory.path(),
+        &columns,
+        &rows(&[
+            vec![
+                Some(ScalarValue::Int64(1)),
+                Some(ScalarValue::String(String::from("O'Brien"))),
+            ],
+            vec![Some(ScalarValue::Int64(2)), None],
+        ]),
+    );
+
+    let plan = plan(
+        WriteStrategy::InsertListed,
+        &["id"],
+        &[("id", "id"), ("name", "name")],
+    );
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::Execute,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let outcome = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect("insert deliver");
+
+    assert_eq!(outcome.affected_rows, 2);
+    assert_eq!(outcome.written_rows, 2);
+    assert_eq!(outcome.inserted_rows, Some(2));
+    assert_eq!(outcome.updated_rows, Some(0));
+    assert_eq!(outcome.deleted_rows, Some(0));
+}
+
+#[tokio::test]
+async fn deliver_dry_run_measures_matched_rows_without_writing() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, writable_tools_list_response()).await;
+    // Only the measurement is mounted: a DML statement would find no mock and
+    // fail the test, which is the guarantee a dry-run has to keep.
+    mount_statement(
+        &server,
+        "SELECT COUNT(*) FROM \"DB\".\"S\".\"T\" WHERE (\"id\") IN ((1), (2))",
+        counted(2),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![
+        column("id", LogicalType::Int64, false),
+        column("name", LogicalType::String, true),
+    ];
+    write_batch(
+        directory.path(),
+        &columns,
+        &rows(&[
+            vec![Some(ScalarValue::Int64(1)), None],
+            vec![Some(ScalarValue::Int64(2)), None],
+        ]),
+    );
+
+    let plan = plan(
+        WriteStrategy::UpdateListed,
+        &["id"],
+        &[("id", "id"), ("name", "name")],
+    );
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::DryRun,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let outcome = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect("dry run");
+
+    assert_eq!(outcome.affected_rows, 2);
+    assert_eq!(outcome.written_rows, 0);
+    assert_eq!(outcome.updated_rows, Some(2));
+    assert_eq!(outcome.inserted_rows, Some(0));
+    assert_eq!(outcome.deleted_rows, Some(0));
+}
+
+#[tokio::test]
+async fn deliver_upsert_sends_a_snowflake_merge() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, writable_tools_list_response()).await;
+    // Before-state: the key does not exist yet.
+    mount_statement(
+        &server,
+        "SELECT COUNT(*) FROM \"DB\".\"S\".\"T\" WHERE (\"id\") IN ((1))",
+        counted(0),
+        Some(1),
+    )
+    .await;
+    // After-state: the merge created the row.
+    mount_statement(
+        &server,
+        "SELECT COUNT(*) FROM \"DB\".\"S\".\"T\" WHERE (\"id\") IN ((1))",
+        counted(1),
+        None,
+    )
+    .await;
+    mount_statement(
+        &server,
+        "MERGE INTO \"DB\".\"S\".\"T\" AS target \
+         USING (SELECT 1 AS \"id\", 'alpha' AS \"name\") AS source \
+         ON target.\"id\" = source.\"id\" \
+         WHEN MATCHED THEN UPDATE SET target.\"name\" = source.\"name\" \
+         WHEN NOT MATCHED THEN INSERT (\"id\", \"name\") VALUES (source.\"id\", source.\"name\")",
+        executed(),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![
+        column("id", LogicalType::Int64, false),
+        column("name", LogicalType::String, true),
+    ];
+    write_batch(
+        directory.path(),
+        &columns,
+        &rows(&[vec![
+            Some(ScalarValue::Int64(1)),
+            Some(ScalarValue::String(String::from("alpha"))),
+        ]]),
+    );
+
+    let plan = plan(
+        WriteStrategy::UpsertListed,
+        &["id"],
+        &[("id", "id"), ("name", "name")],
+    );
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::Execute,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let outcome = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect("upsert deliver");
+
+    assert_eq!(outcome.affected_rows, 1);
+    assert_eq!(outcome.written_rows, 1);
+    assert_eq!(outcome.inserted_rows, Some(1));
+    assert_eq!(outcome.updated_rows, Some(0));
+}
+
+#[tokio::test]
+async fn deliver_delete_listed_removes_the_listed_rows() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, writable_tools_list_response()).await;
+    mount_statement(
+        &server,
+        "SELECT COUNT(*) FROM \"DB\".\"S\".\"T\" WHERE (\"id\") IN ((1), (2))",
+        counted(2),
+        None,
+    )
+    .await;
+    mount_statement(
+        &server,
+        "DELETE FROM \"DB\".\"S\".\"T\" WHERE (\"id\") IN ((1), (2))",
+        executed(),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![column("id", LogicalType::Int64, false)];
+    write_batch(
+        directory.path(),
+        &columns,
+        &rows(&[
+            vec![Some(ScalarValue::Int64(1))],
+            vec![Some(ScalarValue::Int64(2))],
+        ]),
+    );
+
+    let plan = plan(WriteStrategy::DeleteListed, &["id"], &[("id", "id")]);
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::Execute,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let outcome = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect("delete deliver");
+
+    assert_eq!(outcome.affected_rows, 2);
+    assert_eq!(outcome.written_rows, 2);
+    assert_eq!(outcome.deleted_rows, Some(2));
+    assert_eq!(outcome.inserted_rows, Some(0));
+}
+
+#[tokio::test]
+async fn deliver_delete_all_clears_the_table() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, writable_tools_list_response()).await;
+    mount_statement(
+        &server,
+        "SELECT COUNT(*) FROM \"DB\".\"S\".\"T\"",
+        counted(5),
+        None,
+    )
+    .await;
+    mount_statement(
+        &server,
+        "DELETE FROM \"DB\".\"S\".\"T\"",
+        executed(),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![column("id", LogicalType::Int64, false)];
+    write_batch(directory.path(), &columns, &rows(&[]));
+
+    let plan = plan(WriteStrategy::DeleteAll, &["id"], &[("id", "id")]);
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::Execute,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let outcome = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect("delete all deliver");
+
+    assert_eq!(outcome.affected_rows, 5);
+    assert_eq!(outcome.written_rows, 5);
+    assert_eq!(outcome.deleted_rows, Some(5));
+}
+
+#[tokio::test]
+async fn deliver_fails_closed_when_the_sql_tool_is_read_only() {
+    let server = MockServer::start().await;
+    // A `read_only: true` server advertises the same tool, annotated read-only.
+    let response = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+            "tools": [{
+                "name": "sql_exec_tool",
+                "description": "A tool to execute SQL queries against the connected Snowflake database.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "sql": { "type": "string" } },
+                    "required": ["sql"]
+                },
+                "annotations": { "readOnlyHint": true }
+            }]
+        }
+    });
+    mount_handshake_and_tools(&server, ResponseTemplate::new(200).set_body_json(response)).await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![column("id", LogicalType::Int64, false)];
+    write_batch(
+        directory.path(),
+        &columns,
+        &rows(&[vec![Some(ScalarValue::Int64(1))]]),
+    );
+    let plan = plan(WriteStrategy::InsertListed, &["id"], &[("id", "id")]);
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::Execute,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let error = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect_err("read-only sql tool");
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+    assert!(
+        error.message.contains("read_only: false"),
+        "the error must name the server setting that unlocks writes: {}",
+        error.message
+    );
+}
+
+#[tokio::test]
+async fn deliver_fails_closed_without_a_sql_tool() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, tools_list_response()).await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let columns = vec![column("id", LogicalType::Int64, false)];
+    write_batch(
+        directory.path(),
+        &columns,
+        &rows(&[vec![Some(ScalarValue::Int64(1))]]),
+    );
+    let plan = plan(WriteStrategy::InsertListed, &["id"], &[("id", "id")]);
+    let rows_dir = directory.path().to_string_lossy().to_string();
+    let connection = connection(&server);
+    let request = DeliverRequest {
+        connection: &connection,
+        plan: &plan,
+        mode: DeliverMode::Execute,
+        rows_dir: &rows_dir,
+        should_backup: false,
+    };
+    let error = McpSource
+        .deliver(&request, &auth())
+        .await
+        .expect_err("no sql tool");
     assert_eq!(error.code, ErrorCode::InvalidRequest);
 }

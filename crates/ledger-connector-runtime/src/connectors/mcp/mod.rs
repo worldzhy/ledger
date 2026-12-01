@@ -13,23 +13,33 @@
 //!
 //! The server kind is not declared by the user; it is inferred from the tool
 //! semantics (ADR-020 decision three) and recorded in the call outcome.
+//!
+//! Deliver runs through the same data tool. Snowflake's `SYSTEM_EXECUTE_SQL`
+//! tool is read-only by default (`config.read_only: true`); once the server is
+//! configured with `read_only: false` the same tool executes DML/DDL, which is
+//! the write path here. Because an SQL tool call carries no bind parameters,
+//! every statement is assembled by [`sql`] with inline literals.
 
+mod sql;
+
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use ledger_connector_protocol::{ConnectorError, ErrorCode};
-use ledger_parquet_io::BatchSink;
+use ledger_connector_protocol::{ConnectorError, DeliverMode, ErrorCode};
+use ledger_parquet_io::{record_batch, BatchSink, Row};
 use ledger_types::{
-    Catalog, ColumnSchema, Connection, ConnectionKind, ConnectionTransport, LogicalType, Resource,
-    ResourceKind, ScalarValue, WriteMode,
+    Catalog, ColumnSchema, Connection, ConnectionKind, ConnectionTransport, DeliverPlan,
+    LogicalType, Resource, ResourceKind, ScalarValue, WriteMode, WriteStrategy,
 };
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::connector::{
-    CallToolOutcome, Connector, ExtractOutcome, ExtractionRequest, QueryOutcome,
-    QueryRequest, QuerySink, ResolvedAuth, RowStream,
+    batch_failure, read_processed_batch, CallToolOutcome, Connector, DeliverOutcome,
+    DeliverRequest, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
+    ResolvedAuth, RowStream,
 };
 
 /// Request budget for one JSON-RPC call; a slow action server must not hold
@@ -183,6 +193,613 @@ impl Connector for McpSource {
             is_error: outcome.is_error,
         })
     }
+
+    async fn deliver(
+        &self,
+        request: &DeliverRequest<'_>,
+        auth: &ResolvedAuth,
+    ) -> Result<DeliverOutcome, ConnectorError> {
+        let url = backend_url(request.connection)?;
+        let mut transport = Transport::connect(&url, auth).await?;
+        let tools = transport.list_tools().await?;
+        // Fail closed before reading the batch: without a writable SQL tool
+        // there is nothing this pass could do, and the error should name the
+        // server configuration that unlocks it.
+        let (tool, argument) = sql_execution_tool(&tools)?;
+
+        let target = sql::target(&request.plan.target_table)?;
+        let (batch_schema, rows) = read_processed_batch(request.rows_dir)?;
+        let source_index: HashMap<&str, usize> = batch_schema
+            .iter()
+            .enumerate()
+            .map(|(index, column)| (column.name.as_str(), index))
+            .collect();
+
+        let mut session = SqlSession {
+            transport: &mut transport,
+            tool: tool.name.as_str(),
+            argument: &argument,
+        };
+        dispatch(
+            &mut session,
+            &target,
+            request.plan,
+            request.mode,
+            request.should_backup,
+            &rows,
+            &source_index,
+        )
+        .await
+    }
+}
+
+/// One deliver pass routed through a writable MCP SQL tool.
+struct SqlSession<'a> {
+    transport: &'a mut Transport,
+    tool: &'a str,
+    /// Name of the tool's SQL statement parameter, read from its input schema.
+    argument: &'a str,
+}
+
+impl SqlSession<'_> {
+    /// Runs one statement and returns its result.
+    async fn run(&mut self, statement: &str) -> Result<CallToolResult, ConnectorError> {
+        let arguments = json!({ self.argument: statement });
+        let outcome = self.transport.call_tool(self.tool, &arguments).await?;
+        if outcome.is_error {
+            return Err(invalid(format!(
+                "the MCP SQL tool rejected the statement: {}",
+                content_text(&outcome)
+            )));
+        }
+        Ok(outcome)
+    }
+
+    /// Runs one `SELECT COUNT(*)` and returns its number.
+    async fn count(&mut self, statement: &str) -> Result<u64, ConnectorError> {
+        let outcome = self.run(statement).await?;
+        let rows = rows_of(&outcome).ok_or_else(|| {
+            ConnectorError::new(
+                ErrorCode::UnsupportedFormat,
+                "the MCP SQL tool returned no row for a count query",
+            )
+        })?;
+        rows.first()
+            .and_then(|row| row.first())
+            .and_then(count_of)
+            .ok_or_else(|| {
+                ConnectorError::new(
+                    ErrorCode::UnsupportedFormat,
+                    "the MCP SQL tool returned a count that is not a number",
+                )
+            })
+    }
+}
+
+/// Flattens a tool result into text for an error message.
+fn content_text(outcome: &CallToolResult) -> String {
+    outcome
+        .content
+        .iter()
+        .map(|block| {
+            block
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| block.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Reads one count out of a JSON value, accepting the numeric shapes a data
+/// server may use (a number, a numeric string, or an object holding one).
+fn count_of(value: &Value) -> Option<u64> {
+    match value {
+        Value::Number(number) => number
+            .as_u64()
+            .or_else(|| number.as_i64().map(|count| count.max(0) as u64))
+            .or_else(|| number.as_f64().map(|count| count.max(0.0) as u64)),
+        Value::String(text) => text.trim().parse().ok(),
+        Value::Object(object) => object.values().find_map(count_of),
+        _ => None,
+    }
+}
+
+/// Picks the SQL tool a delivery drives (ADR-020 decision two).
+///
+/// A writable SQL tool is identified by its advertised input schema: it takes a
+/// string statement parameter (`sql` for Snowflake's `SYSTEM_EXECUTE_SQL`,
+/// optionally `statement` / `query` for a custom tool). A tool annotated
+/// `readOnlyHint: true` is skipped; when every SQL tool is read-only the pass
+/// fails closed with the server configuration that unlocks writes, mirroring
+/// Snowflake's `SYSTEM_EXECUTE_SQL` `config.read_only` (default `true`).
+///
+/// An absent annotation means "writable": Snowflake only documents annotation
+/// overrides for `GENERIC` / `CORTEX_AGENT_RUN` tools, and the SQL tool enforces
+/// read-only mode server-side anyway.
+fn sql_execution_tool<'a>(
+    tools: &'a [ToolDescription],
+) -> Result<(&'a ToolDescription, String), ConnectorError> {
+    let candidates: Vec<(&ToolDescription, String)> = tools
+        .iter()
+        .filter_map(|tool| sql_argument(tool).map(|argument| (tool, argument)))
+        .collect();
+    if candidates.is_empty() {
+        return Err(invalid(
+            "the MCP server exposes no tool taking a SQL statement (`sql`); a delivery needs the Snowflake SYSTEM_EXECUTE_SQL tool",
+        ));
+    }
+    for (tool, argument) in candidates {
+        if !tool.is_read_only() {
+            return Ok((tool, argument));
+        }
+    }
+    Err(invalid(
+        "every SQL tool is annotated readOnlyHint: true, so no delivery can be written; configure the MCP server's SYSTEM_EXECUTE_SQL tool with `config.read_only: false`",
+    ))
+}
+
+/// The name of the tool's SQL statement parameter, when it takes one.
+fn sql_argument(tool: &ToolDescription) -> Option<String> {
+    let properties = tool.input_schema.as_ref()?.get("properties")?.as_object()?;
+    for name in ["sql", "statement", "query"] {
+        if let Some(schema) = properties.get(name) {
+            if schema.get("type").and_then(Value::as_str) == Some("string") {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Runs one plan through the SQL tool, mirroring the PostgreSQL strategies:
+/// the same dry-run measurement, the same outcome shape.
+#[allow(clippy::too_many_arguments)]
+async fn dispatch(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
+    should_backup: bool,
+    rows: &[Row],
+    source_index: &HashMap<&str, usize>,
+) -> Result<DeliverOutcome, ConnectorError> {
+    match plan.strategy {
+        WriteStrategy::UpdateListed => {
+            update_listed(
+                session,
+                target,
+                plan,
+                mode,
+                should_backup,
+                rows,
+                source_index,
+            )
+            .await
+        }
+        WriteStrategy::UpdateAndDeleteNotListed => {
+            let base = update_listed(
+                session,
+                target,
+                plan,
+                mode,
+                should_backup,
+                rows,
+                source_index,
+            )
+            .await?;
+            let deleted = delete_rows_not_listed(
+                session,
+                target,
+                plan,
+                mode == DeliverMode::Execute,
+                rows,
+                source_index,
+            )
+            .await?;
+            Ok(merge_outcome(base, deleted))
+        }
+        WriteStrategy::InsertListed => {
+            insert_listed(session, target, plan, mode, rows, source_index).await
+        }
+        WriteStrategy::InsertAndDeleteNotListed => {
+            let base = insert_listed(session, target, plan, mode, rows, source_index).await?;
+            let deleted = delete_rows_not_listed(
+                session,
+                target,
+                plan,
+                mode == DeliverMode::Execute,
+                rows,
+                source_index,
+            )
+            .await?;
+            Ok(merge_outcome(base, deleted))
+        }
+        WriteStrategy::UpsertListed => {
+            upsert_listed(session, target, plan, mode, rows, source_index).await
+        }
+        WriteStrategy::UpsertAndDeleteNotListed => {
+            let base = upsert_listed(session, target, plan, mode, rows, source_index).await?;
+            let deleted = delete_rows_not_listed(
+                session,
+                target,
+                plan,
+                mode == DeliverMode::Execute,
+                rows,
+                source_index,
+            )
+            .await?;
+            Ok(merge_outcome(base, deleted))
+        }
+        WriteStrategy::DeleteListed => {
+            delete_listed(
+                session,
+                target,
+                plan,
+                mode,
+                should_backup,
+                rows,
+                source_index,
+            )
+            .await
+        }
+        WriteStrategy::DeleteAll => delete_all(session, target, mode, should_backup).await,
+    }
+}
+
+/// Folds the "not listed" deletion count into the base strategy's outcome.
+fn merge_outcome(base: DeliverOutcome, deleted: u64) -> DeliverOutcome {
+    DeliverOutcome {
+        affected_rows: base.affected_rows + deleted,
+        written_rows: base.written_rows + deleted,
+        inserted_rows: base.inserted_rows,
+        updated_rows: base.updated_rows,
+        deleted_rows: base.deleted_rows.map(|count| count + deleted),
+        backup_id: base.backup_id,
+    }
+}
+
+/// `UpdateListed`: measure the matched target rows, then update each batch row.
+async fn update_listed(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
+    should_backup: bool,
+    rows: &[Row],
+    source_index: &HashMap<&str, usize>,
+) -> Result<DeliverOutcome, ConnectorError> {
+    let affected = if rows.is_empty() {
+        0
+    } else {
+        session
+            .count(&sql::listed_count(target, plan, rows, source_index)?)
+            .await?
+    };
+
+    let backup_id = if should_backup && !rows.is_empty() {
+        capture_snapshot(
+            session,
+            sql::snapshot_listed(target, plan, rows, source_index)?,
+        )
+        .await?
+    } else {
+        None
+    };
+
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(affected),
+            deleted_rows: Some(0),
+            backup_id,
+        });
+    }
+
+    for row in rows {
+        session
+            .run(&sql::update_statement(target, plan, row, source_index)?)
+            .await?;
+    }
+    Ok(DeliverOutcome {
+        affected_rows: affected,
+        written_rows: affected,
+        inserted_rows: Some(0),
+        updated_rows: Some(affected),
+        deleted_rows: Some(0),
+        backup_id,
+    })
+}
+
+/// `InsertListed`: insert every batch row.
+async fn insert_listed(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
+    rows: &[Row],
+    source_index: &HashMap<&str, usize>,
+) -> Result<DeliverOutcome, ConnectorError> {
+    let affected = rows.len() as u64;
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            inserted_rows: Some(affected),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
+            backup_id: None,
+        });
+    }
+    for row in rows {
+        session
+            .run(&sql::insert_statement(target, plan, row, source_index)?)
+            .await?;
+    }
+    Ok(DeliverOutcome {
+        affected_rows: affected,
+        written_rows: affected,
+        inserted_rows: Some(affected),
+        updated_rows: Some(0),
+        deleted_rows: Some(0),
+        backup_id: None,
+    })
+}
+
+/// `UpsertListed`: `MERGE` every batch row, splitting insert from update by
+/// measuring the matched key count before and after (ADR-022).
+async fn upsert_listed(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
+    rows: &[Row],
+    source_index: &HashMap<&str, usize>,
+) -> Result<DeliverOutcome, ConnectorError> {
+    let batch_size = rows.len() as u64;
+    let count_statement = if rows.is_empty() {
+        None
+    } else {
+        Some(sql::listed_count(target, plan, rows, source_index)?)
+    };
+
+    let before = match &count_statement {
+        Some(statement) => session.count(statement).await?,
+        None => 0,
+    };
+
+    if mode == DeliverMode::DryRun {
+        let inserted = batch_size.saturating_sub(before);
+        return Ok(DeliverOutcome {
+            affected_rows: batch_size,
+            written_rows: 0,
+            inserted_rows: Some(inserted),
+            updated_rows: Some(before),
+            deleted_rows: Some(0),
+            backup_id: None,
+        });
+    }
+
+    for row in rows {
+        session
+            .run(&sql::upsert_statement(target, plan, row, source_index)?)
+            .await?;
+    }
+
+    let after = match &count_statement {
+        Some(statement) => session.count(statement).await?,
+        None => 0,
+    };
+    let inserted = after.saturating_sub(before);
+    Ok(DeliverOutcome {
+        affected_rows: batch_size,
+        written_rows: batch_size,
+        inserted_rows: Some(inserted),
+        updated_rows: Some(batch_size.saturating_sub(inserted)),
+        deleted_rows: Some(0),
+        backup_id: None,
+    })
+}
+
+/// `DeleteListed`: delete the target rows the batch lists.
+async fn delete_listed(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    plan: &DeliverPlan,
+    mode: DeliverMode,
+    should_backup: bool,
+    rows: &[Row],
+    source_index: &HashMap<&str, usize>,
+) -> Result<DeliverOutcome, ConnectorError> {
+    let affected = if rows.is_empty() {
+        0
+    } else {
+        session
+            .count(&sql::listed_count(target, plan, rows, source_index)?)
+            .await?
+    };
+
+    let backup_id = if should_backup && !rows.is_empty() {
+        capture_snapshot(
+            session,
+            sql::snapshot_listed(target, plan, rows, source_index)?,
+        )
+        .await?
+    } else {
+        None
+    };
+
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(0),
+            deleted_rows: Some(affected),
+            backup_id,
+        });
+    }
+
+    if !rows.is_empty() {
+        session
+            .run(&sql::delete_listed(target, plan, rows, source_index)?)
+            .await?;
+    }
+    Ok(DeliverOutcome {
+        affected_rows: affected,
+        written_rows: affected,
+        inserted_rows: Some(0),
+        updated_rows: Some(0),
+        deleted_rows: Some(affected),
+        backup_id,
+    })
+}
+
+/// `DeleteAll`: clear the target table; the batch is not read for values.
+async fn delete_all(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    mode: DeliverMode,
+    should_backup: bool,
+) -> Result<DeliverOutcome, ConnectorError> {
+    let affected = session.count(&sql::table_count(target)).await?;
+
+    let backup_id = if should_backup {
+        capture_snapshot(session, sql::snapshot_all(target)).await?
+    } else {
+        None
+    };
+
+    if mode == DeliverMode::DryRun {
+        return Ok(DeliverOutcome {
+            affected_rows: affected,
+            written_rows: 0,
+            inserted_rows: Some(0),
+            updated_rows: Some(0),
+            deleted_rows: Some(affected),
+            backup_id,
+        });
+    }
+
+    session.run(&sql::delete_all(target)).await?;
+    Ok(DeliverOutcome {
+        affected_rows: affected,
+        written_rows: affected,
+        inserted_rows: Some(0),
+        updated_rows: Some(0),
+        deleted_rows: Some(affected),
+        backup_id,
+    })
+}
+
+/// Deletes (or measures) the target rows the batch does not list.
+async fn delete_rows_not_listed(
+    session: &mut SqlSession<'_>,
+    target: &str,
+    plan: &DeliverPlan,
+    execute: bool,
+    rows: &[Row],
+    source_index: &HashMap<&str, usize>,
+) -> Result<u64, ConnectorError> {
+    // An empty batch lists nothing, so every target row is "not listed".
+    let count = if rows.is_empty() {
+        session.count(&sql::table_count(target)).await?
+    } else {
+        session
+            .count(&sql::not_listed_count(target, plan, rows, source_index)?)
+            .await?
+    };
+    if !execute {
+        return Ok(count);
+    }
+    if rows.is_empty() {
+        session.run(&sql::delete_all(target)).await?;
+    } else {
+        session
+            .run(&sql::delete_not_listed(target, plan, rows, source_index)?)
+            .await?;
+    }
+    Ok(count)
+}
+
+/// Streams the matching target rows into a content-addressed snapshot parquet
+/// under `.ledger/parquet` (ADR-028 decision four), so a failed execute can be
+/// restored. Returns `None` when there is nothing to snapshot.
+async fn capture_snapshot(
+    session: &mut SqlSession<'_>,
+    statement: String,
+) -> Result<Option<String>, ConnectorError> {
+    let outcome = session.run(&statement).await?;
+    let Some(rows) = rows_of(&outcome) else {
+        return Ok(None);
+    };
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let columns = infer_columns(&outcome, &rows)?;
+    let mut converted: Vec<Row> = Vec::with_capacity(rows.len());
+    for row in &rows {
+        if row.len() != columns.len() {
+            return Err(invalid(
+                "the MCP snapshot returned a row whose width differs from its columns",
+            ));
+        }
+        let mut values = Vec::with_capacity(columns.len());
+        for (index, column) in columns.iter().enumerate() {
+            values.push(convert(&row[index], column)?);
+        }
+        converted.push(values);
+    }
+
+    // Write to a temp file first, then move it to its content-addressed path.
+    let temp_path = std::env::temp_dir().join(format!(
+        "ledger-mcp-snapshot-{}-{}.parquet",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0)
+    ));
+    let mut sink = BatchSink::create(&temp_path, &columns).map_err(batch_failure)?;
+    let batch = record_batch(&columns, &converted).map_err(batch_failure)?;
+    sink.write(&batch).map_err(batch_failure)?;
+    sink.finish().map_err(batch_failure)?;
+
+    let bytes = std::fs::read(&temp_path).map_err(|error| {
+        ConnectorError::new(
+            ErrorCode::Internal,
+            format!("cannot read the snapshot temp file: {error}"),
+        )
+    })?;
+    if bytes.is_empty() {
+        let _ = std::fs::remove_file(&temp_path);
+        return Ok(None);
+    }
+    let root = std::path::Path::new(".ledger/parquet");
+    let target = root.join(format!(
+        "{}.parquet",
+        &ledger_types::sha256_hex(&bytes)[..12]
+    ));
+    if target.exists() {
+        let _ = std::fs::remove_file(&temp_path);
+    } else {
+        std::fs::create_dir_all(root).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot create the snapshot directory: {error}"),
+            )
+        })?;
+        std::fs::rename(&temp_path, &target).map_err(|error| {
+            ConnectorError::new(
+                ErrorCode::Internal,
+                format!("cannot move the snapshot into place: {error}"),
+            )
+        })?;
+    }
+    Ok(Some(target.to_string_lossy().to_string()))
 }
 
 /// The bearer token behind one connection's credential material.
@@ -232,6 +849,34 @@ struct ToolDescription {
     /// an action tool whose name merely contains `sql` / `query` / `execute`.
     #[serde(default)]
     pub description: Option<String>,
+    /// JSON Schema of the tool's arguments; the parameter a delivery fills with
+    /// its statement is read from here.
+    #[serde(default, rename = "inputSchema")]
+    pub input_schema: Option<Value>,
+    /// Client-facing behaviour hints (MCP `ToolAnnotations`).
+    #[serde(default)]
+    pub annotations: Option<ToolAnnotations>,
+}
+
+/// MCP tool annotations (client-facing hints, not security controls).
+#[derive(Debug, Clone, Deserialize)]
+struct ToolAnnotations {
+    /// `true` when the tool does not modify its environment.
+    #[serde(default, rename = "readOnlyHint")]
+    pub read_only_hint: Option<bool>,
+}
+
+impl ToolDescription {
+    /// Whether the server advertises the tool as read-only. An absent hint is
+    /// treated as writable: Snowflake only documents annotation overrides for
+    /// `GENERIC` / `CORTEX_AGENT_RUN` tools, and the SQL tool enforces its own
+    /// `read_only` setting server-side.
+    fn is_read_only(&self) -> bool {
+        self.annotations
+            .as_ref()
+            .and_then(|annotations| annotations.read_only_hint)
+            .unwrap_or(false)
+    }
 }
 
 /// Whether a tool returns rows (data) or a one-shot result (action).
@@ -294,14 +939,24 @@ struct CallToolResult {
 /// `{"rows": [[...], ...]}`; other data servers may inline an `Array` block.
 /// Anything else is a shape we cannot materialize.
 fn extract_rows(result: &CallToolResult) -> Result<Vec<Vec<Value>>, ConnectorError> {
+    rows_of(result).ok_or_else(|| {
+        ConnectorError::new(
+            ErrorCode::UnsupportedFormat,
+            "the MCP data tool returned no materializable rows",
+        )
+    })
+}
+
+/// The row payload of a tool result, when it carries one.
+fn rows_of(result: &CallToolResult) -> Option<Vec<Vec<Value>>> {
     for block in &result.content {
         // Preferred shape: an object carrying a `rows` array of arrays.
         if let Some(rows) = block.get("rows").and_then(Value::as_array) {
-            let rows: Vec<Vec<Value>> = rows
-                .iter()
-                .map(|row| row.as_array().cloned().unwrap_or_default())
-                .collect();
-            return Ok(rows);
+            return Some(
+                rows.iter()
+                    .map(|row| row.as_array().cloned().unwrap_or_default())
+                    .collect(),
+            );
         }
         // Fallback: the block itself is an array of arrays.
         if let Some(rows) = block.as_array() {
@@ -310,14 +965,11 @@ fn extract_rows(result: &CallToolResult) -> Result<Vec<Vec<Value>>, ConnectorErr
                 .map(|row| row.as_array().cloned().unwrap_or_default())
                 .collect();
             if !rows.is_empty() {
-                return Ok(rows);
+                return Some(rows);
             }
         }
     }
-    Err(ConnectorError::new(
-        ErrorCode::UnsupportedFormat,
-        "the MCP data tool returned no materializable rows",
-    ))
+    None
 }
 
 /// Column names the server volunteered alongside the rows, in order.
@@ -759,48 +1411,127 @@ fn parse_rpc_response(text: &str) -> Result<Value, ConnectorError> {
 mod tests {
     use super::*;
 
+    fn tool(
+        name: &str,
+        description: Option<&str>,
+        input_schema: Option<Value>,
+        read_only: Option<bool>,
+    ) -> ToolDescription {
+        ToolDescription {
+            name: name.to_string(),
+            description: description.map(str::to_string),
+            input_schema,
+            annotations: read_only.map(|hint| ToolAnnotations {
+                read_only_hint: Some(hint),
+            }),
+        }
+    }
+
+    fn sql_tool(read_only: Option<bool>) -> ToolDescription {
+        tool(
+            "sql_exec_tool",
+            Some("A tool to execute SQL queries against the connected Snowflake database."),
+            Some(json!({
+                "type": "object",
+                "properties": { "sql": { "type": "string", "description": "SQL to run" } },
+                "required": ["sql"]
+            })),
+            read_only,
+        )
+    }
+
     #[test]
     fn data_tools_are_recognized_only_when_name_and_description_agree() {
         // A data tool: the name speaks of executing SQL *and* the
         // description advertises a row set.
-        let sql = ToolDescription {
-            name: String::from("sql_exec_tool"),
-            description: Some(String::from("Executes SQL and returns a table of rows")),
-        };
+        let sql = tool(
+            "sql_exec_tool",
+            Some("Executes SQL and returns a table of rows"),
+            None,
+            None,
+        );
         assert_eq!(tool_kind(&sql), ToolKind::Data);
 
         // Fail-closed: the name speaks of SQL but the description does not
         // promise rows — treat it as an action tool so a mutation is never
         // silently triggered as data extraction.
-        let sql_no_rows = ToolDescription {
-            name: String::from("sql_exec_tool"),
-            description: None,
-        };
+        let sql_no_rows = tool("sql_exec_tool", None, None, None);
         assert_eq!(tool_kind(&sql_no_rows), ToolKind::Action);
 
-        let post = ToolDescription {
-            name: String::from("post_message"),
-            description: Some(String::from("Posts a message to a channel")),
-        };
+        let post = tool("post_message", Some("Posts a message to a channel"), None, None);
         assert_eq!(tool_kind(&post), ToolKind::Action);
 
         // The description mentions "result set" but the name is action-shaped;
         // without a SQL/query/execute name signal the tool stays an action.
-        let create_issue = ToolDescription {
-            name: String::from("create_issue"),
-            description: Some(String::from(
-                "Creates a GitHub issue and returns a result set link",
-            )),
-        };
+        let create_issue = tool(
+            "create_issue",
+            Some("Creates a GitHub issue and returns a result set link"),
+            None,
+            None,
+        );
         assert_eq!(tool_kind(&create_issue), ToolKind::Action);
 
         // A mutation tool whose name merely contains `execute` must not be
         // treated as a data source.
-        let execute_pipeline = ToolDescription {
-            name: String::from("execute_pipeline"),
-            description: Some(String::from("Runs a data pipeline end to end")),
-        };
+        let execute_pipeline = tool(
+            "execute_pipeline",
+            Some("Runs a data pipeline end to end"),
+            None,
+            None,
+        );
         assert_eq!(tool_kind(&execute_pipeline), ToolKind::Action);
+    }
+
+    #[test]
+    fn a_writable_sql_tool_is_selected_by_its_statement_parameter() {
+        let tools = vec![
+            tool("post_message", Some("Posts a message"), None, None),
+            sql_tool(None),
+            sql_tool(Some(false)),
+        ];
+        let (tool, argument) = sql_execution_tool(&tools).expect("writable sql tool");
+        assert_eq!(tool.name, "sql_exec_tool");
+        assert_eq!(argument, "sql");
+    }
+
+    #[test]
+    fn a_custom_statement_parameter_is_honoured() {
+        let tools = vec![tool(
+            "run_statement",
+            Some("Runs one SQL statement"),
+            Some(json!({
+                "type": "object",
+                "properties": { "statement": { "type": "string" } }
+            })),
+            None,
+        )];
+        let (_, argument) = sql_execution_tool(&tools).expect("statement parameter");
+        assert_eq!(argument, "statement");
+    }
+
+    #[test]
+    fn a_read_only_sql_tool_fails_closed() {
+        let tools = vec![sql_tool(Some(true))];
+        let error = sql_execution_tool(&tools).expect_err("read-only sql tool");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+        assert!(
+            error.message.contains("read_only: false"),
+            "the error must name the server setting that unlocks writes: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_server_without_any_sql_tool_fails_closed() {
+        let tools = vec![tool("post_message", Some("Posts a message"), None, None)];
+        let error = sql_execution_tool(&tools).expect_err("no sql tool");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn a_read_only_hint_is_only_read_when_present() {
+        assert!(!sql_tool(None).is_read_only());
+        assert!(!sql_tool(Some(false)).is_read_only());
+        assert!(sql_tool(Some(true)).is_read_only());
     }
 
     #[test]
