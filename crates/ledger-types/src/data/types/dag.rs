@@ -12,7 +12,7 @@
 //! output port; transform nodes carry both — the enum variants enforce this at
 //! compile time rather than via runtime checks.
 //!
-//! The legacy single-step [`DagWriteBack`](super::deliver::DagWriteBack) is not
+//! The legacy single-step [`LoadNodePayload`](super::deliver::LoadNodePayload) is not
 //! discarded: it is reused as the `write` payload inside
 //! [`GraphNode::Load`], so the existing preview/execute/reconcile write-back
 //! path is the load node's execution backend.
@@ -21,7 +21,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::deliver::DagWriteBack;
+use super::deliver::LoadNodePayload;
 use super::extraction::DataSetRef;
 
 /// A finalized task DAG: an explicit directed graph of typed nodes.
@@ -121,7 +121,7 @@ pub enum GraphNode {
     /// sql / logical expression) into a downstream dataset.
     Transform(TransformNodeConfig),
     /// Sink node: writes a processed dataset back to a customer system (or
-    /// exports a report). Reuses the legacy [`DagWriteBack`] write-back path.
+    /// exports a report). Reuses the legacy [`LoadNodePayload`] write-back path.
     Load(LoadNodeConfig),
 }
 
@@ -217,7 +217,7 @@ pub struct LoadNodeConfig {
     pub input: InputPort,
     /// The write-back payload — reuses the existing preview/execute/reconcile
     /// path. Either a customer-system write or a report export.
-    pub write: DagWriteBack,
+    pub write: LoadNodePayload,
 }
 
 /// A named input port: which upstream node's output this node consumes.

@@ -3,7 +3,7 @@
 //!
 //! An exploring-phase agent session produces candidate DAGs. When the user
 //! selects exactly one candidate (via the agent calling `task.finalize`),
-//! that [`DagWriteBack`] is frozen into the task's own `dag` column and the
+//! that [`LoadNodePayload`] is frozen into the task's own `dag` column and the
 //! task transitions `exploring` → `deliverable`. The Tauri-side executor
 //! ([`task_run_start`](crate::deliver) flow) then replays that exact
 //! definition for every deliverable task_run.
@@ -16,7 +16,7 @@ use std::path::Path;
 use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
 use ledger_types::{
-    DagWriteBack, DataSetRef, DeliverPlan, ExtractNodeConfig, ExtractSource, GraphEdge,
+    LoadNodePayload, DataSetRef, DeliverPlan, ExtractNodeConfig, ExtractSource, GraphEdge,
     GraphNode, InputPort, LoadNodeConfig, OutputPort, RowImpact, TaskGraph,
 };
 
@@ -130,12 +130,12 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGr
     Ok(Some(graph))
 }
 
-/// Extracts the single load node's [`DagWriteBack`] from a finalized graph.
+/// Extracts the single load node's [`LoadNodePayload`] from a finalized graph.
 ///
 /// The current executor only supports one load node (the write-back sink);
 /// multi-load graphs are out of scope for batch-2. Fails when the graph has
 /// zero or more than one load node.
-pub fn load_node_write_back(graph: &TaskGraph) -> Result<&DagWriteBack, DataError> {
+pub fn load_node_write_back(graph: &TaskGraph) -> Result<&LoadNodePayload, DataError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         GraphNode::Load(c) => Some(&c.write),
         _ => None,
@@ -176,7 +176,7 @@ fn deliver_context<'a>(
 pub async fn preview_write_back(
     client: &dyn ConnectorClient,
     project_dir: &Path,
-    dag: &DagWriteBack,
+    dag: &LoadNodePayload,
 ) -> Result<RowImpact, DataError> {
     let connections = ledger_settings::config::load_connections(project_dir)
         .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
@@ -217,7 +217,7 @@ pub async fn preview_write_back(
 pub async fn execute_write_back(
     client: &dyn ConnectorClient,
     project_dir: &Path,
-    dag: &DagWriteBack,
+    dag: &LoadNodePayload,
     approved_row_impact: &RowImpact,
     task_run_id: &str,
 ) -> Result<deliver::SecondGateOutcome, DataError> {
@@ -299,8 +299,8 @@ mod tests {
         .expect("seed task");
     }
 
-    fn sample_write_back() -> DagWriteBack {
-        DagWriteBack {
+    fn sample_write_back() -> LoadNodePayload {
+        LoadNodePayload {
             source: DataSetRef::ExtractionBatch {
                 connection_id: String::from("conn"),
                 resource: String::from("public.customers"),
@@ -420,7 +420,7 @@ mod tests {
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
                     input: InputPort { from_node: String::from("extract-1") },
-                    write: DagWriteBack {
+                    write: LoadNodePayload {
                         source: DataSetRef::Backup {
                             backup_id: String::from("bak-abc123"),
                             sha256: String::from("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),

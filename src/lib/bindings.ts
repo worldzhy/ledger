@@ -133,7 +133,7 @@ export const commands = {
 	 *  create a new execution path. It:
 	 *  1. Reads the backup row (parquet hash + target table).
 	 *  2. Seeds a task row tagged `command = "restore"`, status `exploring`.
-	 *  3. Freezes a DagWriteBack whose source is `DataSetRef::Backup` and whose
+	 *  3. Freezes a LoadNodePayload whose source is `DataSetRef::Backup` and whose
 	 *     strategy is `UpsertAndDeleteNotListed`.
 	 *  4. Calls `dag::finalize` to move the task to `deliverable`.
 	 * 

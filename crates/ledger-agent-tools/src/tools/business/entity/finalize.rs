@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use ledger_types::{
-    DagWriteBack, DataSetRef, TaskGraph, ToolCategory, ToolResult, ToolStatus,
+    LoadNodePayload, DataSetRef, TaskGraph, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,7 +24,7 @@ struct FinalizeTaskInput {
 
 /// Extracts the single load node's write-back from a finalized graph (mirrors
 /// the workspace helper) for prepare-time validation and summary.
-fn graph_write_back(graph: &TaskGraph) -> Result<&ledger_types::DagWriteBack, ToolError> {
+fn graph_write_back(graph: &TaskGraph) -> Result<&ledger_types::LoadNodePayload, ToolError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         ledger_types::GraphNode::Load(c) => Some(&c.write),
         _ => None,
@@ -277,7 +277,7 @@ mod tests {
     }
 
     fn sample_graph() -> TaskGraph {
-        let wb = DagWriteBack {
+        let wb = LoadNodePayload {
             source: DataSetRef::ExtractionBatch {
                 connection_id: String::from("conn"),
                 resource: String::from("public.customers"),

@@ -187,7 +187,7 @@ pub struct DeliverReconciliation {
 /// scope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct DagWriteBack {
+pub struct LoadNodePayload {
     /// The frozen source batch the write-back reads from.
     pub source: DataSetRef,
     /// Target connection the plan writes to (hard-coded at finalization).

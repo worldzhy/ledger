@@ -6,7 +6,7 @@
 
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, DagWriteBack, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
+    ArtifactPreview, Catalog, LoadNodePayload, DeliverPlan, DiffAttempt, DiffRecord, RowImpact,
     ExtractionBatchSummary, QueryAttempt, QueryInput, DataSetRef, GraphNode, InputPort,
     LoadNodeConfig, TaskGraph,
 };
@@ -276,7 +276,7 @@ pub async fn task_run_start(
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
         })?;
-    let dag: DagWriteBack = ledger_workspace::dag::load_node_write_back(&graph)?.clone();
+    let dag: LoadNodePayload = ledger_workspace::dag::load_node_write_back(&graph)?.clone();
 
     // Insert the running task_run row up front so the approval page can
     // observe the execution start, then drive the DAG executor.
@@ -598,7 +598,7 @@ pub struct RestoreTaskDto {
 /// create a new execution path. It:
 /// 1. Reads the backup row (parquet hash + target table).
 /// 2. Seeds a task row tagged `command = "restore"`, status `exploring`.
-/// 3. Freezes a DagWriteBack whose source is `DataSetRef::Backup` and whose
+/// 3. Freezes a LoadNodePayload whose source is `DataSetRef::Backup` and whose
 ///    strategy is `UpsertAndDeleteNotListed`.
 /// 4. Calls `dag::finalize` to move the task to `deliverable`.
 ///
@@ -745,7 +745,7 @@ pub async fn restore_create_task(
     // 5. Build the DAG: extract(backup snapshot) -> load(target), and finalize.
     //    The restore flow's extract source is the backup parquet; the load
     //    node reuses the existing write-back path against the target connection.
-    let dag = DagWriteBack {
+    let dag = LoadNodePayload {
         source: DataSetRef::Backup {
             backup_id: backup.backup_id.clone(),
             sha256: backup.file_hash.clone(),
