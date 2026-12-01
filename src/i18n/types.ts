@@ -243,6 +243,7 @@ export interface AppCopy {
     restoreRunning: string;
     createdNotice: string;
     connectionRequired: string;
+    cardCloseAria: string;
   };
   inspector: {
     /** Empty state for the approvals tab */
@@ -381,6 +382,8 @@ export interface AppCopy {
         createSkillName: string;
         createSkillDescription: string;
         createSkillContent: string;
+        restoreName: string;
+        restoreDescription: string;
       };
     };
     /** Tool call result block */

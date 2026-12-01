@@ -40,6 +40,7 @@ export function useConversation({
   const [busy, setBusy] = useState<string | null>(null);
   const [capabilitiesRevision, setCapabilitiesRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [restoreCardOpen, setRestoreCardOpen] = useState(false);
   const activeId = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
   const dict = useDictionary().conversation.busy;
@@ -279,6 +280,9 @@ export function useConversation({
     contexts,
     busy,
     error,
+    restoreCardOpen,
+    openRestoreCard: () => setRestoreCardOpen(true),
+    closeRestoreCard: () => setRestoreCardOpen(false),
     clearError: () => setError(null),
     dataFiles: contextData.dataFiles,
     refreshContext: contextData.reload,

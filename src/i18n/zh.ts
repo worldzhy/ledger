@@ -223,6 +223,7 @@ export const zh: AppCopy = {
     restoreRunning: "创建中…",
     createdNotice: "已生成恢复任务，请到「待执行」页查看。",
     connectionRequired: "请选择要恢复到的连接。",
+    cardCloseAria: "关闭恢复卡片",
   },
   inspector: {
     noApprovals: "暂无待审批的工具调用。agent 运行需要批准时会出现在这里。",
@@ -335,6 +336,8 @@ export const zh: AppCopy = {
         createSkillDescription: "由 Agent 生成并保存全局或项目技能",
         createSkillContent:
           "请根据我的需求创建一个技能。请生成名称、slug、描述和完整 Markdown 正文，并调用 skill_create 保存。若我没有明确说明保存为“全局技能”还是“项目技能”，先询问我，不要自行默认。不要覆盖同名技能。我的需求：",
+        restoreName: "从备份恢复",
+        restoreDescription: "选一个已拍快照，转成可执行的恢复任务",
       },
     },
     toolCall: {

@@ -13,6 +13,7 @@ import type {
 import { roleLabel, toolLabel } from "@/lib/labels";
 
 import { ApprovalCard } from "./approval-card";
+import { RestoreCard } from "./restore-card";
 import { ToolCallBlock } from "./tool-call-block";
 
 export function MessageList({
@@ -22,6 +23,8 @@ export function MessageList({
   records,
   bottom,
   disabled,
+  restoreCardOpen,
+  onCloseRestoreCard,
   onDecide,
 }: {
   active: ConversationSession | null;
@@ -30,6 +33,8 @@ export function MessageList({
   records: Record<string, ToolCallRecord>;
   bottom: RefObject<HTMLDivElement | null>;
   disabled: boolean;
+  restoreCardOpen: boolean;
+  onCloseRestoreCard: () => void;
   onDecide: (id: string, action: ApprovalAction) => void;
 }) {
   const dict = useDictionary().conversation;
@@ -60,6 +65,7 @@ export function MessageList({
           onDecide={(action) => onDecide(request.id, action)}
         />
       ))}
+      {restoreCardOpen && <RestoreCard onClose={onCloseRestoreCard} />}
       <div ref={bottom} />
     </div>
   );

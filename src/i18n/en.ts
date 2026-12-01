@@ -234,6 +234,7 @@ export const en: AppCopy = {
     restoreRunning: "Creating…",
     createdNotice: "Restore task created — review it under Pending tasks.",
     connectionRequired: "Pick a connection to restore to.",
+    cardCloseAria: "Close restore card",
   },
   inspector: {
     noApprovals: "No tool calls waiting for approval. Agent requests that need approval will appear here.",
@@ -350,6 +351,8 @@ export const en: AppCopy = {
         createSkillDescription: "Agent generates and saves a global or project skill",
         createSkillContent:
           'Please create a skill based on my request. Generate a name, slug, description, and full Markdown body, then call skill_create to save it. If I did not explicitly say whether to save it as a "global skill" or "project skill", ask me first—do not decide on your own. Do not overwrite a skill with the same name. My request:',
+        restoreName: "Restore backup",
+        restoreDescription: "Pick a captured snapshot and turn it into a deliverable restore task",
       },
     },
     toolCall: {

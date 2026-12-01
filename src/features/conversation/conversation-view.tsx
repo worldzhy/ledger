@@ -91,6 +91,9 @@ export function ConversationView({
     setDraft,
     error,
     clearError,
+    restoreCardOpen,
+    openRestoreCard,
+    closeRestoreCard,
     dataFiles,
     policy,
     diffs,
@@ -264,6 +267,8 @@ export function ConversationView({
                 records={records}
                 bottom={bottom}
                 disabled={disabled}
+                restoreCardOpen={restoreCardOpen}
+                onCloseRestoreCard={closeRestoreCard}
                 onDecide={(id, action) => void decide(id, action)}
               />
             </div>
@@ -280,6 +285,7 @@ export function ConversationView({
                 onChange={setDraft}
                 onSend={(skillIds) => void send(skillIds)}
                 onImportFile={() => void importFile()}
+                onOpenRestoreCard={openRestoreCard}
               />
             </div>
           </div>
