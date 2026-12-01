@@ -10,7 +10,6 @@ mod connection;
 mod diff_run;
 mod error;
 mod extraction;
-mod migrate;
 mod parquet_store;
 mod query_run;
 mod task;
@@ -32,7 +31,6 @@ pub use extraction::{
     count_by_file_hash, delete as delete_extraction, insert as insert_extraction,
     get as get_extraction, list as list_extractions, ExtractionRow,
 };
-pub use migrate::MIGRATIONS;
 pub use parquet_store::ParquetStore;
 pub use query_run::{
     delete as delete_query_run, insert as insert_query_run, get as get_query_run,
@@ -80,17 +78,34 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
     root.join("projects").join(name)
 }
 
-/// Opens (or creates) the project's `ledger.db` and runs pending migrations.
+/// Current schema version stamped into `PRAGMA user_version`.
+///
+/// Dev stage: bump this whenever `schema.sql` changes. Mismatch on open
+/// triggers a full delete-and-rebuild — data is disposable until external
+/// testing. When we go live, freeze this as baseline 0001 and switch back
+/// to incremental migrations.
+pub const SCHEMA_VERSION: i64 = 1;
+
+/// Opens (or creates) the project's `ledger.db`.
 ///
 /// `project_dir` is the user-selected project directory. The db file lives
 /// at `~/.ledger/projects/<project-dir-name>/ledger.db` (or under
 /// `$LEDGER_HOME` in tests).
+///
+/// If the existing db's `PRAGMA user_version` does not match
+/// [`SCHEMA_VERSION`], the file is deleted and rebuilt from scratch — we
+/// are pre-launch and project rows are disposable.
 pub async fn open(project_dir: &Path) -> Result<SqlitePool> {
     let root = project_ledger_root(project_dir);
     std::fs::create_dir_all(&root).map_err(|error| {
         DbError::Io(format!("cannot create ledger root `{root:?}`: {error}"))
     })?;
     let db_path = root.join("ledger.db");
+    if db_path.exists() && !db_schema_matches(&db_path).await {
+        std::fs::remove_file(&db_path).map_err(|error| {
+            DbError::Io(format!("cannot remove stale ledger.db `{db_path:?}`: {error}"))
+        })?;
+    }
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)
@@ -100,8 +115,42 @@ pub async fn open(project_dir: &Path) -> Result<SqlitePool> {
         .connect_with(options)
         .await
         .map_err(|error| DbError::Connection(format!("{error}")))?;
-    migrate::run(&pool).await?;
+    ensure_schema(&pool).await?;
     Ok(pool)
+}
+
+/// Opens the db read-only and checks its `PRAGMA user_version`.
+async fn db_schema_matches(db_path: &Path) -> bool {
+    let options = SqliteConnectOptions::new()
+        .filename(db_path)
+        .read_only(true)
+        .foreign_keys(true);
+    let Ok(pool) = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+    else {
+        return false;
+    };
+    let row: std::result::Result<(i64,), _> =
+        sqlx::query_as("PRAGMA user_version").fetch_one(&pool).await;
+    matches!(row, Ok((v,)) if v == SCHEMA_VERSION)
+}
+
+/// Creates tables if they do not exist yet, then stamps user_version.
+async fn ensure_schema(pool: &SqlitePool) -> Result<()> {
+    let row: (i64,) = sqlx::query_as("PRAGMA user_version").fetch_one(pool).await?;
+    if row.0 != SCHEMA_VERSION {
+        // Fresh db (or just-deleted stale one): run the consolidated schema.
+        sqlx::query(include_str!("schema.sql"))
+            .execute(pool)
+            .await
+            .map_err(|error| DbError::Connection(format!("schema init failed: {error}")))?;
+        sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Synchronous entry: opens the db on a short-lived dedicated runtime and runs
