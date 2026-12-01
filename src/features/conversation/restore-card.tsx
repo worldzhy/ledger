@@ -21,6 +21,7 @@ export function RestoreCard({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creatingId, setCreatingId] = useState<string | null>(null);
+  const [createdIds, setCreatedIds] = useState<Set<string>>(new Set());
   const [overrides, setOverrides] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -47,9 +48,10 @@ export function RestoreCard({ onClose }: { onClose: () => void }) {
     setError(null);
     try {
       await api.restoreCreateTask(row.backupId, override);
-      onClose();
+      setCreatedIds((prev) => new Set(prev).add(row.backupId));
     } catch (caught) {
       setError(commandError(caught).message);
+    } finally {
       setCreatingId(null);
     }
   }
@@ -116,16 +118,22 @@ export function RestoreCard({ onClose }: { onClose: () => void }) {
                       ))}
                     </select>
                   )}
-                  <Button
-                    size="sm"
-                    disabled={creatingId === row.backupId || (needsOverride && !overrides[row.backupId])}
-                    onClick={() => void restore(row)}
-                  >
-                    {creatingId === row.backupId ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : null}
-                    {creatingId === row.backupId ? dict.restoreRunning : dict.restoreButton}
-                  </Button>
+                  {createdIds.has(row.backupId) ? (
+                    <span className="text-xs text-success" data-testid="restore-created">
+                      {dict.created}
+                    </span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={creatingId === row.backupId || (needsOverride && !overrides[row.backupId])}
+                      onClick={() => void restore(row)}
+                    >
+                      {creatingId === row.backupId ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : null}
+                      {creatingId === row.backupId ? dict.restoreRunning : dict.createButton}
+                    </Button>
+                  )}
                 </div>
               </li>
             );

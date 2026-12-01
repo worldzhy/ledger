@@ -240,7 +240,9 @@ export interface AppCopy {
     connectionLabel: string;
     taskRunLabel: string;
     restoreButton: string;
+    createButton: string;
     restoreRunning: string;
+    created: string;
     createdNotice: string;
     connectionRequired: string;
     cardCloseAria: string;
