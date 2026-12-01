@@ -96,21 +96,31 @@ export const commands = {
 	 *  Starts one deliverable task_run for a finalized task and runs its DAG
 	 *  write-back step end-to-end (2026-12-01 spec, `task_run_start`).
 	 * 
-	 *  The user clicks "execute" on the approval page; we insert a task_run row
-	 *  (`phase=deliverable, status=running`), run the DAG executor (second gate
-	 *  → execute → reconciliation), and update the row to `completed` on
-	 *  success. Any error after the row is inserted flips it to `failed` with
-	 *  the error code, so a crash never leaves a `running` row orphaned.
+	 *  When the approval page already previewed the task there is an
+	 *  `awaiting_confirmation` row carrying the upstream node outputs. We resume
+	 *  that row so the producers do not run a second time — extract is
+	 *  incremental, so a second extraction would hand the second gate a different
+	 *  batch and block the write. Otherwise a fresh run executes the whole graph.
+	 * 
+	 *  Any error after the row exists flips it to `failed` with the error code, so
+	 *  a crash never leaves a `running` row orphaned.
 	 */
 	taskRunStart: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_start", { taskId }, options),
 	/**
 	 *  Previews the finalized DAG's write-back step for an awaiting task_run:
-	 *  re-runs the dry-run with the user-edited plan (if any) and returns the
-	 *  new `RowImpact` without writing anything. Replaces the old
+	 *  runs the dry-run with the user-edited plan (if any) and returns the new
+	 *  `RowImpact` without writing anything. Replaces the old
 	 *  `data_deliver_dry_run_rerun` command (2026-12-01 spec).
 	 * 
 	 *  When `edited_plan` is provided it rides the preview instead of the frozen
-	 *  plan; the source batch is always the frozen DAG source.
+	 *  plan.
+	 * 
+	 *  Graphs whose load node reads a dataset directly are measured in place. A
+	 *  graph with producers (extract/transform) needs their real rows, so the
+	 *  preview runs them once and pins their outputs on an
+	 *  `awaiting_confirmation` task_run — the execute pass then resumes from that
+	 *  row instead of re-extracting (extract is incremental, so a second pass
+	 *  would see a different batch and trip the second gate).
 	 */
 	taskRunPreview: (taskId: string, editedPlan: DeliverPlan | null, options?: InvokeOptions) => __TAURI_INVOKE<RowImpact>("task_run_preview", { taskId, editedPlan }, options),
 	/**
@@ -121,6 +131,15 @@ export const commands = {
 	 *  namespace (2026-12-01 spec).
 	 */
 	taskRunApprove: (taskRunId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_run_approve", { taskRunId, plan, approvedRowImpact }, options),
+	/**
+	 *  Cancels an `awaiting_confirmation` deliverable run.
+	 * 
+	 *  Only an awaiting run can be cancelled: a running one is owned by the
+	 *  execute pass, and a finished one is history. Cancelling removes the row
+	 *  from the pending list and lets a later `task_run_start` start fresh
+	 *  instead of resuming the abandoned preview.
+	 */
+	taskRunCancel: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_cancel", { taskRunId }, options),
 	/**
 	 *  Lists every task_run row for one task, newest first. Powers the task
 	 *  detail view's run history (both exploring and deliverable runs).
@@ -1203,7 +1222,12 @@ export type TaskRunDto = {
 	finishedAt: string | null,
 	errorCode: string | null,
 	writtenRows: number | null,
-	sourceDagId: string | null,
+	/**  The approved (or frozen) delivery plan — the approval page renders it. */
+	plan: DeliverPlan | null,
+	/**  The row impact the preview measured and the user approved. */
+	approvedRowImpact: RowImpact | null,
+	/**  The frozen source for a direct-dataset load; `None` for upstream graphs. */
+	sourceRef: DataSetRef | null,
 };
 
 /**  Result of testing an endpoint or a connection. */

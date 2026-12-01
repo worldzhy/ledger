@@ -624,6 +624,18 @@ export const en: AppCopy = {
       openSession: "Open session",
       archive: "Archive",
     },
+    taskApproval: {
+      title: "Pending write-back",
+      awaiting: "Awaiting",
+      noPreview: "No preview yet — run “Preview” to measure the row impact.",
+      targetTable: "Target table",
+      strategy: "Strategy",
+      affectedRows: "Affected rows",
+      rePreview: "Preview",
+      execute: "Execute",
+      cancel: "Discard",
+      executed: "Done — {rows} rows written.",
+    },
     taskCreate: {
       title: "New task",
       goalLabel: "One-line goal",

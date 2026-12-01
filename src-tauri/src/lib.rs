@@ -208,6 +208,7 @@ pub fn run() {
             data::task_run_start,
             data::task_run_preview,
             data::task_run_approve,
+            data::task_run_cancel,
             data::list_task_runs_by_task,
             data::restore_create_task,
             data::backup_list,

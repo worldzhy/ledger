@@ -602,6 +602,18 @@ export const zh: AppCopy = {
       openSession: "打开会话",
       archive: "归档",
     },
+    taskApproval: {
+      title: "待审批回写",
+      awaiting: "待确认",
+      noPreview: "还没有预览结果，先点「重新预览」测量影响行数。",
+      targetTable: "目标表",
+      strategy: "写入策略",
+      affectedRows: "影响行数",
+      rePreview: "重新预览",
+      execute: "执行",
+      cancel: "放弃",
+      executed: "已完成，写入 {rows} 行。",
+    },
     taskCreate: {
       title: "新建任务",
       goalLabel: "一句话目标",

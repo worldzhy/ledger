@@ -72,6 +72,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::data::task_run_start,
             crate::data::task_run_preview,
             crate::data::task_run_approve,
+            crate::data::task_run_cancel,
             crate::data::list_task_runs_by_task,
             crate::data::restore_create_task,
             crate::data::backup_list,

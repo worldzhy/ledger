@@ -666,6 +666,19 @@ export interface AppCopy {
       openSession: string;
       archive: string;
     };
+    /** TaskApprovalPanel (deliverable write-back approval) */
+    taskApproval: {
+      title: string;
+      awaiting: string;
+      noPreview: string;
+      targetTable: string;
+      strategy: string;
+      affectedRows: string;
+      rePreview: string;
+      execute: string;
+      cancel: string;
+      executed: string;
+    };
     /** In-flow TaskCreateCard (new-session guided create) */
     taskCreate: {
       title: string;

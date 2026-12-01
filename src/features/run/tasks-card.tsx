@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, MessagesSquare, Trash2 } from "lucide-react";
+import { Archive, MessagesSquare, Play, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { TaskDto } from "@/lib/bindings";
@@ -27,8 +28,10 @@ export function TasksCard({
   onOpenSession: (sessionId: string) => void;
 }) {
   const dict = useDictionary().run.tasks;
+  const approvalDict = useDictionary().run.taskApproval;
   const badgeDict = useDictionary().run.tasks;
   const [tasks, setTasks] = useState<TaskDto[]>([]);
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,6 +151,20 @@ export function TasksCard({
                           {dict.openSession}
                         </Button>
                       )}
+                      {task.status === "deliverable" && (
+                        <Button
+                          size="sm"
+                          variant={openTaskId === task.taskId ? "secondary" : "outline"}
+                          className="h-6 gap-1 px-2 text-[11px]"
+                          disabled={disabled || busy}
+                          onClick={() =>
+                            setOpenTaskId((current) => (current === task.taskId ? null : task.taskId))
+                          }
+                        >
+                          <Play className="size-3" />
+                          {approvalDict.execute}
+                        </Button>
+                      )}
                       {!archived && (
                         <Button
                           size="sm"
@@ -174,6 +191,13 @@ export function TasksCard({
                       </Button>
                     </div>
                   </div>
+                  {openTaskId === task.taskId && task.status === "deliverable" && (
+                    <TaskApprovalPanel
+                      taskId={task.taskId}
+                      disabled={disabled || busy}
+                      onDone={() => void refresh()}
+                    />
+                  )}
                 </li>
               );
             })}
