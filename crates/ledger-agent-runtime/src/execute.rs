@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
 use ledger_types::{
-    Artifact, EngineKind, MountSpec, NetworkPolicy, RunRecord, RunRequest, VerificationResult,
+    Artifact, EngineKind, MountSpec, NetworkPolicy, ResourceLimits, RunRecord, RunRequest,
+    VerificationResult,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -28,6 +29,68 @@ const LOCK_FILE_NAMES: [&str; 9] = [
     "Cargo.lock",
     "go.sum",
 ];
+
+/// Builds the `docker`/`podman run` argument vector shared by [`execute`] and
+/// [`execute_minimal`]. The caller controls mounts, workdir, command, env, and
+/// whether the root filesystem is read-only; capability drops are always
+/// applied and network is disabled when `network` is `Disabled`.
+fn build_run_args(
+    container_name: &str,
+    image: &str,
+    mounts: &[MountSpec],
+    workdir: &str,
+    command: &str,
+    limits: ResourceLimits,
+    network: NetworkPolicy,
+    env: &[(String, String)],
+    read_only_root: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        String::from("run"),
+        String::from("--rm"),
+        String::from("--name"),
+        container_name.to_string(),
+        String::from("--cap-drop"),
+        String::from("ALL"),
+    ];
+    if read_only_root {
+        args.push(String::from("--read-only"));
+        // A read-only rootfs makes /tmp unwritable; DuckDB spill files and
+        // Python temp files need a writable temp dir. Mount an in-memory /tmp
+        // so the rootfs stays read-only on disk while transforms can still
+        // spill (the transform entry point also points DuckDB at /work).
+        args.push(String::from("--tmpfs"));
+        args.push(String::from("/tmp:rw,nosuid"));
+    }
+    args.push(String::from("--memory"));
+    args.push(format!("{}m", limits.memory_bytes / (1024 * 1024)));
+    args.push(String::from("--cpus"));
+    args.push(limits.cpu_count.to_string());
+    for (key, value) in env {
+        args.push(String::from("--env"));
+        args.push(format!("{key}={value}"));
+    }
+    for mount in mounts {
+        args.push(String::from("--volume"));
+        args.push(format!(
+            "{}:{}:{}",
+            mount.host_path,
+            mount.container_path,
+            if mount.read_only { "ro" } else { "rw" }
+        ));
+    }
+    args.push(String::from("--workdir"));
+    args.push(workdir.to_string());
+    if network == NetworkPolicy::Disabled {
+        args.push(String::from("--network"));
+        args.push(String::from("none"));
+    }
+    args.push(image.to_string());
+    args.push(String::from("/bin/sh"));
+    args.push(String::from("-lc"));
+    args.push(command.to_string());
+    args
+}
 
 /// Runs one command inside the container and records everything needed to
 /// reproduce and audit the result (ADR-001, ADR-006).
@@ -109,37 +172,17 @@ pub fn execute(
         None => request.command.clone(),
     };
 
-    let mut args = vec![
-        String::from("run"),
-        String::from("--rm"),
-        String::from("--name"),
-        container_name.clone(),
-        String::from("--cap-drop"),
-        String::from("ALL"),
-        String::from("--memory"),
-        format!("{}m", request.limits.memory_bytes / (1024 * 1024)),
-        String::from("--cpus"),
-        format!("{}", request.limits.cpu_count),
-    ];
-    for mount in &mounts {
-        args.push(String::from("--volume"));
-        args.push(format!(
-            "{}:{}:{}",
-            mount.host_path,
-            mount.container_path,
-            if mount.read_only { "ro" } else { "rw" }
-        ));
-    }
-    args.push(String::from("--workdir"));
-    args.push(String::from("/workspace"));
-    if request.network == NetworkPolicy::Disabled {
-        args.push(String::from("--network"));
-        args.push(String::from("none"));
-    }
-    args.push(image.to_string());
-    args.push(String::from("/bin/sh"));
-    args.push(String::from("-lc"));
-    args.push(command);
+    let args = build_run_args(
+        &container_name,
+        image,
+        &mounts,
+        "/workspace",
+        &command,
+        request.limits,
+        request.network,
+        &[],
+        false,
+    );
 
     let stdout_path = run_directory.join("stdout.log");
     let stderr_path = run_directory.join("stderr.log");
@@ -225,6 +268,71 @@ pub fn execute(
     fs::write(&record_path, serde_json::to_string_pretty(&record)?)?;
 
     Ok(record)
+}
+
+/// Request for [`execute_minimal`]: a single container invocation with exactly
+/// the mounts the caller provides and no workspace snapshot / dependency
+/// assembly / artifact scan.
+pub struct MinimalRunRequest<'a> {
+    pub engine: EngineKind,
+    pub engine_version: &'a str,
+    pub image: &'a str,
+    pub image_digest: &'a str,
+    pub mounts: &'a [MountSpec],
+    pub workdir: &'a str,
+    pub command: &'a str,
+    pub env: &'a [(String, String)],
+    pub limits: ResourceLimits,
+    pub container_name: &'a str,
+    pub stdout_path: &'a Path,
+    pub stderr_path: &'a Path,
+}
+
+/// Outcome of [`execute_minimal`]. Callers read stdout/stderr from the given
+/// paths themselves (see [`crate::container::read_stream`]).
+pub struct MinimalOutcome {
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub duration_ms: u64,
+}
+
+/// Minimal container execution for DAG transform nodes (ADR-033).
+///
+/// Unlike [`execute`], this does NOT snapshot the workspace, assemble
+/// project-specific dependencies, or scan for artifacts. It runs one command
+/// with exactly the mounts provided (input files read-only + one work
+/// directory read-write) and always enforces `--network none`, `--cap-drop
+/// ALL`, and a read-only root filesystem. The caller validates whatever the
+/// container writes to the work directory.
+///
+/// `engine_version` and `image_digest` are accepted for audit parity with
+/// [`execute`]; execution gating (engine ready + self-check covers) happens in
+/// the caller before this is invoked.
+pub fn execute_minimal(request: MinimalRunRequest<'_>) -> Result<MinimalOutcome, EngineError> {
+    let args = build_run_args(
+        request.container_name,
+        request.image,
+        request.mounts,
+        request.workdir,
+        request.command,
+        request.limits,
+        NetworkPolicy::Disabled,
+        request.env,
+        true,
+    );
+    let outcome = run_container(
+        request.engine,
+        &args,
+        request.container_name,
+        Duration::from_secs(request.limits.time_limit_seconds.max(1)),
+        request.stdout_path,
+        request.stderr_path,
+    )?;
+    Ok(MinimalOutcome {
+        exit_code: outcome.exit_code,
+        timed_out: outcome.timed_out,
+        duration_ms: outcome.duration_ms,
+    })
 }
 
 /// Loads recorded runs for a workspace, newest first.
@@ -321,7 +429,7 @@ pub fn describe(record: &RunRecord) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_types::ArtifactChange;
+    use ledger_types::{ArtifactChange, MountSpec, NetworkPolicy, ResourceLimits};
 
     #[test]
     fn combined_hash_is_order_independent_of_creation_but_sorted() {
@@ -370,5 +478,45 @@ mod tests {
             find_run(root, "../escape"),
             Err(EngineError::RunNotFound(_))
         ));
+    }
+
+    #[test]
+    fn build_run_args_enforces_minimal_transform_sandbox() {
+        let mounts = vec![
+            MountSpec {
+                host_path: String::from("/host/in.parquet"),
+                container_path: String::from("/work/inputs/0.parquet"),
+                read_only: true,
+            },
+            MountSpec {
+                host_path: String::from("/host/work"),
+                container_path: String::from("/work"),
+                read_only: false,
+            },
+        ];
+        let args = build_run_args(
+            "ledger-transform-x",
+            "img:tag",
+            &mounts,
+            "/work",
+            "python3 /usr/local/bin/ledger-transform-runner.py",
+            ResourceLimits {
+                memory_bytes: 512 * 1024 * 1024,
+                cpu_count: 2,
+                time_limit_seconds: 60,
+            },
+            NetworkPolicy::Disabled,
+            &[],
+            true,
+        );
+        let joined = args.join(" ");
+        assert!(joined.contains("--cap-drop ALL"));
+        assert!(joined.contains("--read-only"));
+        assert!(joined.contains("--tmpfs /tmp:rw,nosuid"));
+        assert!(joined.contains("--network none"));
+        assert!(joined.contains("--volume /host/in.parquet:/work/inputs/0.parquet:ro"));
+        assert!(joined.contains("--volume /host/work:/work:rw"));
+        // The transform path must never mount the whole workspace.
+        assert!(!joined.contains("/workspace"));
     }
 }

@@ -99,9 +99,7 @@ fn auth_config() -> AuthConfig {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn oauth_start_login(
-    state: State<'_, AppState>,
-) -> CommandResult<StartLoginResult> {
+pub async fn oauth_start_login(state: State<'_, AppState>) -> CommandResult<StartLoginResult> {
     let pkce = PkcePair::generate();
     let state_value = ledger_oauth::generate_state();
     let config = auth_config();
@@ -138,9 +136,10 @@ pub async fn oauth_handle_callback(
     state: State<'_, AppState>,
     deep_link_url: String,
 ) -> CommandResult<AuthSnapshot> {
-    // 1. Parse the deep link.
-    let (code, incoming_state) = parse_callback(&deep_link_url, DEEP_LINK_SCHEME)
-        .map_err(map_oauth_error)?;
+    // 1. Parse the deep link and require the registered callback endpoint.
+    let config = auth_config();
+    let (code, incoming_state) =
+        parse_callback(&deep_link_url, &config.redirect_uri).map_err(map_oauth_error)?;
 
     // 2. State must match the pending in-memory flow.
     let pending = {
@@ -161,7 +160,6 @@ pub async fn oauth_handle_callback(
     }
 
     // 3. Exchange the code.
-    let config = auth_config();
     let token_set = exchange_code(&state.http, &config, &code, &pending.verifier)
         .await
         .map_err(map_oauth_error)?;
@@ -200,8 +198,7 @@ pub async fn oauth_status(_state: State<'_, AppState>) -> CommandResult<AuthSnap
         .parse::<u64>()
         .ok()
         .and_then(|millis| {
-            std::time::UNIX_EPOCH
-                .checked_add(std::time::Duration::from_millis(millis))
+            std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis))
         })
         .map(|expires_at| std::time::SystemTime::now() >= expires_at)
         .unwrap_or(true);
@@ -225,7 +222,10 @@ pub async fn oauth_logout(app: AppHandle, state: State<'_, AppState>) -> Command
         // cleanup, otherwise a flaky network leaves the user unable to log
         // back in. We log and continue.
         if let Err(error) = revoke(&state.http, &config, &access, &refresh).await {
-            tracing::warn!(?error, "oauth revoke failed during logout; continuing with local cleanup");
+            tracing::warn!(
+                ?error,
+                "oauth revoke failed during logout; continuing with local cleanup"
+            );
         }
     }
     clear_token_store();
@@ -275,8 +275,7 @@ fn user_id_from_access_token(token: &str) -> Option<String> {
 /// Minimal base64url decode (no padding, `-`/`_` alphabet) without pulling
 /// in a base64 crate.
 fn base64url_decode(input: &str) -> Option<Vec<u8>> {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut lookup = [255u8; 256];
     for (index, &byte) in ALPHABET.iter().enumerate() {
         lookup[byte as usize] = index as u8;
@@ -358,13 +357,9 @@ pub fn spawn_refresher(app: AppHandle) {
                 continue;
             }
             let expires_ms = store.get(KEYCHAIN_EXPIRES_AT).unwrap_or_default();
-            let Some(expires_at) = expires_ms
-                .parse::<u64>()
-                .ok()
-                .and_then(|millis| {
-                    std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis))
-                })
-            else {
+            let Some(expires_at) = expires_ms.parse::<u64>().ok().and_then(|millis| {
+                std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis))
+            }) else {
                 continue;
             };
             let threshold = expires_at
@@ -382,12 +377,14 @@ pub fn spawn_refresher(app: AppHandle) {
                 Ok(new_set) => {
                     if let Err(error) = persist_token_set(&new_set) {
                         tracing::warn!(%error, "oauth refresher failed to persist new token");
+                        clear_token_store();
                         let _ = app.emit(EVENT_AUTH_EXPIRED, "persist-failed");
                         return;
                     }
                 }
                 Err(error) => {
                     tracing::warn!(?error, "oauth refresh failed; forcing re-login");
+                    clear_token_store();
                     let _ = app.emit(EVENT_AUTH_EXPIRED, "refresh-failed");
                     return;
                 }

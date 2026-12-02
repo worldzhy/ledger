@@ -79,7 +79,12 @@ impl ParquetStore {
     /// parquet files under `.ledger/...`, but child tables reference
     /// `parquet(sha256)` via FK, so we need a stub index row. When the
     /// read path is migrated to ledger.db, [`put`](Self::put) replaces this.
-    pub async fn touch_index(&self, sha256: &str, size_bytes: i64, row_count: Option<i64>) -> Result<()> {
+    pub async fn touch_index(
+        &self,
+        sha256: &str,
+        size_bytes: i64,
+        row_count: Option<i64>,
+    ) -> Result<()> {
         sqlx::query(
             "INSERT INTO parquet (sha256, size_bytes, row_count, created_at)
              VALUES (?, ?, ?, datetime('now'))
@@ -106,9 +111,9 @@ impl ParquetStore {
         for (hash,) in orphans {
             let path = self.file_path(&hash);
             if path.exists() {
-                fs::remove_file(&path).await.map_err(|error| {
-                    DbError::Io(format!("cannot delete `{path:?}`: {error}"))
-                })?;
+                fs::remove_file(&path)
+                    .await
+                    .map_err(|error| DbError::Io(format!("cannot delete `{path:?}`: {error}")))?;
                 deleted += 1;
             }
             sqlx::query("DELETE FROM parquet WHERE sha256 = ?")
@@ -184,7 +189,9 @@ mod tests {
     async fn gc_removes_unreferenced() {
         let dir = tempfile::tempdir().expect("tempdir");
         let pool = crate::open(dir.path()).await.expect("open");
-        let store = ParquetStore::new(dir.path(), pool.clone()).await.expect("store");
+        let store = ParquetStore::new(dir.path(), pool.clone())
+            .await
+            .expect("store");
         let hash = store.put(b"orphan", None).await.expect("put");
         // ref_count defaults to 0 -> GC removes it.
         let deleted = store.gc().await.expect("gc");

@@ -3,16 +3,12 @@
 //! Shared fakes and helpers live in `primitive::data::tests`; this module
 //! re-uses them via `pub(crate)`.
 
-
-use ledger_types::{
-    Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef,
-    ToolStatus,
-};
+use ledger_types::{Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef, ToolStatus};
 use serde_json::json;
 
+use super::super::super::parse_args;
 use super::super::super::primitive::data::tests::*;
 use super::super::super::primitive::data::{destination, validate_extraction_retry};
-use super::super::super::parse_args;
 use super::validate_diff_retry;
 use crate::tools::business::orchestration::DiffInput;
 use crate::tools::Registry;
@@ -87,7 +83,10 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .to_string();
     // ADR-029: read diff record from ledger.db via catalog::list_diffs.
     let diffs = ledger_parquet_catalog::list_diffs(project_dir, 10).expect("list diffs");
-    let record = diffs.iter().find(|d| d.diff_id == diff_id).expect("diff record");
+    let record = diffs
+        .iter()
+        .find(|d| d.diff_id == diff_id)
+        .expect("diff record");
     assert_eq!(record.status, DiffStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::KeyMismatch));
 
@@ -145,7 +144,10 @@ async fn discover_extract_and_diff_run_through_the_tools() {
         .to_string();
     // ADR-029: read retried diff from ledger.db.
     let diffs = ledger_parquet_catalog::list_diffs(project_dir, 10).expect("list diffs");
-    let retried_record = diffs.iter().find(|d| d.diff_id == retried_id).expect("retried diff");
+    let retried_record = diffs
+        .iter()
+        .find(|d| d.diff_id == retried_id)
+        .expect("retried diff");
     assert_eq!(
         retried_record.retry_of,
         Some(RecordRef {
@@ -240,4 +242,3 @@ fn changing_an_endpoint_invalidates_the_existing_grant() {
         }
     ));
 }
-

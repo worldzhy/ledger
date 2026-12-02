@@ -14,11 +14,7 @@ use super::{ensure_dir, paths::parquet_file, CatalogError};
 /// `hash` is the content hash the caller already computed (extraction uses
 /// `content_hash_rows`, diff/query use the file hash). The staging directory
 /// must contain exactly one `.parquet` file.
-pub fn commit_staging(
-    project_dir: &Path,
-    staging: &Path,
-    hash: &str,
-) -> Result<(), CatalogError> {
+pub fn commit_staging(project_dir: &Path, staging: &Path, hash: &str) -> Result<(), CatalogError> {
     let target = parquet_file(project_dir, hash)?;
     if target.exists() {
         // Idempotent re-run: blob already committed. If staging is gone

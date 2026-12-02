@@ -15,10 +15,10 @@ use crate::error::DataError;
 use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
-    deliver_pending_file, deliver_pending_root, cleanup_stale_staging, commit_staging, delete_diff,
-    delete_extraction, diff_staging_dir, extraction_staging_dir, list_diffs, new_record_id,
+    cleanup_stale_staging, commit_staging, delete_diff, delete_extraction, deliver_pending_file,
+    deliver_pending_root, diff_staging_dir, extraction_staging_dir, list_diffs, new_record_id,
     parquet_file, parquet_root, prune_extractions, prune_queries, query_staging_dir,
-    referenced_by_diff, referenced_by_query, resolve_diff_result, resolve_data_set_ref, tmp_root,
+    referenced_by_diff, referenced_by_query, resolve_data_set_ref, resolve_diff_result, tmp_root,
     RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use ledger_connector_client::{catalog_file, connection_dir, connections_root, read_catalog};
@@ -56,7 +56,9 @@ fn row_to_record(
     row: &ledger_db::ExtractionRow,
 ) -> Result<ledger_types::ExtractionRecord, DataError> {
     use crate::error::{data_error, ErrorCode};
-    use ledger_types::{BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode};
+    use ledger_types::{
+        BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode,
+    };
     let write_mode = match row.write_mode.as_str() {
         "append" => WriteMode::Append,
         _ => WriteMode::Replace,
@@ -65,15 +67,20 @@ fn row_to_record(
         "failed" => ExtractionStatus::Failed,
         _ => ExtractionStatus::Committed,
     };
-    let primary_key: Vec<String> = serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
-        .unwrap_or_default();
+    let primary_key: Vec<String> =
+        serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
+            .unwrap_or_default();
     let schema: Vec<ColumnSchema> = serde_json::from_value(row.schema.clone())
         .map_err(|e| data_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
-    let files: Vec<BatchFile> = serde_json::from_value(row.files.clone().unwrap_or(serde_json::json!([])))
-        .unwrap_or_default();
-    let initiated_by: Initiator = serde_json::from_value(row.initiated_by.clone())
-        .unwrap_or(Initiator::Manual);
-    let retry_of: Option<RecordRef> = row.retry_of.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+    let files: Vec<BatchFile> =
+        serde_json::from_value(row.files.clone().unwrap_or(serde_json::json!([])))
+            .unwrap_or_default();
+    let initiated_by: Initiator =
+        serde_json::from_value(row.initiated_by.clone()).unwrap_or(Initiator::Manual);
+    let retry_of: Option<RecordRef> = row
+        .retry_of
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
     Ok(ledger_types::ExtractionRecord {
         extraction_id: row.extraction_id.clone(),
         connection_id: row.connection_id.clone(),

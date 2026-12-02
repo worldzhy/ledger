@@ -20,11 +20,14 @@ use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
     ConnectorSource, DagState, DataSetRef, DeliverPlan, ExecutionMode, GraphNode, InputPort,
-    LoadNodeConfig, NodeOutput, RowImpact, TaskGraph, TransformNodeConfig, TransformSpec,
+    LoadNodeConfig, NodeOutput, ResourceLimits, RowImpact, TaskGraph, TransformNodeConfig,
+    TransformSpec,
 };
+use serde_json::json;
 
 use crate::dataset;
 use crate::error::{data_error, DataError};
+use crate::transform_runner::{TransformKind, TransformRunRequest, TransformRunner};
 
 /// The executor's view of a node's runtime artifacts.
 struct NodeRuntime {
@@ -120,11 +123,17 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
         .map(|n| (n.node_id().to_string(), 0usize))
         .collect();
     for edge in &graph.edges {
+        if !indegree.iter().any(|(id, _)| id == &edge.from_node) {
+            return Err(data_error(
+                ErrorCode::InvalidRequest,
+                format!("edge from unknown node `{}`", edge.from_node),
+            ));
+        }
         if let Some(entry) = indegree.iter_mut().find(|(id, _)| id == &edge.to_node) {
             entry.1 += 1;
         } else {
             return Err(data_error(
-                ErrorCode::Internal,
+                ErrorCode::InvalidRequest,
                 format!("edge to unknown node `{}`", edge.to_node),
             ));
         }
@@ -171,6 +180,7 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
 pub async fn execute_graph(
     client: &dyn ConnectorClient,
     project_dir: &Path,
+    runner: &dyn TransformRunner,
     graph: &TaskGraph,
     mode: ExecutionMode,
     task_run_id: &str,
@@ -227,14 +237,14 @@ pub async fn execute_graph(
         let outcome: Result<(), DataError>;
         match node {
             GraphNode::Extract(c) => {
-                outcome = execute_extract(client, project_dir, c)
+                outcome = execute_extract(client, project_dir, c, task_run_id)
                     .await
                     .map(|runtime| {
                         registry.insert(c.id.clone(), runtime);
                     });
             }
             GraphNode::Transform(c) => {
-                outcome = execute_transform(project_dir, c, &registry, task_run_id)
+                outcome = execute_transform(project_dir, runner, c, &registry, task_run_id)
                     .await
                     .map(|runtime| {
                         registry.insert(c.id.clone(), runtime);
@@ -336,6 +346,7 @@ fn should_pause_after(mode: ExecutionMode, completed: usize, total: usize) -> bo
 pub async fn preview_graph(
     client: &dyn ConnectorClient,
     project_dir: &Path,
+    runner: &dyn TransformRunner,
     graph: &TaskGraph,
     task_run_id: &str,
     resume_from: Option<DagState>,
@@ -390,16 +401,18 @@ pub async fn preview_graph(
 
         state.current_node = Some(node_id.clone());
         let outcome: Result<(), DataError> = match node {
-            GraphNode::Extract(c) => execute_extract(client, project_dir, c)
+            GraphNode::Extract(c) => execute_extract(client, project_dir, c, task_run_id)
                 .await
                 .map(|runtime| {
                     registry.insert(c.id.clone(), runtime);
                 }),
-            GraphNode::Transform(c) => execute_transform(project_dir, c, &registry, task_run_id)
-                .await
-                .map(|runtime| {
-                    registry.insert(c.id.clone(), runtime);
-                }),
+            GraphNode::Transform(c) => {
+                execute_transform(project_dir, runner, c, &registry, task_run_id)
+                    .await
+                    .map(|runtime| {
+                        registry.insert(c.id.clone(), runtime);
+                    })
+            }
             GraphNode::Load(_) => unreachable!("load nodes are handled in phase 2"),
         };
 
@@ -601,6 +614,7 @@ async fn execute_extract(
     client: &dyn ConnectorClient,
     project_dir: &Path,
     config: &ledger_types::ExtractNodeConfig,
+    task_run_id: &str,
 ) -> Result<NodeRuntime, DataError> {
     let (connection_id, resource, arguments) = match &config.connector {
         ConnectorSource::Connector {
@@ -614,13 +628,14 @@ async fn execute_extract(
         } => (connection_id, tool, Some(arguments.clone())),
     };
 
-    let batch = crate::workbench::extract(
+    let batch = crate::workbench::extract_for_task_run(
         project_dir,
         connection_id,
         resource,
         arguments,
         client,
         &crate::credentials::KeychainStore::new(),
+        task_run_id,
     )
     .await
     .map_err(|e| {
@@ -643,163 +658,212 @@ async fn execute_extract(
     })
 }
 
-/// Transform node execution — DuckDB SQL (primary) or Python script (fallback).
+/// Transform node execution — agent-generated SQL or Python.
 ///
-/// * [`TransformSpec::Sql`] — reads upstream parquet via `read_parquet(...)`
-///   and writes its output with `COPY (...) TO ... (FORMAT PARQUET)`. We pass
-///   every upstream/input dataset path to DuckDB's `allowed_paths` so the
-///   SQL can freely `read_parquet` and `COPY TO` without hitting DuckDB's
-///   sandbox.
-/// * [`TransformSpec::PythonScript`] — spawn a `python3` subprocess with the
-///   script; input/output paths are supplied via `LEDGER_INPUT_PATH` and
-///   `LEDGER_OUTPUT_PATH` so no path is ever hard-coded.
+/// Per R16-02 / ADR-033, agent code never runs in the trusted host process.
+/// The executor:
+/// 1. resolves the declared input and allocates a per-node work dir,
+/// 2. translates host absolute-path literals in the agent code into container
+///    paths (`/work/inputs/0.parquet`, `/work/output.parquet`) and writes the
+///    translated code + a manifest into the work dir,
+/// 3. hands the run to an injected [`TransformRunner`] (the Tauri layer runs
+///    it in a sandboxed container),
+/// 4. independently verifies the container's output parquet on the host — we
+///    never trust the container's self-report alone.
 async fn execute_transform(
     project_dir: &Path,
+    runner: &dyn TransformRunner,
     config: &TransformNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
     task_run_id: &str,
 ) -> Result<NodeRuntime, DataError> {
     let input_path = resolve_input_path(project_dir, &config.input, registry)?;
 
-    // Namespace each run's intermediate output so concurrent runs on the same
-    // task never clobber each other.
-    let output_path = project_dir
+    // Per-node work dir: mounted read-write at /work inside the container,
+    // where the runner writes output.parquet + status.json. Namespaced by run
+    // then node so concurrent runs never clobber each other.
+    let work_dir = project_dir
+        .join("tmp")
+        .join("dag")
+        .join(task_run_id)
+        .join(&config.id);
+    std::fs::create_dir_all(&work_dir).map_err(|e| {
+        data_error(
+            ErrorCode::Internal,
+            format!("create work dir for transform {}: {e}", config.id),
+        )
+    })?;
+    let output_path = work_dir.join("output.parquet");
+
+    // Container paths the translated agent code is rewritten to reference.
+    let container_input = "/work/inputs/0.parquet";
+    let container_output = "/work/output.parquet";
+
+    // The agent embeds real host absolute-path literals: the resolved input
+    // path, and the output at the historical convention
+    // `tmp/dag/<run>/<node>.parquet` (the same relative path `dag.rs` records
+    // in `NodeOutput.path`). Translate both into container paths before handing
+    // the code to the runner; any reference to an *undeclared* path is left
+    // untouched and fails inside the container (fail-closed). The host reads
+    // back from `output_path` inside the per-node work dir, not from the
+    // agent-embedded location. Output is replaced before input so an input path
+    // that is a prefix of the output path cannot partially collide.
+    let agent_output_path = project_dir
         .join("tmp")
         .join("dag")
         .join(task_run_id)
         .join(format!("{}.parquet", config.id));
-    if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| {
-            data_error(
-                ErrorCode::Internal,
-                format!("create tmp dir for transform {}: {e}", config.id),
-            )
-        })?;
-    }
+    let output_host = agent_output_path.to_string_lossy().into_owned();
+    let input_host = input_path.to_string_lossy().into_owned();
+    let translate = |code: &str| -> String {
+        let mut out = code.to_string();
+        out = out.replace(&output_host, container_output);
+        out = out.replace(&input_host, container_input);
+        out
+    };
 
-    match &config.transform {
+    let kind = match &config.transform {
         TransformSpec::Sql { query } => {
-            // Agent-generated DuckDB SQL: reads upstream parquet via
-            // `read_parquet('...')` and writes its output with
-            // `COPY (...) TO '...' (FORMAT PARQUET)`. `run_executor_sql`
-            // opens an in-process DuckDB, allow-lists the input file and the
-            // output path, and runs the DML.
-            ledger_tabular_engine::sql::run_executor_sql(
-                query,
-                &[input_path.as_path()],
-                &output_path,
-            )
-            .map_err(|e| {
-                data_error(
-                    ErrorCode::InvalidRequest,
-                    format!(
-                        "transform SQL failed for node {}: code={} message={}",
-                        config.id, e.code, e.message
-                    ),
-                )
-            })?;
-
-            Ok(NodeRuntime {
-                output_path: Some(output_path),
-            })
+            let translated = translate(query);
+            write_work_file(&config.id, &work_dir, "query.sql", &translated)?;
+            let manifest = json!({
+                "kind": "sql",
+                "query_file": "/work/query.sql",
+                "inputs": [container_input],
+                "output": container_output,
+            });
+            write_work_file(
+                &config.id,
+                &work_dir,
+                "manifest.json",
+                &manifest.to_string(),
+            )?;
+            TransformKind::Sql {
+                query: query.clone(),
+            }
         }
         TransformSpec::PythonScript { script } => {
-            run_python_transform(&config.id, script, &input_path, &output_path).await?;
-            Ok(NodeRuntime {
-                output_path: Some(output_path),
-            })
+            let translated = translate(script);
+            write_work_file(&config.id, &work_dir, "script.py", &translated)?;
+            let manifest = json!({
+                "kind": "python",
+                "script_file": "/work/script.py",
+                "inputs": [container_input],
+                "output": container_output,
+            });
+            write_work_file(
+                &config.id,
+                &work_dir,
+                "manifest.json",
+                &manifest.to_string(),
+            )?;
+            TransformKind::Python {
+                script: script.clone(),
+            }
         }
-    }
-}
+    };
 
-/// Upper bound on a python transform subprocess. A hung script must not wedge
-/// the whole run, so we kill it (`kill_on_drop`) and fail the node.
-const PYTHON_TRANSFORM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+    let outcome = runner
+        .run(TransformRunRequest {
+            input_paths: vec![input_path.clone()],
+            work_dir: work_dir.clone(),
+            output_path: output_path.clone(),
+            kind,
+            limits: transform_resource_limits(),
+        })
+        .await?;
 
-/// Runs an agent-generated python script as a subprocess.
-///
-/// The script reads its input parquet and writes its output parquet at the
-/// paths we inject, so it stays location-agnostic. Success means: exit status
-/// 0 *and* a non-empty output file — a script that silently writes nothing
-/// would otherwise hand an empty dataset to the downstream node.
-async fn run_python_transform(
-    node_id: &str,
-    script: &str,
-    input_path: &Path,
-    output_path: &Path,
-) -> Result<(), DataError> {
-    use tokio::process::Command;
-
-    let child = Command::new("python3")
-        .arg("-c")
-        .arg(script)
-        .env("LEDGER_INPUT_PATH", input_path)
-        .env("LEDGER_OUTPUT_PATH", output_path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| {
-            data_error(
-                ErrorCode::Internal,
-                format!("spawn python3 for transform node {node_id}: {e}"),
-            )
-        })?;
-
-    let output = tokio::time::timeout(PYTHON_TRANSFORM_TIMEOUT, child.wait_with_output())
-        .await
-        .map_err(|_| {
-            data_error(
-                ErrorCode::InvalidRequest,
-                format!(
-                    "python transform node {node_id} timed out after {}s",
-                    PYTHON_TRANSFORM_TIMEOUT.as_secs()
-                ),
-            )
-        })?
-        .map_err(|e| {
-            data_error(
-                ErrorCode::Internal,
-                format!("wait for python transform node {node_id}: {e}"),
-            )
-        })?;
-
-    if !output.status.success() {
-        // Keep the tail only — a stack trace's useful lines are at the end and
-        // an unbounded dump would bury the error message in the UI.
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let chars: Vec<char> = stderr.trim().chars().collect();
-        let tail: String = chars[chars.len().saturating_sub(2000)..].iter().collect();
+    if outcome.timed_out || outcome.exit_code != Some(0) {
         return Err(data_error(
             ErrorCode::InvalidRequest,
             format!(
-                "python transform node {node_id} exited with {}: {tail}",
-                output.status
+                "transform node {} failed: exit={:?} timed_out={} {}",
+                config.id, outcome.exit_code, outcome.timed_out, outcome.stderr_tail
             ),
         ));
     }
 
-    let size = std::fs::metadata(output_path)
-        .map_err(|e| {
-            data_error(
-                ErrorCode::InvalidRequest,
-                format!(
-                    "python transform node {node_id} wrote no output at {}: {e}",
-                    output_path.display()
-                ),
-            )
-        })?
-        .len();
-    if size == 0 {
+    // Host-side independent verification (ADR-033 decision 6): a readable,
+    // non-empty parquet. The container's status.json is necessary but not
+    // sufficient — a compromised container could lie.
+    verify_transform_output(&config.id, &output_path)?;
+
+    Ok(NodeRuntime {
+        output_path: Some(output_path),
+    })
+}
+
+/// Write a file into the transform work dir with a consistent error shape.
+fn write_work_file(
+    node_id: &str,
+    work_dir: &Path,
+    name: &str,
+    contents: &str,
+) -> Result<(), DataError> {
+    std::fs::write(work_dir.join(name), contents).map_err(|e| {
+        data_error(
+            ErrorCode::Internal,
+            format!("write {name} for transform {node_id}: {e}"),
+        )
+    })
+}
+
+/// Resource ceiling applied to every transform container. A runaway query or
+/// script must not exhaust the host; 300s mirrors the previous python timeout.
+fn transform_resource_limits() -> ResourceLimits {
+    ResourceLimits {
+        memory_bytes: 512 * 1024 * 1024,
+        cpu_count: 2,
+        time_limit_seconds: 300,
+    }
+}
+
+/// Independently verify a transform output on the host: the file must exist,
+/// be a readable parquet, and contain at least one row. Reads the parquet
+/// footer via `ledger-parquet-io` so a truncated or corrupted file fails here
+/// instead of poisoning the downstream node.
+fn verify_transform_output(node_id: &str, output_path: &Path) -> Result<(), DataError> {
+    let metadata = std::fs::metadata(output_path).map_err(|e| {
+        data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "transform node {node_id} produced no output at {}: {e}",
+                output_path.display()
+            ),
+        )
+    })?;
+    if metadata.len() == 0 {
         return Err(data_error(
             ErrorCode::InvalidRequest,
             format!(
-                "python transform node {node_id} wrote an empty output at {}",
+                "transform node {node_id} wrote an empty output at {}",
                 output_path.display()
             ),
         ));
     }
+    let rows = ledger_parquet_io::num_rows(output_path).map_err(|e| {
+        data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "transform node {node_id} output is not a readable parquet at {}: {e}",
+                output_path.display()
+            ),
+        )
+    })?;
+    if rows == 0 {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "transform node {node_id} produced zero rows at {}",
+                output_path.display()
+            ),
+        ));
+    }
+    // `num_rows` parses the parquet footer, so reaching here means the file is
+    // a well-formed, non-empty parquet. Schema read-back / persistence to
+    // NodeRuntime is a follow-up — `read_schema` enforces a column-name
+    // normalization that DuckDB-written parquets do not yet satisfy, so it is
+    // deliberately not part of the v1 gate.
     Ok(())
 }
 
@@ -1006,12 +1070,145 @@ fn persist_dag_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transform_runner::{
+        TransformRunError, TransformRunOutcome, TransformRunRequest, TransformRunner,
+    };
     use ledger_connector_client::UnavailableConnectorClient;
     use ledger_db::TaskRunRow;
     use ledger_types::{
         ConnectorSource, DataSetRef, ExtractNodeConfig, GraphEdge, OutputPort, TransformNodeConfig,
         TransformSpec, WriteStrategy,
     };
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    /// In-process stand-in for the container runner so executor orchestration
+    /// tests stay green without Docker. Sandbox correctness is covered by the
+    /// contract tests and the container contract tests.
+    struct MockTransformRunner;
+
+    /// Captures the work dir the executor handed to the runner so contract
+    /// tests can inspect the translated `query.sql`/`script.py` the executor
+    /// wrote; otherwise delegates to the same in-process execution as the mock.
+    struct CapturingRunner {
+        last: Arc<Mutex<Option<PathBuf>>>,
+    }
+
+    #[::async_trait::async_trait]
+    impl TransformRunner for MockTransformRunner {
+        async fn run(
+            &self,
+            request: TransformRunRequest,
+        ) -> Result<TransformRunOutcome, TransformRunError> {
+            run_in_process_transform(&request)
+        }
+    }
+
+    #[::async_trait::async_trait]
+    impl TransformRunner for CapturingRunner {
+        async fn run(
+            &self,
+            request: TransformRunRequest,
+        ) -> Result<TransformRunOutcome, TransformRunError> {
+            if let Ok(mut guard) = self.last.lock() {
+                *guard = Some(request.work_dir.clone());
+            }
+            run_in_process_transform(&request)
+        }
+    }
+
+    /// Shared in-process execution backing the test runners: reads the manifest
+    /// + translated code the executor wrote into the work dir, reverse-translates
+    /// the container paths back to host paths, and runs the agent code in-process
+    /// as the old executor did.
+    fn run_in_process_transform(
+        request: &TransformRunRequest,
+    ) -> Result<TransformRunOutcome, TransformRunError> {
+        const CONTAINER_INPUT: &str = "/work/inputs/0.parquet";
+        const CONTAINER_OUTPUT: &str = "/work/output.parquet";
+
+        let manifest_bytes = std::fs::read(request.work_dir.join("manifest.json"))
+            .map_err(|e| TransformRunError::new(format!("read manifest: {e}")))?;
+        let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)
+            .map_err(|e| TransformRunError::new(format!("parse manifest: {e}")))?;
+        let kind = manifest["kind"].as_str().unwrap_or("");
+
+        let input_host = request
+            .input_paths
+            .first()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let output_host = request.output_path.to_string_lossy().into_owned();
+        let reverse = |code: &str| -> String {
+            let mut out = code.to_string();
+            out = out.replace(CONTAINER_INPUT, &input_host);
+            out = out.replace(CONTAINER_OUTPUT, &output_host);
+            out
+        };
+
+        let input =
+            request.input_paths.first().cloned().ok_or_else(|| {
+                TransformRunError::new("transform has no declared input".to_string())
+            })?;
+
+        match kind {
+            "sql" => {
+                let translated = std::fs::read_to_string(request.work_dir.join("query.sql"))
+                    .map_err(|e| TransformRunError::new(format!("read query.sql: {e}")))?;
+                let code = reverse(&translated);
+                ledger_tabular_engine::sql::run_executor_sql(
+                    &code,
+                    &[input.as_path()],
+                    &request.output_path,
+                )
+                .map_err(|e| {
+                    TransformRunError::new(format!(
+                        "sql failed: code={} message={}",
+                        e.code, e.message
+                    ))
+                })?;
+            }
+            "python" => {
+                let translated = std::fs::read_to_string(request.work_dir.join("script.py"))
+                    .map_err(|e| TransformRunError::new(format!("read script.py: {e}")))?;
+                let code = reverse(&translated);
+                run_python_mock(&code, &input, &request.output_path)?;
+            }
+            other => {
+                return Err(TransformRunError::new(format!(
+                    "unknown manifest kind: {other}"
+                )))
+            }
+        }
+
+        Ok(TransformRunOutcome {
+            exit_code: Some(0),
+            timed_out: false,
+            stderr_tail: String::new(),
+        })
+    }
+
+    fn run_python_mock(
+        script: &str,
+        input: &std::path::Path,
+        output: &std::path::Path,
+    ) -> Result<(), TransformRunError> {
+        use std::process::Command;
+        let out = Command::new("python3")
+            .arg("-c")
+            .arg(script)
+            .env("LEDGER_INPUT_PATH", input)
+            .env("LEDGER_OUTPUT_PATH", output)
+            .output()
+            .map_err(|e| TransformRunError::new(format!("spawn python3: {e}")))?;
+        if !out.status.success() {
+            return Err(TransformRunError::new(format!(
+                "python failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            )));
+        }
+        Ok(())
+    }
 
     /// Connector stub: every deliver dry-run reports 42 rows and every execute
     /// writes 42, so the second gate is exercised without a real host.
@@ -1200,6 +1397,7 @@ mod tests {
         let state = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-mcp-1",
@@ -1219,6 +1417,14 @@ mod tests {
             seen.as_ref(),
             Some(&serde_json::json!({ "sql": "SELECT id FROM orders" }))
         );
+        drop(seen);
+
+        let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+        let batches = ledger_db::list_extractions(&pool, Some("snow"), Some("sql_exec_tool"), 10)
+            .await
+            .expect("list extractions");
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].task_run_id.as_deref(), Some("run-mcp-1"));
     }
 
     /// Seeds an MCP-transport connection plus the catalog its discover would
@@ -1397,6 +1603,7 @@ mod tests {
         let result = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-fail-1",
@@ -1415,6 +1622,20 @@ mod tests {
         assert_eq!(state.failed_nodes, vec![String::from("extract-1")]);
         assert!(state.completed_nodes.is_empty());
         assert!(state.current_node.is_none());
+    }
+
+    fn extract_node_for_topology(id: &str) -> GraphNode {
+        GraphNode::Extract(ExtractNodeConfig {
+            id: id.to_string(),
+            connector: ConnectorSource::Connector {
+                connection_id: String::from("conn"),
+                resource: String::from("public.customers"),
+            },
+            output: OutputPort {
+                name: String::from("main"),
+                dataset_ref: None,
+            },
+        })
     }
 
     #[test]
@@ -1518,6 +1739,36 @@ mod tests {
         assert_eq!(order, vec!["e", "t", "l"]);
     }
 
+    #[test]
+    fn topo_order_reports_an_unknown_from_node_as_invalid_request() {
+        let graph = TaskGraph {
+            nodes: vec![extract_node_for_topology("present")],
+            edges: vec![GraphEdge {
+                from_node: String::from("missing"),
+                to_node: String::from("present"),
+            }],
+        };
+
+        let error = topological_order(&graph).expect_err("unknown from_node must fail");
+        assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
+        assert!(error.to_string().contains("unknown node `missing`"));
+        assert!(!error.to_string().contains("cycle"));
+    }
+
+    #[test]
+    fn topo_order_still_rejects_a_real_cycle() {
+        let graph = TaskGraph {
+            nodes: vec![extract_node_for_topology("extract-1")],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("extract-1"),
+            }],
+        };
+
+        let error = topological_order(&graph).expect_err("cycle must fail");
+        assert!(error.to_string().contains("cycle"));
+    }
+
     /// Regression: a resumed run must reuse the recorded upstream output, not
     /// extract again. `UnavailableConnectorClient` cannot serve an extract, so
     /// this only passes because the completed node is skipped.
@@ -1557,6 +1808,7 @@ mod tests {
         let state = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-resume-1",
@@ -1595,11 +1847,20 @@ mod tests {
         .expect("write input parquet");
         let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
 
+        // The agent embeds the historical output location in its SQL; the
+        // executor translates that literal away and actually writes into the
+        // per-node work dir, so the on-disk output lands one level deeper.
         let output_path = project_dir
             .join("tmp")
             .join("dag")
             .join("run-preview-1")
             .join("transform-1.parquet");
+        let expected_output = project_dir
+            .join("tmp")
+            .join("dag")
+            .join("run-preview-1")
+            .join("transform-1")
+            .join("output.parquet");
         let plan = ledger_types::DeliverPlan {
             connection_id: String::from("conn"),
             target_table: String::from("public.customers"),
@@ -1647,9 +1908,16 @@ mod tests {
         };
 
         let client = DeliverStub;
-        let preview = preview_graph(&client, project_dir, &graph, "run-preview-1", None)
-            .await
-            .expect("preview");
+        let preview = preview_graph(
+            &client,
+            project_dir,
+            &MockTransformRunner,
+            &graph,
+            "run-preview-1",
+            None,
+        )
+        .await
+        .expect("preview");
         assert_eq!(preview.sinks.len(), 1);
         let sink = &preview.sinks[0];
         assert_eq!(sink.node_id, "load-1");
@@ -1662,14 +1930,14 @@ mod tests {
             vec![String::from("transform-1")]
         );
         assert!(
-            output_path.is_file(),
+            expected_output.is_file(),
             "transform output written during preview"
         );
         assert_eq!(
             preview.state.node_outputs,
             vec![NodeOutput {
                 node_id: String::from("transform-1"),
-                path: String::from("tmp/dag/run-preview-1/transform-1.parquet"),
+                path: String::from("tmp/dag/run-preview-1/transform-1/output.parquet"),
             }]
         );
 
@@ -1691,6 +1959,7 @@ mod tests {
         let state = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-preview-1",
@@ -1871,9 +2140,16 @@ mod tests {
         };
 
         let client = SinkStub::new(&["public.bad"]);
-        let preview = preview_graph(&client, project_dir, &graph, "run-sinks-1", None)
-            .await
-            .expect("preview");
+        let preview = preview_graph(
+            &client,
+            project_dir,
+            &MockTransformRunner,
+            &graph,
+            "run-sinks-1",
+            None,
+        )
+        .await
+        .expect("preview");
         assert_eq!(preview.sinks.len(), 2);
         assert_eq!(
             preview.sinks[0]
@@ -1905,6 +2181,7 @@ mod tests {
         let retry = preview_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             "run-sinks-1",
             Some(preview.state),
@@ -1926,6 +2203,7 @@ mod tests {
         let measured = preview_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             "run-sinks-1",
             Some(retry.state),
@@ -1949,6 +2227,7 @@ mod tests {
         let state = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-sinks-1",
@@ -2028,6 +2307,7 @@ mod tests {
         let state = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-py-1",
@@ -2041,7 +2321,8 @@ mod tests {
             .join("tmp")
             .join("dag")
             .join("run-py-1")
-            .join("transform-py.parquet");
+            .join("transform-py")
+            .join("output.parquet");
         assert_eq!(
             std::fs::read(&output_path).expect("read python transform output"),
             std::fs::read(&input_path).expect("read input parquet"),
@@ -2096,6 +2377,7 @@ mod tests {
         let err = execute_graph(
             &client,
             project_dir,
+            &MockTransformRunner,
             &graph,
             ExecutionMode::Full,
             "run-py-2",
@@ -2107,6 +2389,210 @@ mod tests {
         assert!(
             message.contains("boom"),
             "stderr should ride the error message: {message}"
+        );
+    }
+
+    /// Contract (ADR-033): the executor translates the agent-embedded host
+    /// absolute paths — the declared input and the historical output location —
+    /// into container paths before handing the code to the runner, and scopes
+    /// the manifest to exactly the declared input. Anything undeclared is left
+    /// untouched (covered by the next test) and would fail inside the container.
+    #[tokio::test]
+    async fn transform_translates_declared_paths_and_scopes_manifest() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-xlate-1").await;
+
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+
+        // The historical output location the agent embeds in its COPY target.
+        let agent_output = project_dir
+            .join("tmp")
+            .join("dag")
+            .join("run-xlate-1")
+            .join("transform-1.parquet");
+        let input_host = input_path.to_string_lossy().into_owned();
+        let output_host = agent_output.to_string_lossy().into_owned();
+
+        let capture = Arc::new(Mutex::new(None));
+        let runner = CapturingRunner {
+            last: capture.clone(),
+        };
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                id: String::from("transform-1"),
+                input: InputPort::Dataset {
+                    dataset: DataSetRef::ProjectFile {
+                        path: String::from("input.parquet"),
+                        sha256,
+                    },
+                },
+                transform: TransformSpec::Sql {
+                    query: format!(
+                        "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
+                        input_path.display(),
+                        agent_output.display()
+                    ),
+                },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
+            })],
+            edges: vec![],
+        };
+
+        execute_graph(
+            &UnavailableConnectorClient::new(),
+            project_dir,
+            &runner,
+            &graph,
+            ExecutionMode::Full,
+            "run-xlate-1",
+            None,
+        )
+        .await
+        .expect("transform runs");
+
+        let work_dir = capture
+            .lock()
+            .expect("capture")
+            .clone()
+            .expect("runner recorded a work dir");
+        let query_sql =
+            std::fs::read_to_string(work_dir.join("query.sql")).expect("query.sql written");
+        assert!(
+            query_sql.contains("/work/inputs/0.parquet"),
+            "declared input must be translated to a container path: {query_sql}"
+        );
+        assert!(
+            query_sql.contains("/work/output.parquet"),
+            "declared output must be translated to a container path: {query_sql}"
+        );
+        assert!(
+            !query_sql.contains(input_host.as_str()),
+            "host input path must not survive translation: {query_sql}"
+        );
+        assert!(
+            !query_sql.contains(output_host.as_str()),
+            "agent output path must not survive translation: {query_sql}"
+        );
+
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(work_dir.join("manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            manifest["inputs"],
+            serde_json::json!(["/work/inputs/0.parquet"]),
+            "manifest must whitelist only the declared input"
+        );
+        assert_eq!(manifest["output"], "/work/output.parquet");
+        assert_eq!(manifest["query_file"], "/work/query.sql");
+    }
+
+    /// A reference to a path the agent did NOT declare must not be translated:
+    /// it stays in the translated code, is never mounted, and the run fails
+    /// closed. The declared input, by contrast, is translated away.
+    #[tokio::test]
+    async fn transform_leaves_undeclared_path_untouched_and_fails() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-xlate-2").await;
+
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+
+        let agent_output = project_dir
+            .join("tmp")
+            .join("dag")
+            .join("run-xlate-2")
+            .join("transform-1.parquet");
+        // A path the agent references but never declared: never mounted, never
+        // translated, and reading it fails.
+        let undeclared = project_dir.join("undeclared.csv");
+        let input_host = input_path.to_string_lossy().into_owned();
+        let undeclared_host = undeclared.to_string_lossy().into_owned();
+
+        let capture = Arc::new(Mutex::new(None));
+        let runner = CapturingRunner {
+            last: capture.clone(),
+        };
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                id: String::from("transform-1"),
+                input: InputPort::Dataset {
+                    dataset: DataSetRef::ProjectFile {
+                        path: String::from("input.parquet"),
+                        sha256,
+                    },
+                },
+                transform: TransformSpec::Sql {
+                    query: format!(
+                        "COPY (SELECT id FROM read_parquet('{}') \
+                         UNION ALL SELECT id FROM read_csv('{}')) TO '{}' (FORMAT PARQUET)",
+                        input_path.display(),
+                        undeclared.display(),
+                        agent_output.display()
+                    ),
+                },
+                output: OutputPort {
+                    name: String::from("main"),
+                    dataset_ref: None,
+                },
+            })],
+            edges: vec![],
+        };
+
+        let err = execute_graph(
+            &UnavailableConnectorClient::new(),
+            project_dir,
+            &runner,
+            &graph,
+            ExecutionMode::Full,
+            "run-xlate-2",
+            None,
+        )
+        .await
+        .expect_err("an undeclared path reference must fail the node");
+        let message = err.to_string();
+        assert!(
+            message.contains(undeclared_host.as_str()),
+            "the undeclared path must reach execution untranslated: {message}"
+        );
+
+        let work_dir = capture
+            .lock()
+            .expect("capture")
+            .clone()
+            .expect("runner recorded a work dir even on failure");
+        let query_sql =
+            std::fs::read_to_string(work_dir.join("query.sql")).expect("query.sql written");
+        assert!(
+            query_sql.contains(undeclared_host.as_str()),
+            "undeclared path must NOT be translated away: {query_sql}"
+        );
+        assert!(
+            !query_sql.contains(input_host.as_str()),
+            "declared input must still be translated: {query_sql}"
         );
     }
 

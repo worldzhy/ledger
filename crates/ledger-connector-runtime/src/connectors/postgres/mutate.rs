@@ -10,15 +10,14 @@
 //! execute can be restored (ADR-019 decision two, ADR-028 decision four).
 
 use futures_util::TryStreamExt;
-use ledger_connector_protocol::{ConnectorError, ErrorCode, DeliverMode};
+use ledger_connector_protocol::{ConnectorError, DeliverMode, ErrorCode};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
-use ledger_types::{ActivityKind, ColumnSchema, ScalarValue, DeliverPlan};
+use ledger_types::{ActivityKind, ColumnSchema, DeliverPlan, ScalarValue};
 use sqlx::postgres::PgConnection;
 use sqlx::{Acquire, Row as SqlRow};
 
 use crate::connector::{
-    batch_failure, read_processed_batch, ResolvedAuth, RowStream, DeliverOutcome,
-    DeliverRequest,
+    batch_failure, read_processed_batch, DeliverOutcome, DeliverRequest, ResolvedAuth, RowStream,
 };
 
 use super::connect::connect;
@@ -302,7 +301,12 @@ async fn update_listed(
         // Materialize the matching target rows to a content-addressed snapshot
         // parquet (ADR-028 decision four). Rows go through the same schema
         // declaration and decode path as `query`.
-        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(".ledger/parquet")).await?
+        snapshot_pg_rows(
+            database,
+            snapshot_query,
+            std::path::Path::new(".ledger/parquet"),
+        )
+        .await?
     } else {
         None
     };
@@ -654,7 +658,12 @@ async fn delete_listed(
                 snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
-        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(".ledger/parquet")).await?
+        snapshot_pg_rows(
+            database,
+            snapshot_query,
+            std::path::Path::new(".ledger/parquet"),
+        )
+        .await?
     } else {
         None
     };
@@ -732,7 +741,12 @@ async fn delete_all(
     let backup_id = if should_backup {
         let snapshot_sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
         let snapshot_query = sqlx::query(&snapshot_sql);
-        snapshot_pg_rows(database, snapshot_query, std::path::Path::new(".ledger/parquet")).await?
+        snapshot_pg_rows(
+            database,
+            snapshot_query,
+            std::path::Path::new(".ledger/parquet"),
+        )
+        .await?
     } else {
         None
     };
@@ -819,8 +833,7 @@ async fn insert_and_delete_not_listed(
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
-    let base =
-        insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
+    let base = insert_listed(database, schema, table, plan, mode, rows, source_index).await?;
     let deleted_not_listed = delete_rows_not_listed(
         database,
         schema,

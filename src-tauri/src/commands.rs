@@ -8,8 +8,8 @@ use ledger_app::{
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference,
-    ReviewEntry, ReviewStatus, SelfCheckReport, SnapshotUsage, TraceGraph,
+    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, ReviewEntry,
+    ReviewStatus, SelfCheckReport, SnapshotUsage, TraceGraph,
 };
 use ledger_workspace::store;
 use tauri::{AppHandle, Manager, State};
@@ -300,7 +300,8 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
             ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        let analyses = ledger_workspace::analysis::list_blocking(root).map_err(|error| error.to_string())?;
+        let analyses =
+            ledger_workspace::analysis::list_blocking(root).map_err(|error| error.to_string())?;
         Ok::<_, AppError>(ledger_workspace::workbench::graph::build(
             &calls, &runs, &analyses,
         ))

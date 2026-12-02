@@ -326,6 +326,14 @@ impl RawDatabase {
         self.execute_control("SET GLOBAL lock_configuration = true")
     }
 
+    fn configure_executor(&self, allowed: &str) -> Result<(), WorkerError> {
+        self.execute_control("SET GLOBAL autoinstall_known_extensions = false")?;
+        self.execute_control("SET GLOBAL autoload_known_extensions = false")?;
+        self.execute_control(&format!("SET GLOBAL allowed_paths = [{allowed}]"))?;
+        self.execute_control("SET GLOBAL enable_external_access = false")?;
+        self.execute_control("SET GLOBAL lock_configuration = true")
+    }
+
     fn execute_control(&self, sql: &str) -> Result<(), WorkerError> {
         let sql = CString::new(sql)
             .map_err(|_| failure(ErrorCode::Internal, "controlled SQL contains a null byte"))?;
@@ -348,6 +356,18 @@ impl RawDatabase {
     }
 
     fn validate(&self, sql: &str) -> Result<Vec<LogicalType>, WorkerError> {
+        self.validate_statement(sql, validate_prepared)
+    }
+
+    fn validate_executor(&self, sql: &str) -> Result<(), WorkerError> {
+        self.validate_statement(sql, validate_executor_prepared)
+    }
+
+    fn validate_statement<T>(
+        &self,
+        sql: &str,
+        validate: unsafe fn(ffi::duckdb_prepared_statement) -> Result<T, WorkerError>,
+    ) -> Result<T, WorkerError> {
         // DuckDB reports PRAGMA as SELECT through the C metadata API. Reject its
         // leading token as a supplement to, never a replacement for, parsing.
         if leading_keyword_is(sql, "PRAGMA") {
@@ -391,7 +411,7 @@ impl RawDatabase {
                 return Err(failure(ErrorCode::InvalidRequest, message));
             }
 
-            let result = validate_prepared(prepared);
+            let result = validate(prepared);
             ffi::duckdb_destroy_prepare(&mut prepared);
             ffi::duckdb_destroy_extracted(&mut extracted);
             result
@@ -447,6 +467,33 @@ unsafe fn validate_prepared(
                 result
             })
             .collect()
+    }
+}
+
+unsafe fn validate_executor_prepared(
+    prepared: ffi::duckdb_prepared_statement,
+) -> Result<(), WorkerError> {
+    // SAFETY: the caller owns a successfully prepared statement until this
+    // function returns.
+    unsafe {
+        let statement_type = ffi::duckdb_prepared_statement_type(prepared);
+        if !matches!(
+            statement_type,
+            ffi::duckdb_statement_type_DUCKDB_STATEMENT_TYPE_SELECT
+                | ffi::duckdb_statement_type_DUCKDB_STATEMENT_TYPE_COPY
+        ) {
+            return Err(failure(
+                ErrorCode::InvalidRequest,
+                "only a single SELECT or COPY ... TO statement is allowed",
+            ));
+        }
+        if ffi::duckdb_nparams(prepared) != 0 {
+            return Err(failure(
+                ErrorCode::InvalidRequest,
+                "SQL parameters are not supported for executor queries",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -537,8 +584,8 @@ fn query_failure(context: &str, error: duckdb::Error) -> WorkerError {
     failure(ErrorCode::InvalidRequest, format!("{context}: {error}"))
 }
 
-/// Executor-facing SQL runner — bypasses the SELECT-only restriction that
-/// `run` enforces and permits DML like `COPY ... TO ... (FORMAT PARQUET)`.
+/// Executor-facing SQL runner — permits a single SELECT or
+/// `COPY ... TO ... (FORMAT PARQUET)` statement.
 ///
 /// Used by the DAG executor's [`ledger_types::TransformSpec::Sql`] path: the
 /// agent generates one DuckDB SQL statement that reads upstream parquet
@@ -588,20 +635,17 @@ pub fn run_executor_sql(
         .collect::<Vec<_>>()
         .join(", ");
 
-    let connection = Connection::open_in_memory()
-        .map_err(|e| query_failure("failed to open DuckDB", e))?;
+    let mut raw = RawDatabase::open()?;
+    raw.configure_executor(&allowed)?;
+    raw.validate_executor(sql)?;
+    raw.disconnect();
 
-    connection
-        .execute_batch(&format!(
-            "SET GLOBAL autoinstall_known_extensions = false; \
-             SET GLOBAL autoload_known_extensions = false; \
-             SET GLOBAL allowed_paths = [{allowed}]; \
-             SET GLOBAL enable_external_access = false;"
-        ))
-        .map_err(|e| query_failure("failed to configure DuckDB", e))?;
+    // SAFETY: `raw` owns a live in-memory database and keeps it alive until
+    // after this new connection has been dropped.
+    let connection = unsafe { Connection::open_from_raw(raw.database) }
+        .map_err(|e| query_failure("failed to reopen DuckDB", e))?;
 
-    // Run the user SQL — this is a DML statement (COPY TO), so it does not
-    // return rows. We use `execute` rather than `prepare_stream_arrow`.
+    // Execute only after DuckDB has validated the statement boundary and type.
     connection
         .execute(sql, [])
         .map_err(|e| query_failure("executor SQL failed", e))?;

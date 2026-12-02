@@ -57,7 +57,7 @@ fn build_authorize_url_includes_all_rfc_6749_params() {
 #[test]
 fn parse_callback_extracts_code_and_state() {
     let url = "ledger://oauth/callback?code=abc123&state=xyz789";
-    let (code, state) = parse_callback(url, "ledger").expect("parse");
+    let (code, state) = parse_callback(url, "ledger://oauth/callback").expect("parse");
     assert_eq!(code, "abc123");
     assert_eq!(state, "xyz789");
 }
@@ -65,20 +65,31 @@ fn parse_callback_extracts_code_and_state() {
 #[test]
 fn parse_callback_rejects_wrong_scheme() {
     let url = "https://nw.example.com/callback?code=abc&state=xyz";
-    let err = parse_callback(url, "ledger").expect_err("must reject");
+    let err = parse_callback(url, "ledger://oauth/callback").expect_err("must reject");
     assert!(matches!(err, crate::error::OAuthError::InvalidCallback(_)));
+}
+
+#[test]
+fn parse_callback_rejects_an_unregistered_host_or_path() {
+    for url in [
+        "ledger://attacker/callback?code=abc&state=xyz",
+        "ledger://oauth/not-callback?code=abc&state=xyz",
+    ] {
+        let err = parse_callback(url, "ledger://oauth/callback").expect_err("must reject");
+        assert!(matches!(err, crate::error::OAuthError::InvalidCallback(_)));
+    }
 }
 
 #[test]
 fn parse_callback_rejects_missing_code() {
     let url = "ledger://oauth/callback?state=xyz";
-    let err = parse_callback(url, "ledger").expect_err("must reject");
+    let err = parse_callback(url, "ledger://oauth/callback").expect_err("must reject");
     assert!(matches!(err, crate::error::OAuthError::InvalidCallback(_)));
 }
 
 #[test]
 fn parse_callback_rejects_missing_state() {
     let url = "ledger://oauth/callback?code=abc";
-    let err = parse_callback(url, "ledger").expect_err("must reject");
+    let err = parse_callback(url, "ledger://oauth/callback").expect_err("must reject");
     assert!(matches!(err, crate::error::OAuthError::InvalidCallback(_)));
 }

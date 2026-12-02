@@ -50,10 +50,7 @@ fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
         target_dir.join("scripts/resolve_accounts.py"),
         include_str!("../../examples/example01/scripts/resolve_accounts.py"),
     )?;
-    write(
-        target_dir.join(".gitignore"),
-        "outputs/\n",
-    )?;
+    write(target_dir.join(".gitignore"), "outputs/\n")?;
     Ok(())
 }
 

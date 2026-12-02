@@ -26,26 +26,26 @@ pub use cell_text::cell_text;
 pub use connection::{
     Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
 };
-pub use diff::{
-    ChangeKind, DiffAttempt, DiffCounts, DiffRecord, DiffStatus, SchemaDelta, SchemaDeltaEntry,
-    CHANGE_TYPE_COLUMN,
-};
-pub use extraction::{
-    BatchFile, ExtractionBatchSummary, ExtractionRecord, ExtractionStatus, ExtractionWatermark,
-    DataSetRef,
-};
-pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
-pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
-pub use refs::{Initiator, RecordKind, RecordRef};
-pub use deliver::{
-    ActivityKind, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord,
-    RowImpact, WriteStrategy,
-};
 pub use dag::{
     ConnectorSource, DagState, ExecutionMode, ExtractNodeConfig, GraphEdge, GraphNode,
     GraphValidationError, InputPort, LoadNodeConfig, NodeOutput, OutputPort, TaskGraph,
     TransformNodeConfig, TransformSpec,
 };
+pub use deliver::{
+    ActivityKind, DeliverColumnMap, DeliverPlan, DeliverReconciliation, DeliverRecord, RowImpact,
+    WriteStrategy,
+};
+pub use diff::{
+    ChangeKind, DiffAttempt, DiffCounts, DiffRecord, DiffStatus, SchemaDelta, SchemaDeltaEntry,
+    CHANGE_TYPE_COLUMN,
+};
+pub use extraction::{
+    BatchFile, DataSetRef, ExtractionBatchSummary, ExtractionRecord, ExtractionStatus,
+    ExtractionWatermark,
+};
+pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
+pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
+pub use refs::{Initiator, RecordKind, RecordRef};
 
 #[cfg(test)]
 mod tests;

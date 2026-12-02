@@ -69,7 +69,13 @@ export function ParquetPanel({ batches, backups }: ParquetPanelProps) {
         ) : (
           <div className="space-y-0.5">
             {committed.map((batch) => (
-              <BatchRow key={batch.extractionId} batch={batch} dict={dict} localeTag={localeTag} formatTime={formatTime} />
+              <BatchRow
+                key={batch.extractionId}
+                batch={batch}
+                dict={dict}
+                localeTag={localeTag}
+                formatTime={formatTime}
+              />
             ))}
           </div>
         )}

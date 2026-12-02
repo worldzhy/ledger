@@ -30,13 +30,13 @@ pub use listing::{
     prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use paths::{
-    diff_staging_dir, extraction_staging_dir, new_record_id, parquet_file, parquet_root,
-    query_staging_dir, tmp_root, deliver_pending_file, deliver_pending_root,
+    deliver_pending_file, deliver_pending_root, diff_staging_dir, extraction_staging_dir,
+    new_record_id, parquet_file, parquet_root, query_staging_dir, tmp_root,
 };
 pub use records::commit_staging;
 pub use resolve::{
-    ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_diff_result,
-    resolve_data_set_ref,
+    ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_data_set_ref,
+    resolve_diff_result,
 };
 
 pub const RESULT_FILE: &str = "result.parquet";

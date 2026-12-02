@@ -11,10 +11,12 @@ pub use ledger_connector_client::{
     UnavailableConnectorClient,
 };
 pub use ledger_settings::{config, credentials, policy};
-pub mod dataset;
 pub mod dag;
+pub mod dataset;
+pub mod deliver;
 pub mod diff;
 pub mod error;
+pub mod executor;
 pub mod extraction;
 pub(crate) mod failure;
 pub mod paths;
@@ -22,8 +24,7 @@ pub mod preview;
 pub mod query;
 pub mod scalar;
 pub mod store;
+pub mod transform_runner;
 pub mod workbench;
-pub mod deliver;
-pub mod executor;
 
 pub use error::DataError;

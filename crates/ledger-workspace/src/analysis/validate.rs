@@ -3,9 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use ledger_types::{
-    AnalysisInput, AnalysisStatus, RecordRef, DataSetRef, TaskAnalysisSpec,
-};
+use ledger_types::{AnalysisInput, AnalysisStatus, DataSetRef, RecordRef, TaskAnalysisSpec};
 
 use super::AnalysisFailure;
 use crate::error::ErrorCode;
@@ -147,9 +145,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
                     Ok(row.is_some())
                 })
             })
-            .map_err(|e| {
-                AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
-            })?;
+            .map_err(|e| AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
             if !exists {
                 return Err(AnalysisFailure::new(
                     ErrorCode::ResourceNotFound,
@@ -172,9 +168,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| {
-                AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
-            })?;
+            .map_err(|e| AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
             if row.result_hash.as_deref() != Some(sha256) {
                 return Err(AnalysisFailure::new(
                     ErrorCode::InputChanged,
@@ -195,9 +189,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| {
-                AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}"))
-            })?;
+            .map_err(|e| AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
             if row.file_hash != *sha256 {
                 return Err(AnalysisFailure::new(
                     ErrorCode::InputChanged,

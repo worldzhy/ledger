@@ -10,53 +10,56 @@ mod deliverable;
 mod diff_run;
 mod error;
 mod extraction;
+mod extraction_watermark;
 mod parquet_store;
 mod query_run;
 mod task;
-mod extraction_watermark;
 mod task_run;
 
-pub use backup::{attach_run, delete as delete_backup, get as get_backup, insert as insert_backup, list as list_backups, BackupRow};
+pub use backup::{
+    attach_run, delete as delete_backup, get as get_backup, insert as insert_backup,
+    list as list_backups, BackupRow,
+};
 pub use connection::{get as get_connection, upsert as upsert_connection, ConnectionRow};
 pub use deliverable::{
     approve as approve_deliverable, cancel_pending as cancel_pending_deliverables,
-    delete_by_run as delete_deliverables, get as get_deliverable,
-    list_by_run as list_deliverables, list_for_runs as list_deliverables_for_runs,
-    mark_status as mark_deliverable_status, record_measurement as record_deliverable,
-    stamp_executed as stamp_deliverable_executed, DeliverableRow,
-    APPROVED as DELIVERABLE_APPROVED, AWAITING_CONFIRMATION as DELIVERABLE_AWAITING,
-    CANCELLED as DELIVERABLE_CANCELLED, COMPLETED as DELIVERABLE_COMPLETED,
-    FAILED as DELIVERABLE_FAILED, RUNNING as DELIVERABLE_RUNNING,
+    delete_by_run as delete_deliverables, get as get_deliverable, list_by_run as list_deliverables,
+    list_for_runs as list_deliverables_for_runs, mark_status as mark_deliverable_status,
+    record_measurement as record_deliverable, stamp_executed as stamp_deliverable_executed,
+    DeliverableRow, APPROVED as DELIVERABLE_APPROVED,
+    AWAITING_CONFIRMATION as DELIVERABLE_AWAITING, CANCELLED as DELIVERABLE_CANCELLED,
+    COMPLETED as DELIVERABLE_COMPLETED, FAILED as DELIVERABLE_FAILED,
+    RUNNING as DELIVERABLE_RUNNING,
 };
 pub use diff_run::{
-    delete as delete_diff_run, insert as insert_diff_run, get as get_diff_run,
+    delete as delete_diff_run, get as get_diff_run, insert as insert_diff_run,
     list as list_diff_runs, DiffRunRow,
 };
 pub use error::{DbError, Result};
 pub use extraction::{
-    count_by_file_hash, delete as delete_extraction, insert as insert_extraction,
-    get as get_extraction, list as list_extractions, ExtractionRow,
-};
-pub use parquet_store::ParquetStore;
-pub use query_run::{
-    delete as delete_query_run, insert as insert_query_run, get as get_query_run,
-    list as list_query_runs, QueryRunRow,
+    count_by_file_hash, delete as delete_extraction, get as get_extraction,
+    insert as insert_extraction, list as list_extractions, ExtractionRow,
 };
 pub use extraction_watermark::{
     get as get_watermark, list_for_connection as list_watermarks, upsert as upsert_watermark,
     ExtractionWatermarkRow,
 };
+pub use parquet_store::ParquetStore;
+pub use query_run::{
+    delete as delete_query_run, get as get_query_run, insert as insert_query_run,
+    list as list_query_runs, QueryRunRow,
+};
 pub use task::{
-    can_transition as task_can_transition, delete as delete_task, insert as insert_task,
-    get as get_task, list as list_tasks, update_dag as update_task_dag,
+    can_transition as task_can_transition, delete as delete_task, finalize as finalize_task,
+    get as get_task, insert as insert_task, list as list_tasks, update_dag as update_task_dag,
     update_status as update_task_status, TaskRow,
 };
 pub use task_run::{
     delete as delete_task_run, get as get_task_run, insert as insert_task_run,
     list_by_phase as list_task_runs_by_phase, list_by_task_id as list_task_runs_by_task,
     update_approval as update_task_run_approval, update_dag_state as update_task_run_dag_state,
-    update_review as update_task_run_review, update_status as update_task_run_status,
-    TaskRunPhase, TaskRunRow,
+    update_review as update_task_run_review, update_status as update_task_run_status, TaskRunPhase,
+    TaskRunRow,
 };
 
 use std::path::{Path, PathBuf};
@@ -105,13 +108,14 @@ pub const SCHEMA_VERSION: i64 = 3;
 /// are pre-launch and project rows are disposable.
 pub async fn open(project_dir: &Path) -> Result<SqlitePool> {
     let root = project_ledger_root(project_dir);
-    std::fs::create_dir_all(&root).map_err(|error| {
-        DbError::Io(format!("cannot create ledger root `{root:?}`: {error}"))
-    })?;
+    std::fs::create_dir_all(&root)
+        .map_err(|error| DbError::Io(format!("cannot create ledger root `{root:?}`: {error}")))?;
     let db_path = root.join("ledger.db");
     if db_path.exists() && !db_schema_matches(&db_path).await {
         std::fs::remove_file(&db_path).map_err(|error| {
-            DbError::Io(format!("cannot remove stale ledger.db `{db_path:?}`: {error}"))
+            DbError::Io(format!(
+                "cannot remove stale ledger.db `{db_path:?}`: {error}"
+            ))
         })?;
     }
     let options = SqliteConnectOptions::new()
@@ -147,7 +151,9 @@ async fn db_schema_matches(db_path: &Path) -> bool {
 
 /// Creates tables if they do not exist yet, then stamps user_version.
 async fn ensure_schema(pool: &SqlitePool) -> Result<()> {
-    let row: (i64,) = sqlx::query_as("PRAGMA user_version").fetch_one(pool).await?;
+    let row: (i64,) = sqlx::query_as("PRAGMA user_version")
+        .fetch_one(pool)
+        .await?;
     if row.0 != SCHEMA_VERSION {
         // Fresh db (or just-deleted stale one): run the consolidated schema.
         sqlx::query(include_str!("schema.sql"))

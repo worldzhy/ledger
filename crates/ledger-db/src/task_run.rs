@@ -200,10 +200,7 @@ pub async fn list_by_phase(
 
 /// Lists task_run rows for one task, newest first. Powers the task detail
 /// view's run history.
-pub async fn list_by_task_id(
-    pool: &SqlitePool,
-    task_id: &str,
-) -> Result<Vec<TaskRunRow>> {
+pub async fn list_by_task_id(pool: &SqlitePool, task_id: &str) -> Result<Vec<TaskRunRow>> {
     let rows = sqlx::query(&format!(
         "SELECT {SELECT_COLS} FROM task_run WHERE task_id = ? ORDER BY started_at DESC"
     ))
@@ -295,7 +292,11 @@ pub async fn update_approval(
 /// Updates the stepwise pause state on a running task_run. Called by the DAG
 /// executor after every node (and before every stepwise pause) so the Tauri
 /// layer can observe intermediate progress.
-pub async fn update_dag_state(pool: &SqlitePool, task_run_id: &str, dag_state: Value) -> Result<()> {
+pub async fn update_dag_state(
+    pool: &SqlitePool,
+    task_run_id: &str,
+    dag_state: Value,
+) -> Result<()> {
     sqlx::query("UPDATE task_run SET dag_state = ? WHERE task_run_id = ?")
         .bind(dag_state)
         .bind(task_run_id)

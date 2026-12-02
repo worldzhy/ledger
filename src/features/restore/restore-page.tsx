@@ -90,11 +90,7 @@ export function RestorePage() {
           {rows.map((row) => {
             const needsOverride = !row.connectionId;
             return (
-              <li
-                key={row.backupId}
-                className="rounded-md border bg-card/60 p-4 text-sm"
-                data-testid="backup-row"
-              >
+              <li key={row.backupId} className="rounded-md border bg-card/60 p-4 text-sm" data-testid="backup-row">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-mono text-xs text-muted-foreground">{row.backupId}</p>
@@ -137,9 +133,7 @@ export function RestorePage() {
                       disabled={creatingId === row.backupId || (needsOverride && !overrides[row.backupId])}
                       onClick={() => void restore(row)}
                     >
-                      {creatingId === row.backupId ? (
-                        <Loader2 className="size-3 animate-spin" />
-                      ) : null}
+                      {creatingId === row.backupId ? <Loader2 className="size-3 animate-spin" /> : null}
                       {creatingId === row.backupId ? dict.restoreRunning : dict.restoreButton}
                     </Button>
                   </div>

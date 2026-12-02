@@ -34,9 +34,9 @@ pub struct RunService {
 
 /// Host state that must hold before any run reaches the engine.
 pub struct Prepared {
-    engine: EngineKind,
-    version: String,
-    digest: String,
+    pub engine: EngineKind,
+    pub version: String,
+    pub digest: String,
 }
 
 /// Engine work performed behind the run gate.
@@ -119,6 +119,15 @@ impl RunService {
         Self { lock, execution }
     }
 
+    /// Resolves the run gate (engine selected, base image ready, self-check
+    /// covers it) and returns the resolved engine/image coordinates, without
+    /// running a full workspace-snapshotting execute. DAG transform nodes use
+    /// this to gate [`ledger_agent_runtime::execute_minimal`]; the workspace
+    /// lock is acquired by the caller around the minimal run itself.
+    pub async fn prepare(&self) -> Result<Prepared, Error> {
+        self.execution.prepare().await
+    }
+
     /// Runs a command through the gate shared by manual and tool triggers.
     pub async fn execute(&self, request: RunRequest) -> Result<RunRecord, Error> {
         let prepared = self.execution.prepare().await?;
@@ -129,10 +138,7 @@ impl RunService {
     }
 
     #[cfg(test)]
-    fn with_execution(
-        lock: Arc<Mutex<()>>,
-        execution: Arc<dyn Execution>,
-    ) -> Self {
+    fn with_execution(lock: Arc<Mutex<()>>, execution: Arc<dyn Execution>) -> Self {
         Self { lock, execution }
     }
 }
@@ -275,7 +281,10 @@ mod tests {
 
         let record = started.await.expect("join").expect("execute");
         assert_eq!(record.exit_code, Some(0));
-        assert!(lock.try_lock().is_ok(), "the lock is released after execute");
+        assert!(
+            lock.try_lock().is_ok(),
+            "the lock is released after execute"
+        );
         assert_eq!(waiter.await.expect("join"), 1);
     }
 }

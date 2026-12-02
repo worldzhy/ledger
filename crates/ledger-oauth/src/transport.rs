@@ -126,7 +126,9 @@ pub async fn refresh_token(
         .await
         .map_err(|err| OAuthError::InvalidResponse(err.to_string()))?;
     if let Some(token) = envelope.data {
-        let refresh_token = token.refreshToken.unwrap_or_else(|| refresh_token_value.into());
+        let refresh_token = token
+            .refreshToken
+            .unwrap_or_else(|| refresh_token_value.into());
         return Ok(TokenSet::from_wire(
             token.accessToken,
             refresh_token,

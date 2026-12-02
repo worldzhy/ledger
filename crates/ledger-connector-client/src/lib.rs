@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{
-    CallToolRequest, CallToolResponse, ConnectorError, DiscoverRequest, ExtractRequest,
-    ExtractResponse, QueryRequest, QueryResponse, Request, RequestEnvelope, Response,
-    ResponseEnvelope, DeliverRequest, DeliverResponse, PROTOCOL_VERSION,
+    CallToolRequest, CallToolResponse, ConnectorError, DeliverRequest, DeliverResponse,
+    DiscoverRequest, ExtractRequest, ExtractResponse, QueryRequest, QueryResponse, Request,
+    RequestEnvelope, Response, ResponseEnvelope, PROTOCOL_VERSION,
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{Catalog, Connection, ConnectionKind};

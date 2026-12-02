@@ -30,22 +30,27 @@ fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef), ToolE
         ledger_types::GraphNode::Load(c) => Some(c),
         _ => None,
     });
-    let load = loads.next().ok_or_else(|| {
-        ToolError::InvalidRequest("graph has no load node".to_string())
-    })?;
+    let load = loads
+        .next()
+        .ok_or_else(|| ToolError::InvalidRequest("graph has no load node".to_string()))?;
     if loads.next().is_some() {
         return Err(ToolError::InvalidRequest(
-            "graph has more than one load node; multi-load graphs are not supported yet".to_string(),
+            "graph has more than one load node; multi-load graphs are not supported yet"
+                .to_string(),
         ));
     }
     let dataset = match &load.input {
         InputPort::Dataset { dataset } => dataset.clone(),
         InputPort::Upstream { from_node } => {
-            let upstream = graph.nodes.iter().find(|n| n.node_id() == from_node).ok_or_else(|| {
-                ToolError::InvalidRequest(format!(
-                    "load node's Upstream input references unknown node `{from_node}`"
-                ))
-            })?;
+            let upstream = graph
+                .nodes
+                .iter()
+                .find(|n| n.node_id() == from_node)
+                .ok_or_else(|| {
+                    ToolError::InvalidRequest(format!(
+                        "load node's Upstream input references unknown node `{from_node}`"
+                    ))
+                })?;
             let dataset_ref = match upstream {
                 ledger_types::GraphNode::Extract(c) => c.output.dataset_ref.clone(),
                 ledger_types::GraphNode::Transform(c) => c.output.dataset_ref.clone(),
@@ -207,9 +212,9 @@ fn describe_dataset(source: &DataSetRef) -> String {
 mod tests {
     use super::*;
     use ledger_types::{
-        ColumnSchema, Connection, ConnectionKind, ConnectorSource, DeliverColumnMap,
-        DeliverPlan, ExtractNodeConfig, GraphEdge, GraphNode, LoadNodeConfig, LogicalType,
-        OutputPort, TransformNodeConfig, TransformSpec, WriteStrategy,
+        ColumnSchema, Connection, ConnectionKind, ConnectorSource, DeliverColumnMap, DeliverPlan,
+        ExtractNodeConfig, GraphEdge, GraphNode, LoadNodeConfig, LogicalType, OutputPort,
+        TransformNodeConfig, TransformSpec, WriteStrategy,
     };
 
     fn context(project_dir: &std::path::Path) -> ToolContext {
@@ -300,11 +305,16 @@ mod tests {
                         connection_id: String::from("conn"),
                         resource: String::from("public.customers"),
                     },
-                    output: OutputPort { name: String::from("main"), dataset_ref: Some(dataset.clone()) },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: Some(dataset.clone()),
+                    },
                 }),
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
-                    input: InputPort::Upstream { from_node: String::from("extract-1") },
+                    input: InputPort::Upstream {
+                        from_node: String::from("extract-1"),
+                    },
                     delivery: plan,
                 }),
             ],
@@ -340,11 +350,7 @@ mod tests {
         let registry = crate::tools::Registry::builtin();
 
         let plan = registry
-            .plan(
-                "task.finalize",
-                &arguments("task-1", &sample_graph()),
-                &ctx,
-            )
+            .plan("task.finalize", &arguments("task-1", &sample_graph()), &ctx)
             .expect("plan");
         assert!(!plan.prepared().permanent_allowed);
 
@@ -387,7 +393,11 @@ mod tests {
             )
             .is_ok());
         let result = registry
-            .plan("task.finalize", &arguments("missing", &sample_graph()), &ctx)
+            .plan(
+                "task.finalize",
+                &arguments("missing", &sample_graph()),
+                &ctx,
+            )
             .expect("plan")
             .execute(&ctx, "call-missing")
             .await;
@@ -415,9 +425,16 @@ mod tests {
     fn transform_constructs_compile() {
         let _t = TransformNodeConfig {
             id: "t".into(),
-            input: InputPort::Upstream { from_node: "e".into() },
-            transform: TransformSpec::Sql { query: "SELECT 1".into() },
-            output: OutputPort { name: "main".into(), dataset_ref: None },
+            input: InputPort::Upstream {
+                from_node: "e".into(),
+            },
+            transform: TransformSpec::Sql {
+                query: "SELECT 1".into(),
+            },
+            output: OutputPort {
+                name: "main".into(),
+                dataset_ref: None,
+            },
         };
     }
 }

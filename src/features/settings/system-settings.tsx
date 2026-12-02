@@ -12,13 +12,7 @@ import { useDictionary } from "@/i18n/locale";
 import { api } from "@/lib/api";
 import type { AppSnapshot, EngineKind, LanguagePreference } from "@/lib/generated";
 
-export type SystemSection =
-  | "general"
-  | "endpoints"
-  | "capabilities"
-  | "environment"
-  | "snapshot"
-  | "account";
+export type SystemSection = "general" | "endpoints" | "capabilities" | "environment" | "snapshot" | "account";
 
 type Props = {
   section: SystemSection;
@@ -82,11 +76,7 @@ export function SystemSettings({
 
         {section === "capabilities" && (
           <Section description={settingsCopy.sections.globalCapabilitiesDescription}>
-            <PromptCapabilitiesCard
-              source="global"
-              capabilitiesRevision={capabilitiesRevision}
-              disabled={disabled}
-            />
+            <PromptCapabilitiesCard source="global" capabilitiesRevision={capabilitiesRevision} disabled={disabled} />
           </Section>
         )}
 

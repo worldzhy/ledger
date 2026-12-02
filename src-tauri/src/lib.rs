@@ -14,10 +14,12 @@ mod project;
 mod runner;
 mod runtime;
 mod storage;
+mod transform_runner_impl;
 
 use std::sync::{Arc, Mutex};
 
 use ledger_types::{EngineKind, LanguagePreference, Locale, ResourceLimits, SelfCheckReport};
+use ledger_workspace::transform_runner::TransformRunner;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex as AsyncMutex;
@@ -40,6 +42,9 @@ pub struct AppState {
     /// Pending OAuth authorize flow (verifier + state), held in memory only.
     /// Cleared on callback or overwritten by a fresh login attempt.
     pub pending_oauth: Mutex<Option<oauth::PendingAuth>>,
+    /// Sandboxed runner for DAG transform nodes (ADR-033). Agent-generated
+    /// SQL/Python executes in a container, never in the trusted host process.
+    pub transform_runner: Arc<dyn TransformRunner>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -124,6 +129,9 @@ pub fn run() {
                     .expect("failed to build http client"),
                 locale: Mutex::new(locale),
                 pending_oauth: Mutex::new(None),
+                transform_runner: Arc::new(transform_runner_impl::TransformContainerRunner {
+                    app: app.handle().clone(),
+                }),
             });
 
             // Wire deep-link events from the OS into the frontend. The

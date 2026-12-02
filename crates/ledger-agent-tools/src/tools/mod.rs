@@ -156,11 +156,7 @@ impl Registry {
         runner: Arc<dyn primitive::compute::CommandRunner>,
         limits: ResourceLimits,
     ) -> Self {
-        Self::with_client_and_runner(
-            Arc::new(UnavailableConnectorClient::new()),
-            runner,
-            limits,
-        )
+        Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
     }
 
     /// Adds `container.run` and the connector client the dataset tools use.
@@ -170,7 +166,9 @@ impl Registry {
         limits: ResourceLimits,
     ) -> Self {
         let mut tools = Self::capability_tools(client);
-        tools.push(Arc::new(primitive::compute::RunCommandTool::new(runner, limits)));
+        tools.push(Arc::new(primitive::compute::RunCommandTool::new(
+            runner, limits,
+        )));
         Self { tools }
     }
 

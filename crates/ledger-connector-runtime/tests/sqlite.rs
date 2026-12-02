@@ -273,4 +273,3 @@ async fn sqlite_discovery_reflects_an_added_column() {
     assert_eq!(rows.len(), 1);
     assert_value(&rows[0][2], ScalarValue::String(String::from("kept")));
 }
-

@@ -112,7 +112,8 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            ).await;
+            )
+            .await;
         }
     };
 
@@ -134,7 +135,8 @@ pub async fn extract(
                     watermark_before,
                     started_at,
                     error,
-                ).await;
+                )
+                .await;
             }
         },
     };
@@ -152,7 +154,8 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            ).await;
+            )
+            .await;
         }
     };
     let rows_hash = match content_hash_rows(&schema, &primary_key, &rows) {
@@ -168,7 +171,8 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error.into(),
-            ).await;
+            )
+            .await;
         }
     };
     drop(rows);
@@ -179,7 +183,9 @@ pub async fn extract(
         .files
         .first()
         .map(|f| staging.join(&f.path))
-        .ok_or_else(|| DataError::InvalidRequest("extraction produced no parquet file".to_string()))?;
+        .ok_or_else(|| {
+            DataError::InvalidRequest("extraction produced no parquet file".to_string())
+        })?;
     let file_hash = match store::hash_file(&file_path) {
         Ok(hash) => hash,
         Err(error) => {
@@ -193,7 +199,8 @@ pub async fn extract(
                 watermark_before,
                 started_at,
                 error,
-            ).await;
+            )
+            .await;
         }
     };
 
@@ -495,36 +502,31 @@ async fn write_and_commit(
 }
 
 /// ADR-029: writes the extraction record into ledger.db. Source of truth.
-async fn mirror_to_db(
-    project_dir: &Path,
-    record: &ExtractionRecord,
-) -> Result<(), DataError> {
+async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(), DataError> {
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| data_error(ErrorCode::Internal, format!("open ledger.db: {e}")))?;
     // Upsert connection FK parent with real metadata from connections.json.
     let connections = ledger_settings::config::load_connections(project_dir)
         .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
-    let connection_row = match ledger_settings::config::find_connection(
-        &connections,
-        &record.connection_id,
-    ) {
-        Ok(conn) => ledger_db::ConnectionRow {
-            connection_id: conn.connection_id.clone(),
-            label: conn.label.clone(),
-            kind: format!("{:?}", conn.kind),
-            config: serde_json::json!({
-                "endpoint": conn.endpoint,
-                "transport": format!("{:?}", conn.transport),
-            }),
-        },
-        Err(_) => ledger_db::ConnectionRow {
-            connection_id: record.connection_id.clone(),
-            label: record.connection_id.clone(),
-            kind: "unknown".to_string(),
-            config: serde_json::json!({}),
-        },
-    };
+    let connection_row =
+        match ledger_settings::config::find_connection(&connections, &record.connection_id) {
+            Ok(conn) => ledger_db::ConnectionRow {
+                connection_id: conn.connection_id.clone(),
+                label: conn.label.clone(),
+                kind: format!("{:?}", conn.kind),
+                config: serde_json::json!({
+                    "endpoint": conn.endpoint,
+                    "transport": format!("{:?}", conn.transport),
+                }),
+            },
+            Err(_) => ledger_db::ConnectionRow {
+                connection_id: record.connection_id.clone(),
+                label: record.connection_id.clone(),
+                kind: "unknown".to_string(),
+                config: serde_json::json!({}),
+            },
+        };
     ledger_db::upsert_connection(&pool, &connection_row)
         .await
         .map_err(|e| data_error(ErrorCode::Internal, format!("upsert connection: {e}")))?;
@@ -535,11 +537,7 @@ async fn mirror_to_db(
             .await
             .map_err(|e| data_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
         store
-            .touch_index(
-                hash,
-                record.bytes as i64,
-                Some(record.row_count as i64),
-            )
+            .touch_index(hash, record.bytes as i64, Some(record.row_count as i64))
             .await
             .map_err(|e| data_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
     }
@@ -559,7 +557,10 @@ async fn mirror_to_db(
         watermark_before: record.watermark_before.clone(),
         watermark_after: record.watermark_after.clone(),
         initiated_by: serde_json::to_value(&record.initiated_by).unwrap_or(serde_json::json!({})),
-        retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+        retry_of: record
+            .retry_of
+            .as_ref()
+            .and_then(|r| serde_json::to_value(r).ok()),
         task_run_id: record.task_run_id.clone(),
         started_at: record.started_at.clone(),
         finished_at: record.finished_at.clone(),
@@ -604,8 +605,7 @@ pub fn load_blocking(
                 .ok_or_else(|| {
                     ledger_db::DbError::Other(format!("extraction `{extraction_id}` not found"))
                 })?;
-            row_to_record(&row)
-                .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
+            row_to_record(&row).map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
         })
     })
     .map_err(|e| {
@@ -622,7 +622,9 @@ pub fn load_blocking(
 }
 
 fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, DataError> {
-    use ledger_types::{BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode};
+    use ledger_types::{
+        BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode,
+    };
     let write_mode = match row.write_mode.as_str() {
         "append" => WriteMode::Append,
         _ => WriteMode::Replace,
@@ -631,10 +633,9 @@ fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, Dat
         "failed" => ExtractionStatus::Failed,
         _ => ExtractionStatus::Committed,
     };
-    let primary_key: Vec<String> = serde_json::from_value(
-        row.primary_key.clone().unwrap_or(serde_json::json!([])),
-    )
-    .unwrap_or_default();
+    let primary_key: Vec<String> =
+        serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
+            .unwrap_or_default();
     let schema: Vec<ColumnSchema> = serde_json::from_value(row.schema.clone())
         .map_err(|e| data_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
     let files: Vec<BatchFile> =

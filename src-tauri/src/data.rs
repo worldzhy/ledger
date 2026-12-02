@@ -525,6 +525,7 @@ pub async fn task_run_start(
     if let Err(error) = ledger_workspace::executor::execute_graph(
         state.connector.as_ref(),
         &project_dir,
+        state.transform_runner.as_ref(),
         &graph,
         mode,
         &task_run_id,
@@ -562,6 +563,7 @@ async fn start_unattended_run(
     let preview = ledger_workspace::executor::preview_graph(
         state.connector.as_ref(),
         project_dir,
+        state.transform_runner.as_ref(),
         graph,
         &task_run_id,
         None,
@@ -625,6 +627,7 @@ pub async fn task_run_next(
     if let Err(error) = ledger_workspace::executor::execute_graph(
         state.connector.as_ref(),
         &project_dir,
+        state.transform_runner.as_ref(),
         &graph,
         ExecutionMode::Stepwise,
         &task_run_id,
@@ -1319,6 +1322,7 @@ pub async fn task_run_preview(
     if let Err(error) = ledger_workspace::executor::preview_graph(
         state.connector.as_ref(),
         &project_dir,
+        state.transform_runner.as_ref(),
         &graph,
         &task_run_id,
         resume,

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ledger_types::{
-    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, RunRecord, DataSetRef,
+    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, DataSetRef, RunRecord,
     ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph, TraceNode, TraceNodeKind,
 };
 

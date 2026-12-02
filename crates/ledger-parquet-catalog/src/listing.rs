@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use ledger_types::{DiffRecord, DataSetRef};
+use ledger_types::{DataSetRef, DiffRecord};
 
 use super::paths::{deliver_pending_file, parquet_file, tmp_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
@@ -68,10 +68,10 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
         result_hash: row.result_hash.clone(),
         output_hash: row.output_hash.clone(),
         status,
-        error_code: row
-            .error_code
-            .as_ref()
-            .map(|s| serde_json::from_value(serde_json::json!(s)).unwrap_or(ledger_types::ErrorCode::Internal)),
+        error_code: row.error_code.as_ref().map(|s| {
+            serde_json::from_value(serde_json::json!(s))
+                .unwrap_or(ledger_types::ErrorCode::Internal)
+        }),
         initiated_by: serde_json::from_value(row.initiated_by.clone())
             .map_err(|e| CatalogError::Conflict(format!("decode initiated_by: {e}")))?,
         retry_of: row
@@ -123,7 +123,12 @@ pub fn delete_extraction(project_dir: &Path, table: &DataSetRef) -> Result<(), C
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?
+    .map_err(|e| {
+        CatalogError::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            e.to_string(),
+        ))
+    })?
     .ok_or_else(|| CatalogError::NotFound)?;
     let hash = row
         .file_hash
@@ -144,7 +149,12 @@ pub fn delete_extraction(project_dir: &Path, table: &DataSetRef) -> Result<(), C
             Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1)
         })
     })
-    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    .map_err(|e| {
+        CatalogError::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            e.to_string(),
+        ))
+    })?;
     if ref_count == 0 {
         fs::remove_file(path)?;
     }
@@ -162,7 +172,12 @@ pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?
+    .map_err(|e| {
+        CatalogError::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            e.to_string(),
+        ))
+    })?
     .ok_or_else(|| CatalogError::NotFound)?;
     let Some(hash) = row.result_hash else {
         return Err(CatalogError::NotFound);
@@ -188,13 +203,21 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    .map_err(|e| {
+        CatalogError::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            e.to_string(),
+        ))
+    })?;
 
     // Group by resource, sort each group by started_at desc, prune beyond bound.
     use std::collections::HashMap;
     let mut by_resource: HashMap<String, Vec<ledger_db::ExtractionRow>> = HashMap::new();
     for row in rows {
-        by_resource.entry(row.resource.clone()).or_default().push(row);
+        by_resource
+            .entry(row.resource.clone())
+            .or_default()
+            .push(row);
     }
     for (_resource, mut batches) in by_resource {
         if batches.len() <= RETAINED_BATCHES_PER_RESOURCE {
@@ -228,9 +251,9 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
                 let hash_count = hash.to_string();
                 let ref_count = ledger_db::run_sync(&project_dir_count, move |pool| {
                     let hash = hash_count.clone();
-                    Box::pin(async move {
-                        Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1)
-                    })
+                    Box::pin(
+                        async move { Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1) },
+                    )
                 })
                 .unwrap_or(0);
                 if ref_count == 0 {

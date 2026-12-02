@@ -1,15 +1,13 @@
 //! Orchestration tools: composite operations that combine channel primitives
 //! with business rules (two-phase gates, batch comparison).
 
-use ledger_types::{RecordKind, RecordRef, DataSetRef};
+use ledger_types::{DataSetRef, RecordKind, RecordRef};
 
 use crate::error::{data_error, ErrorCode, ToolError};
 use ledger_workspace::store;
 
 // Re-export the shared tool-layer symbols for sub-modules.
-pub(crate) use super::super::{
-    bounded_text, parse_args, PolicyScope, PreparedCall, Tool, ToolContext,
-};
+pub(crate) use super::super::{bounded_text, parse_args, PreparedCall, Tool, ToolContext};
 // diff relies on the data-domain helpers defined in primitive/data.
 pub(crate) use crate::tools::primitive::data::{agent, dataset, table_ref_schema};
 

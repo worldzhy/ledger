@@ -49,18 +49,19 @@ export default function App() {
     };
   }, []);
 
-  // Refresh probe when the refresher emits an auth-expired event.
+  // An expired session must close the main shell immediately. Re-probing the
+  // keychain here could restore `loggedIn: true` when credential deletion
+  // fails, so the auth-expired event itself is the fail-closed transition.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    void listen("oauth://auth-expired", () => {
-      void (async () => {
-        try {
-          const status = await api.oauthStatus();
-          setAuth(status);
-        } catch {
-          setAuth({ loggedIn: false, accountId: null, scope: null, accessExpired: false });
-        }
-      })();
+    void listen<string>("oauth://auth-expired", (event) => {
+      setAuth({
+        loggedIn: false,
+        accountId: null,
+        scope: null,
+        accessExpired: event.payload !== "logout",
+      });
+      setAuthChecked(true);
     }).then((dispose) => {
       unlisten = dispose;
     });

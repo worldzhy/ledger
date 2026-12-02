@@ -58,7 +58,9 @@ impl TaskGraph {
         let mut ids: HashSet<String> = HashSet::new();
         for node in &self.nodes {
             if !ids.insert(node.node_id().to_string()) {
-                return Err(GraphValidationError::DuplicateNodeId(node.node_id().to_string()));
+                return Err(GraphValidationError::DuplicateNodeId(
+                    node.node_id().to_string(),
+                ));
             }
         }
         for edge in &self.edges {
@@ -144,7 +146,9 @@ impl TaskGraph {
             visited += 1;
             for edge in &self.edges {
                 if edge.from_node == id {
-                    let deg = indegree.get_mut(edge.to_node.as_str()).expect("edge target exists");
+                    let deg = indegree
+                        .get_mut(edge.to_node.as_str())
+                        .expect("edge target exists");
                     *deg -= 1;
                     if *deg == 0 {
                         queue.push(edge.to_node.as_str());
@@ -228,7 +232,10 @@ pub struct ExtractNodeConfig {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConnectorSource {
     /// A connector resource pull (e.g. a SQL table, an API endpoint).
-    Connector { connection_id: String, resource: String },
+    Connector {
+        connection_id: String,
+        resource: String,
+    },
     /// An MCP data-tool pull (ADR-020 decision three).
     ///
     /// The connection owns the server URL and credential; `tool` names the
@@ -475,9 +482,16 @@ mod tests {
         let mut g = sample_graph();
         g.nodes.push(GraphNode::Transform(TransformNodeConfig {
             id: "transform-2".into(),
-            input: InputPort::Upstream { from_node: "transform-2".into() },
-            transform: TransformSpec::PythonScript { script: String::from("pass") },
-            output: OutputPort { name: "main".into(), dataset_ref: None },
+            input: InputPort::Upstream {
+                from_node: "transform-2".into(),
+            },
+            transform: TransformSpec::PythonScript {
+                script: String::from("pass"),
+            },
+            output: OutputPort {
+                name: "main".into(),
+                dataset_ref: None,
+            },
         }));
         g.edges.push(GraphEdge {
             from_node: "transform-2".into(),
@@ -491,9 +505,16 @@ mod tests {
         let mut g = sample_graph();
         g.nodes[1] = GraphNode::Transform(TransformNodeConfig {
             id: "transform-1".into(),
-            input: InputPort::Upstream { from_node: "extract-1".into() },
-            transform: TransformSpec::Sql { query: "SELECT 1".into() },
-            output: OutputPort { name: "main".into(), dataset_ref: None },
+            input: InputPort::Upstream {
+                from_node: "extract-1".into(),
+            },
+            transform: TransformSpec::Sql {
+                query: "SELECT 1".into(),
+            },
+            output: OutputPort {
+                name: "main".into(),
+                dataset_ref: None,
+            },
         });
         g.edges.clear();
         assert!(matches!(
@@ -514,8 +535,13 @@ mod tests {
                     extraction_id: "ext-1".into(),
                 },
             },
-            transform: TransformSpec::Sql { query: "SELECT 1".into() },
-            output: OutputPort { name: "main".into(), dataset_ref: None },
+            transform: TransformSpec::Sql {
+                query: "SELECT 1".into(),
+            },
+            output: OutputPort {
+                name: "main".into(),
+                dataset_ref: None,
+            },
         });
         assert!(matches!(
             g.validate(),

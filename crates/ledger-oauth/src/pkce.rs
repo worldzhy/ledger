@@ -48,6 +48,7 @@ fn s256_challenge(verifier: &str) -> String {
 
 /// Test-only alias so the RFC 7636 Appendix B vector can be asserted
 /// directly. Not part of the public API.
+#[cfg(test)]
 #[doc(hidden)]
 pub fn s256_challenge_for_test(verifier: &str) -> String {
     s256_challenge(verifier)
@@ -90,15 +91,30 @@ pub fn build_authorize_url(
 /// Extracts `(code, state)` from a deep-link callback URL such as
 /// `ledger://oauth/callback?code=...&state=...`.
 ///
-/// Any deviation (missing `code`, missing `state`, wrong scheme) is reported
-/// as [`OAuthError::InvalidCallback`].
-pub fn parse_callback(url: &str, expected_scheme: &str) -> OAuthResult<(String, String)> {
+/// The callback endpoint must match the registered redirect URI. Any
+/// deviation (wrong scheme, host or path, missing `code`, missing `state`) is
+/// reported as [`OAuthError::InvalidCallback`].
+pub fn parse_callback(url: &str, expected_redirect_uri: &str) -> OAuthResult<(String, String)> {
     let parsed = Url::parse(url).map_err(|err| OAuthError::InvalidCallback(err.to_string()))?;
-    if parsed.scheme() != expected_scheme {
+    let expected = Url::parse(expected_redirect_uri).map_err(|err| {
+        OAuthError::InvalidCallback(format!("invalid expected redirect URI: {err}"))
+    })?;
+    if parsed.scheme() != expected.scheme() {
         return Err(OAuthError::InvalidCallback(format!(
-            "expected scheme `{expected_scheme}`, got `{}`",
+            "expected scheme `{}`, got `{}`",
+            expected.scheme(),
             parsed.scheme()
         )));
+    }
+    if parsed.username() != expected.username()
+        || parsed.password() != expected.password()
+        || parsed.host_str() != expected.host_str()
+        || parsed.port_or_known_default() != expected.port_or_known_default()
+        || parsed.path() != expected.path()
+    {
+        return Err(OAuthError::InvalidCallback(
+            "callback does not match the registered redirect URI".into(),
+        ));
     }
     let code = parsed
         .query_pairs()

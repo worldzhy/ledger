@@ -121,6 +121,23 @@ pub async fn update_status(pool: &SqlitePool, task_id: &str, status: &str) -> Re
     Ok(())
 }
 
+/// Freezes the finalized DAG and completes the exploring -> deliverable
+/// transition in one transaction.
+pub async fn finalize(pool: &SqlitePool, task_id: &str, dag: Value) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query("UPDATE task SET dag = ? WHERE task_id = ?")
+        .bind(&dag)
+        .bind(task_id)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("UPDATE task SET status = 'deliverable' WHERE task_id = ?")
+        .bind(task_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// Legal status transitions for the task state machine (ADR-028):
 /// `exploring -> deliverable`, `exploring -> archived`,
 /// `deliverable -> archived`. Everything else (including same-state and any
@@ -200,5 +217,57 @@ mod tests {
         assert!(deleted);
         let all2 = list(&pool).await.expect("list after delete");
         assert!(all2.is_empty());
+    }
+
+    #[tokio::test]
+    async fn finalize_rolls_back_dag_when_status_update_fails() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        insert(
+            &pool,
+            &TaskRow {
+                task_id: "task-atomic".to_string(),
+                name: "monthly".to_string(),
+                command: "python3 report.py".to_string(),
+                network: "disabled".to_string(),
+                origin_run_id: "run-001".to_string(),
+                analysis_spec: None,
+                dag: None,
+                status: "exploring".to_string(),
+                created_at: "2026-12-01T00:00:00Z".to_string(),
+            },
+        )
+        .await
+        .expect("insert");
+        sqlx::query(
+            "CREATE TRIGGER reject_deliverable_status
+             BEFORE UPDATE OF status ON task
+             WHEN NEW.status = 'deliverable'
+             BEGIN
+                 SELECT RAISE(ABORT, 'forced status failure');
+             END",
+        )
+        .execute(&pool)
+        .await
+        .expect("create failure trigger");
+
+        let error = finalize(
+            &pool,
+            "task-atomic",
+            serde_json::json!({"nodes": [], "edges": []}),
+        )
+        .await
+        .expect_err("status update must fail");
+        assert!(error.to_string().contains("forced status failure"));
+
+        let after = get(&pool, "task-atomic")
+            .await
+            .expect("get")
+            .expect("task row");
+        assert_eq!(after.status, "exploring");
+        assert_eq!(
+            after.dag, None,
+            "the DAG write must roll back with the status"
+        );
     }
 }

@@ -102,10 +102,12 @@ fn map_row(r: &sqlx::sqlite::SqliteRow) -> Result<ExtractionRow> {
 
 /// Fetches an extraction row by id.
 pub async fn get(pool: &SqlitePool, extraction_id: &str) -> Result<Option<ExtractionRow>> {
-    let row = sqlx::query(&format!("SELECT {SELECT_COLS} FROM extraction WHERE extraction_id = ?"))
-        .bind(extraction_id)
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query(&format!(
+        "SELECT {SELECT_COLS} FROM extraction WHERE extraction_id = ?"
+    ))
+    .bind(extraction_id)
+    .fetch_optional(pool)
+    .await?;
     Ok(row.as_ref().map(map_row).transpose()?)
 }
 
@@ -178,7 +180,9 @@ mod tests {
             bytes: 2048,
             file_hash: Some("a".repeat(64)),
             rows_hash: Some("b".repeat(64)),
-            files: Some(serde_json::json!([{"path": "shard-0.parquet", "sha256": "a".repeat(64), "rowCount": 100}])),
+            files: Some(
+                serde_json::json!([{"path": "shard-0.parquet", "sha256": "a".repeat(64), "rowCount": 100}]),
+            ),
             watermark_before: None,
             watermark_after: Some(serde_json::json!({"created_at": "2026-01-01"})),
             initiated_by: serde_json::json!({"kind": "user"}),
@@ -197,12 +201,14 @@ mod tests {
             .await
             .expect("insert connection row");
         // Insert a dummy parquet blob first (FK constraint on file_hash).
-        sqlx::query("INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, ?, datetime('now'))")
-            .bind(&row.file_hash)
-            .bind(row.bytes)
-            .execute(&pool)
-            .await
-            .expect("insert parquet row");
+        sqlx::query(
+            "INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, ?, datetime('now'))",
+        )
+        .bind(&row.file_hash)
+        .bind(row.bytes)
+        .execute(&pool)
+        .await
+        .expect("insert parquet row");
         insert(&pool, &row).await.expect("insert");
         let fetched = get(&pool, "ext-1").await.expect("get");
         assert!(fetched.is_some());

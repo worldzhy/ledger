@@ -20,10 +20,7 @@ pub struct ConnectionRow {
 
 /// Inserts or updates a connection row. Used by extraction / analysis
 /// mirrors to satisfy the FK before writing child rows.
-pub async fn upsert(
-    pool: &SqlitePool,
-    row: &ConnectionRow,
-) -> Result<()> {
+pub async fn upsert(pool: &SqlitePool, row: &ConnectionRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO connection (connection_id, label, kind, config, created_at, updated_at)
          VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))

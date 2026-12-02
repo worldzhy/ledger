@@ -48,9 +48,7 @@ export function LoginPage({
     <div className="flex h-screen flex-col items-center justify-center gap-6 bg-background px-6">
       <BrandLogo />
       <div className="max-w-md space-y-3 text-center">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-          {dict.title}
-        </h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">{dict.title}</h1>
         <p className="text-sm text-muted-foreground">{dict.description}</p>
       </div>
 
@@ -72,11 +70,7 @@ export function LoginPage({
       )}
 
       {waiting ? (
-        <Button
-          variant="outline"
-          size="lg"
-          onClick={() => setWaiting(false)}
-        >
+        <Button variant="outline" size="lg" onClick={() => setWaiting(false)}>
           {dict.cancelWaiting}
         </Button>
       ) : (
@@ -85,9 +79,7 @@ export function LoginPage({
         </Button>
       )}
 
-      {waiting && (
-        <p className="text-xs text-muted-foreground">{dict.callbackFailed}</p>
-      )}
+      {waiting && <p className="text-xs text-muted-foreground">{dict.callbackFailed}</p>}
 
       {/* Hidden listener: the deep-link handler lives in App.tsx so it can
           drive the auth gate transition; this component only renders the

@@ -7,7 +7,8 @@ use std::path::Path;
 
 use ledger_tabular_protocol::WorkerDiffRequest;
 use ledger_types::{
-    normalize_key_columns, DiffRecord, DiffStatus, ExtractionRecord, Initiator, RecordRef, DataSetRef,
+    normalize_key_columns, DataSetRef, DiffRecord, DiffStatus, ExtractionRecord, Initiator,
+    RecordRef,
 };
 
 use super::failure::AttemptFailure;
@@ -188,15 +189,9 @@ fn batch_manifest(
     table: &DataSetRef,
 ) -> Result<Option<ExtractionRecord>, DataError> {
     match table {
-        DataSetRef::ExtractionBatch {
-            extraction_id,
-            ..
-        } => {
-            Ok(Some(crate::extraction::load_blocking(
-                project_dir,
-                extraction_id,
-            )?))
-        }
+        DataSetRef::ExtractionBatch { extraction_id, .. } => Ok(Some(
+            crate::extraction::load_blocking(project_dir, extraction_id)?,
+        )),
         _ => Ok(None),
     }
 }
@@ -277,7 +272,11 @@ fn resolve_keys(
 /// ADR-029: mirrors the diff record into ledger.db. Source of truth.
 /// Failure here is fatal — the registration does not commit without it.
 /// `result_dir` is the directory containing `result.parquet` (staging pre-commit).
-fn mirror_to_db(project_dir: &Path, record: &DiffRecord, result_dir: &Path) -> Result<(), DataError> {
+fn mirror_to_db(
+    project_dir: &Path,
+    record: &DiffRecord,
+    result_dir: &Path,
+) -> Result<(), DataError> {
     use crate::error::{data_error, ErrorCode};
     let record = record.clone();
     let result_dir = result_dir.to_path_buf();
@@ -325,9 +324,7 @@ fn mirror_to_db(project_dir: &Path, record: &DiffRecord, result_dir: &Path) -> R
                 result_hash: record.result_hash.clone(),
                 output_hash: record.output_hash.clone(),
                 status: format!("{:?}", record.status).to_lowercase(),
-                error_code: record
-                    .error_code
-                    .map(|c| c.as_str().to_string()),
+                error_code: record.error_code.map(|c| c.as_str().to_string()),
                 initiated_by: serde_json::to_value(&record.initiated_by)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 retry_of: record

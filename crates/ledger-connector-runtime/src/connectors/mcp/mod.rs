@@ -20,9 +20,11 @@
 //! the write path here. Because an SQL tool call carries no bind parameters,
 //! every statement is assembled by [`sql`] with inline literals.
 //!
-//! The same tool serves ad-hoc queries and the post-write row-count check: a
-//! read-only tool is preferred for those, and a request carrying bind
-//! parameters fails closed because an MCP call has nowhere to bind them.
+//! Ad-hoc queries and the post-write row-count check are parsed as one
+//! read-only query before any tool is called. A writable tool may execute that
+//! validated query, but it can never receive DML/DDL through this path. A
+//! request carrying bind parameters fails closed because an MCP call has
+//! nowhere to bind them.
 
 mod sql;
 
@@ -39,6 +41,9 @@ use ledger_types::{
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlparser::ast::{Query, SetExpr, Statement};
+use sqlparser::dialect::GenericDialect;
+use sqlparser::parser::Parser;
 
 use crate::connector::{
     batch_failure, read_processed_batch, CallToolOutcome, Connector, DeliverOutcome,
@@ -170,6 +175,7 @@ impl Connector for McpSource {
         auth: &ResolvedAuth,
         sink: &mut QuerySink,
     ) -> Result<QueryOutcome, ConnectorError> {
+        validate_read_only_statement(request.sql)?;
         // The managed MCP SQL tool takes one statement string; a positional
         // parameter has nowhere to go, so a request carrying one fails closed
         // instead of silently dropping it.
@@ -386,11 +392,59 @@ fn sql_execution_tool<'a>(
     ))
 }
 
+/// Admits exactly one read-only SQL query.
+///
+/// Tool annotations describe server capabilities, but they are not a statement
+/// boundary: even a writable SQL tool receives only a statement that parsed as
+/// a read-only query. The walk descends into CTEs and set operations, so a
+/// data-modifying CTE (`WITH d AS (DELETE ...) SELECT ...`) and `SELECT ... INTO`
+/// fail too. DML, DDL, configuration commands, empty input and multiple
+/// statements all fail before the first MCP RPC.
+fn validate_read_only_statement(sql: &str) -> Result<(), ConnectorError> {
+    let statements = Parser::parse_sql(&GenericDialect {}, sql).map_err(|error| {
+        invalid(format!(
+            "an MCP query must be one valid read-only SELECT statement: {error}"
+        ))
+    })?;
+    if let [Statement::Query(query)] = statements.as_slice() {
+        if query_is_read_only(query) {
+            return Ok(());
+        }
+    }
+    Err(invalid(
+        "an MCP query must contain exactly one read-only SELECT statement; DML, DDL, SELECT ... INTO and multiple statements are not allowed",
+    ))
+}
+
+/// A query is read-only when every CTE and every set-operation arm is.
+fn query_is_read_only(query: &Query) -> bool {
+    let ctes_read_only = query.with.as_ref().is_none_or(|with| {
+        with.cte_tables
+            .iter()
+            .all(|cte| query_is_read_only(&cte.query))
+    });
+    ctes_read_only && body_is_read_only(&query.body)
+}
+
+fn body_is_read_only(body: &SetExpr) -> bool {
+    match body {
+        SetExpr::Select(select) => select.into.is_none(),
+        SetExpr::Query(query) => query_is_read_only(query),
+        SetExpr::SetOperation { left, right, .. } => {
+            body_is_read_only(left) && body_is_read_only(right)
+        }
+        SetExpr::Values(_) => true,
+        // `Insert`/`Update`/`Delete`/`Merge` and anything added later fail
+        // closed rather than being assumed harmless.
+        _ => false,
+    }
+}
+
 /// Picks the SQL tool an ad-hoc query drives.
 ///
-/// A read-only tool is preferred so a query can never take a write path by
-/// accident; when the server exposes only a writable SQL tool, that tool still
-/// serves reads (a `read_only: false` server runs `SELECT` like any other).
+/// A read-only tool is preferred. A writable tool is an acceptable fallback
+/// only because [`validate_read_only_statement`] has already rejected every
+/// statement except one read-only query.
 fn sql_query_tool<'a>(
     tools: &'a [ToolDescription],
 ) -> Result<(&'a ToolDescription, String), ConnectorError> {
@@ -1096,13 +1150,12 @@ fn infer_columns(
         ));
     }
     if rows.iter().any(|row| row.len() != width) {
-        return Err(invalid("the MCP data tool returned rows of differing widths"));
+        return Err(invalid(
+            "the MCP data tool returned rows of differing widths",
+        ));
     }
-    let names = reported.unwrap_or_else(|| {
-        (1..=width)
-            .map(|index| format!("column_{index}"))
-            .collect()
-    });
+    let names =
+        reported.unwrap_or_else(|| (1..=width).map(|index| format!("column_{index}")).collect());
 
     let mut columns = Vec::with_capacity(width);
     for (index, name) in names.iter().enumerate() {
@@ -1533,7 +1586,12 @@ mod tests {
         let sql_no_rows = tool("sql_exec_tool", None, None, None);
         assert_eq!(tool_kind(&sql_no_rows), ToolKind::Action);
 
-        let post = tool("post_message", Some("Posts a message to a channel"), None, None);
+        let post = tool(
+            "post_message",
+            Some("Posts a message to a channel"),
+            None,
+            None,
+        );
         assert_eq!(tool_kind(&post), ToolKind::Action);
 
         // The description mentions "result set" but the name is action-shaped;
@@ -1612,10 +1670,36 @@ mod tests {
             "an ad-hoc query must not pick the writable tool when a read-only one exists"
         );
 
-        // A server that only exposes a writable SQL tool still serves reads.
         let tools = vec![sql_tool(Some(false))];
-        let (tool, _) = sql_query_tool(&tools).expect("query tool");
+        let (tool, _) = sql_query_tool(&tools).expect("validated query tool");
         assert!(!tool.is_read_only());
+    }
+
+    #[test]
+    fn mcp_queries_admit_only_one_read_only_statement() {
+        for sql in [
+            "SELECT * FROM orders",
+            "SELECT COUNT(*) AS row_count FROM sales.orders",
+            "WITH recent AS (SELECT * FROM orders) SELECT * FROM recent",
+            "(SELECT 1) UNION (SELECT 2)",
+            "SELECT * FROM orders;",
+        ] {
+            validate_read_only_statement(sql).expect("read-only query");
+        }
+        for sql in [
+            "",
+            "DELETE FROM orders",
+            "UPDATE orders SET total = 0",
+            "CREATE TABLE orders(id INT)",
+            "SET GLOBAL enabled = true",
+            "SELECT 1; DELETE FROM orders",
+            "COPY (SELECT * FROM orders) TO 'orders.parquet'",
+            "WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d",
+            "SELECT * INTO orders_backup FROM orders",
+        ] {
+            let error = validate_read_only_statement(sql).expect_err("unsafe statement");
+            assert_eq!(error.code, ErrorCode::InvalidRequest);
+        }
     }
 
     #[test]

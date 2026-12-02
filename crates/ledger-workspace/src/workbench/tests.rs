@@ -232,8 +232,8 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
     assert!(first.bytes > 0);
 
     // ADR-029: record lives in ledger.db, not on disk.
-    let manifest = crate::extraction::load_blocking(project_dir, &first.extraction_id)
-        .expect("db record");
+    let manifest =
+        crate::extraction::load_blocking(project_dir, &first.extraction_id).expect("db record");
     assert_eq!(manifest.initiated_by, Initiator::Manual);
 
     let second = extract(project_dir, id, "orders", None, &client, &credentials)

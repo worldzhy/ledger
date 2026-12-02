@@ -13,7 +13,7 @@ pub use ledger_agent_context::{profile, ProfileOptions, TableProfile};
 use std::path::Path;
 
 use ledger_types::{
-    ArtifactPreview, Catalog, ExtractionBatchSummary, Initiator, QueryInput, DataSetRef,
+    ArtifactPreview, Catalog, DataSetRef, ExtractionBatchSummary, Initiator, QueryInput,
 };
 
 use crate::credentials::CredentialStore;
@@ -58,6 +58,49 @@ pub async fn extract(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
 ) -> Result<ExtractionBatchSummary, DataError> {
+    extract_inner(
+        project_dir,
+        connection_id,
+        resource_name,
+        arguments,
+        client,
+        credentials,
+        None,
+    )
+    .await
+}
+
+/// Extracts one resource on behalf of a DAG task run.
+pub(crate) async fn extract_for_task_run(
+    project_dir: &Path,
+    connection_id: &str,
+    resource_name: &str,
+    arguments: Option<serde_json::Value>,
+    client: &dyn ConnectorClient,
+    credentials: &dyn CredentialStore,
+    task_run_id: &str,
+) -> Result<ExtractionBatchSummary, DataError> {
+    extract_inner(
+        project_dir,
+        connection_id,
+        resource_name,
+        arguments,
+        client,
+        credentials,
+        Some(task_run_id.to_string()),
+    )
+    .await
+}
+
+async fn extract_inner(
+    project_dir: &Path,
+    connection_id: &str,
+    resource_name: &str,
+    arguments: Option<serde_json::Value>,
+    client: &dyn ConnectorClient,
+    credentials: &dyn CredentialStore,
+    task_run_id: Option<String>,
+) -> Result<ExtractionBatchSummary, DataError> {
     let resolved = ledger_connector_client::access::resolve(
         project_dir,
         connection_id,
@@ -86,7 +129,7 @@ pub async fn extract(
             watermark,
             initiator: Initiator::Manual,
             retry_of: None,
-            task_run_id: None,
+            task_run_id,
             arguments,
         },
     )

@@ -336,8 +336,14 @@ async fn the_data_tools_run_against_the_real_connector_host() {
         .to_string();
     // ADR-029: read diff records from ledger.db.
     let diffs = ledger_parquet_catalog::list_diffs(project_dir, 10).expect("list diffs");
-    let first_record = diffs.iter().find(|d| d.diff_id == first_diff).expect("first diff");
-    let second_record = diffs.iter().find(|d| d.diff_id == second_diff).expect("second diff");
+    let first_record = diffs
+        .iter()
+        .find(|d| d.diff_id == first_diff)
+        .expect("first diff");
+    let second_record = diffs
+        .iter()
+        .find(|d| d.diff_id == second_diff)
+        .expect("second diff");
     assert!(first_record.output_hash.is_some());
     assert_eq!(
         first_record.output_hash, second_record.output_hash,

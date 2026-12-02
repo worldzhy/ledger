@@ -52,11 +52,7 @@ pub async fn insert(pool: &SqlitePool, row: &BackupRow) -> Result<()> {
 
 /// Backfills `task_run_id` after the run finalizes (the dry-run backup
 /// was written before the task_run row existed).
-pub async fn attach_run(
-    pool: &SqlitePool,
-    backup_id: &str,
-    task_run_id: &str,
-) -> Result<()> {
+pub async fn attach_run(pool: &SqlitePool, backup_id: &str, task_run_id: &str) -> Result<()> {
     sqlx::query("UPDATE backup SET task_run_id = ? WHERE backup_id = ?")
         .bind(task_run_id)
         .bind(backup_id)

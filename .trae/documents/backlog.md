@@ -19,13 +19,13 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 当前工具调用串行、不可取消、无自动重试；失败由模型按结构化错误自行修正。需先有编排层的生命周期概念。
 
-## 4. task_run 合并遗留尾巴（2026-12-01 落地收口）
+## 4. task_run 合并遗留尾巴（2026-12-02 结案）
 
-task_run 单表合并（commit `1cfbbe4`）已落地，2026-12-01 task state machine + DAG executor 重构后前两条已闭环，仅剩第三条：
+task_run 单表合并（commit `1cfbbe4`）已落地，2026-12-01 task state machine + DAG executor 重构后前两条已闭环，第三条于 2026-12-02 随 round16 R16-07 闭环：
 
 1. ~~Tauri 查询命令缺失~~ → ✅ 已由 `task_run_list_pending`（commit `9b5c9a4`）+ 前端独立审批页（`f0ad2d4`）解决。
 2. ~~agent 路由层 task_run_id 回填断链~~ → ✅ 随 DAG executor 落地失效：`PreparedCall.deliver_task_run_id` 字段已在 commit `a988ce9` 删除，整条链路重写为 task_id + frozen DAG 模式。
-3. **backup 行 task_run_id 未回填**：dry_run 阶段 `persist_backup` 写 `task_run_id=None`；`finalize_execute` 时没有调用 `ledger_db::attach_run`。backup 行永远不知道自己属于哪次 task_run——血缘断裂。是一行 fix，但等 restore 在真实环境跑过一次后再补。
+3. ~~backup 行 task_run_id 未回填~~ → ✅ 2026-12-02：`mirror_execute_to_db` 对 approved dry-run 与 second-gate rerun 两个 backup 调 `ledger_db::attach_run`，其他 run / 未批准 preview 的 backup 保持原样；测试 `finalize_attaches_only_approved_and_rerun_backups_to_task_run`。不再等 restore 真实跑过。
 
 ## 5. Restore 落地（原"Rollback 触发流程与 UI"）
 
@@ -59,6 +59,18 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 
 pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task_run` 行（`status=awaiting_confirmation`）。当前撤销通道是：审批卡点 Deny 时调用 agent 拒绝，agent 不执行；但如果用户**关闭卡片后再也不回来**，那行 task_run 永远停在 `awaiting_confirmation`，没有"我不要了"的撤销入口。需要：审批卡或待审批列表上提供"撤销此 deliver"动作，把 task_run 状态改为 `cancelled`。启用条件：出现真实卡死案例或进入外测。
 
+## 9. round16 遗留安全项（2026-12-02）
+
+round16 评审（[报告](reviews/expert-review-2026-12-02-round16.md) §13）已修完 P1（R16-01/02/03）与多数 P2。以下为核实后仍开放项，均记录过「为什么现在不补」：
+
+- **R16-04 命令级鉴权**：72 个 Tauri 命令无 Rust 层登录校验，门禁只在前端。修它需要先定「未登录时哪些本地命令仍可用」的产品口径（离线打开项目、诊断、登出本身都不能被锁死），不是补一行守卫。启用条件：进入外测或引入任何渲染层不可信内容之前。
+- **R16-10 L3 脱敏绕过**：稀疏秘密/短秘密/英文 PII 漏过，但默认 `allowed_endpoints=[]` 不发送行样本，只有用户显式开启样本才触发。启用条件：放开样本出口白名单时一并加固。
+- **R16-17 未验签 JWT 身份**：`account_id` 仅用于账号卡展示，不绑定业务数据。启用条件：nw 侧提供 JWKS/userinfo 后再改为验签取值。
+- **R16-14 明文 HTTP 回环**：ADR-026 已定位为开发态，生产切换随域名一起改。
+- **R16-19 运行命令明文落盘**：仅在用户把 secret 直接写进命令时涉及；改为脱敏落盘会破坏「run.json 可复现」语义，需与 restore 一起设计。
+- **R16-20 装配容器可联网取不可信源**：ADR-002 有意允许装配联网；收紧需先有私有源/镜像方案。
+- **R16-15 CI 的 dev 门禁**：`verify.yml` 仍只在 `main`/PR 触发；prettier 违规已就地格式化。是否给 dev 加门禁待定（dev 直推工作流是当前约定）。
+
 ## 已定
 
 - 上下文装配分层（ADR-008）：L0+L1+L2 结构发送；L3 样本列白名单 + 内容敏感识别（邮箱/手机号/身份证/银行卡/地址/密钥，命中整列剔除只记列名）；L4 仅本机/私网端点，公网拒绝；token 预算默认 12000（`0` 不限），超限按完整 L2→仅列名→L1 路径→目录聚合→未列出五级降级；PDF/DOCX 只记结构计数不抽正文；JSON/JSONL 已补齐 schema 与样本。规则版本 `context-v1`。**摘要式上下文压缩（LLM 重写）明确不做**，预算裁剪为最终口径。
@@ -75,3 +87,5 @@ pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task
 - 运行面只有 Python：基础镜像只带 Python/uv 与预装数据依赖，Node 运行时及其包管理器已移除。
 - 前端审批卡按 WriteStrategy 渲染数字子集（ADR-022，原 backlog #4）：RowImpact 拆 `inserted_rows` / `updated_rows` / `deleted_rows`（Option<u64>）；upsert 类不可计算字段填 `None`，前端不渲染该行；其余 6 策略填精确分项；postgres 8 策略全量填值；snowflake 不实现 write_back。原 `BatchStrategy` 命名已于 ADR-028 改为 `WriteStrategy`。
 - sqlite 连接器收回写入能力（ADR-019 2026-12-01 修订，原 backlog #6）：真实客户系统不会使用 sqlite 作为写回目标。删除 `sqlite/mutate.rs`（原 UpdateListed/InsertListed 实现 + 6 个 stub），deliver 走 trait 默认的 `UnsupportedType` 拒绝路径。sqlite 保留为只读数据源（query/extract/discover 不变）。
+- 一键 Run 授权语义（2026-12-02，round16 D-1 已定）：点击 Run 即视为用户同意系统先执行 dry-run 预检，再以该预检结果作为批准依据继续写回；不要求 Run 之后再单独展示行影响并二次点击批准。second-gate 重测与 N/M 漂移阻断保留。
+- Transform 沙箱化（2026-12-02，ADR-033 已定，修 round16 R16-02）：DAG transform 节点（SQL + Python）从宿主进程 / 宿主 python3 子进程下沉到逐节点容器执行；base 镜像预装 DuckDB；宿主 DuckDB 保留但只执行宿主生成的可信 SQL，agent 生成的 SQL 永不进宿主 DuckDB。容器禁网、最小挂载、零凭证；配置锁定与单语句校验搬入容器入口；宿主侧保留输出独立校验防投毒，与 second-gate 互补。已实施（经注入 TransformRunner trait 落地；单元/契约测试 + 真实容器 E2E 4/4 通过）。

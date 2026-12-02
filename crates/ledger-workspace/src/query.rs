@@ -176,7 +176,11 @@ fn validate_alias(alias: &str) -> Result<(), AttemptError> {
 /// ADR-029: mirrors the query record into ledger.db. Source of truth.
 /// Failure here is fatal — the registration does not commit without it.
 /// `result_dir` is the directory containing `result.parquet` (staging pre-commit).
-fn mirror_to_db(project_dir: &Path, record: &QueryRecord, result_dir: &Path) -> Result<(), DataError> {
+fn mirror_to_db(
+    project_dir: &Path,
+    record: &QueryRecord,
+    result_dir: &Path,
+) -> Result<(), DataError> {
     let record = record.clone();
     let result_dir = result_dir.to_path_buf();
     let project_dir_owned = project_dir.to_path_buf();
@@ -216,9 +220,7 @@ fn mirror_to_db(project_dir: &Path, record: &QueryRecord, result_dir: &Path) -> 
                 bytes: record.bytes.map(|n| n as i64),
                 result_ref: record.result_ref.clone(),
                 result_hash: record.result_hash.clone(),
-                error_code: record
-                    .error_code
-                    .map(|c| c.as_str().to_string()),
+                error_code: record.error_code.map(|c| c.as_str().to_string()),
                 initiated_by: serde_json::to_value(&record.initiated_by)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 started_at: record.started_at.clone(),

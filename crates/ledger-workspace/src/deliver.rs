@@ -267,7 +267,10 @@ pub async fn reconcile_target_row_count(
         } else {
             serde_json::Value::String(auth.to_string())
         },
-        sql: format!("SELECT COUNT(*) AS row_count FROM {target_table}"),
+        sql: format!(
+            "SELECT COUNT(*) AS row_count FROM {}",
+            quote_target_table(target_table)?
+        ),
         params: vec![],
         output: ledger_connector_protocol::QueryOutput::Preview {
             path: path.to_string_lossy().into_owned(),
@@ -294,6 +297,30 @@ pub async fn reconcile_target_row_count(
             actual,
         }
     })
+}
+
+/// Renders the target table as a quoted, dotted identifier.
+///
+/// The count must read the exact table the write path addressed: MCP writes
+/// quote every part (`"schema"."table"`), so an unquoted `COUNT(*)` would fold
+/// to a different name on case-sensitive engines and could also smuggle SQL
+/// through the approved plan's table name. An empty or over-long name fails
+/// closed instead of being guessed at.
+fn quote_target_table(table: &str) -> Result<String, DataError> {
+    let parts: Vec<&str> = table.split('.').map(str::trim).collect();
+    if parts.iter().any(|part| part.is_empty()) || parts.len() > 3 {
+        return Err(data_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "target table `{table}` must be `table`, `schema.table` or `database.schema.table`"
+            ),
+        ));
+    }
+    Ok(parts
+        .iter()
+        .map(|part| format!("\"{}\"", part.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join("."))
 }
 
 /// Reads the single numeric cell of a `SELECT COUNT(*)` result set.
@@ -569,6 +596,21 @@ fn mirror_execute_to_db(
             )
             .await
             .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            // Both the approved dry-run and the second-gate rerun capture a
+            // before-image. Attach exactly those ids; backups from other runs
+            // or from unapproved previews must remain untouched.
+            let backup_ids = [
+                record.approved_row_impact.backup_id.as_deref(),
+                record
+                    .rerun_row_impact
+                    .as_ref()
+                    .and_then(|impact| impact.backup_id.as_deref()),
+            ];
+            for backup_id in backup_ids.into_iter().flatten() {
+                ledger_db::attach_run(&pool, backup_id, &task_run_id)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+            }
             Ok(())
         })
     })
@@ -735,6 +777,8 @@ mod tests {
         calls: std::sync::Mutex<u32>,
         /// Every apply request captured, in call order.
         requests: std::sync::Mutex<Vec<DeliverRequest>>,
+        /// Every query statement captured, in call order.
+        query_sql: std::sync::Mutex<Vec<String>>,
     }
 
     #[async_trait]
@@ -755,6 +799,7 @@ mod tests {
             &self,
             request: &QueryRequest,
         ) -> Result<QueryResponse, ConnectorClientError> {
+            self.query_sql.lock().unwrap().push(request.sql.clone());
             match self.query_row_count {
                 Some(count) => {
                     let ledger_connector_protocol::QueryOutput::Preview { path, .. } =
@@ -827,6 +872,7 @@ mod tests {
             query_row_count: None,
             calls: std::sync::Mutex::new(0),
             requests: std::sync::Mutex::new(Vec::new()),
+            query_sql: std::sync::Mutex::new(Vec::new()),
         };
         let connection = Connection {
             connection_id: String::from("conn"),
@@ -1017,6 +1063,150 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn finalize_attaches_only_approved_and_rerun_backups_to_task_run() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+        let file_hash = "a".repeat(64);
+        sqlx::query(
+            "INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, 1, '2026-12-01T00:00:00Z')",
+        )
+        .bind(&file_hash)
+        .execute(&pool)
+        .await
+        .expect("seed parquet");
+        for task_run_id in ["run-current", "run-other"] {
+            sqlx::query(
+                "INSERT INTO task_run (task_run_id, task_id, phase, status, initiated_by, started_at)
+                 VALUES (?, NULL, 'deliverable', 'running', '{}', '2026-12-01T00:00:00Z')",
+            )
+            .bind(task_run_id)
+            .execute(&pool)
+            .await
+            .expect("seed task run");
+        }
+        ledger_db::insert_backup(
+            &pool,
+            &ledger_db::BackupRow {
+                backup_id: String::from("backup-other"),
+                file_hash: file_hash.clone(),
+                rows_hash: None,
+                task_run_id: Some(String::from("run-other")),
+                connection_id: Some(String::from("conn")),
+                target_table: String::from("public.customers"),
+                started_at: String::from("2026-12-01T00:00:00Z"),
+                finished_at: String::from("2026-12-01T00:00:01Z"),
+            },
+        )
+        .await
+        .expect("seed unrelated backup");
+
+        let connection = Connection {
+            connection_id: String::from("conn"),
+            label: String::from("test"),
+            kind: ConnectionKind::Postgres,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        };
+        let plan = plan();
+        let plan_json = serde_json::to_value(&plan).expect("plan json");
+        ledger_db::record_deliverable(
+            &pool,
+            "run-current",
+            "load-1",
+            &plan_json,
+            Some("tmp/load-1.parquet"),
+            None,
+            ledger_db::DELIVERABLE_AWAITING,
+            None,
+            "2026-12-01T00:00:00Z",
+            None,
+        )
+        .await
+        .expect("seed deliverable");
+        let context = DeliverContext {
+            connection: &connection,
+            auth: "",
+            plan: &plan,
+            rows_dir: project_dir,
+            project_dir,
+        };
+        let client = StubClient {
+            response: DeliverResponse {
+                mode: DeliverMode::DryRun,
+                affected_rows: 42,
+                written_rows: 42,
+                inserted_rows: Some(42),
+                updated_rows: Some(0),
+                deleted_rows: Some(0),
+                backup_id: Some(format!(".ledger/parquet/{file_hash}.parquet")),
+            },
+            second_response: None,
+            query_row_count: Some(42),
+            calls: std::sync::Mutex::new(0),
+            requests: std::sync::Mutex::new(Vec::new()),
+            query_sql: std::sync::Mutex::new(Vec::new()),
+        };
+        let options = DryRunOptions {
+            should_backup: true,
+        };
+
+        let approved = dry_run(&client, &context, &options)
+            .await
+            .expect("approval dry run");
+        let approved_backup_id = approved.backup_id.clone().expect("approved backup");
+        let rerun = match execute_with_second_gate(&client, &context, &options, &approved)
+            .await
+            .expect("second gate")
+        {
+            SecondGateOutcome::Executed {
+                written_rows,
+                rerun_row_impact,
+            } => {
+                assert_eq!(written_rows, 42);
+                rerun_row_impact
+            }
+            other => panic!("expected Executed, got {other:?}"),
+        };
+        let rerun_backup_id = rerun.backup_id.clone().expect("rerun backup");
+        assert_ne!(approved_backup_id, rerun_backup_id);
+        for backup_id in [&approved_backup_id, &rerun_backup_id] {
+            let backup = ledger_db::get_backup(&pool, backup_id)
+                .await
+                .expect("get backup")
+                .expect("backup row");
+            assert_eq!(backup.task_run_id, None);
+        }
+
+        finalize_execute(
+            &client,
+            &context,
+            "run-current",
+            "load-1",
+            42,
+            &approved,
+            rerun,
+            project_dir,
+        )
+        .await
+        .expect("finalize execute");
+
+        for backup_id in [&approved_backup_id, &rerun_backup_id] {
+            let backup = ledger_db::get_backup(&pool, backup_id)
+                .await
+                .expect("get attached backup")
+                .expect("backup row");
+            assert_eq!(backup.task_run_id.as_deref(), Some("run-current"));
+        }
+        let unrelated = ledger_db::get_backup(&pool, "backup-other")
+            .await
+            .expect("get unrelated backup")
+            .expect("unrelated backup row");
+        assert_eq!(unrelated.task_run_id.as_deref(), Some("run-other"));
+    }
+
     /// TR-4.2 (spec FR-5): the plan that rides the execution pass must be
     /// byte-identical to the one that was approved.
     #[tokio::test]
@@ -1106,6 +1296,11 @@ mod tests {
                 .await
                 .expect("reconcile");
         assert_eq!(
+            setup.0.query_sql.lock().unwrap().as_slice(),
+            ["SELECT COUNT(*) AS row_count FROM \"public\".\"customers\""],
+            "reconciliation must count the same quoted identifier the write path addressed"
+        );
+        assert_eq!(
             outcome,
             ReconciliationOutcome::Matched {
                 target_table: String::from("public.customers"),
@@ -1139,6 +1334,30 @@ mod tests {
                 actual: 41,
             }
         );
+    }
+
+    #[test]
+    fn target_table_is_quoted_part_by_part() {
+        assert_eq!(
+            quote_target_table("customers").expect("one part"),
+            "\"customers\""
+        );
+        assert_eq!(
+            quote_target_table("public.customers").expect("two parts"),
+            "\"public\".\"customers\""
+        );
+        assert_eq!(
+            quote_target_table(" DB . S . T ").expect("three parts"),
+            "\"DB\".\"S\".\"T\""
+        );
+        assert_eq!(
+            quote_target_table("public.we\"ird").expect("embedded quote"),
+            "\"public\".\"we\"\"ird\""
+        );
+        for table in ["", "public..customers", "a.b.c.d", ".customers", "public."] {
+            let error = quote_target_table(table).expect_err("invalid table name");
+            assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
+        }
     }
 
     #[test]

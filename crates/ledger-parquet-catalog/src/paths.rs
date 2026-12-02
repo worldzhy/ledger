@@ -86,19 +86,13 @@ mod tests {
     #[test]
     fn parquet_file_is_content_addressed() {
         let path = parquet_file(Path::new("/work"), "abc123").unwrap();
-        assert_eq!(
-            path,
-            Path::new("/work/.ledger/parquet/abc123.parquet")
-        );
+        assert_eq!(path, Path::new("/work/.ledger/parquet/abc123.parquet"));
     }
 
     #[test]
     fn staging_lives_under_tmp() {
         let staging = extraction_staging_dir(Path::new("/work"), "ext-1").unwrap();
-        assert_eq!(
-            staging,
-            Path::new("/work/.ledger/tmp/extractions/ext-1")
-        );
+        assert_eq!(staging, Path::new("/work/.ledger/tmp/extractions/ext-1"));
     }
 
     #[test]

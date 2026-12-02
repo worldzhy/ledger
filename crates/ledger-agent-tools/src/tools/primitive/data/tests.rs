@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_types::{
-    Catalog, ColumnSchema, ConnectionKind, LogicalType, ModelSettings, Resource,
-    ResourceKind, ScalarValue, ToolResult, ToolStatus, WriteMode,
+    Catalog, ColumnSchema, ConnectionKind, LogicalType, ModelSettings, Resource, ResourceKind,
+    ScalarValue, ToolResult, ToolStatus, WriteMode,
 };
 
 use super::*;
@@ -134,7 +134,7 @@ impl ConnectorClient for FakeConnector {
         ))
     }
 
-async fn deliver(
+    async fn deliver(
         &self,
         _request: &ledger_connector_protocol::DeliverRequest,
     ) -> Result<ledger_connector_protocol::DeliverResponse, ConnectorClientError> {

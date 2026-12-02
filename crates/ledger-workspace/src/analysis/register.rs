@@ -88,7 +88,11 @@ fn register(
 
 /// ADR-029: mirrors the analysis record into ledger.db. Source of truth.
 /// Failure here is fatal — the registration does not commit without it.
-fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> Result<(), DataError> {
+fn mirror_to_db(
+    project_dir: &Path,
+    record: &AnalysisRecord,
+    target: &Path,
+) -> Result<(), DataError> {
     use crate::error::data_error;
     let record = record.clone();
     let target = target.to_path_buf();
@@ -131,11 +135,16 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
                 task_id: None,
                 phase: "exploring".to_string(),
                 status: format!("{:?}", record.status).to_lowercase(),
-                inputs: Some(serde_json::to_value(&record.inputs)
-                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?),
+                inputs: Some(
+                    serde_json::to_value(&record.inputs)
+                        .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                ),
                 initiated_by: serde_json::to_value(&record.initiated_by)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                retry_of: record.retry_of.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+                retry_of: record
+                    .retry_of
+                    .as_ref()
+                    .and_then(|r| serde_json::to_value(r).ok()),
                 started_at: record.started_at.clone(),
                 finished_at: Some(record.finished_at.clone()),
                 error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),
@@ -143,14 +152,20 @@ fn mirror_to_db(project_dir: &Path, record: &AnalysisRecord, target: &Path) -> R
                 script_hash: Some(record.flow.script_hash.clone()),
                 param_hash: Some(record.flow.param_hash.clone()),
                 requires_review: Some(record.flow.requires_review),
-                schema: record.schema.as_ref().and_then(|s| serde_json::to_value(s).ok()),
+                schema: record
+                    .schema
+                    .as_ref()
+                    .and_then(|s| serde_json::to_value(s).ok()),
                 row_count: record.row_count.map(|n| n as i64),
                 result_hash: record.result_hash.clone(),
                 semantic_hash: record.semantic_hash.clone(),
                 evidence_hash: evidence_hash_value,
                 result_ref: record.result_ref.clone(),
                 evidence_ref: record.evidence_ref.clone(),
-                review_counts: record.review_counts.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+                review_counts: record
+                    .review_counts
+                    .as_ref()
+                    .and_then(|r| serde_json::to_value(r).ok()),
                 plan: None,
                 approved_row_impact: None,
                 rerun_row_impact: None,

@@ -116,15 +116,9 @@ pub fn upsert_watermark(
         let wm = watermark.watermark.clone();
         let last = watermark.last_extraction_id.clone();
         Box::pin(async move {
-            ledger_db::upsert_watermark(
-                &pool,
-                &connection_id,
-                &resource,
-                &wm,
-                last.as_deref(),
-            )
-            .await
-            .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            ledger_db::upsert_watermark(&pool, &connection_id, &resource, &wm, last.as_deref())
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             Ok(())
         })
     })

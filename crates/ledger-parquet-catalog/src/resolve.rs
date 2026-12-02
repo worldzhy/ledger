@@ -40,7 +40,10 @@ fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, CatalogError> 
 
 /// Resolves an input to a concrete file, checking that its content still
 /// matches the recorded hash (ADR-013 decision one).
-pub fn resolve_data_set_ref(project_dir: &Path, table: &DataSetRef) -> Result<PathBuf, CatalogError> {
+pub fn resolve_data_set_ref(
+    project_dir: &Path,
+    table: &DataSetRef,
+) -> Result<PathBuf, CatalogError> {
     let path = match table {
         DataSetRef::ExtractionBatch {
             connection_id: _,
@@ -60,16 +63,20 @@ pub fn resolve_data_set_ref(project_dir: &Path, table: &DataSetRef) -> Result<Pa
                     Ok((row.status, row.file_hash))
                 })
             })
-            .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| {
+                CatalogError::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                ))
+            })?;
             if record.0 != "committed" {
                 return Err(CatalogError::Conflict(
                     "extraction batch is not committed".to_string(),
                 ));
             }
-            let file_hash = record
-                .1
-                .as_deref()
-                .ok_or_else(|| CatalogError::Conflict("extraction record has no file hash".to_string()))?;
+            let file_hash = record.1.as_deref().ok_or_else(|| {
+                CatalogError::Conflict("extraction record has no file hash".to_string())
+            })?;
             let path = parquet_file(project_dir, file_hash)?;
             if !path.is_file() {
                 // R10-06: blob missing on disk — return NotFound instead of a
@@ -118,7 +125,12 @@ pub fn resolve_data_set_ref(project_dir: &Path, table: &DataSetRef) -> Result<Pa
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| {
+                CatalogError::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                ))
+            })?;
             if row.status != "succeeded" {
                 return Err(CatalogError::Conflict(
                     "query did not produce a result".to_string(),
@@ -151,7 +163,12 @@ pub fn resolve_data_set_ref(project_dir: &Path, table: &DataSetRef) -> Result<Pa
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| {
+                CatalogError::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                ))
+            })?;
             let file_hash = row.file_hash;
             let path = parquet_file(project_dir, &file_hash)?;
             if !path.is_file() {
@@ -204,9 +221,8 @@ pub fn referenced_by_query(project_dir: &Path, target: &DataSetRef) -> Result<bo
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             for row in rows {
-                let inputs: Vec<ledger_types::QueryInput> =
-                    serde_json::from_value(row.inputs)
-                        .map_err(|e| ledger_db::DbError::Other(format!("decode inputs: {e}")))?;
+                let inputs: Vec<ledger_types::QueryInput> = serde_json::from_value(row.inputs)
+                    .map_err(|e| ledger_db::DbError::Other(format!("decode inputs: {e}")))?;
                 if inputs.iter().any(|input| {
                     serde_json::to_value(&input.table).ok() == Some(target_json.clone())
                 }) {
@@ -253,15 +269,21 @@ pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf,
                 .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
         })
     })
-    .map_err(|e| CatalogError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    .map_err(|e| {
+        CatalogError::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            e.to_string(),
+        ))
+    })?;
     if row.status != "succeeded" {
         return Err(CatalogError::Conflict(
             "diff did not produce a result".to_string(),
         ));
     }
-    let result_hash = row.result_hash.as_deref().ok_or_else(|| {
-        CatalogError::Conflict("diff record has no result hash".to_string())
-    })?;
+    let result_hash = row
+        .result_hash
+        .as_deref()
+        .ok_or_else(|| CatalogError::Conflict("diff record has no result hash".to_string()))?;
     let path = parquet_file(project_dir, result_hash)?;
     if !path.is_file() {
         return Err(CatalogError::NotFound);

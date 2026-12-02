@@ -2,13 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Separator } from "@/components/ui/separator";
 import { useDictionary } from "@/i18n/locale";
@@ -75,9 +69,7 @@ export function AccountCard() {
 
         <dl className="grid grid-cols-[96px_1fr] gap-y-2 text-sm">
           <dt className="text-muted-foreground">{account.signedInAs}</dt>
-          <dd className="font-medium">
-            {snapshot?.loggedIn ? snapshot.accountId ?? "—" : account.signedOut}
-          </dd>
+          <dd className="font-medium">{snapshot?.loggedIn ? (snapshot.accountId ?? "—") : account.signedOut}</dd>
           {snapshot?.scope && (
             <>
               <dt className="text-muted-foreground">{account.scopeLabel}</dt>

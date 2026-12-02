@@ -20,8 +20,8 @@
 mod connect;
 mod encode;
 mod extract;
-mod query;
 mod mutate;
+mod query;
 
 #[cfg(test)]
 mod tests;
@@ -32,8 +32,8 @@ use ledger_parquet_io::BatchSink;
 use ledger_types::{Catalog, Connection, ConnectionKind};
 
 use crate::connector::{
-    Connector, ExtractOutcome, ExtractionRequest, QueryOutcome, QueryRequest, QuerySink,
-    ResolvedAuth, DeliverOutcome, DeliverRequest,
+    Connector, DeliverOutcome, DeliverRequest, ExtractOutcome, ExtractionRequest, QueryOutcome,
+    QueryRequest, QuerySink, ResolvedAuth,
 };
 
 /// Postgres table connector.

@@ -19,10 +19,7 @@ pub enum OAuthError {
     /// The `state` returned by the provider does not match the one we issued.
     /// Treat as a cross-process hijack attempt; never exchange the code.
     #[error("state mismatch: expected {expected}, got {actual}")]
-    StateMismatch {
-        expected: String,
-        actual: String,
-    },
+    StateMismatch { expected: String, actual: String },
 
     /// The provider rejected the token exchange. `error` is the RFC 6749
     /// `error` field when present.

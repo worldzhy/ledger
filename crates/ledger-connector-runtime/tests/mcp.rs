@@ -250,7 +250,10 @@ async fn schema_on_read_extraction_passes_arguments_and_infers_columns() {
     assert!(!columns[0].nullable);
     assert_eq!(columns[1].name, "NAME");
     assert_eq!(columns[1].logical_type, LogicalType::String);
-    assert!(columns[1].nullable, "a null value makes the column nullable");
+    assert!(
+        columns[1].nullable,
+        "a null value makes the column nullable"
+    );
     assert_eq!(rows.len(), 2);
 }
 
@@ -1034,6 +1037,59 @@ async fn query_with_bind_parameters_fails_closed_before_any_call() {
     assert_eq!(error.code, ErrorCode::InvalidRequest);
     assert!(
         error.message.contains("no bind parameters"),
+        "{}",
+        error.message
+    );
+}
+
+#[tokio::test]
+async fn query_validates_statements_before_using_a_writable_tool() {
+    let server = MockServer::start().await;
+    mount_handshake_and_tools(&server, writable_tools_list_response()).await;
+    mount_statement(
+        &server,
+        "SELECT COUNT(*) AS row_count FROM orders",
+        counted(2),
+        None,
+    )
+    .await;
+
+    let directory = tempfile::tempdir().expect("temp");
+    let path = directory.path().join("query-result.parquet");
+    let mut sink = QuerySink::new(path, 10);
+    let connection = connection(&server);
+    let request = QueryRequest {
+        connection: &connection,
+        sql: "SELECT COUNT(*) AS row_count FROM orders",
+        params: vec![],
+        max_rows: 10,
+        mode: QueryMode::Preview,
+    };
+    McpSource
+        .query(&request, &auth(), &mut sink)
+        .await
+        .expect("validated reconciliation query");
+    sink.finish().expect("finish");
+
+    // No tools/call mock matches DML: validation must reject it before the
+    // initialize handshake, even though the server exposes a writable tool.
+    let directory = tempfile::tempdir().expect("temp");
+    let path = directory.path().join("rejected.parquet");
+    let mut sink = QuerySink::new(path, 10);
+    let request = QueryRequest {
+        connection: &connection,
+        sql: "DELETE FROM orders",
+        params: vec![],
+        max_rows: 10,
+        mode: QueryMode::Preview,
+    };
+    let error = McpSource
+        .query(&request, &auth(), &mut sink)
+        .await
+        .expect_err("DML");
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+    assert!(
+        error.message.contains("read-only SELECT"),
         "{}",
         error.message
     );

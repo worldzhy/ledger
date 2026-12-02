@@ -393,3 +393,93 @@ fn unsupported_result_types_leave_no_output() {
     assert!(!directory.path().join("result.parquet").exists());
     assert_no_staging(directory.path());
 }
+
+#[test]
+fn executor_accepts_select_without_writing_an_output() {
+    let directory = TempDir::new().expect("temp");
+    let output = directory.path().join("select-output.parquet");
+
+    run_executor_sql("SELECT 1 AS id", &[], &output).expect("executor SELECT");
+
+    assert!(!output.exists());
+}
+
+#[test]
+fn executor_copy_to_reads_allowed_input_and_writes_parquet() {
+    let directory = TempDir::new().expect("temp");
+    let input = directory.path().join("input.parquet");
+    let output = directory.path().join("copy-output.parquet");
+    write_parquet(
+        &input,
+        &[column("id", LogicalType::Int64)],
+        vec![
+            vec![Some(ScalarValue::Int64(1))],
+            vec![Some(ScalarValue::Int64(2))],
+        ],
+    );
+    let input_sql = input.display().to_string().replace('\'', "''");
+    let output_sql = output.display().to_string().replace('\'', "''");
+    let sql = format!(
+        "COPY (SELECT id FROM read_parquet('{input_sql}') ORDER BY id DESC) \
+         TO '{output_sql}' (FORMAT PARQUET)"
+    );
+
+    run_executor_sql(&sql, &[input.as_path()], &output).expect("executor COPY TO");
+
+    let (columns, rows) = read_table(&output).expect("COPY result");
+    assert_eq!(columns.len(), 1);
+    assert_eq!(columns[0].name, "id");
+    assert_eq!(rows.len(), 2);
+    assert_row(&rows[0], vec![Some(ScalarValue::Int64(2))]);
+    assert_row(&rows[1], vec![Some(ScalarValue::Int64(1))]);
+}
+
+#[test]
+fn executor_rejects_forbidden_statements_before_writing_output() {
+    for sql in [
+        "INSERT INTO missing VALUES (1)",
+        "UPDATE missing SET id = 1",
+        "DELETE FROM missing",
+        "CREATE TABLE output AS SELECT 1",
+        "DROP TABLE missing",
+        "SET GLOBAL enable_external_access = true",
+        "PRAGMA version",
+        "-- leading comment\nPRAGMA version",
+        "SELECT ?",
+        "COPY (SELECT 1 AS id) TO '{output}' (FORMAT PARQUET); SELECT 2",
+        "SELECT 1; COPY (SELECT 1 AS id) TO '{output}' (FORMAT PARQUET)",
+    ] {
+        let directory = TempDir::new().expect("temp");
+        let output = directory.path().join("forbidden-output.parquet");
+        let output_sql = output.display().to_string().replace('\'', "''");
+        let sql = sql.replace("{output}", &output_sql);
+
+        let error = run_executor_sql(&sql, &[], &output).expect_err(&sql);
+
+        assert_eq!(
+            error.code,
+            ErrorCode::InvalidRequest,
+            "SQL: {sql}; error: {error:?}"
+        );
+        assert!(!output.exists(), "SQL: {sql}");
+    }
+}
+
+#[test]
+fn executor_rejects_agent_configuration_changes() {
+    for sql in [
+        "SET GLOBAL lock_configuration = false",
+        "SET GLOBAL allowed_paths = []",
+        "SET GLOBAL enable_external_access = true",
+        "SET GLOBAL autoinstall_known_extensions = true",
+        "SET GLOBAL autoload_known_extensions = true",
+    ] {
+        let directory = TempDir::new().expect("temp");
+        let output = directory.path().join("configuration-output.parquet");
+
+        let error = run_executor_sql(sql, &[], &output).expect_err(sql);
+
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+        assert!(!output.exists(), "SQL: {sql}");
+    }
+}

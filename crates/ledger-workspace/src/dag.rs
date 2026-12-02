@@ -74,10 +74,7 @@ pub fn finalize(
                     task.status
                 )));
             }
-            ledger_db::update_task_dag(&pool, &task_id, graph_value)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            ledger_db::update_task_status(&pool, &task_id, "deliverable")
+            ledger_db::finalize_task(&pool, &task_id, graph_value)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             let task = ledger_db::get_task(&pool, &task_id)

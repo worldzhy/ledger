@@ -48,8 +48,7 @@ pub fn load_analysis(
                 .ok_or_else(|| {
                     ledger_db::DbError::Other(format!("analysis `{analysis_id}` not found"))
                 })?;
-            row_to_record(&row)
-                .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
+            row_to_record(&row).map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
         })
     })
     .map_err(db_error)
@@ -119,7 +118,10 @@ pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
 /// Whether any analysis record declares this table as an input. Retention and
 /// deletion use it so a batch or query an analysis consumed is never removed
 /// underneath its record (ADR-016 decision six).
-pub fn referenced_by_analysis(project_dir: &Path, table: &DataSetRef) -> Result<bool, CatalogError> {
+pub fn referenced_by_analysis(
+    project_dir: &Path,
+    table: &DataSetRef,
+) -> Result<bool, CatalogError> {
     for record in list_analyses(project_dir)? {
         if record.inputs.iter().any(|input| {
             matches!(input, AnalysisInput::Table { table: referenced } if referenced == table)
@@ -156,10 +158,9 @@ fn row_to_record(row: &ledger_db::TaskRunRow) -> Result<AnalysisRecord, String> 
         .review_counts
         .as_ref()
         .and_then(|v| serde_json::from_value(v.clone()).ok());
-    let error_code = row
-        .error_code
-        .as_ref()
-        .map(|s| serde_json::from_value(serde_json::json!(s)).unwrap_or(ledger_types::ErrorCode::Internal));
+    let error_code = row.error_code.as_ref().map(|s| {
+        serde_json::from_value(serde_json::json!(s)).unwrap_or(ledger_types::ErrorCode::Internal)
+    });
     let initiated_by: Initiator = row
         .initiated_by
         .clone()
