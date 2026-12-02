@@ -387,6 +387,28 @@ fn content_sensitive_columns_are_withheld_from_samples() {
 }
 
 #[test]
+fn a_sparse_secret_still_withholds_the_whole_column() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let project_dir = directory.path();
+    // Only one row carries a secret; a majority vote would leak it.
+    fs::write(
+        project_dir.join("notes.csv"),
+        "id,note\n1,hello\n2,world\n3,sk-live-abcdef123456\n",
+    )
+    .expect("write csv");
+    let policy = SamplePolicy {
+        rows: 3,
+        columns: vec![String::from("id"), String::from("note")],
+        allowed_endpoints: vec![String::from("local")],
+    };
+
+    let bundle = build(project_dir, &policy, true, 0).expect("context");
+    assert_eq!(bundle.details[0].sensitive_columns, vec!["note"]);
+    assert_eq!(bundle.details[0].sampled_columns, vec!["id"]);
+    assert!(!bundle.text.contains("sk-live-abcdef123456"));
+}
+
+#[test]
 fn l2_reports_cardinality_and_format_rates() {
     let directory = tempfile::tempdir().expect("temp dir");
     let project_dir = directory.path();

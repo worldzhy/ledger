@@ -373,6 +373,7 @@
 | R16-07 | 已修复 | `mirror_execute_to_db` 对 approved dry-run 与 second-gate rerun 两个 backup 调 `ledger_db::attach_run`，其他 run 的 backup 不动。测试 `finalize_attaches_only_approved_and_rerun_backups_to_task_run`。backlog #4 结案。 |
 | R16-08 | 已修复 | [workbench.rs](../../../crates/ledger-workspace/src/workbench.rs) `extract` 接收 `task_run_id` 并落库，DAG extract 不再恒 None。 |
 | R16-09 | 已修复 | `configure_executor` 在 `allowed_paths`/`enable_external_access` 之后 `lock_configuration = true`（顺序与 ADR-033 容器入口一致）。 |
+| R16-10 | 已修复 | [redact.rs](../../../crates/ledger-agent-context/src/redact.rs) `content_sensitive` 改为任一命中即整列剔除（原 `hits >= 3 || hits == len` 的多数投票会漏稀疏秘密）；`is_secret` 长度门槛 24→16，并新增常见 token 前缀（`sk-`/`ghp_`/`AKIA`/`AIza`/`xoxb-`/`eyJ` 等，前缀分支不再限字符集）；新增国际号码（E.164）、美国 SSN、英文地址（门牌号 + 街道词）识别。`allowed_endpoints=[]` 默认不发样本的爆炸半径门控不变。 |
 | R16-11 | 已修复 | [tauri.conf.json](../../../src-tauri/tauri.conf.json) CSP 由 `null` 改为 `default-src 'self'` 白名单（含 `connect-src ipc:`）。 |
 | R16-12 | 已修复 | [default.json](../../../src-tauri/capabilities/default.json) `shell:allow-open` → `shell:default`（仅 http(s)/tel/mailto）。 |
 | R16-13 | 已修复 | [task.rs](../../../crates/ledger-db/src/task.rs) 新增单事务 `finalize`（dag + status 同时提交），`dag::finalize` 改调用；故障注入测试验证回滚。 |
@@ -380,6 +381,6 @@
 | R16-16 | 已修复 | [executor.rs](../../../crates/ledger-workspace/src/executor.rs) `topological_order` 增加 `from_node` 存在性校验，悬空边报 `edge from unknown node`。 |
 | R16-18 | 已修复 | [pkce.rs](../../../crates/ledger-oauth/src/pkce.rs) `parse_callback` 接收注册的 redirect URI，逐项比对 scheme/host/port/path。 |
 
-**仍开放**：R16-04（命令级鉴权，需方案）、R16-10（L3 脱敏绕过）、R16-14（开发态明文 HTTP）、R16-17（未验签 JWT）、R16-19（命令明文落盘）、R16-20（装配容器不可信源）、R16-15 的 CI 部分。
+**仍开放**：R16-04（命令级鉴权，需方案）、R16-14（开发态明文 HTTP）、R16-17（未验签 JWT）、R16-19（命令明文落盘）、R16-20（装配容器不可信源）、R16-15 的 CI 部分。
 
 收口验证（2026-12-02）：`cargo test --workspace` **429 passed / 0 failed / 6 ignored**（较评审时 +15 个测试，编译无 warning）；`npm run verify` **EXIT 0**；改动文件 `rustfmt --check` 通过。
