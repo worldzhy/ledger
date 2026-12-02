@@ -51,13 +51,17 @@ postgres / sqlite / snowflake 三个 encode.rs 各自维护 ADR-015 类型映射
 
 启用条件：新增 ADR-015 类型时（如 Decimal 扩展）。
 
-## 7. Declarative SQL transform channel（未立项）
+## 7. ~~Declarative SQL transform channel~~（2026-12-02 删除）
 
-跨 row 聚合场景的声明式 SQL transform 通道，与 write-back 无关的独立 milestone。未立项，待排期。
+原设计 TransformSpec::Declarative + 六种 Op + 模板化引擎，意图让 agent 输出结构化意图而不是完整 SQL。2026-12-02 用户拍板**永远不需要**：列引用校验（`read_schema` + sqlparser 提取 + 差集）+ AST 白名单（单 COPY SELECT-only）+ 容器隔离三条轻量修复已覆盖"静默错误 + 纵深防御"全部问题，且真正的正确性靠审核闭环。边际收益为负。
 
-## 8. task_run 审批撤销通道（原 R13-P2-01，2026-12-01 重写）
+## 8. task_run 审批撤销通道（2026-12-02 结案）
 
-pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task_run` 行（`status=awaiting_confirmation`）。当前撤销通道是：审批卡点 Deny 时调用 agent 拒绝，agent 不执行；但如果用户**关闭卡片后再也不回来**，那行 task_run 永远停在 `awaiting_confirmation`，没有"我不要了"的撤销入口。需要：审批卡或待审批列表上提供"撤销此 deliver"动作，把 task_run 状态改为 `cancelled`。启用条件：出现真实卡死案例或进入外测。
+pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task_run` 行（`status=awaiting_confirmation`）。撤销通道前后端均已闭环：
+
+- ✅ **命令层** `task_run_cancel`（[data.rs:1416](file:///Users/worldzhy/src/ledger/src-tauri/src/data.rs#L1416)）：仅允许 `awaiting_confirmation` run 改为 `cancelled`，并联动 cancel sinks。
+- ✅ **前端入口** [task-approval-panel.tsx](file:///Users/worldzhy/src/ledger/src/features/run/task-approval-panel.tsx) 的取消按钮调 `api.taskRunCancel`。
+- 原"关闭卡片后卡死"的场景不再成立——待审批列表 + 审批卡上都有撤销入口。
 
 ## 9. round16 遗留安全项（2026-12-02）
 
@@ -88,3 +92,4 @@ round16 评审（[报告](reviews/expert-review-2026-12-02-round16.md) §13）�
 - IPC 会话门禁（2026-12-02，ADR-034，修 round16 R16-04 最小版本）：`invoke_handler` 层按命令名 fail-closed，仅 `app_snapshot` + 4 个 oauth 命令在未登录时放行；`oauth::Session` 用 `AtomicBool` 镜像 keychain，启动播种、登录/登出/refresh 失败三处更新。按角色授权与未验签 JWT 仍开放（见 §9）。
 - CI 门禁补齐 dev（2026-12-02，修 round16 R16-15）：`verify.yml` 的 push 触发由仅 `main` 扩为 `main` + `dev`；为使门禁真有约束力，先清空 clippy 基线（`Ok(...?)` 冗余、`io::Error::other`、needless borrow、too_many_arguments 等 40+ 条）并统一 `cargo fmt`，`clippy -D warnings` + `fmt --check` + `test --workspace` + `npm run verify` 本地全绿后才开启。
 - Transform 沙箱化（2026-12-02，ADR-033 已定，修 round16 R16-02）：DAG transform 节点（SQL + Python）从宿主进程 / 宿主 python3 子进程下沉到逐节点容器执行；base 镜像预装 DuckDB；宿主 DuckDB 保留但只执行宿主生成的可信 SQL，agent 生成的 SQL 永不进宿主 DuckDB。容器禁网、最小挂载、零凭证；配置锁定与单语句校验搬入容器入口；宿主侧保留输出独立校验防投毒，与 second-gate 互补。已实施（经注入 TransformRunner trait 落地；单元/契约测试 + 真实容器 E2E 4/4 通过）。
+- Transform 纵深防御（2026-12-02，落地，**ADR-035 删除**）：TransformSpec::Sql 路径在宿主侧加两道 AST 检查，容器启动前终止——`ast_whitelist_check`（单 COPY SELECT-only，拒绝 DML/DDL/PRAGMA/多语句/SELECT INTO）+ `validate_columns_against_upstream`（sqlparser 提取列引用 vs 上游 parquet schema 差集，豁免 SELECT alias）。新增 `ledger-workspace/src/sql_safety.rs`，12 单测全通过。这两道检查替代了本 ADR-035 的 TransformOp 管道——用户拍板永远不需要那种意图→执行分离的重型方案，列引用校验 + AST 白名单 + 容器隔离三条轻量修复 + 审核闭环已覆盖全部问题。

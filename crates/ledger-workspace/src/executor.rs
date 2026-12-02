@@ -112,6 +112,19 @@ fn resolve_input_path(
     }
 }
 
+/// Read a parquet file's column names off its footer.
+///
+/// Used by Transform's AST column-reference check — the upstream parquet is
+/// always an Extract batch or another Transform's output, and both carry an
+/// Arrow schema we can trust. Returns `None` on any read error rather than
+/// bubbling up: a missing schema means we can't do the column-drift check,
+/// but the AST whitelist and the container sandbox still protect us.
+fn upstream_column_names(path: &Path) -> Option<Vec<String>> {
+    ledger_parquet_io::read_schema(path)
+        .ok()
+        .map(|cols| cols.into_iter().map(|c| c.name).collect())
+}
+
 /// Kahn topological sort of the graph. Returns node ids in execution order.
 ///
 /// The indegree zero set is always drained in alphabetical order so the output
@@ -721,6 +734,30 @@ async fn execute_transform(
 
     let kind = match &config.transform {
         TransformSpec::Sql { query } => {
+            // R16-06 + user 2026-12-02 decision: run two cheap AST checks
+            // **before** any container work. These reject DML/DDL/multi-stmt
+            // and catch column-name drift — things the container will happily
+            // run but produce wrong or no output for.
+            crate::sql_safety::ast_whitelist_check(query).map_err(|e| {
+                data_error(
+                    ErrorCode::InvalidRequest,
+                    format!("transform {} AST whitelist violation: {e}", config.id),
+                )
+            })?;
+            let upstream_cols = upstream_column_names(&input_path).unwrap_or_default();
+            if let Err(unknown) =
+                crate::sql_safety::validate_columns_against_upstream(query, &upstream_cols)
+            {
+                let available: Vec<_> = upstream_cols.to_vec();
+                return Err(data_error(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "transform {} references unknown columns {:?}; upstream schema has {:?}",
+                        config.id, unknown, available
+                    ),
+                ));
+            }
+
             let translated = translate(query);
             write_work_file(&config.id, &work_dir, "query.sql", &translated)?;
             let manifest = json!({

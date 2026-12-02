@@ -23,6 +23,7 @@ pub mod paths;
 pub mod preview;
 pub mod query;
 pub mod scalar;
+pub mod sql_safety;
 pub mod store;
 pub mod transform_runner;
 pub mod workbench;
