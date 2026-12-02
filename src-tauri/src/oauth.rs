@@ -17,7 +17,8 @@ use ledger_oauth::{
 };
 use ledger_settings::credentials::{CredentialStore, KeychainStore};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{AppError, CommandResult};
 use crate::AppState;
@@ -53,6 +54,37 @@ const KEYCHAIN_ACCOUNT_ID: &str = "nw-oauth-account-id";
 pub struct PendingAuth {
     pub state: String,
     pub verifier: String,
+}
+
+/// In-process mirror of "a token set is stored".
+///
+/// Every guarded command asks this instead of reading the OS keychain: a
+/// keychain read is a syscall with user-visible latency, and the IPC path may
+/// be crossed on every preview. The value is seeded from the keychain at
+/// startup and updated by the login, logout and refresh paths.
+#[derive(Debug, Default)]
+pub struct Session {
+    logged_in: AtomicBool,
+}
+
+impl Session {
+    pub fn is_logged_in(&self) -> bool {
+        self.logged_in.load(Ordering::Relaxed)
+    }
+
+    pub fn set_logged_in(&self, logged_in: bool) {
+        self.logged_in.store(logged_in, Ordering::Relaxed);
+    }
+
+    /// Re-reads the keychain, mirrors it and returns the observed state.
+    pub fn sync_from_keychain(&self) -> bool {
+        let stored = !KeychainStore::new()
+            .get(KEYCHAIN_ACCESS_TOKEN)
+            .unwrap_or_default()
+            .is_empty();
+        self.set_logged_in(stored);
+        stored
+    }
 }
 
 /// Snapshot returned to the frontend on every status probe.
@@ -166,6 +198,7 @@ pub async fn oauth_handle_callback(
 
     // 4. Persist to keychain.
     persist_token_set(&token_set).map_err(AppError::internal)?;
+    state.session.set_logged_in(true);
 
     // 5. Emit a "ready" event so the frontend can transition.
     let _ = app.emit(EVENT_DEEP_LINK, "done");
@@ -180,9 +213,12 @@ pub async fn oauth_handle_callback(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn oauth_status(_state: State<'_, AppState>) -> CommandResult<AuthSnapshot> {
+pub async fn oauth_status(state: State<'_, AppState>) -> CommandResult<AuthSnapshot> {
     let store = KeychainStore::new();
     let access = store.get(KEYCHAIN_ACCESS_TOKEN).unwrap_or_default();
+    // The keychain is the source of truth for the UI probe; mirror it into the
+    // per-command gate so both always agree.
+    state.session.set_logged_in(!access.is_empty());
     if access.is_empty() {
         return Ok(AuthSnapshot {
             logged_in: false,
@@ -229,8 +265,19 @@ pub async fn oauth_logout(app: AppHandle, state: State<'_, AppState>) -> Command
         }
     }
     clear_token_store();
+    state.session.set_logged_in(false);
     let _ = app.emit(EVENT_AUTH_EXPIRED, "logout");
     Ok(())
+}
+
+/// Closes the per-command gate after a cleared token store.
+///
+/// The refresher runs on a background task with only an `AppHandle`, so it
+/// reaches the shared session through managed state.
+fn deny_session(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.session.set_logged_in(false);
+    }
 }
 
 /// Writes the token set to the keychain.
@@ -378,6 +425,7 @@ pub fn spawn_refresher(app: AppHandle) {
                     if let Err(error) = persist_token_set(&new_set) {
                         tracing::warn!(%error, "oauth refresher failed to persist new token");
                         clear_token_store();
+                        deny_session(&app);
                         let _ = app.emit(EVENT_AUTH_EXPIRED, "persist-failed");
                         return;
                     }
@@ -385,6 +433,7 @@ pub fn spawn_refresher(app: AppHandle) {
                 Err(error) => {
                     tracing::warn!(?error, "oauth refresh failed; forcing re-login");
                     clear_token_store();
+                    deny_session(&app);
                     let _ = app.emit(EVENT_AUTH_EXPIRED, "refresh-failed");
                     return;
                 }

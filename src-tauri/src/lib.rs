@@ -45,6 +45,27 @@ pub struct AppState {
     /// Sandboxed runner for DAG transform nodes (ADR-033). Agent-generated
     /// SQL/Python executes in a container, never in the trusted host process.
     pub transform_runner: Arc<dyn TransformRunner>,
+    /// Whether a token set is stored, mirrored in memory so the IPC gate does
+    /// not read the keychain on every command.
+    pub session: oauth::Session,
+}
+
+/// Commands that must work before a session exists.
+///
+/// Everything else fails closed with `Unauthorized` until the user signs in,
+/// so the login gate is not an interface-only convention: a renderer that
+/// reaches the IPC surface directly (devtools, injected script) still cannot
+/// touch projects, connections or data.
+const SESSION_FREE_COMMANDS: &[&str] = &[
+    "app_snapshot",
+    "oauth_start_login",
+    "oauth_handle_callback",
+    "oauth_status",
+    "oauth_logout",
+];
+
+fn command_requires_session(command: &str) -> bool {
+    !SESSION_FREE_COMMANDS.contains(&command)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -80,6 +101,10 @@ pub fn run() {
             // decision so the interface and the model prompt never disagree
             // (ADR-017 decision three).
             let locale = resolve_locale(config.language);
+            // Seed the IPC gate from the keychain once; later transitions are
+            // driven by the login, logout and refresh paths.
+            let session = oauth::Session::default();
+            session.sync_from_keychain();
             // The connector host is part of the deployment: a missing or
             // unusable component stops startup instead of failing every
             // dataset call later (ADR-012 decision three).
@@ -132,6 +157,7 @@ pub fn run() {
                 transform_runner: Arc::new(transform_runner_impl::TransformContainerRunner {
                     app: app.handle().clone(),
                 }),
+                session,
             });
 
             // Wire deep-link events from the OS into the frontend. The
@@ -159,82 +185,111 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::app_snapshot,
-            commands::select_engine,
-            commands::prepare_environment,
-            commands::open_project,
-            commands::create_project,
-            commands::clear_project,
-            commands::remove_project,
-            commands::import_project_file,
-            commands::list_project_files,
-            commands::read_artifact,
-            commands::trace_graph,
-            commands::list_analyses,
-            commands::preview_analysis,
-            commands::review_analysis_rows,
-            commands::list_review_entries,
-            commands::restore_snapshot,
-            commands::snapshot_usage,
-            conversation::create_session,
-            conversation::load_session,
-            conversation::context_records,
-            conversation::prompt_capabilities,
-            conversation::save_prompt_capability,
-            conversation::delete_prompt_capability,
-            conversation::send_message,
-            conversation::resolve_approval,
-            conversation::pending_approvals,
-            model::model_settings,
-            model::save_model_settings,
-            model::model_endpoint_views,
-            model::save_model_credential,
-            model::model_key_hints,
-            model::test_model,
-            connections::connections,
-            connections::save_connection,
-            connections::delete_connection,
-            connections::test_connection,
-            policy::project_policy,
-            policy::save_context_policy,
-            policy::revoke_grant,
-            policy::revoke_connection_grant,
-            conversation::run_model_infer,
-            data::data_catalog,
-            data::data_discover,
-            data::data_extract,
-            data::data_batches,
-            data::data_query,
-            data::data_diff,
-            data::data_diffs,
-            data::data_preview,
-            data::data_preview_diff,
-            data::data_delete_batch,
-            data::data_delete_diff,
-            data::task_run_list_pending,
-            data::task_graph,
-            data::task_run_start,
-            data::task_run_next,
-            data::task_run_abort,
-            data::task_run_preview,
-            data::task_run_approve,
-            data::task_run_cancel,
-            data::list_task_runs_by_task,
-            data::restore_create_task,
-            data::backup_list,
-            commands::create_task,
-            commands::list_tasks,
-            commands::update_task_status,
-            commands::delete_task,
-            commands::set_language,
-            oauth::oauth_start_login,
-            oauth::oauth_handle_callback,
-            oauth::oauth_status,
-            oauth::oauth_logout,
-        ])
+        .invoke_handler(session_gated_handler())
         .run(tauri::generate_context!())
         .expect("failed to run ledger");
+}
+
+/// Wraps the generated command table with the session gate.
+///
+/// Tauri has no command middleware, so the gate sits in the invoke handler:
+/// the command name decides whether a session is required, and the check fails
+/// closed when state is unavailable. Commands never see the request otherwise.
+fn session_gated_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static
+{
+    // A plain `fn` pointer pins the runtime generic the macro leaves open.
+    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        commands::app_snapshot,
+        commands::select_engine,
+        commands::prepare_environment,
+        commands::open_project,
+        commands::create_project,
+        commands::clear_project,
+        commands::remove_project,
+        commands::import_project_file,
+        commands::list_project_files,
+        commands::read_artifact,
+        commands::trace_graph,
+        commands::list_analyses,
+        commands::preview_analysis,
+        commands::review_analysis_rows,
+        commands::list_review_entries,
+        commands::restore_snapshot,
+        commands::snapshot_usage,
+        conversation::create_session,
+        conversation::load_session,
+        conversation::context_records,
+        conversation::prompt_capabilities,
+        conversation::save_prompt_capability,
+        conversation::delete_prompt_capability,
+        conversation::send_message,
+        conversation::resolve_approval,
+        conversation::pending_approvals,
+        model::model_settings,
+        model::save_model_settings,
+        model::model_endpoint_views,
+        model::save_model_credential,
+        model::model_key_hints,
+        model::test_model,
+        connections::connections,
+        connections::save_connection,
+        connections::delete_connection,
+        connections::test_connection,
+        policy::project_policy,
+        policy::save_context_policy,
+        policy::revoke_grant,
+        policy::revoke_connection_grant,
+        conversation::run_model_infer,
+        data::data_catalog,
+        data::data_discover,
+        data::data_extract,
+        data::data_batches,
+        data::data_query,
+        data::data_diff,
+        data::data_diffs,
+        data::data_preview,
+        data::data_preview_diff,
+        data::data_delete_batch,
+        data::data_delete_diff,
+        data::task_run_list_pending,
+        data::task_graph,
+        data::task_run_start,
+        data::task_run_next,
+        data::task_run_abort,
+        data::task_run_preview,
+        data::task_run_approve,
+        data::task_run_cancel,
+        data::list_task_runs_by_task,
+        data::restore_create_task,
+        data::backup_list,
+        commands::create_task,
+        commands::list_tasks,
+        commands::update_task_status,
+        commands::delete_task,
+        commands::set_language,
+        oauth::oauth_start_login,
+        oauth::oauth_handle_callback,
+        oauth::oauth_status,
+        oauth::oauth_logout,
+    ];
+    move |invoke| {
+        if command_requires_session(invoke.message.command()) {
+            let signed_in = invoke
+                .message
+                .webview()
+                .app_handle()
+                .try_state::<AppState>()
+                .is_some_and(|state| state.session.is_logged_in());
+            if !signed_in {
+                invoke.resolver.reject(crate::error::AppError::new(
+                    ledger_error_codes::ErrorCode::Unauthorized,
+                    "sign in with your nightwatch account to use this command",
+                ));
+                return true;
+            }
+        }
+        handler(invoke)
+    }
 }
 
 /// Reads the host locale via `tauri-plugin-os` (ADR-017 decision three).
@@ -265,5 +320,43 @@ pub fn resolve_locale(preference: LanguagePreference) -> Locale {
                 Locale::English
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_pre_login_commands_are_session_free() {
+        for allowed in SESSION_FREE_COMMANDS {
+            assert!(
+                !command_requires_session(allowed),
+                "{allowed} must work before sign-in"
+            );
+        }
+        for guarded in [
+            "open_project",
+            "data_query",
+            "send_message",
+            "connections",
+            "task_run_start",
+            "model_settings",
+        ] {
+            assert!(
+                command_requires_session(guarded),
+                "{guarded} must require a session"
+            );
+        }
+    }
+
+    #[test]
+    fn session_mirror_follows_explicit_transitions() {
+        let session = oauth::Session::default();
+        assert!(!session.is_logged_in());
+        session.set_logged_in(true);
+        assert!(session.is_logged_in());
+        session.set_logged_in(false);
+        assert!(!session.is_logged_in());
     }
 }

@@ -368,6 +368,7 @@
 | R16-01 | 已修复 | [mcp/mod.rs](../../../crates/ledger-connector-runtime/src/connectors/mcp/mod.rs) `query()` 在首次 RPC 前调 `validate_read_only_statement`：sqlparser（GenericDialect）解析后必须恰好一条 Query，并递归检查 CTE 与集合运算的每一支，拒绝 DML/DDL/多语句/空串、`WITH ... (DELETE ...)` 与 `SELECT ... INTO`。`sql_query_tool` 仍优先 `readOnlyHint: true`，可写工具只承载已校验语句。测试 `mcp_queries_admit_only_one_read_only_statement` + 集成测试 `query_validates_statements_before_using_a_writable_tool`。取舍：方言解析失败即拒绝（fail-closed），Snowflake 特有语法可能被误拒。 |
 | R16-02 | 已修复 | ADR-033 + `TransformRunner` 注入；`execute_minimal`（`--network none` / `--cap-drop ALL` / `--read-only` / `--tmpfs /tmp`）；真实容器 E2E 4/4。 |
 | R16-03 | 已修复 | [oauth.rs](../../../src-tauri/src/oauth.rs) refresh / persist 失败分支补 `clear_token_store()`；[App.tsx](../../../src/App.tsx) 收到 `oauth://auth-expired` 直接置未登录（不再回读 keychain），新增 `src/App.test.tsx`。 |
+| R16-04 | 已修复（最小版本） | [lib.rs](../../../src-tauri/src/lib.rs) 在 `invoke_handler` 层包住命令表：命令名不在 `SESSION_FREE_COMMANDS`（仅 `app_snapshot` + 4 个 oauth 命令）即要求会话，`try_state` 取不到状态也拒绝，错误码 `Unauthorized`。会话状态由 [oauth.rs](../../../src-tauri/src/oauth.rs) `Session`（`AtomicBool`）镜像，启动时 keychain 播种，登录/登出/refresh 失败三处更新。方案见 ADR-034。测试 `only_the_pre_login_commands_are_session_free`、`session_mirror_follows_explicit_transitions`。按角色授权与未验签 JWT（R16-17）仍开放。 |
 | R16-05 | 已修复 | [deliver.rs](../../../crates/ledger-workspace/src/deliver.rs) 新增 `quote_target_table`，对账 COUNT 与写路径同为逐段双引号标识符；非法表名（空段/超三段）fail-closed。测试 `target_table_is_quoted_part_by_part`、`reconcile_matches_when_target_row_count_equals_written` 断言 SQL 文本。 |
 | R16-06 | 已修复 | [sql/mod.rs](../../../crates/ledger-tabular-engine/src/sql/mod.rs) `run_executor_sql` 改走 `RawDatabase::configure_executor` + `validate_executor`：只允许单条 SELECT / `COPY ... TO`、零绑定参数。 |
 | R16-07 | 已修复 | `mirror_execute_to_db` 对 approved dry-run 与 second-gate rerun 两个 backup 调 `ledger_db::attach_run`，其他 run 的 backup 不动。测试 `finalize_attaches_only_approved_and_rerun_backups_to_task_run`。backlog #4 结案。 |
@@ -381,6 +382,6 @@
 | R16-16 | 已修复 | [executor.rs](../../../crates/ledger-workspace/src/executor.rs) `topological_order` 增加 `from_node` 存在性校验，悬空边报 `edge from unknown node`。 |
 | R16-18 | 已修复 | [pkce.rs](../../../crates/ledger-oauth/src/pkce.rs) `parse_callback` 接收注册的 redirect URI，逐项比对 scheme/host/port/path。 |
 
-**仍开放**：R16-04（命令级鉴权，需方案）、R16-14（开发态明文 HTTP）、R16-17（未验签 JWT）、R16-19（命令明文落盘）、R16-20（装配容器不可信源）。
+**仍开放**：R16-14（开发态明文 HTTP）、R16-17（未验签 JWT）、R16-19（命令明文落盘）、R16-20（装配容器不可信源）。
 
-收口验证（2026-12-02）：`cargo test --workspace` **434 passed / 0 failed / 6 ignored**（较评审时 +20 个测试）；`cargo clippy --workspace --all-targets -- -D warnings` **通过**（基线清零）；`cargo fmt --all --check` **通过**；`npm run verify` **EXIT 0**。
+收口验证（2026-12-02）：`cargo test --workspace` **436 passed / 0 failed / 6 ignored**（较评审时 +22 个测试）；`cargo clippy --workspace --all-targets -- -D warnings` **通过**（基线清零）；`cargo fmt --all --check` **通过**；`npm run verify` **EXIT 0**。
