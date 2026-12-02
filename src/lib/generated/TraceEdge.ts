@@ -14,6 +14,6 @@ from: string,
  */
 to: string, kind: TraceEdgeKind, 
 /**
- * What was observed, e.g. `读取 data/in.csv`.
+ * What was observed, e.g. `read data/in.csv`.
  */
 detail: string, };

@@ -26,7 +26,7 @@ use super::encode::{db_error, decode, invalid, quote, schema_of_row, split_resou
 /// Streams the matching target rows into a content-addressed snapshot parquet
 /// (ADR-028 decision four). The file is first written to a temporary location,
 /// then the sha256 of its bytes is computed and it is moved to
-/// `.ledger/snapshots/<sha256前12位>.parquet`. If a snapshot with the same
+/// `.ledger/snapshots/<first 12 hex chars of sha256>.parquet`. If a snapshot with the same
 /// content already exists, the temporary file is discarded.
 async fn snapshot_pg_rows(
     database: &mut PgConnection,

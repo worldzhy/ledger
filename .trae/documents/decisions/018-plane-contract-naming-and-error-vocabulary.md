@@ -1,6 +1,7 @@
 # 018 平面契约命名、错误词汇与服务层收敛
 
 - 状态：已接受
+- **部分被取代：ADR-024**（决策一的 crate 角色后缀句——进程 crate 用 `-host` / `-worker`——以 ADR-024 的 crate 表为准；本 ADR 保留为历史文本）
 - 日期：2026-11-26
 - 相关：ADR-007、ADR-009、ADR-011、ADR-012、ADR-013、ADR-014、ADR-016
 - 依据：`.trae/documents/reviews/2026-11-26-architecture-review.md`

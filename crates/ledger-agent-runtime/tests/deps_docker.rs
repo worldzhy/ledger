@@ -8,7 +8,7 @@ use ledger_types::{EngineKind, NetworkPolicy, ResourceLimits, RunRecord, RunRequ
 /// engine and network access for the first install.
 ///
 /// Run with:
-/// `cargo test -p ledger-engine --test deps_docker -- --ignored --nocapture`
+/// `cargo test -p ledger-agent-runtime --test deps_docker -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn python_dependency_install_is_cached_between_runs() {
@@ -122,7 +122,7 @@ fn run(
 /// read-only assembly source.
 ///
 /// Run with:
-/// `cargo test -p ledger-engine --test deps_docker -- --ignored --nocapture`
+/// `cargo test -p ledger-agent-runtime --test deps_docker -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn pyproject_dependency_install_uses_uv_lock() {

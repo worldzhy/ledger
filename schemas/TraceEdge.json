@@ -31,7 +31,7 @@
   "description": "One observed data flow between two nodes.",
   "properties": {
     "detail": {
-      "description": "What was observed, e.g. `读取 data/in.csv`.",
+      "description": "What was observed, e.g. `read data/in.csv`.",
       "type": "string"
     },
     "from": {

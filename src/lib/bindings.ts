@@ -539,7 +539,7 @@ export type ContextPolicy = {
 export type ContextRecord = {
 	endpoint: string,
 	model: string,
-	/**  Layers included, e.g. `L0+L1+L2` or `L0+L4（显式 model.infer）`. */
+	/**  Layers included, e.g. `L0+L1+L2` or `L0+L4` (explicit `model.infer`). */
 	layers: string,
 	files: number,
 	bytes: number,
@@ -1413,7 +1413,7 @@ export type TraceEdge = {
 	/**  Node identifier the flow ends at. */
 	to: string,
 	kind: TraceEdgeKind,
-	/**  What was observed, e.g. `读取 data/in.csv`. */
+	/**  What was observed, e.g. `read data/in.csv`. */
 	detail: string,
 };
 

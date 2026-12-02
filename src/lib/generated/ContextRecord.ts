@@ -6,7 +6,7 @@ import type { ContextFileDetail } from "./ContextFileDetail";
  */
 export type ContextRecord = { endpoint: string, model: string, 
 /**
- * Layers included, e.g. `L0+L1+L2` or `L0+L4（显式 model.infer）`.
+ * Layers included, e.g. `L0+L1+L2` or `L0+L4` (explicit `model.infer`).
  */
 layers: string, files: number, bytes: number, hash: string, rulesVersion: string, recordedAt: string, sessionId: string, runId: string | null, 
 /**

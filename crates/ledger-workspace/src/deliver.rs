@@ -436,9 +436,9 @@ async fn send(
 }
 
 /// Verifies a content-addressed snapshot still matches its hash prefix
-/// (ADR-028 decision four: execution前校验).
+/// (ADR-028 decision four: pre-execution validation).
 ///
-/// Snapshots live at `.ledger/snapshots/<sha256前12位>.parquet`. Before a
+/// Snapshots live at `.ledger/snapshots/<first 12 hex chars of sha256>.parquet`. Before a
 /// restore (or any pass that reads a snapshot) runs, re-read the file,
 /// recompute its sha256, and confirm the first 12 hex chars still match the
 /// filename. A mismatch means the file was overwritten, tampered, or replaced
@@ -618,7 +618,7 @@ fn mirror_execute_to_db(
 }
 
 // ---------------------------------------------------------------------------
-// Draft plan derivation (ADR-023归位：从 ledger-agent-tools 下沉)
+// Draft plan derivation (ADR-023 relocation: moved down from ledger-agent-tools)
 // ---------------------------------------------------------------------------
 //
 // These helpers turn a raw tool input (source batch, target connection,

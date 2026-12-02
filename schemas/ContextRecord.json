@@ -167,7 +167,7 @@
       "type": "string"
     },
     "layers": {
-      "description": "Layers included, e.g. `L0+L1+L2` or `L0+L4（显式 model.infer）`.",
+      "description": "Layers included, e.g. `L0+L1+L2` or `L0+L4` (explicit `model.infer`).",
       "type": "string"
     },
     "model": {

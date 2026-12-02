@@ -1,4 +1,4 @@
-// Generated from crates/ledger-core. Do not edit by hand.
+// Generated from crates/ledger-types. Do not edit by hand.
 // Run `npm run types:generate` to refresh.
 
 export type { ActivityKind } from "./ActivityKind";

@@ -8,7 +8,7 @@ use ledger_types::RunRequest;
 /// for the first image build.
 ///
 /// Run with:
-/// `cargo test -p ledger-engine --test docker -- --ignored --nocapture`
+/// `cargo test -p ledger-agent-runtime --test docker -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn docker_end_to_end() {

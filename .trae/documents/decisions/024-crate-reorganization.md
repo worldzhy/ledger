@@ -1,6 +1,6 @@
 # 024 crate 重组
 
-- 状态：已接受（设计定稿，未实施）
+- 状态：已接受（已实施；#17 `ledger-app` 已被 ADR-018 决策三 2026-12-02 修订移除）
 - 日期：2026-11-28
 - 取代：ADR-023 的最终状态（orchestration 作为单一 crate 存在）
 
@@ -78,7 +78,7 @@ parquet-catalog 是 `.ledger/` 下四类 parquet 产物（extraction/diff/query/
 
 ADR-023 完成了 `ledger-data` → `ledger-orchestration` 的重命名（已实施），但 orchestration 作为单一 crate 的最终状态被本 ADR 推翻——orchestration 不再作为独立 crate 存在，按域拆为上表 17 个 crate。ADR-023 的重命名决策在历史路径上有效。
 
-## 迁移顺序（未启动）
+## 迁移记录（已实施）
 
 1. 改名先行：codes→error-codes、batch→parquet-io、connector-host→connector-runtime、query-worker→tabular-engine、query-protocol→tabular-protocol
 2. watermark 改名：`ExtractionCursor`→`ExtractionWatermark`、`cursors.json`→`watermarks.json`、`load_cursors/save_cursor`→`read_connection_watermarks/write_connection_watermarks/upsert_watermark/get_watermark`

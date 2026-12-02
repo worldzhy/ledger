@@ -3,7 +3,7 @@
 //! Run from the repository root:
 //!
 //! ```text
-//! cargo run -p ledger-core --bin export-types
+//! cargo run -p ledger-types --bin export-types
 //! ```
 
 use std::fs;
@@ -160,7 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // file stays stable regardless of the declaration order above.
     exported.sort_unstable();
     let mut barrel = String::from(
-        "// Generated from crates/ledger-core. Do not edit by hand.\n// Run `npm run types:generate` to refresh.\n\n",
+        "// Generated from crates/ledger-types. Do not edit by hand.\n// Run `npm run types:generate` to refresh.\n\n",
     );
     for name in exported {
         barrel.push_str(&format!("export type {{ {name} }} from \"./{name}\";\n"));
@@ -177,8 +177,9 @@ fn write_schema<T: schemars::JsonSchema>(
     name: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let schema = schemars::schema_for!(T);
-    // schemars 1.x 直接输出 serde_json::Value。注入 $id 让跨文件 $ref 能按
-    // URI 解析，并在缺 title 时兜底（schemars 只在有 Rust doc comment 时落 title）。
+    // schemars 1.x emits serde_json::Value directly. Inject $id so cross-file
+    // $ref resolves by URI; fall back when title is missing (schemars only
+    // emits title from a Rust doc comment).
     let mut value = serde_json::to_value(&schema)?;
     if let Some(obj) = value.as_object_mut() {
         obj.insert(
