@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::validate::{validate_inputs, RunContext};
 use super::{dir, prune_analyses, AnalysisFailure, EVIDENCE_FILE};
-use crate::error::{WorkspaceError, ErrorCode};
+use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
 
 const RESULT_FILE: &str = "result.parquet";

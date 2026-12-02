@@ -29,7 +29,11 @@ pub fn read_internal(root: &Path, raw: &str) -> Result<ArtifactPreview, Workspac
     read_with(root, raw, true)
 }
 
-fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPreview, WorkspaceError> {
+fn read_with(
+    root: &Path,
+    raw: &str,
+    allow_ledger: bool,
+) -> Result<ArtifactPreview, WorkspaceError> {
     let (path, relative) = if allow_ledger {
         resolve_existing_internal(root, raw)?
     } else {
@@ -88,7 +92,11 @@ pub fn read_parquet(
     table_preview(path, display, max_rows)
 }
 
-fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, WorkspaceError> {
+fn json_preview(
+    path: &Path,
+    relative: String,
+    size: u64,
+) -> Result<ArtifactPreview, WorkspaceError> {
     Ok(match table_from_json(path)? {
         Some((headers, rows, truncated)) => ArtifactPreview {
             path: relative,
@@ -163,7 +171,11 @@ fn json_cell(value: &Value) -> String {
     }
 }
 
-fn text_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, WorkspaceError> {
+fn text_preview(
+    path: &Path,
+    relative: String,
+    size: u64,
+) -> Result<ArtifactPreview, WorkspaceError> {
     let (data, truncated) = read_window(path, TEXT_BYTES)?;
     Ok(match decode(&data) {
         Some(text) => ArtifactPreview {

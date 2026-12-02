@@ -31,7 +31,10 @@ pub struct PreparedChecks {
 }
 
 /// Copies `ledger.checks.json` into the run directory, if present.
-pub fn prepare(root: &Path, run_directory: &Path) -> Result<Option<PreparedChecks>, AgentRuntimeError> {
+pub fn prepare(
+    root: &Path,
+    run_directory: &Path,
+) -> Result<Option<PreparedChecks>, AgentRuntimeError> {
     let source = root.join(CHECKS_FILE);
     if !source.is_file() {
         return Ok(None);

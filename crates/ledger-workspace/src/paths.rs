@@ -58,7 +58,10 @@ pub fn resolve_existing(root: &Path, raw: &str) -> Result<(PathBuf, String), Wor
 }
 
 /// Resolves a host-only preview target; `.ledger` artifacts are readable.
-pub fn resolve_existing_internal(root: &Path, raw: &str) -> Result<(PathBuf, String), WorkspaceError> {
+pub fn resolve_existing_internal(
+    root: &Path,
+    raw: &str,
+) -> Result<(PathBuf, String), WorkspaceError> {
     resolve_existing_with(root, raw, true)
 }
 

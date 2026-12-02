@@ -20,7 +20,7 @@ use ledger_types::{
 
 use crate::credentials::KeychainStore;
 use crate::deliver;
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 
 /// Outcome of [`finalize`]: the frozen graph plus the updated task row.
 #[derive(Debug, Clone)]
@@ -182,7 +182,10 @@ fn validate_load_input_for_finalize(
 ///
 /// Returns `None` when the task has no finalized DAG (still exploring).
 /// Fails when `task.dag` is present but not a [`TaskGraph`].
-pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGraph>, WorkspaceError> {
+pub fn load_finalized(
+    project_dir: &Path,
+    task_id: &str,
+) -> Result<Option<TaskGraph>, WorkspaceError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_id_owned = task_id.to_string();
     let row = ledger_db::run_sync(&project_dir_owned, move |pool| {

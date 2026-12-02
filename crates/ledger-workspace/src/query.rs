@@ -13,7 +13,7 @@ use ledger_types::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus}
 
 use super::failure::AttemptFailure as AttemptError;
 use crate::dataset;
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
 
 pub(crate) const DEFAULT_MAX_ROWS: u64 = 10_000;

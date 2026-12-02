@@ -48,7 +48,9 @@ pub async fn restore_snapshot(project_dir: &Path, run_id: &str) -> Result<(), Ag
 }
 
 /// Disk usage of the snapshots kept under `.ledger/snapshots`.
-pub async fn snapshot_usage(project_dir: Option<PathBuf>) -> Result<SnapshotUsage, AgentRuntimeError> {
+pub async fn snapshot_usage(
+    project_dir: Option<PathBuf>,
+) -> Result<SnapshotUsage, AgentRuntimeError> {
     let Some(project_dir) = project_dir else {
         return Ok(SnapshotUsage { count: 0, bytes: 0 });
     };

@@ -15,7 +15,7 @@ use std::path::Path;
 use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
 use ledger_types::{ActivityKind, Connection, DeliverPlan, RowImpact, ScalarValue};
 
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
 use ledger_connector_client::{ConnectorClientError, HostHealth};
@@ -450,7 +450,9 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), WorkspaceError> 
     let file_name = snapshot_path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| workspace_error(ErrorCode::InvalidRequest, "snapshot path has no file name"))?;
+        .ok_or_else(|| {
+            workspace_error(ErrorCode::InvalidRequest, "snapshot path has no file name")
+        })?;
     // Expected hash prefix = the file name's first 12 chars (before `.parquet`).
     let expected_prefix = file_name.trim_end_matches(".parquet");
     if expected_prefix.len() != 12 {
@@ -643,8 +645,9 @@ pub fn source_schema(
         DataSetRef::Backup { .. } => {
             // ADR-032: a backup is a content-addressed parquet blob; its schema
             // is read straight from the blob (no backup schema column exists).
-            let path = ledger_parquet_catalog::resolve_data_set_ref(project_dir, source)
-                .map_err(|error| WorkspaceError::InvalidRequest(format!("backup source: {error}")))?;
+            let path = ledger_parquet_catalog::resolve_data_set_ref(project_dir, source).map_err(
+                |error| WorkspaceError::InvalidRequest(format!("backup source: {error}")),
+            )?;
             ledger_parquet_io::read_schema(&path)
                 .map_err(|error| WorkspaceError::InvalidRequest(format!("backup schema: {error}")))
         }

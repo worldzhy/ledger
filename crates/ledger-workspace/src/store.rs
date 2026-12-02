@@ -39,7 +39,9 @@ pub fn import_file(project_dir: &Path, source: &Path) -> Result<String, Workspac
         .file_name()
         .and_then(|value| value.to_str())
         .filter(|value| !value.is_empty() && *value != "." && *value != "..")
-        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("source file has no usable name")))?;
+        .ok_or_else(|| {
+            WorkspaceError::InvalidRequest(String::from("source file has no usable name"))
+        })?;
     let metadata = fs::metadata(source)?;
     if !metadata.is_file() {
         return Err(WorkspaceError::InvalidRequest(String::from(

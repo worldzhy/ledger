@@ -105,7 +105,9 @@ pub fn execute(
 ) -> Result<RunRecord, AgentRuntimeError> {
     let root = PathBuf::from(&request.project_dir);
     if !root.is_dir() {
-        return Err(AgentRuntimeError::InvalidWorkspace(request.project_dir.clone()));
+        return Err(AgentRuntimeError::InvalidWorkspace(
+            request.project_dir.clone(),
+        ));
     }
 
     let run_id = request.run_id.clone().unwrap_or_else(build_run_id);
@@ -309,7 +311,9 @@ pub struct MinimalOutcome {
 /// `engine_version` and `image_digest` are accepted for audit parity with
 /// [`execute`]; execution gating (engine ready + self-check covers) happens in
 /// the caller before this is invoked.
-pub fn execute_minimal(request: MinimalRunRequest<'_>) -> Result<MinimalOutcome, AgentRuntimeError> {
+pub fn execute_minimal(
+    request: MinimalRunRequest<'_>,
+) -> Result<MinimalOutcome, AgentRuntimeError> {
     let args = build_run_args(
         request.container_name,
         request.image,

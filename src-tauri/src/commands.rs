@@ -1,12 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_agent_runtime::run_gate::ContainerExecution;
 use ledger_agent_runtime::snapshot_lifecycle::{
-    build_snapshot, cleanup_stale_staging as cleanup_stale, restore_snapshot as restore_snapshot_fn,
-    snapshot_usage as snapshot_usage_fn, SnapshotRequest,
+    build_snapshot, cleanup_stale_staging as cleanup_stale,
+    restore_snapshot as restore_snapshot_fn, snapshot_usage as snapshot_usage_fn, SnapshotRequest,
 };
+use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
     AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, ReviewEntry,

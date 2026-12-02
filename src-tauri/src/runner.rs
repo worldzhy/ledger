@@ -21,15 +21,12 @@ impl CommandRunner for EngineRunner {
         let (lock, execution) = {
             let state = self.app.state::<AppState>();
             let lock = state.project_dir_lock.clone();
-            let execution = crate::commands::run_execution(
-                &self.app,
-                &state,
-                self.self_check.clone(),
-            )
-            .map_err(|error| ToolError::Coded {
-                code: error.code,
-                message: error.message,
-            })?;
+            let execution =
+                crate::commands::run_execution(&self.app, &state, self.self_check.clone())
+                    .map_err(|error| ToolError::Coded {
+                        code: error.code,
+                        message: error.message,
+                    })?;
             (lock, execution)
         };
 
@@ -38,14 +35,15 @@ impl CommandRunner for EngineRunner {
 
         // Run mutates the workspace — acquire the gate lock before executing.
         let _guard = lock.lock().await;
-        execution.run(prepared, request).await.map_err(map_engine_error)
+        execution
+            .run(prepared, request)
+            .await
+            .map_err(map_engine_error)
     }
 }
 
 /// Maps an engine error to the tool error vocabulary.
-fn map_engine_error(
-    error: ledger_agent_runtime::AgentRuntimeError,
-) -> ToolError {
+fn map_engine_error(error: ledger_agent_runtime::AgentRuntimeError) -> ToolError {
     let code = match &error {
         ledger_agent_runtime::AgentRuntimeError::RunNotFound(_) => ErrorCode::NotFound,
         ledger_agent_runtime::AgentRuntimeError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,

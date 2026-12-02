@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ledger_error_codes::ErrorCode;
-use ledger_parquet_io::{compare_rows, record_batch, ParquetIoError, BatchSink, Row};
+use ledger_parquet_io::{compare_rows, record_batch, BatchSink, ParquetIoError, Row};
 use ledger_types::{
     encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeKind,
     ColumnSchema, DiffCounts, DiffHashHeader, DiffHasher, EncodingError, LogicalType, ScalarValue,

@@ -12,7 +12,7 @@ use super::dir;
 use super::load_blocking;
 use super::preview::count_statuses;
 use super::register::{row_id_of, write_table};
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
 
 /// Append-only audit log of row-level review actions (ADR-016 decision four).
@@ -69,7 +69,9 @@ pub fn set_review_status(
     let status_index = columns
         .iter()
         .position(|column| column.name == REVIEW_STATUS_COLUMN)
-        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("result has no review status")))?;
+        .ok_or_else(|| {
+            WorkspaceError::InvalidRequest(String::from("result has no review status"))
+        })?;
 
     let positions: HashMap<&str, usize> = rows
         .iter()

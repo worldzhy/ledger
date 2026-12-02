@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 
 /// Process-wide locks keyed by `(connectionId, resource)`.
 pub struct ResourceLocks {

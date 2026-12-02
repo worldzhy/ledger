@@ -47,7 +47,9 @@ impl WorkspaceError {
         match self {
             WorkspaceError::InvalidRequest(_) => ErrorCode::InvalidRequest,
             WorkspaceError::Denied(_) => ErrorCode::Denied,
-            WorkspaceError::Unauthorized(_) | WorkspaceError::Credential(_) => ErrorCode::Unauthorized,
+            WorkspaceError::Unauthorized(_) | WorkspaceError::Credential(_) => {
+                ErrorCode::Unauthorized
+            }
             WorkspaceError::TooLarge(_) => ErrorCode::TooLarge,
             WorkspaceError::Coded { code, .. } => *code,
             WorkspaceError::Io(_) | WorkspaceError::Json(_) => ErrorCode::Internal,
@@ -102,7 +104,9 @@ impl From<ledger_settings::SettingsError> for WorkspaceError {
             ledger_settings::SettingsError::Unauthorized(message) => {
                 WorkspaceError::Unauthorized(message)
             }
-            ledger_settings::SettingsError::Credential(message) => WorkspaceError::Credential(message),
+            ledger_settings::SettingsError::Credential(message) => {
+                WorkspaceError::Credential(message)
+            }
             ledger_settings::SettingsError::Io(error) => WorkspaceError::Io(error),
             ledger_settings::SettingsError::Json(error) => WorkspaceError::Json(error),
         }
@@ -134,7 +138,9 @@ impl From<ledger_connector_client::ConnectorClientError> for WorkspaceError {
                 workspace_error(code, message)
             }
             ledger_connector_client::ConnectorClientError::Io(error) => WorkspaceError::Io(error),
-            ledger_connector_client::ConnectorClientError::Json(error) => WorkspaceError::Json(error),
+            ledger_connector_client::ConnectorClientError::Json(error) => {
+                WorkspaceError::Json(error)
+            }
         }
     }
 }

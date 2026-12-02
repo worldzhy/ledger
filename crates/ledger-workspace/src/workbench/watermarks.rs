@@ -5,7 +5,7 @@ use std::path::Path;
 use ledger_types::ExtractionWatermark;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 
 /// Persisted watermarks of one connection (view over ledger.db).
 #[derive(Debug, Clone, Serialize, Deserialize)]

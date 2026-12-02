@@ -12,7 +12,7 @@ use ledger_types::{
 };
 
 use crate::dataset;
-use crate::error::{workspace_error, WorkspaceError, ErrorCode};
+use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
@@ -573,7 +573,10 @@ async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(
 
 /// ADR-029: loads one extraction record from ledger.db. Async version for
 /// async call sites; sync callers use [`load_blocking`].
-pub async fn load(project_dir: &Path, extraction_id: &str) -> Result<ExtractionRecord, WorkspaceError> {
+pub async fn load(
+    project_dir: &Path,
+    extraction_id: &str,
+) -> Result<ExtractionRecord, WorkspaceError> {
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;

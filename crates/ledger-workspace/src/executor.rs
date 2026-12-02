@@ -108,7 +108,9 @@ fn resolve_input_path(
             })
         }
         InputPort::Dataset { dataset } => dataset::resolve_data_set_ref(project_dir, dataset)
-            .map_err(|e| workspace_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))),
+            .map_err(|e| {
+                workspace_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))
+            }),
     }
 }
 
@@ -561,10 +563,9 @@ fn persist_sink_measurement(
     let plan = serde_json::to_value(&sink.plan)
         .map_err(|e| workspace_error(ErrorCode::Internal, format!("encode plan: {e}")))?;
     let impact = match &sink.impact {
-        Some(impact) => Some(
-            serde_json::to_value(impact)
-                .map_err(|e| workspace_error(ErrorCode::Internal, format!("encode row impact: {e}")))?,
-        ),
+        Some(impact) => Some(serde_json::to_value(impact).map_err(|e| {
+            workspace_error(ErrorCode::Internal, format!("encode row impact: {e}"))
+        })?),
         None => None,
     };
     let rows_path = sink.rows_path.clone();

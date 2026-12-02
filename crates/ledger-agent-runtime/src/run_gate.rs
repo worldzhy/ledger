@@ -39,7 +39,11 @@ pub struct Prepared {
 #[async_trait::async_trait]
 pub trait Execution: Send + Sync {
     async fn prepare(&self) -> Result<Prepared, AgentRuntimeError>;
-    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, AgentRuntimeError>;
+    async fn run(
+        &self,
+        prepared: Prepared,
+        request: RunRequest,
+    ) -> Result<RunRecord, AgentRuntimeError>;
 }
 
 /// Container-backed execution.
@@ -54,9 +58,9 @@ pub struct ContainerExecution {
 impl Execution for ContainerExecution {
     /// Checks engine, base image and self-check coverage.
     async fn prepare(&self) -> Result<Prepared, AgentRuntimeError> {
-        let engine = self
-            .engine
-            .ok_or_else(|| AgentRuntimeError::InvalidRequest("select a container engine first".into()))?;
+        let engine = self.engine.ok_or_else(|| {
+            AgentRuntimeError::InvalidRequest("select a container engine first".into())
+        })?;
 
         let outcome = tokio::task::spawn_blocking(move || image::ensure_image(engine))
             .await
@@ -83,7 +87,11 @@ impl Execution for ContainerExecution {
         })
     }
 
-    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, AgentRuntimeError> {
+    async fn run(
+        &self,
+        prepared: Prepared,
+        request: RunRequest,
+    ) -> Result<RunRecord, AgentRuntimeError> {
         let deps_root = self.deps_cache.clone();
         tokio::task::spawn_blocking(move || {
             execute::execute(
@@ -191,7 +199,11 @@ mod tests {
             })
         }
 
-        async fn run(&self, _prepared: Prepared, request: RunRequest) -> Result<RunRecord, AgentRuntimeError> {
+        async fn run(
+            &self,
+            _prepared: Prepared,
+            request: RunRequest,
+        ) -> Result<RunRecord, AgentRuntimeError> {
             assert!(
                 self.lock.try_lock().is_err(),
                 "execution must run under the workspace lock"

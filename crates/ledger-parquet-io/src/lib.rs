@@ -374,7 +374,11 @@ pub fn record_batch(columns: &[ColumnSchema], rows: &[Row]) -> Result<RecordBatc
         .map_err(|error| workspace_error(ErrorCode::SchemaMismatch, error.to_string()))
 }
 
-fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<ArrayRef, ParquetIoError> {
+fn build_array(
+    column: &ColumnSchema,
+    index: usize,
+    rows: &[Row],
+) -> Result<ArrayRef, ParquetIoError> {
     let mut values = Vec::with_capacity(rows.len());
     for row in rows {
         let value = row.get(index).ok_or_else(|| {
@@ -482,8 +486,8 @@ pub fn read_table_limit(
         .map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     let mut rows = Vec::new();
     for batch in reader {
-        let batch =
-            batch.map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        let batch = batch
+            .map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
         for index in 0..batch.num_rows() {
             let mut row = Vec::with_capacity(columns.len());
             for (column, array) in columns.iter().zip(batch.columns()) {
@@ -554,7 +558,9 @@ fn encoding_error(error: EncodingError) -> ParquetIoError {
             "value does not match the column type",
         ),
         EncodingError::RowWidth => workspace_error(ErrorCode::SchemaMismatch, "row width mismatch"),
-        EncodingError::InvalidSchemaHash => workspace_error(ErrorCode::Internal, "invalid schema hash"),
+        EncodingError::InvalidSchemaHash => {
+            workspace_error(ErrorCode::Internal, "invalid schema hash")
+        }
     }
 }
 
@@ -590,7 +596,10 @@ pub fn content_hash_rows(
                 .iter()
                 .any(|index| row.get(*index).map(Option::is_none).unwrap_or(true))
             {
-                return Err(workspace_error(ErrorCode::NullKey, "key column contains NULL"));
+                return Err(workspace_error(
+                    ErrorCode::NullKey,
+                    "key column contains NULL",
+                ));
             }
         }
     }
@@ -601,7 +610,10 @@ pub fn content_hash_rows(
     if !key_indices.is_empty() {
         for pair in order.windows(2) {
             if keys_equal(&rows[pair[0]], &rows[pair[1]], &key_indices) {
-                return Err(workspace_error(ErrorCode::DuplicateKey, "key is not unique"));
+                return Err(workspace_error(
+                    ErrorCode::DuplicateKey,
+                    "key is not unique",
+                ));
             }
         }
     }
@@ -620,7 +632,10 @@ pub fn content_hash_rows(
     Ok(hasher.finish())
 }
 
-fn key_indices(columns: &[ColumnSchema], key_columns: &[String]) -> Result<Vec<usize>, ParquetIoError> {
+fn key_indices(
+    columns: &[ColumnSchema],
+    key_columns: &[String],
+) -> Result<Vec<usize>, ParquetIoError> {
     if key_columns.is_empty() {
         let mut indices: Vec<usize> = (0..columns.len()).collect();
         indices.sort_by(|left, right| {

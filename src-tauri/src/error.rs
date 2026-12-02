@@ -68,7 +68,9 @@ impl From<ledger_agent_runtime::AgentRuntimeError> for AppError {
     fn from(error: ledger_agent_runtime::AgentRuntimeError) -> Self {
         let code = match &error {
             ledger_agent_runtime::AgentRuntimeError::RunNotFound(_) => ErrorCode::NotFound,
-            ledger_agent_runtime::AgentRuntimeError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
+            ledger_agent_runtime::AgentRuntimeError::InvalidWorkspace(_) => {
+                ErrorCode::InvalidRequest
+            }
             ledger_agent_runtime::AgentRuntimeError::InvalidRequest(_) => ErrorCode::InvalidRequest,
             _ => ErrorCode::Internal,
         };

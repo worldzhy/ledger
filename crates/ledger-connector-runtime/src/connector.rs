@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{ConnectorError, DeliverMode, ErrorCode, QueryMode};
-use ledger_parquet_io::{read_table, record_batch, ParquetIoError, BatchSink, BatchSummary, Row};
+use ledger_parquet_io::{read_table, record_batch, BatchSink, BatchSummary, ParquetIoError, Row};
 use ledger_types::{Catalog, ColumnSchema, Connection, ConnectionKind, DeliverPlan};
 use serde_json::Value;
 

@@ -13,7 +13,7 @@ use ledger_types::{
 
 use super::failure::AttemptFailure;
 use crate::dataset;
-use crate::error::{WorkspaceError, ErrorCode};
+use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
 
 pub struct DiffParams {
