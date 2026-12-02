@@ -373,9 +373,9 @@ fn count_of(value: &Value) -> Option<u64> {
 /// An absent annotation means "writable": Snowflake only documents annotation
 /// overrides for `GENERIC` / `CORTEX_AGENT_RUN` tools, and the SQL tool enforces
 /// read-only mode server-side anyway.
-fn sql_execution_tool<'a>(
-    tools: &'a [ToolDescription],
-) -> Result<(&'a ToolDescription, String), ConnectorError> {
+fn sql_execution_tool(
+    tools: &[ToolDescription],
+) -> Result<(&ToolDescription, String), ConnectorError> {
     let candidates = sql_candidates(tools);
     if candidates.is_empty() {
         return Err(invalid(
@@ -445,9 +445,7 @@ fn body_is_read_only(body: &SetExpr) -> bool {
 /// A read-only tool is preferred. A writable tool is an acceptable fallback
 /// only because [`validate_read_only_statement`] has already rejected every
 /// statement except one read-only query.
-fn sql_query_tool<'a>(
-    tools: &'a [ToolDescription],
-) -> Result<(&'a ToolDescription, String), ConnectorError> {
+fn sql_query_tool(tools: &[ToolDescription]) -> Result<(&ToolDescription, String), ConnectorError> {
     let candidates = sql_candidates(tools);
     if candidates.is_empty() {
         return Err(invalid(

@@ -108,7 +108,7 @@ pub async fn get(pool: &SqlitePool, extraction_id: &str) -> Result<Option<Extrac
     .bind(extraction_id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.as_ref().map(map_row).transpose()?)
+    row.as_ref().map(map_row).transpose()
 }
 
 /// Lists extraction rows, newest first. Filters optional.

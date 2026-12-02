@@ -82,7 +82,7 @@ pub async fn get(pool: &SqlitePool, backup_id: &str) -> Result<Option<BackupRow>
     .bind(backup_id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.as_ref().map(row_from).transpose()?)
+    row.as_ref().map(row_from).transpose()
 }
 
 /// Lists backup rows, newest first.

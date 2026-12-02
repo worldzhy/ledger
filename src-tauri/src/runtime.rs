@@ -44,11 +44,10 @@ pub(crate) fn runtime_for(
             .clone()
     };
     let locale = {
-        state
+        *state
             .locale
             .lock()
             .map_err(|_| String::from("state lock poisoned"))?
-            .clone()
     };
     let runner = Arc::new(EngineRunner {
         app: app.clone(),

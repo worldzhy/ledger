@@ -1,5 +1,6 @@
 //! Model-inference primitives: calling the configured LLM.
 
+#[allow(clippy::module_inception)]
 mod model;
 
 pub use model::{

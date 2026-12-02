@@ -83,7 +83,7 @@ pub async fn get(pool: &SqlitePool, query_id: &str) -> Result<Option<QueryRunRow
     .bind(query_id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.as_ref().map(row_from).transpose()?)
+    row.as_ref().map(row_from).transpose()
 }
 
 /// Lists query_run rows, newest first.

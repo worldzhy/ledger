@@ -73,7 +73,7 @@ where
                                 request_id,
                                 deadline_ms,
                                 started_at,
-                                request,
+                                *request,
                                 &registry,
                                 &state,
                             )
@@ -112,7 +112,7 @@ pub async fn handle(line: &str, registry: &Registry) -> ResponseEnvelope {
                 request_id,
                 deadline_ms,
                 started_at,
-                request,
+                *request,
                 registry,
                 &state,
             )
@@ -126,7 +126,9 @@ enum Prepared {
     Run {
         request_id: String,
         deadline_ms: Option<u64>,
-        request: Request,
+        // Boxed: `Request` carries the largest response/request variants, and
+        // the enum otherwise spends a few hundred bytes on every line.
+        request: Box<Request>,
     },
 }
 
@@ -156,7 +158,7 @@ fn prepare(line: &str) -> Prepared {
     Prepared::Run {
         request_id,
         deadline_ms: envelope.deadline_ms,
-        request: envelope.request,
+        request: Box::new(envelope.request),
     }
 }
 

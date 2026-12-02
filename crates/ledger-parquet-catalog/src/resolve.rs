@@ -63,12 +63,7 @@ pub fn resolve_data_set_ref(
                     Ok((row.status, row.file_hash))
                 })
             })
-            .map_err(|e| {
-                CatalogError::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
             if record.0 != "committed" {
                 return Err(CatalogError::Conflict(
                     "extraction batch is not committed".to_string(),
@@ -125,12 +120,7 @@ pub fn resolve_data_set_ref(
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| {
-                CatalogError::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
             if row.status != "succeeded" {
                 return Err(CatalogError::Conflict(
                     "query did not produce a result".to_string(),
@@ -163,12 +153,7 @@ pub fn resolve_data_set_ref(
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| {
-                CatalogError::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
             let file_hash = row.file_hash;
             let path = parquet_file(project_dir, &file_hash)?;
             if !path.is_file() {
@@ -269,12 +254,7 @@ pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf,
                 .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
         })
     })
-    .map_err(|e| {
-        CatalogError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            e.to_string(),
-        ))
-    })?;
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
     if row.status != "succeeded" {
         return Err(CatalogError::Conflict(
             "diff did not produce a result".to_string(),

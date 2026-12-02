@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn upsert_is_a_snowflake_merge() {
-        let batch = vec![row(vec![
+        let batch = [row(vec![
             Some(ScalarValue::Int64(1)),
             Some(ScalarValue::String(String::from("alpha"))),
         ])];
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn a_missing_source_column_is_refused() {
         let sparse = HashMap::from([("id", 0)]);
-        let batch = vec![row(vec![Some(ScalarValue::Int64(1))])];
+        let batch = [row(vec![Some(ScalarValue::Int64(1))])];
         let error = insert_statement("\"T\"", &plan(), &batch[0], &sparse)
             .expect_err("missing name column");
         assert_eq!(error.code, ErrorCode::InvalidRequest);

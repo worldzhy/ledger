@@ -377,10 +377,10 @@
 | R16-11 | 已修复 | [tauri.conf.json](../../../src-tauri/tauri.conf.json) CSP 由 `null` 改为 `default-src 'self'` 白名单（含 `connect-src ipc:`）。 |
 | R16-12 | 已修复 | [default.json](../../../src-tauri/capabilities/default.json) `shell:allow-open` → `shell:default`（仅 http(s)/tel/mailto）。 |
 | R16-13 | 已修复 | [task.rs](../../../crates/ledger-db/src/task.rs) 新增单事务 `finalize`（dag + status 同时提交），`dag::finalize` 改调用；故障注入测试验证回滚。 |
-| R16-15 | 部分修复 | prettier 5 文件已格式化，`npm run verify` 现 EXIT 0（check / fmt:check / vitest 3 文件 9 测试 / types:check）；CI 触发仍为 `main`/PR，dev 直推仍无门禁。 |
+| R16-15 | 已修复 | prettier 5 文件已格式化，`npm run verify` EXIT 0（check / fmt:check / vitest 3 文件 9 测试 / types:check）；CI 门禁补齐：`verify.yml` push 触发加 `dev`，且先清空 clippy 基线（ledger-db/settings/parquet-catalog/workspace/agent-tools/agent-runtime/connector-runtime/src-tauri 共 40+ 条），`cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo fmt --all --check` 现均通过。 |
 | R16-16 | 已修复 | [executor.rs](../../../crates/ledger-workspace/src/executor.rs) `topological_order` 增加 `from_node` 存在性校验，悬空边报 `edge from unknown node`。 |
 | R16-18 | 已修复 | [pkce.rs](../../../crates/ledger-oauth/src/pkce.rs) `parse_callback` 接收注册的 redirect URI，逐项比对 scheme/host/port/path。 |
 
-**仍开放**：R16-04（命令级鉴权，需方案）、R16-14（开发态明文 HTTP）、R16-17（未验签 JWT）、R16-19（命令明文落盘）、R16-20（装配容器不可信源）、R16-15 的 CI 部分。
+**仍开放**：R16-04（命令级鉴权，需方案）、R16-14（开发态明文 HTTP）、R16-17（未验签 JWT）、R16-19（命令明文落盘）、R16-20（装配容器不可信源）。
 
-收口验证（2026-12-02）：`cargo test --workspace` **429 passed / 0 failed / 6 ignored**（较评审时 +15 个测试，编译无 warning）；`npm run verify` **EXIT 0**；改动文件 `rustfmt --check` 通过。
+收口验证（2026-12-02）：`cargo test --workspace` **434 passed / 0 failed / 6 ignored**（较评审时 +20 个测试）；`cargo clippy --workspace --all-targets -- -D warnings` **通过**（基线清零）；`cargo fmt --all --check` **通过**；`npm run verify` **EXIT 0**。

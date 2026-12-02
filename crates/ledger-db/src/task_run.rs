@@ -148,7 +148,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     .bind(&row.result_ref)
     .bind(&row.result_hash)
     .bind(&row.schema)
-    .bind(&row.row_count)
+    .bind(row.row_count)
     .bind(&row.semantic_hash)
     .bind(&row.evidence_ref)
     .bind(&row.evidence_hash)
@@ -157,7 +157,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     .bind(&row.approved_row_impact)
     .bind(&row.rerun_row_impact)
     .bind(row.second_gate_passed)
-    .bind(&row.written_rows)
+    .bind(row.written_rows)
     .bind(&row.reconciliation)
     .bind(&row.dag_state)
     .bind(&row.source_ref)
@@ -174,7 +174,7 @@ pub async fn get(pool: &SqlitePool, task_run_id: &str) -> Result<Option<TaskRunR
     .bind(task_run_id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.as_ref().map(row_from).transpose()?)
+    row.as_ref().map(row_from).transpose()
 }
 
 /// Lists task_run rows by phase, newest first. Used by the approval card to

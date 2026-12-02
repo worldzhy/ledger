@@ -199,23 +199,6 @@ pub(crate) async fn call(
     plan.execute(ctx, id).await
 }
 
-/// Drives `registry.plan(...).execute(...)` but tolerates a plan-time
-/// rejection: returns `Err(ToolError)` when `prepare()` refuses the input,
-/// otherwise `Ok(ToolResult)`. Used by deliver guards that fire during
-/// planning (source-schema / target-schema validation happen in `prepare`).
-pub(crate) async fn call_or_plan_error(
-    registry: &Registry,
-    ctx: &ToolContext,
-    tool: &str,
-    args: Value,
-    id: &str,
-) -> Result<ToolResult, crate::error::ToolError> {
-    match registry.plan(tool, &args.to_string(), ctx) {
-        Ok(plan) => Ok(plan.execute(ctx, id).await),
-        Err(error) => Err(error),
-    }
-}
-
 pub(crate) fn text_of(result: &ToolResult) -> Value {
     serde_json::from_str(result.text.as_deref().expect("text")).expect("json text")
 }

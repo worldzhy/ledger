@@ -165,7 +165,7 @@ pub async fn oauth_handle_callback(
         .map_err(map_oauth_error)?;
 
     // 4. Persist to keychain.
-    persist_token_set(&token_set).map_err(|message| AppError::internal(message))?;
+    persist_token_set(&token_set).map_err(AppError::internal)?;
 
     // 5. Emit a "ready" event so the frontend can transition.
     let _ = app.emit(EVENT_DEEP_LINK, "done");

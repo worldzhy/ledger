@@ -68,7 +68,6 @@ round16 评审（[报告](reviews/expert-review-2026-12-02-round16.md) §13）�
 - **R16-14 明文 HTTP 回环**：ADR-026 已定位为开发态，生产切换随域名一起改。
 - **R16-19 运行命令明文落盘**：仅在用户把 secret 直接写进命令时涉及；改为脱敏落盘会破坏「run.json 可复现」语义，需与 restore 一起设计。
 - **R16-20 装配容器可联网取不可信源**：ADR-002 有意允许装配联网；收紧需先有私有源/镜像方案。
-- **R16-15 CI 的 dev 门禁**：`verify.yml` 仍只在 `main`/PR 触发；prettier 违规已就地格式化。是否给 dev 加门禁待定（dev 直推工作流是当前约定）。
 
 ## 已定
 
@@ -87,4 +86,5 @@ round16 评审（[报告](reviews/expert-review-2026-12-02-round16.md) §13）�
 - 前端审批卡按 WriteStrategy 渲染数字子集（ADR-022，原 backlog #4）：RowImpact 拆 `inserted_rows` / `updated_rows` / `deleted_rows`（Option<u64>）；upsert 类不可计算字段填 `None`，前端不渲染该行；其余 6 策略填精确分项；postgres 8 策略全量填值；snowflake 不实现 write_back。原 `BatchStrategy` 命名已于 ADR-028 改为 `WriteStrategy`。
 - sqlite 连接器收回写入能力（ADR-019 2026-12-01 修订，原 backlog #6）：真实客户系统不会使用 sqlite 作为写回目标。删除 `sqlite/mutate.rs`（原 UpdateListed/InsertListed 实现 + 6 个 stub），deliver 走 trait 默认的 `UnsupportedType` 拒绝路径。sqlite 保留为只读数据源（query/extract/discover 不变）。
 - 一键 Run 授权语义（2026-12-02，round16 D-1 已定）：点击 Run 即视为用户同意系统先执行 dry-run 预检，再以该预检结果作为批准依据继续写回；不要求 Run 之后再单独展示行影响并二次点击批准。second-gate 重测与 N/M 漂移阻断保留。
+- CI 门禁补齐 dev（2026-12-02，修 round16 R16-15）：`verify.yml` 的 push 触发由仅 `main` 扩为 `main` + `dev`；为使门禁真有约束力，先清空 clippy 基线（`Ok(...?)` 冗余、`io::Error::other`、needless borrow、too_many_arguments 等 40+ 条）并统一 `cargo fmt`，`clippy -D warnings` + `fmt --check` + `test --workspace` + `npm run verify` 本地全绿后才开启。
 - Transform 沙箱化（2026-12-02，ADR-033 已定，修 round16 R16-02）：DAG transform 节点（SQL + Python）从宿主进程 / 宿主 python3 子进程下沉到逐节点容器执行；base 镜像预装 DuckDB；宿主 DuckDB 保留但只执行宿主生成的可信 SQL，agent 生成的 SQL 永不进宿主 DuckDB。容器禁网、最小挂载、零凭证；配置锁定与单语句校验搬入容器入口；宿主侧保留输出独立校验防投毒，与 second-gate 互补。已实施（经注入 TransformRunner trait 落地；单元/契约测试 + 真实容器 E2E 4/4 通过）。

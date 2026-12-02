@@ -123,17 +123,9 @@ pub fn delete_extraction(project_dir: &Path, table: &DataSetRef) -> Result<(), C
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| {
-        CatalogError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            e.to_string(),
-        ))
-    })?
-    .ok_or_else(|| CatalogError::NotFound)?;
-    let hash = row
-        .file_hash
-        .as_deref()
-        .ok_or_else(|| CatalogError::NotFound)?;
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?
+    .ok_or(CatalogError::NotFound)?;
+    let hash = row.file_hash.as_deref().ok_or(CatalogError::NotFound)?;
     let path = parquet_file(project_dir, hash)?;
     if !path.is_file() {
         return Err(CatalogError::NotFound);
@@ -149,12 +141,7 @@ pub fn delete_extraction(project_dir: &Path, table: &DataSetRef) -> Result<(), C
             Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1)
         })
     })
-    .map_err(|e| {
-        CatalogError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            e.to_string(),
-        ))
-    })?;
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
     if ref_count == 0 {
         fs::remove_file(path)?;
     }
@@ -172,13 +159,8 @@ pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| {
-        CatalogError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            e.to_string(),
-        ))
-    })?
-    .ok_or_else(|| CatalogError::NotFound)?;
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?
+    .ok_or(CatalogError::NotFound)?;
     let Some(hash) = row.result_hash else {
         return Err(CatalogError::NotFound);
     };
@@ -203,12 +185,7 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| {
-        CatalogError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            e.to_string(),
-        ))
-    })?;
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
 
     // Group by resource, sort each group by started_at desc, prune beyond bound.
     use std::collections::HashMap;

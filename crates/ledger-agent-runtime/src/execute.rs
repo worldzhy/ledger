@@ -34,6 +34,7 @@ const LOCK_FILE_NAMES: [&str; 9] = [
 /// [`execute_minimal`]. The caller controls mounts, workdir, command, env, and
 /// whether the root filesystem is read-only; capability drops are always
 /// applied and network is disabled when `network` is `Disabled`.
+#[allow(clippy::too_many_arguments)]
 fn build_run_args(
     container_name: &str,
     image: &str,

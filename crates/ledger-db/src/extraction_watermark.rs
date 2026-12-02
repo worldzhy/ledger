@@ -57,7 +57,7 @@ pub async fn get(
     .bind(resource)
     .fetch_optional(pool)
     .await?;
-    Ok(row.as_ref().map(row_from).transpose()?)
+    row.as_ref().map(row_from).transpose()
 }
 
 /// Lists all watermarks for one connection.

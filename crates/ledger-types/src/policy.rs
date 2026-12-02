@@ -91,7 +91,12 @@ mod tests {
     #[test]
     fn grants_match_the_full_triple_and_revoke_removes_them() {
         let mut policy = ProjectPolicy::default();
-        assert!(is_granted(&policy, "db.query", "erp", ToolCategory::InboundRead) == false);
+        assert!(!is_granted(
+            &policy,
+            "db.query",
+            "erp",
+            ToolCategory::InboundRead
+        ));
 
         // Push manually because `grant` (which uses store::now) lives in orchestration.
         policy.grants.push(PolicyGrant {

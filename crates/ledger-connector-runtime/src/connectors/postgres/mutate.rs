@@ -231,6 +231,7 @@ async fn delete_rows_not_listed(
 }
 
 /// `UpdateListed` semantics (ADR-019 semantics A).
+#[allow(clippy::too_many_arguments)]
 async fn update_listed(
     database: &mut PgConnection,
     schema: &str,
@@ -436,6 +437,7 @@ async fn insert_listed(
 
 /// UpsertListed: INSERT each batch row; on match-key conflict, UPDATE the mapped
 /// columns. PostgreSQL dialect: `INSERT ... ON CONFLICT (keys) DO UPDATE`.
+#[allow(clippy::too_many_arguments)]
 async fn upsert_listed(
     database: &mut PgConnection,
     schema: &str,
@@ -611,6 +613,7 @@ async fn upsert_listed(
 
 /// DeleteListed: remove target rows matched by the batch's match keys;
 /// other rows in the table are untouched.
+#[allow(clippy::too_many_arguments)]
 async fn delete_listed(
     database: &mut PgConnection,
     schema: &str,
@@ -782,6 +785,7 @@ async fn delete_all(
 }
 
 /// Composite: update matched rows, then delete target rows not listed in the batch.
+#[allow(clippy::too_many_arguments)]
 async fn update_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
@@ -856,6 +860,7 @@ async fn insert_and_delete_not_listed(
 
 /// Composite: upsert batch rows (insert or update), then delete target rows
 /// not listed in the batch. This is the full target-state sync semantics.
+#[allow(clippy::too_many_arguments)]
 async fn upsert_and_delete_not_listed(
     database: &mut PgConnection,
     schema: &str,
@@ -925,8 +930,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::UpdateListed => {
             update_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 request.should_backup,
@@ -938,8 +943,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::UpdateAndDeleteNotListed => {
             update_and_delete_not_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 request.should_backup,
@@ -951,8 +956,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::InsertListed => {
             insert_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 &rows,
@@ -963,8 +968,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::InsertAndDeleteNotListed => {
             insert_and_delete_not_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 &rows,
@@ -975,8 +980,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::UpsertListed => {
             upsert_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 request.should_backup,
@@ -988,8 +993,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::UpsertAndDeleteNotListed => {
             upsert_and_delete_not_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 request.should_backup,
@@ -1001,8 +1006,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::DeleteListed => {
             delete_listed(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.plan,
                 request.mode,
                 request.should_backup,
@@ -1014,8 +1019,8 @@ pub(crate) async fn dispatch(
         ledger_types::WriteStrategy::DeleteAll => {
             delete_all(
                 &mut database,
-                &schema,
-                &table,
+                schema,
+                table,
                 request.mode,
                 request.should_backup,
             )

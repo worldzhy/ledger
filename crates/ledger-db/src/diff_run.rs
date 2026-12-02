@@ -88,7 +88,7 @@ pub async fn get(pool: &SqlitePool, diff_id: &str) -> Result<Option<DiffRunRow>>
     .bind(diff_id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.as_ref().map(row_from).transpose()?)
+    row.as_ref().map(row_from).transpose()
 }
 
 /// Lists diff_run rows, newest first.

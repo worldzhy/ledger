@@ -234,27 +234,24 @@ pub async fn execute_graph(
             })?;
 
         // Extract → Transform → Load dispatch.
-        let outcome: Result<(), DataError>;
-        match node {
-            GraphNode::Extract(c) => {
-                outcome = execute_extract(client, project_dir, c, task_run_id)
-                    .await
-                    .map(|runtime| {
-                        registry.insert(c.id.clone(), runtime);
-                    });
-            }
+        let outcome: Result<(), DataError> = match node {
+            GraphNode::Extract(c) => execute_extract(client, project_dir, c, task_run_id)
+                .await
+                .map(|runtime| {
+                    registry.insert(c.id.clone(), runtime);
+                }),
             GraphNode::Transform(c) => {
-                outcome = execute_transform(project_dir, runner, c, &registry, task_run_id)
+                execute_transform(project_dir, runner, c, &registry, task_run_id)
                     .await
                     .map(|runtime| {
                         registry.insert(c.id.clone(), runtime);
-                    });
+                    })
             }
+            // Load nodes have no output — nothing to register.
             GraphNode::Load(c) => {
-                outcome = execute_load(client, project_dir, c, &registry, task_run_id).await;
-                // Load nodes have no output — nothing to register.
+                execute_load(client, project_dir, c, &registry, task_run_id).await
             }
-        }
+        };
 
         // A failed node blocks its downstream: record it in dag_state, persist
         // so the UI can render the failure, then surface the original error.
@@ -1118,7 +1115,7 @@ mod tests {
     }
 
     /// Shared in-process execution backing the test runners: reads the manifest
-    /// + translated code the executor wrote into the work dir, reverse-translates
+    /// and translated code the executor wrote into the work dir, reverse-translates
     /// the container paths back to host paths, and runs the agent code in-process
     /// as the old executor did.
     fn run_in_process_transform(
@@ -1412,12 +1409,13 @@ mod tests {
             project_dir.join(&state.node_outputs[0].path).is_file(),
             "the batch parquet must exist"
         );
-        let seen = client.arguments.lock().expect("arguments");
-        assert_eq!(
-            seen.as_ref(),
-            Some(&serde_json::json!({ "sql": "SELECT id FROM orders" }))
-        );
-        drop(seen);
+        {
+            let seen = client.arguments.lock().expect("arguments");
+            assert_eq!(
+                seen.as_ref(),
+                Some(&serde_json::json!({ "sql": "SELECT id FROM orders" }))
+            );
+        }
 
         let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
         let batches = ledger_db::list_extractions(&pool, Some("snow"), Some("sql_exec_tool"), 10)

@@ -44,7 +44,7 @@ fn migrate_grants(policy: &mut ProjectPolicy) {
 }
 
 pub fn save(project_dir: &Path, policy: &ProjectPolicy) -> Result<(), SettingsError> {
-    Ok(write_json(&path(project_dir), policy)?)
+    write_json(&path(project_dir), policy)
 }
 
 /// Adds a grant if the same triple is not present yet. Uses `now()` for the

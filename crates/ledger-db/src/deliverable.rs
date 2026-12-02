@@ -77,6 +77,7 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<DeliverableRow> {
 ///
 /// Execute-time artifacts (`written_rows`, `rerun_row_impact`, reconciliation)
 /// are cleared: a re-measured sink has not been written again yet.
+#[allow(clippy::too_many_arguments)]
 pub async fn record_measurement(
     pool: &SqlitePool,
     task_run_id: &str,
@@ -176,6 +177,7 @@ pub async fn mark_status(
 
 /// Stamps a sink that finished writing: `completed`, the second gate's rerun
 /// measurement, the written row count and the post-execution reconciliation.
+#[allow(clippy::too_many_arguments)]
 pub async fn stamp_executed(
     pool: &SqlitePool,
     task_run_id: &str,
@@ -245,8 +247,7 @@ pub async fn list_for_runs(
     if task_run_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let placeholders = std::iter::repeat("?")
-        .take(task_run_ids.len())
+    let placeholders = std::iter::repeat_n("?", task_run_ids.len())
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
