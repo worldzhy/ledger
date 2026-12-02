@@ -1,8 +1,9 @@
-//! Bridges the conversation's `container.run` tool to `ledger-engine`.
+//! Bridges the conversation's `container.run` tool to the engine.
 
-use async_trait::async_trait;
+use ledger_agent_runtime::run_gate::Execution;
 use ledger_agent_tools::error::ToolError;
 use ledger_agent_tools::tools::primitive::compute::CommandRunner;
+use ledger_error_codes::ErrorCode;
 use ledger_types::{RunRecord, RunRequest, SelfCheckReport};
 use tauri::{AppHandle, Manager};
 
@@ -14,41 +15,57 @@ pub struct EngineRunner {
     pub self_check: Option<SelfCheckReport>,
 }
 
-#[async_trait]
+#[async_trait::async_trait]
 impl CommandRunner for EngineRunner {
     async fn execute(&self, request: RunRequest) -> Result<RunRecord, ToolError> {
-        let service = {
+        let (lock, execution) = {
             let state = self.app.state::<AppState>();
-            crate::commands::run_service(&self.app, &state, self.self_check.clone()).map_err(
-                |error| ToolError::Coded {
-                    code: error.code,
-                    message: error.message,
-                },
-            )?
+            let lock = state.project_dir_lock.clone();
+            let execution = crate::commands::run_execution(
+                &self.app,
+                &state,
+                self.self_check.clone(),
+            )
+            .map_err(|error| ToolError::Coded {
+                code: error.code,
+                message: error.message,
+            })?;
+            (lock, execution)
         };
-        service.execute(request).await.map_err(map_service_error)
+
+        // Prepare validates engine/image/self-check without touching the workspace.
+        let prepared = execution.prepare().await.map_err(map_engine_error)?;
+
+        // Run mutates the workspace — acquire the gate lock before executing.
+        let _guard = lock.lock().await;
+        execution.run(prepared, request).await.map_err(map_engine_error)
     }
 }
 
-/// Forwards the service's code instead of collapsing every failure into the
-/// engine's internal code, so the model can tell a missing environment apart
-/// from a broken one.
-fn map_service_error(error: ledger_app::Error) -> ToolError {
+/// Maps an engine error to the tool error vocabulary.
+fn map_engine_error(
+    error: ledger_agent_runtime::EngineError,
+) -> ToolError {
+    let code = match &error {
+        ledger_agent_runtime::EngineError::RunNotFound(_) => ErrorCode::NotFound,
+        ledger_agent_runtime::EngineError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
+        ledger_agent_runtime::EngineError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+        _ => ErrorCode::Internal,
+    };
     ToolError::Coded {
-        code: error.code(),
-        message: error.message().to_string(),
+        code,
+        message: error.to_string(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_error_codes::ErrorCode;
 
     #[test]
-    fn service_error_keeps_its_code() {
-        let mapped = map_service_error(ledger_app::Error::invalid_request(
-            "prepare the environment first",
+    fn engine_error_keeps_its_code() {
+        let mapped = map_engine_error(ledger_agent_runtime::EngineError::InvalidRequest(
+            "prepare the environment first".into(),
         ));
         assert_eq!(mapped.error_code(), ErrorCode::InvalidRequest);
     }

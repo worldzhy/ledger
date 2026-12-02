@@ -3630,7 +3630,6 @@ dependencies = [
  "csv",
  "ledger-agent-runtime",
  "ledger-agent-tools",
- "ledger-app",
  "ledger-connector-client",
  "ledger-db",
  "ledger-error-codes",
@@ -3731,20 +3730,6 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "ledger-app"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "ledger-agent-runtime",
- "ledger-agent-tools",
- "ledger-error-codes",
- "ledger-types",
- "ledger-workspace",
- "tempfile",
- "tokio",
 ]
 
 [[package]]

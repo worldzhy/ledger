@@ -10,14 +10,12 @@ ledger-connector-protocol = { path = "../ledger-connector-protocol" }
 ledger-connector-client = { path = "../ledger-connector-client" }
 ledger-agent-context = { path = "../ledger-agent-context" }
 ledger-tabular-protocol = { path = "../ledger-tabular-protocol" }
-ledger-tabular-engine = { path = "../ledger-tabular-engine" }
 ledger-tabular-client = { path = "../ledger-tabular-client" }
 ledger-parquet-io = { path = "../ledger-parquet-io" }
 ledger-parquet-catalog = { path = "../ledger-parquet-catalog" }
 ledger-file-reader = { path = "../ledger-file-reader" }
 ledger-settings = { path = "../ledger-settings" }
 ledger-db = { path = "../ledger-db" }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -47,3 +45,5 @@ keyring = { version = "3", features = ["sync-secret-service"] }
 tempfile = "3"
 rust_xlsxwriter = "0.104.0"
 tokio = { version = "1", features = ["sync", "time", "rt", "macros", "net", "io-util"] }
+ledger-tabular-engine = { path = "../ledger-tabular-engine" }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }

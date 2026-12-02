@@ -46,13 +46,16 @@
 - `AppError` 改为 `{ code: ErrorCode, message: String }`，序列化时 `code` 用 `ErrorCode::as_str()`（大写），`retryable` 由 `code.retryable()` 派生，不再手写。
 - 界面若需按码分支，只能比对生成的枚举，禁止比对字符串字面量。
 
-## 决策三：新增应用服务层 `ledger-app`
+## 决策三：移除独立应用服务层，run gate 与 snapshot 生命周期内聚到 `ledger-agent-runtime`
 
-- 新增 `crates/ledger-app`，承载：任务运行编排、分析结果注册、运行门禁（引擎与镜像检查、自检覆盖判定、工作区锁）、快照与恢复编排、项目切换后的清理。
-- 依赖方向：`ledger-app` → `ledger-core` / `ledger-engine` / `ledger-tools`；`src-tauri` → `ledger-app`。
-- `src-tauri` 只保留：命令签名、参数到服务请求的映射、`AgentEvent` 转发、`AppState` 装配、`CommandResult` 错误转换。
-- `run_task` 与 `retry_analysis` 合并为服务层单一入口，重试只是携带 `retryOf` 的同一调用；两条 Tauri command 保留为薄适配。
-- `execute_in_workspace` 的门禁逻辑整体迁入 `ledger-app`，Tauri 不再持有引擎与自检判断。
+- 运行门禁（引擎与镜像检查、自检覆盖判定、`Execution` trait）、容器执行编排、快照恢复、快照磁盘用量、第一屏快照构建、staging 清理——全部合并进 `crates/ledger-agent-runtime` 的两个新模块：`run_gate` 与 `snapshot_lifecycle`。
+- 依赖方向：`src-tauri` → `ledger-agent-runtime` + 其他按域直装；`ledger-agent-runtime` → `ledger-types` / `ledger-error-codes` / `ledger-workspace` 等。不再有 `ledger-app`、`ledger-run`、`ledger-snapshot` 中间层 crate。
+- `Execution` trait（让 run gate 可在测试中注入而不依赖 Docker）和 `ContainerExecution` 实现在 `run_gate` 模块内。宿主直接构造 `ContainerExecution`，通过 `prepare` → 宿主拿 workspace lock → `run` 的三步执行。
+- `snapshot_lifecycle` 模块暴露 `restore_snapshot`、`snapshot_usage`、`build_snapshot`、`cleanup_stale_staging` 四个独立函数，锁由宿主在调 mutating 函数之前拿。
+- `src-tauri` 只保留：命令签名、参数到函数调用的映射、workspace lock 获取、`AppState` 装配、`CommandResult` 错误转换（`EngineError` → `ErrorCode` 映射在宿主侧完成，agent-runtime 不依赖 ErrorCode）。
+- `execute_in_workspace` 的门禁逻辑直接通过 `ContainerExecution::prepare` → `::run` 两步达成，宿主在中间拿锁。
+
+**2026-12-02 两轮修订**：原始决策引入单一 crate `ledger-app`，承载 run gate + snapshot orchestration 两个语义不同的域。发现命名别扭后拆为 `ledger-run` + `ledger-snapshot`。但两个新 crate 的实质代码量仅 ~150 行（全部是对 ledger-agent-runtime / ledger-workspace 的薄调用 + workspace lock 串行化），没有独立存在理由——agent-runtime 本来就是容器执行平面 + 生命周期管理的真源。最终决策：完全删除中间包装层，所有逻辑内聚回 agent-runtime，workspace lock 由宿主持有（agent-runtime 不应该持有宿主生命周期原语）。这一消除同时解决了命名模糊问题（找不到能精确描述"薄包装"的词）和职责不纯问题（中间层没有独立解决任何问题）。
 
 ## 决策四：表格读取单一真源 `ledger-table`
 

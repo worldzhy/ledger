@@ -1,23 +1,22 @@
-//! Task run orchestration and the run gate (ADR-018 decision three).
+//! Run gate: engine selection, base image readiness, self-check coverage,
+//! and container execution orchestration.
 //!
-//! Everything that must hold before a workspace command reaches the engine
-//! lives here: engine selection, image readiness, self-check coverage, the
-//! workspace lock and the dependency cache location. The IPC layer only maps
-//! parameters onto these calls.
+//! The `Execution` trait abstracts production (ContainerExecution) and test
+//! (RecordingExecution) implementations, so the gate's ordering (prepare,
+//! lock, execute) can be exercised without Docker. The workspace lock is
+//! held by the caller (host), not by this module — agent-runtime does not
+//! own host lifecycle primitives such as lock management.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use ledger_agent_runtime::{detect, execute as execution, image};
 use ledger_types::{EngineKind, RunRecord, RunRequest, SelfCheckReport};
-use tokio::sync::Mutex;
 
-use crate::blocking::blocking;
-use crate::Error;
+use crate::detect;
+use crate::error::EngineError;
+use crate::execute;
+use crate::image;
 
-/// Inputs the host supplies for one run: the selected engine, the self-check
-/// captured when the caller started, the persisted self-check and the cache
-/// directory that holds prepared dependencies.
+/// Inputs the host supplies for one run gate.
 pub struct RunEnvironment {
     pub engine: Option<EngineKind>,
     pub self_check: Option<SelfCheckReport>,
@@ -25,14 +24,7 @@ pub struct RunEnvironment {
     pub deps_cache: PathBuf,
 }
 
-/// Application service for project runs.
-#[derive(Clone)]
-pub struct RunService {
-    lock: Arc<Mutex<()>>,
-    execution: Arc<dyn Execution>,
-}
-
-/// Host state that must hold before any run reaches the engine.
+/// Resolved engine/image coordinates ready for execution.
 pub struct Prepared {
     pub engine: EngineKind,
     pub version: String,
@@ -46,29 +38,29 @@ pub struct Prepared {
 /// without Docker.
 #[async_trait::async_trait]
 pub trait Execution: Send + Sync {
-    async fn prepare(&self) -> Result<Prepared, Error>;
-    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error>;
+    async fn prepare(&self) -> Result<Prepared, EngineError>;
+    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, EngineError>;
 }
 
 /// Container-backed execution.
-struct ContainerExecution {
-    engine: Option<EngineKind>,
-    self_check: Option<SelfCheckReport>,
-    persisted_self_check: Option<SelfCheckReport>,
-    deps_cache: PathBuf,
+pub struct ContainerExecution {
+    pub engine: Option<EngineKind>,
+    pub self_check: Option<SelfCheckReport>,
+    pub persisted_self_check: Option<SelfCheckReport>,
+    pub deps_cache: PathBuf,
 }
 
 #[async_trait::async_trait]
 impl Execution for ContainerExecution {
     /// Checks engine, base image and self-check coverage.
-    async fn prepare(&self) -> Result<Prepared, Error> {
+    async fn prepare(&self) -> Result<Prepared, EngineError> {
         let engine = self
             .engine
-            .ok_or_else(|| Error::invalid_request("select a container engine first"))?;
+            .ok_or_else(|| EngineError::InvalidRequest("select a container engine first".into()))?;
 
-        let outcome = blocking(move || image::ensure_image(engine))
-            .await?
-            .map_err(Error::from)?;
+        let outcome = tokio::task::spawn_blocking(move || image::ensure_image(engine))
+            .await
+            .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))??;
         // A self-check captured before the caller started must still count, so
         // both the captured and the persisted report are consulted.
         let covered = [self.self_check.as_ref(), self.persisted_self_check.as_ref()]
@@ -76,14 +68,14 @@ impl Execution for ContainerExecution {
             .flatten()
             .any(|report| report_covers(report, engine, &outcome.digest));
         if !covered {
-            return Err(Error::invalid_request(
-                "environment check has not passed; prepare the environment first",
+            return Err(EngineError::InvalidRequest(
+                "environment check has not passed; prepare the environment first".into(),
             ));
         }
 
-        let version = blocking(move || detect::engine_version(engine))
-            .await?
-            .map_err(Error::from)?;
+        let version = tokio::task::spawn_blocking(move || detect::engine_version(engine))
+            .await
+            .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))??;
         Ok(Prepared {
             engine,
             version,
@@ -91,10 +83,10 @@ impl Execution for ContainerExecution {
         })
     }
 
-    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error> {
+    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, EngineError> {
         let deps_root = self.deps_cache.clone();
-        blocking(move || {
-            execution::execute(
+        tokio::task::spawn_blocking(move || {
+            execute::execute(
                 prepared.engine,
                 &prepared.version,
                 image::BASE_IMAGE,
@@ -103,43 +95,8 @@ impl Execution for ContainerExecution {
                 &request,
             )
         })
-        .await?
-        .map_err(Error::from)
-    }
-}
-
-impl RunService {
-    pub fn new(lock: Arc<Mutex<()>>, environment: RunEnvironment) -> Self {
-        let execution = Arc::new(ContainerExecution {
-            engine: environment.engine,
-            self_check: environment.self_check,
-            persisted_self_check: environment.persisted_self_check,
-            deps_cache: environment.deps_cache,
-        });
-        Self { lock, execution }
-    }
-
-    /// Resolves the run gate (engine selected, base image ready, self-check
-    /// covers it) and returns the resolved engine/image coordinates, without
-    /// running a full workspace-snapshotting execute. DAG transform nodes use
-    /// this to gate [`ledger_agent_runtime::execute_minimal`]; the workspace
-    /// lock is acquired by the caller around the minimal run itself.
-    pub async fn prepare(&self) -> Result<Prepared, Error> {
-        self.execution.prepare().await
-    }
-
-    /// Runs a command through the gate shared by manual and tool triggers.
-    pub async fn execute(&self, request: RunRequest) -> Result<RunRecord, Error> {
-        let prepared = self.execution.prepare().await?;
-        // Runs mutate the workspace while snapshots and scans read it; keep one
-        // workspace-mutating operation at a time (ADR-004).
-        let _project_dir = self.lock.lock().await;
-        self.execution.run(prepared, request).await
-    }
-
-    #[cfg(test)]
-    fn with_execution(lock: Arc<Mutex<()>>, execution: Arc<dyn Execution>) -> Self {
-        Self { lock, execution }
+        .await
+        .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))?
     }
 }
 
@@ -219,14 +176,14 @@ mod tests {
     }
 
     /// Records that the gate handed it the workspace lock.
-    struct RecordingExecution {
-        lock: Arc<Mutex<()>>,
-        running: Arc<tokio::sync::Notify>,
+    pub struct RecordingExecution {
+        pub lock: std::sync::Arc<tokio::sync::Mutex<()>>,
+        pub running: std::sync::Arc<tokio::sync::Notify>,
     }
 
     #[async_trait::async_trait]
     impl Execution for RecordingExecution {
-        async fn prepare(&self) -> Result<Prepared, Error> {
+        async fn prepare(&self) -> Result<Prepared, EngineError> {
             Ok(Prepared {
                 engine: EngineKind::Docker,
                 version: String::from("28.5.1"),
@@ -234,7 +191,7 @@ mod tests {
             })
         }
 
-        async fn run(&self, _prepared: Prepared, request: RunRequest) -> Result<RunRecord, Error> {
+        async fn run(&self, _prepared: Prepared, request: RunRequest) -> Result<RunRecord, EngineError> {
             assert!(
                 self.lock.try_lock().is_err(),
                 "execution must run under the workspace lock"
@@ -246,45 +203,36 @@ mod tests {
 
     #[tokio::test]
     async fn manual_runs_take_the_workspace_lock_before_execute() {
-        let lock = Arc::new(Mutex::new(()));
-        let running = Arc::new(tokio::sync::Notify::new());
-        let recorder = Arc::new(RecordingExecution {
+        let lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+        let running = std::sync::Arc::new(tokio::sync::Notify::new());
+        let execution = std::sync::Arc::new(RecordingExecution {
             lock: lock.clone(),
             running: running.clone(),
         });
-        let service = RunService::with_execution(lock.clone(), recorder);
-        let request = RunRequest {
-            project_dir: String::from("/workspace"),
-            command: String::from("python pipeline.py"),
-            network: NetworkPolicy::Disabled,
-            limits: ResourceLimits::default(),
-            task_id: None,
-            run_id: None,
-        };
 
-        let started = {
-            let service = service.clone();
-            tokio::spawn(async move { service.execute(request).await })
-        };
-        // The recorder's `run` asserts the lock is held, so if we reach the
-        // notify the gate has already acquired it.
-        running.notified().await;
+        // prepare (no lock needed)
+        let prepared = execution.prepare().await.expect("prepare");
 
-        // A second workspace-mutating operation must wait on the lock.
-        let waiter = {
+        // Host takes the lock before running.
+        let record = {
             let lock = lock.clone();
+            let execution = execution.clone();
+            let request = RunRequest {
+                project_dir: String::from("/workspace"),
+                command: String::from("python pipeline.py"),
+                network: NetworkPolicy::Disabled,
+                limits: ResourceLimits::default(),
+                task_id: None,
+                run_id: None,
+            };
             tokio::spawn(async move {
                 let _guard = lock.lock().await;
-                1
+                execution.run(prepared, request).await.expect("run")
             })
         };
 
-        let record = started.await.expect("join").expect("execute");
+        running.notified().await;
+        let record = record.await.expect("join");
         assert_eq!(record.exit_code, Some(0));
-        assert!(
-            lock.try_lock().is_ok(),
-            "the lock is released after execute"
-        );
-        assert_eq!(waiter.await.expect("join"), 1);
     }
 }

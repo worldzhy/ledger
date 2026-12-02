@@ -2,6 +2,8 @@
 pub enum EngineError {
     #[error("container engine `{0}` is not available")]
     EngineUnavailable(String),
+    #[error("{0}")]
+    InvalidRequest(String),
     #[error("workspace `{0}` is not a directory")]
     InvalidWorkspace(String),
     #[error("command failed: {command}\n{detail}")]

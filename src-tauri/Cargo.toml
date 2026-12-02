@@ -23,7 +23,6 @@ specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }
 csv = "1"
 ledger-types = { path = "../crates/ledger-types" }
 ledger-error-codes = { path = "../crates/ledger-error-codes" }
-ledger-app = { path = "../crates/ledger-app" }
 ledger-agent-runtime = { path = "../crates/ledger-agent-runtime" }
 ledger-agent-tools = { path = "../crates/ledger-agent-tools" }
 ledger-settings = { path = "../crates/ledger-settings" }

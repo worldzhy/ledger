@@ -12,13 +12,14 @@ use std::path::PathBuf;
 
 use ledger_agent_runtime::execute::{build_run_id, execute_minimal, MinimalRunRequest};
 use ledger_agent_runtime::image;
+use ledger_agent_runtime::run_gate::Execution;
 use ledger_types::MountSpec;
 use ledger_workspace::transform_runner::{
     TransformRunError, TransformRunOutcome, TransformRunRequest, TransformRunner,
 };
 use tauri::{AppHandle, Manager};
 
-use crate::commands::run_service;
+use crate::commands::run_execution;
 use crate::AppState;
 
 /// Runs each DAG transform node in a sandboxed container. Constructed once and
@@ -37,18 +38,18 @@ impl TransformRunner for TransformContainerRunner {
         // Gate: engine selected, base image ready, self-check covers it. Reuse
         // the same gate as manual/tool-triggered runs so transforms cannot
         // bypass environment preparation.
-        let service = {
+        let execution = {
             let state = self.app.state::<AppState>();
             let self_check = state
                 .self_check
                 .lock()
                 .map_err(|_| TransformRunError::new("state lock poisoned".to_string()))?
                 .clone();
-            run_service(&self.app, &state, self_check).map_err(|error| {
+            run_execution(&self.app, &state, self_check).map_err(|error| {
                 TransformRunError::new(format!("prepare transform environment: {}", error.message))
             })?
         };
-        let prepared = service
+        let prepared = execution
             .prepare()
             .await
             .map_err(|error| TransformRunError::new(error.to_string()))?;

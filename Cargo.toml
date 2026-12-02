@@ -3,7 +3,6 @@ resolver = "2"
 members = [
     "src-tauri",
     "crates/ledger-types",
-    "crates/ledger-app",
     "crates/ledger-agent-runtime",
     "crates/ledger-agent-tools",
     "crates/ledger-workspace",

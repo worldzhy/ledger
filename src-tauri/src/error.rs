@@ -64,15 +64,15 @@ impl From<ledger_workspace::DataError> for AppError {
     }
 }
 
-impl From<ledger_app::Error> for AppError {
-    fn from(error: ledger_app::Error) -> Self {
-        Self::new(error.code(), error.message().to_string())
-    }
-}
-
 impl From<ledger_agent_runtime::EngineError> for AppError {
     fn from(error: ledger_agent_runtime::EngineError) -> Self {
-        AppError::from(ledger_app::Error::from(error))
+        let code = match &error {
+            ledger_agent_runtime::EngineError::RunNotFound(_) => ErrorCode::NotFound,
+            ledger_agent_runtime::EngineError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
+            ledger_agent_runtime::EngineError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+            _ => ErrorCode::Internal,
+        };
+        Self::new(code, error.to_string())
     }
 }
 

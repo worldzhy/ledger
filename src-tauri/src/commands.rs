@@ -2,9 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
-use ledger_app::{
-    build_snapshot, cleanup_stale_staging, ProjectService, RunEnvironment, RunService,
-    SnapshotRequest,
+use ledger_agent_runtime::run_gate::ContainerExecution;
+use ledger_agent_runtime::snapshot_lifecycle::{
+    build_snapshot, cleanup_stale_staging as cleanup_stale, restore_snapshot as restore_snapshot_fn,
+    snapshot_usage as snapshot_usage_fn, SnapshotRequest,
 };
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
@@ -106,7 +107,7 @@ pub async fn open_project(
         config.project_dir = Some(project_dir);
     })?;
     storage::save(&app, &config)?;
-    let _ = cleanup_stale_staging(cleanup_root).await;
+    let _ = cleanup_stale(cleanup_root).await;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
 }
@@ -236,28 +237,26 @@ pub async fn list_project_files(
     files.map_err(AppError::from)
 }
 
-/// Assembles the application service for one call from the current state.
+/// Assembles the container execution for one call from the current state.
 ///
 /// Used by the conversation's `container.run` tool bridge ([crate::runner])
-/// to reach the manual container-run path on [`RunService::execute`].
-pub(crate) fn run_service(
+/// to reach the run gate through the standard prepare → lock → execute path.
+/// The caller is responsible for acquiring the workspace lock before running.
+pub(crate) fn run_execution(
     app: &AppHandle,
     state: &State<'_, AppState>,
     self_check: Option<SelfCheckReport>,
-) -> CommandResult<RunService> {
+) -> CommandResult<ContainerExecution> {
     let config = read_config(state)?;
-    Ok(RunService::new(
-        state.project_dir_lock.clone(),
-        RunEnvironment {
-            engine: config.engine,
-            self_check,
-            // The conversation captures the self-check when a turn starts; a
-            // check that finishes while the model is still thinking must still
-            // count, so also consult the persisted report at execution time.
-            persisted_self_check: storage::load_self_check(app),
-            deps_cache: deps_cache_dir(app)?,
-        },
-    ))
+    Ok(ContainerExecution {
+        engine: config.engine,
+        self_check,
+        // The conversation captures the self-check when a turn starts; a
+        // check that finishes while the model is still thinking must still
+        // count, so also consult the persisted report at execution time.
+        persisted_self_check: storage::load_self_check(app),
+        deps_cache: deps_cache_dir(app)?,
+    })
 }
 
 /// Prepared environments live in the application cache, not in the workspace.
@@ -394,12 +393,12 @@ pub async fn restore_snapshot(
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
-    ProjectService::new(
-        config.project_dir.as_deref().map(PathBuf::from),
-        state.project_dir_lock.clone(),
-    )
-    .restore_snapshot(&run_id)
-    .await?;
+    let project_dir = config
+        .project_dir
+        .as_deref()
+        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
+    let _lock = state.project_dir_lock.lock().await;
+    restore_snapshot_fn(Path::new(project_dir), &run_id).await?;
 
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
@@ -410,13 +409,7 @@ pub async fn restore_snapshot(
 #[specta::specta]
 pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
     let config = read_config(&state)?;
-    ProjectService::new(
-        config.project_dir.as_deref().map(PathBuf::from),
-        state.project_dir_lock.clone(),
-    )
-    .snapshot_usage()
-    .await
-    .map_err(AppError::from)
+    Ok(snapshot_usage_fn(config.project_dir.as_deref().map(PathBuf::from)).await?)
 }
 
 impl From<AppConfig> for SnapshotRequest {
@@ -722,6 +715,7 @@ pub async fn delete_task(state: State<'_, AppState>, task_id: String) -> Command
     Ok(())
 }
 
+/// Maps an engine error to the host error vocabulary.
 pub(crate) async fn blocking<T, F>(task: F) -> CommandResult<T>
 where
     F: FnOnce() -> T + Send + 'static,
