@@ -379,3 +379,33 @@ $ ~/.cargo/bin/cargo test -p ledger-engine --test docker --no-run
 error: package ID specification `ledger-engine` did not match any packages
 $ grep -rn "^\s*//.*\p{Han}" crates --include='*.rs'   # 8 lines
 ```
+
+## 补记（2026-12-02，用户校正）
+
+本节不改写上方 findings，只记录一次事实性校正及其对结论的覆盖关系。
+
+### 校正：进程 crate 命名不是未决冲突
+
+2026-11-28 的命名讨论经过多轮反复，最终定论在 08:00:37：
+
+> 准确性优先于同轴一致。`tabular-service` → `ledger-tabular-engine`，`agent-service` → `ledger-agent-runtime`；不为了形式上的同轴统一牺牲语义准确。
+
+同日 07:39 的 `service` 统一方案在 08:00 被明确推翻；ADR-024（commit `54280b3`，14:52）按 `connector-runtime` / `tabular-engine` / `agent-runtime` 落地，与当前代码一致。三种后缀是「engine = 计算执行器、runtime = 协调/运行时」的故意语义区分，不是违约。
+
+### 结论变更
+
+| 原结论 | 校正后 |
+|---|---|
+| R18-02 P1：crate 角色后缀契约冲突 | **撤回为代码 finding**。真实缺陷只有 ADR-018 未标 supersede，已由 `c4786b2` 修复 |
+| D-1：`-host/-worker` vs `-runtime/-engine` | **关闭**。维持 `connector-runtime` / `tabular-engine` / `agent-runtime`，不改名 |
+| R18-03 P2：tabular 角色词分裂 | **降为 P3 措辞问题**。`Worker*` 是 ADR-012 协议角色名，`-engine` 是 crate 实现名，两者不在同一命名轴；不再提议改 127 处类型 |
+| D-2：tabular 统一 `engine` 或 `worker` | **关闭**。保留现状，只按需修文档里的 “query worker” 措辞 |
+| §11 修复优先级第 1、4 项 | 删除；批 1 从 D-5 + R18-06 开始 |
+
+### 证据
+
+- 会话记忆 `20261128/session_memory_6b09d4e76f0ec477dab6f76c.jsonl` L106（2026-11-28 08:00:37）与 L92–L95（07:33–07:40 的 service 中间方案）。
+- ADR-024 commit `54280b3`（2026-11-28 14:52）及当前 `cargo metadata` 包名。
+- 批 0 提交 `c4786b2` 已补 ADR-018 → ADR-024 的 supersede 指针。
+
+置信度：定论（有会话记忆与 git 提交双向取证）。
