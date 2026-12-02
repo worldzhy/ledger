@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    ConnectorSource, DagState, DataSetRef, DeliverPlan, ExecutionMode, GraphNode, InputPort,
+    ConnectorSource, DagState, DatasetRef, DeliverPlan, ExecutionMode, GraphNode, InputPort,
     LoadNodeConfig, NodeOutput, ResourceLimits, RowImpact, TaskGraph, TransformNodeConfig,
     TransformSpec,
 };
@@ -86,7 +86,7 @@ fn seed_registry_from_state(project_dir: &Path, state: &DagState) -> HashMap<Str
 /// * [`InputPort::Upstream`] — looks up `from_node` in the runtime registry
 ///   (populated by already-executed nodes) and returns its output path.
 /// * [`InputPort::Dataset`] — delegates to
-///   [`dataset::resolve_data_set_ref`].
+///   [`dataset::resolve_dataset_ref`].
 fn resolve_input_path(
     project_dir: &Path,
     input: &InputPort,
@@ -107,7 +107,7 @@ fn resolve_input_path(
                 )
             })
         }
-        InputPort::Dataset { dataset } => dataset::resolve_data_set_ref(project_dir, dataset)
+        InputPort::Dataset { dataset } => dataset::resolve_dataset_ref(project_dir, dataset)
             .map_err(|e| {
                 workspace_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))
             }),
@@ -658,12 +658,12 @@ async fn execute_extract(
 
     // The committed batch names an immutable parquet blob; resolve it so the
     // downstream transform/load can read the file directly.
-    let dataset = DataSetRef::ExtractionBatch {
+    let dataset = DatasetRef::ExtractionBatch {
         connection_id: batch.connection_id.clone(),
         resource: batch.resource.clone(),
         extraction_id: batch.extraction_id.clone(),
     };
-    let output_path = dataset::resolve_data_set_ref(project_dir, &dataset)?;
+    let output_path = dataset::resolve_dataset_ref(project_dir, &dataset)?;
     Ok(NodeRuntime {
         output_path: Some(output_path),
     })
@@ -1111,7 +1111,7 @@ mod tests {
     use ledger_connector_client::UnavailableConnectorClient;
     use ledger_db::TaskRunRow;
     use ledger_types::{
-        ConnectorSource, DataSetRef, ExtractNodeConfig, GraphEdge, OutputPort, TransformNodeConfig,
+        ConnectorSource, DatasetRef, ExtractNodeConfig, GraphEdge, OutputPort, TransformNodeConfig,
         TransformSpec, WriteStrategy,
     };
     use std::path::PathBuf;
@@ -1694,7 +1694,7 @@ mod tests {
                 GraphNode::Transform(TransformNodeConfig {
                     id: "transform-1".into(),
                     input: InputPort::Dataset {
-                        dataset: DataSetRef::Backup {
+                        dataset: DatasetRef::Backup {
                             backup_id: "bak-1".into(),
                             sha256: "abc".into(),
                         },
@@ -1912,7 +1912,7 @@ mod tests {
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
                     input: InputPort::Dataset {
-                        dataset: DataSetRef::ProjectFile {
+                        dataset: DatasetRef::ProjectFile {
                             path: String::from("input.parquet"),
                             sha256,
                         },
@@ -2151,7 +2151,7 @@ mod tests {
         let load = |id: &str, table: &str| LoadNodeConfig {
             id: String::from(id),
             input: InputPort::Dataset {
-                dataset: DataSetRef::ProjectFile {
+                dataset: DatasetRef::ProjectFile {
                     path: String::from("input.parquet"),
                     sha256: sha256.clone(),
                 },
@@ -2325,7 +2325,7 @@ mod tests {
             nodes: vec![GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-py"),
                 input: InputPort::Dataset {
-                    dataset: DataSetRef::ProjectFile {
+                    dataset: DatasetRef::ProjectFile {
                         path: String::from("input.parquet"),
                         sha256,
                     },
@@ -2393,7 +2393,7 @@ mod tests {
             nodes: vec![GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-py"),
                 input: InputPort::Dataset {
-                    dataset: DataSetRef::ProjectFile {
+                    dataset: DatasetRef::ProjectFile {
                         path: String::from("input.parquet"),
                         sha256,
                     },
@@ -2468,7 +2468,7 @@ mod tests {
             nodes: vec![GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 input: InputPort::Dataset {
-                    dataset: DataSetRef::ProjectFile {
+                    dataset: DatasetRef::ProjectFile {
                         path: String::from("input.parquet"),
                         sha256,
                     },
@@ -2576,7 +2576,7 @@ mod tests {
             nodes: vec![GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 input: InputPort::Dataset {
-                    dataset: DataSetRef::ProjectFile {
+                    dataset: DatasetRef::ProjectFile {
                         path: String::from("input.parquet"),
                         sha256,
                     },

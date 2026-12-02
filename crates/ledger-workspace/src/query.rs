@@ -148,7 +148,7 @@ fn resolve_inputs(
                     format!("duplicate input alias `{}`", input.alias),
                 ));
             }
-            let path = dataset::resolve_data_set_ref(project_dir, &input.table)?;
+            let path = dataset::resolve_dataset_ref(project_dir, &input.table)?;
             Ok(WorkerQueryInput {
                 alias: input.alias.clone(),
                 path: path.display().to_string(),
@@ -296,7 +296,7 @@ fn verify_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledger_types::DataSetRef;
+    use ledger_types::DatasetRef;
 
     #[test]
     fn an_invalid_input_commits_a_failed_record_without_a_result() {
@@ -307,7 +307,7 @@ mod tests {
                 sql: String::from("SELECT * FROM input"),
                 inputs: vec![QueryInput {
                     alias: String::from("not valid"),
-                    table: DataSetRef::ProjectFile {
+                    table: DatasetRef::ProjectFile {
                         path: String::from("missing.csv"),
                         sha256: String::from("00"),
                     },

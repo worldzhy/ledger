@@ -37,7 +37,7 @@ task_run 单表合并（commit `1cfbbe4`）已落地，2026-12-01 task state mac
 - `backup.connection_id` 软引用列已落地（migration 0008，commit `331f1d6`）：restore 默认预填原连接，用户可改选。
 
 落地状态（2026-12-01）：
-1. ✅ 系统层：Deliver 的输入产物源除 DAG 产物外，能引用一个 backup blob（`DataSetRef::Backup` 变体 + dry_run/execute 放行，commit `473b669` 之前已就绪）。
+1. ✅ 系统层：Deliver 的输入产物源除 DAG 产物外，能引用一个 backup blob（`DatasetRef::Backup` 变体 + dry_run/execute 放行，commit `473b669` 之前已就绪）。
 2. ✅ 数据层：实施 `backup` 表（ADR-032 决策二；migration 0006 落地）。
 3. ✅ 前端：`/restore` slash 命令在会话流内弹出 RestoreCard，列出 backup 快照（时间 / 来源连接 / 目标表），点"创建"生成 deliverable task（推荐写策略 `UpsertAndDeleteNotListed`），创建成功后该行原地显示"已创建"状态（commit `6d07dc4` `d97c79a` `adfa82b` `8a71439`）。
 

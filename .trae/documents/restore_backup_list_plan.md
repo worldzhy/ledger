@@ -3,7 +3,7 @@
 ## 仓库调研结论
 
 - **后端已就绪**：
-  - `DataSetRef::Backup { backup_id, sha256 }` 变体存在（[extraction.rs L105](file:///Users/worldzhy/src/ledger/crates/ledger-types/src/data/types/extraction.rs#L105)），且 `validate_source` 明确放行（[dag.rs L177](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/dag.rs#L177)）。
+  - `DatasetRef::Backup { backup_id, sha256 }` 变体存在（[extraction.rs L105](file:///Users/worldzhy/src/ledger/crates/ledger-types/src/data/types/extraction.rs#L105)），且 `validate_source` 明确放行（[dag.rs L177](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/dag.rs#L177)）。
   - `backup` 表已落地（migration 0006），CRUD 完备：`ledger_db::backup::list(pool, limit)` 返回 `Vec<BackupRow>`（newest-first），字段 `backup_id / parquet_hash / task_run_id: Option<String> / target_table / created_at`（[backup.rs L80](file:///Users/worldzhy/src/ledger/crates/ledger-db/src/backup.rs#L80)）。
   - parquet blob 读取路径对 Backup source 已打通（[resolve.rs L142](file:///Users/worldzhy/src/ledger/crates/ledger-parquet-catalog/src/resolve.rs#L142)）。
 - **缺失**：
@@ -18,7 +18,7 @@
 
 新增一个 Tauri 命令 `restore_start(backup_id)`，内部：
 1. 读 `BackupRow`；
-2. 构造 `DagWriteBack { source: DataSetRef::Backup{backup_id, sha256}, connection_id: backup 原 write 的 connection? ——但 backup 行没存 connection_id！见风险} `；
+2. 构造 `DagWriteBack { source: DatasetRef::Backup{backup_id, sha256}, connection_id: backup 原 write 的 connection? ——但 backup 行没存 connection_id！见风险} `；
 
 **风险点**：backup 表无 `connection_id` 列，restore 不知道写回哪个连接。backlog #5 说"推荐写策略 `UpsertAndDeleteNotListed`"，但没说 connection 哪来。
 

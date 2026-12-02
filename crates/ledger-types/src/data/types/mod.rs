@@ -40,7 +40,7 @@ pub use diff::{
     CHANGE_TYPE_COLUMN,
 };
 pub use extraction::{
-    BatchFile, DataSetRef, ExtractionBatchSummary, ExtractionRecord, ExtractionStatus,
+    BatchFile, DatasetRef, ExtractionBatchSummary, ExtractionRecord, ExtractionStatus,
     ExtractionWatermark,
 };
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};

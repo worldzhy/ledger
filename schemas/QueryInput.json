@@ -1,6 +1,6 @@
 {
   "$defs": {
-    "DataSetRef": {
+    "DatasetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
@@ -99,7 +99,7 @@
       "type": "string"
     },
     "table": {
-      "$ref": "#/$defs/DataSetRef"
+      "$ref": "#/$defs/DatasetRef"
     }
   },
   "required": [

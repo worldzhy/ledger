@@ -35,7 +35,7 @@ pub use paths::{
 };
 pub use records::commit_staging;
 pub use resolve::{
-    ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_data_set_ref,
+    ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_dataset_ref,
     resolve_diff_result,
 };
 

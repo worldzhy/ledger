@@ -35,7 +35,7 @@ export type { ContextPolicy } from "./ContextPolicy";
 export type { ContextRecord } from "./ContextRecord";
 export type { ConversationSession } from "./ConversationSession";
 export type { ConversationSummary } from "./ConversationSummary";
-export type { DataSetRef } from "./DataSetRef";
+export type { DatasetRef } from "./DatasetRef";
 export type { DeliverColumnMap } from "./DeliverColumnMap";
 export type { DeliverPlan } from "./DeliverPlan";
 export type { DeliverReconciliation } from "./DeliverReconciliation";

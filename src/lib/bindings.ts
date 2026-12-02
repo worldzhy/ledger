@@ -79,9 +79,9 @@ export const commands = {
 	dataExtract: (connectionId: string, resource: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary>("data_extract", { connectionId, resource }, options),
 	dataBatches: (connectionId: string | null, resource: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_batches", { connectionId, resource }, options),
 	dataQuery: (sql: string, inputs: QueryInput[], maxRows: number | null, options?: InvokeOptions) => __TAURI_INVOKE<QueryAttempt>("data_query", { sql, inputs, maxRows }, options),
-	dataDiff: (left: DataSetRef, right: DataSetRef, keyColumns: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffAttempt>("data_diff", { left, right, keyColumns }, options),
+	dataDiff: (left: DatasetRef, right: DatasetRef, keyColumns: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffAttempt>("data_diff", { left, right, keyColumns }, options),
 	dataDiffs: (options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_diffs", undefined, options),
-	dataPreview: (table: DataSetRef, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview", { table }, options),
+	dataPreview: (table: DatasetRef, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview", { table }, options),
 	dataPreviewDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("data_preview_diff", { diffId }, options),
 	dataDeleteBatch: (connectionId: string, resource: string, extractionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("data_delete_batch", { connectionId, resource, extractionId }, options),
 	dataDeleteDiff: (diffId: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("data_delete_diff", { diffId }, options),
@@ -189,7 +189,7 @@ export const commands = {
 	 *  create a new execution path. It:
 	 *  1. Reads the backup row (parquet hash + target table).
 	 *  2. Seeds a task row tagged `command = "restore"`, status `exploring`.
-	 *  3. Freezes a LoadNodePayload whose source is `DataSetRef::Backup` and whose
+	 *  3. Freezes a LoadNodePayload whose source is `DatasetRef::Backup` and whose
 	 *     strategy is `UpsertAndDeleteNotListed`.
 	 *  4. Calls `dag::finalize` to move the task to `deliverable`.
 	 * 
@@ -234,12 +234,12 @@ export type AnalysisFlowRef = {
 };
 
 /**
- *  One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an
+ *  One content-fixed input of an analysis run. Broader than [`DatasetRef`]: an
  *  analysis can also consume a prior analysis result (ADR-016 decision six).
  */
 export type AnalysisInput = 
-/**  A tabular artifact referenced through the shared [`DataSetRef`] contract. */
-{ kind: "table"; table: DataSetRef } | 
+/**  A tabular artifact referenced through the shared [`DatasetRef`] contract. */
+{ kind: "table"; table: DatasetRef } | 
 /**  A prior successful analysis, fixed by the semantic hash it published. */
 { kind: "analysisResult"; analysisId: string; semanticHash: string };
 
@@ -623,7 +623,7 @@ export type DagProgressDto = {
 };
 
 /**  What a diff reads (ADR-013 decision one). */
-export type DataSetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string } | 
+export type DatasetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string } | 
 /**
  *  A backup blob captured by a deliver dry-run (ADR-032). This is the
  *  input source for a restore: a deliver whose input is a backup restores
@@ -769,8 +769,8 @@ export type DiffCounts = {
 /**  Record of one record-level diff (ledger.db `diff_run` row). */
 export type DiffRecord = {
 	diffId: string,
-	left: DataSetRef,
-	right: DataSetRef,
+	left: DatasetRef,
+	right: DatasetRef,
 	/**  Present once the inputs parsed; empty means set comparison. */
 	keyColumns?: string[] | null,
 	schemaDelta?: SchemaDelta | null,
@@ -861,7 +861,7 @@ export type ExecutionMode =
  *  diff inputs.
  * 
  *  The manifest stays authoritative; this drops watermarks and file details and
- *  carries the [`DataSetRef`] that preview and diff commands accept.
+ *  carries the [`DatasetRef`] that preview and diff commands accept.
  */
 export type ExtractionBatchSummary = {
 	extractionId: string,
@@ -876,7 +876,7 @@ export type ExtractionBatchSummary = {
 	fileHash?: string | null,
 	startedAt: string,
 	finishedAt: string,
-	table: DataSetRef,
+	table: DatasetRef,
 };
 
 export type ExtractionStatus = "committed" | "failed";
@@ -1047,7 +1047,7 @@ export type QueryAttempt = {
 /**  One named input of a local SQL query. */
 export type QueryInput = {
 	alias: string,
-	table: DataSetRef,
+	table: DatasetRef,
 };
 
 /**  Authority record of one local SQL query (ledger.db `query_run` row). */
@@ -1350,7 +1350,7 @@ export type TaskRunDto = {
 	/**  Run-level row impact, kept for the same reason as `plan`. */
 	approvedRowImpact: RowImpact | null,
 	/**  The frozen source for a direct-dataset load; `None` for upstream graphs. */
-	sourceRef: DataSetRef | null,
+	sourceRef: DatasetRef | null,
 	/**  The stepwise pause state persisted on the row, when the run has one. */
 	dagProgress: DagProgressDto | null,
 	/**

@@ -10,7 +10,7 @@ import type {
   ExtractionBatchSummary,
   QueryAttempt,
   QueryInput,
-  DataSetRef,
+  DatasetRef,
   TestOutcome,
 } from "@/lib/generated";
 
@@ -174,7 +174,7 @@ export function useDataWorkbench() {
           setError(dict.queryMissingHash);
           return;
         }
-        const table: DataSetRef = {
+        const table: DatasetRef = {
           kind: "queryResult",
           queryId: attempt.record.queryId,
           sha256: resultHash,
@@ -189,7 +189,7 @@ export function useDataWorkbench() {
   );
 
   const runDiff = useCallback(
-    async (left: DataSetRef, right: DataSetRef, keyColumns: string[]) => {
+    async (left: DatasetRef, right: DatasetRef, keyColumns: string[]) => {
       await run(dict.busyRunDiff, async () => {
         const attempt = await api.dataDiff(left, right, keyColumns.length > 0 ? keyColumns : undefined);
         setDiffs(await api.dataDiffs());

@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use ledger_types::{AnalysisInput, AnalysisRecord, DataSetRef};
+use ledger_types::{AnalysisInput, AnalysisRecord, DatasetRef};
 
 use super::{validate_id, CatalogError};
 pub const ANALYSES_DIR: &str = "analyses";
@@ -120,7 +120,7 @@ pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
 /// underneath its record (ADR-016 decision six).
 pub fn referenced_by_analysis(
     project_dir: &Path,
-    table: &DataSetRef,
+    table: &DatasetRef,
 ) -> Result<bool, CatalogError> {
     for record in list_analyses(project_dir)? {
         if record.inputs.iter().any(|input| {

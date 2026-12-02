@@ -313,7 +313,7 @@ async fn manual_and_agent_share_the_missing_catalog_error() {
 
 #[test]
 fn table_refs_serialize_with_camel_case_fields() {
-    let value = serde_json::to_value(DataSetRef::ExtractionBatch {
+    let value = serde_json::to_value(DatasetRef::ExtractionBatch {
         connection_id: String::from("c"),
         resource: String::from("r"),
         extraction_id: String::from("e"),

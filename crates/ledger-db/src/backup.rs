@@ -1,7 +1,7 @@
 //! Backup persistence (ADR-032). A backup row references the unified parquet
 //! blob store and records which task_run captured it, which target table it
 //! covers, and when. It is the source of truth the restore flow reads from to
-//! pick a backup blob as a deliver input (DataSetRef::Backup).
+//! pick a backup blob as a deliver input (DatasetRef::Backup).
 
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};

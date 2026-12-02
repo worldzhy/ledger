@@ -15,7 +15,7 @@ import type {
   ResourceLimits,
   ReviewStatus,
   SnapshotGranularity,
-  DataSetRef,
+  DatasetRef,
   ToolCategory,
   ToolStatus,
   TraceEdgeKind,
@@ -144,7 +144,7 @@ export function diffStatusLabel(dict: Dict, status: DiffStatus): string {
   return dict.diffStatus[status];
 }
 
-export function tableRefLabel(dict: Dict, table: DataSetRef): string {
+export function tableRefLabel(dict: Dict, table: DatasetRef): string {
   switch (table.kind) {
     case "extractionBatch":
       return `${table.resource} · ${table.extractionId}`;

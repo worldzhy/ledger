@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
-import type { DiffRecord, ExtractionBatchSummary, QueryRecord, DataSetRef } from "@/lib/generated";
+import type { DiffRecord, ExtractionBatchSummary, QueryRecord, DatasetRef } from "@/lib/generated";
 import { diffStatusLabel, tableRefLabel } from "@/lib/labels";
 
-type DiffSource = { id: string; label: string; table: DataSetRef };
+type DiffSource = { id: string; label: string; table: DatasetRef };
 
 type Props = {
   batches: ExtractionBatchSummary[];
@@ -17,7 +17,7 @@ type Props = {
   query: QueryRecord | null;
   locked: boolean;
   disabled: boolean;
-  onRun: (left: DataSetRef, right: DataSetRef, keyColumns: string[]) => void;
+  onRun: (left: DatasetRef, right: DatasetRef, keyColumns: string[]) => void;
   onPreview: (diffId: string) => void;
   onDelete: (diffId: string) => void;
 };

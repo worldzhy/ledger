@@ -1,5 +1,5 @@
 {
-  "$id": "/schemas/DataSetRef.json",
+  "$id": "/schemas/DatasetRef.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "What a diff reads (ADR-013 decision one).",
   "oneOf": [
@@ -89,5 +89,5 @@
       "type": "object"
     }
   ],
-  "title": "DataSetRef"
+  "title": "DatasetRef"
 }

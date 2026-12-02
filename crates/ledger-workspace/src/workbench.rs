@@ -13,7 +13,7 @@ pub use ledger_agent_context::{profile, ProfileOptions, TableProfile};
 use std::path::Path;
 
 use ledger_types::{
-    ArtifactPreview, Catalog, DataSetRef, ExtractionBatchSummary, Initiator, QueryInput,
+    ArtifactPreview, Catalog, DatasetRef, ExtractionBatchSummary, Initiator, QueryInput,
 };
 
 use crate::credentials::CredentialStore;
@@ -158,8 +158,8 @@ pub fn query(
 /// Runs one diff and always returns a record, succeeded or failed.
 pub fn diff(
     project_dir: &Path,
-    left: DataSetRef,
-    right: DataSetRef,
+    left: DatasetRef,
+    right: DatasetRef,
     key_columns: Option<Vec<String>>,
 ) -> Result<DiffOutcome, WorkspaceError> {
     diff::diff(
@@ -177,9 +177,9 @@ pub fn diff(
 /// Resolves a batch through its manifest and previews the file it names.
 pub fn preview_table(
     project_dir: &Path,
-    table: &DataSetRef,
+    table: &DatasetRef,
 ) -> Result<ArtifactPreview, WorkspaceError> {
-    let path = dataset::resolve_data_set_ref(project_dir, table)?;
+    let path = dataset::resolve_dataset_ref(project_dir, table)?;
     let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }

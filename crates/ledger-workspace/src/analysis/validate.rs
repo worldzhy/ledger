@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use ledger_types::{AnalysisInput, AnalysisStatus, DataSetRef, RecordRef, TaskAnalysisSpec};
+use ledger_types::{AnalysisInput, AnalysisStatus, DatasetRef, RecordRef, TaskAnalysisSpec};
 
 use super::AnalysisFailure;
 use crate::error::ErrorCode;
@@ -100,9 +100,9 @@ fn validate_input(project_dir: &Path, input: &AnalysisInput) -> Result<(), Analy
     }
 }
 
-fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), AnalysisFailure> {
+fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), AnalysisFailure> {
     match table {
-        DataSetRef::ProjectFile { path, sha256 } => {
+        DatasetRef::ProjectFile { path, sha256 } => {
             let resolved = store::resolve_within(project_dir, path).map_err(|error| {
                 AnalysisFailure::new(
                     ErrorCode::InvalidRequest,
@@ -129,7 +129,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
             }
             Ok(())
         }
-        DataSetRef::ExtractionBatch {
+        DatasetRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
@@ -156,7 +156,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
             }
             Ok(())
         }
-        DataSetRef::QueryResult { query_id, sha256 } => {
+        DatasetRef::QueryResult { query_id, sha256 } => {
             // ADR-029: read query record from ledger.db.
             let query_id_owned = query_id.to_string();
             let row = ledger_db::run_sync(project_dir, move |pool| {
@@ -177,7 +177,7 @@ fn validate_table(project_dir: &Path, table: &DataSetRef) -> Result<(), Analysis
             }
             Ok(())
         }
-        DataSetRef::Backup { backup_id, sha256 } => {
+        DatasetRef::Backup { backup_id, sha256 } => {
             // ADR-032: a backup input must still exist and its blob must match.
             let backup_id_owned = backup_id.to_string();
             let row = ledger_db::run_sync(project_dir, move |pool| {

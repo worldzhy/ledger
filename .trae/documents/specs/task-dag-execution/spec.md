@@ -29,7 +29,7 @@
 ## 实施范围（9 项 todo）
 
 1. **task.finalize agent 工具**：exploring → deliverable 状态迁移 + analysis_dag 定稿（落 DAG JSON 定义到 `analysis_dag.dag_schema`）
-2. **DAG 定义类型**（ledger-types）：单步写回 `{ source: DataSetRef, connection_id, target_table, plan: DeliverPlan }`
+2. **DAG 定义类型**（ledger-types）：单步写回 `{ source: DatasetRef, connection_id, target_table, plan: DeliverPlan }`
 3. **DAG 执行器**（ledger-workspace）：从 analysis_dag 读 DAG → 跑最后一步写回（复用现有 connector deliver 能力）
 4. **Tauri 命令 `task_run_start`**：用户在审批页点"执行"→ 启动 deliverable 期 task_run（status=running）→ 跑 DAG → 写回 → 更新 completed/failed
 5. **Tauri 命令 `task_run_preview`**：用户在审批卡编辑 plan/rerun → 假跑最后一步（不真写）→ 得 RowImpact（替代现有 `data_deliver_dry_run_rerun`）

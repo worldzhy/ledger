@@ -10,7 +10,7 @@ fn registers_and_validates_workspace_file_input() {
     write_parquet(&project_dir.join("outputs/result.parquet"));
     let input_hash = store::hash_file(&project_dir.join("inputs/contacts.parquet")).expect("hash");
     let input = AnalysisInput::Table {
-        table: DataSetRef::ProjectFile {
+        table: DatasetRef::ProjectFile {
             path: String::from("inputs/contacts.parquet"),
             sha256: input_hash,
         },
@@ -58,7 +58,7 @@ fn different_inputs_change_semantic_hash() {
         fs::write(&path, content).unwrap();
         let sha256 = store::hash_file(&path).unwrap();
         AnalysisInput::Table {
-            table: DataSetRef::ProjectFile {
+            table: DatasetRef::ProjectFile {
                 path: file.to_string(),
                 sha256,
             },
@@ -97,7 +97,7 @@ fn tampered_input_hash_marks_record_failed() {
     write_parquet(&project_dir.join("inputs/contacts.parquet"));
     write_parquet(&project_dir.join("outputs/result.parquet"));
     let input = AnalysisInput::Table {
-        table: DataSetRef::ProjectFile {
+        table: DatasetRef::ProjectFile {
             path: String::from("inputs/contacts.parquet"),
             sha256: "0".repeat(64),
         },
@@ -148,7 +148,7 @@ fn missing_referenced_workspace_file_marks_failed() {
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
     let input = AnalysisInput::Table {
-        table: DataSetRef::ProjectFile {
+        table: DatasetRef::ProjectFile {
             path: String::from("inputs/missing.parquet"),
             sha256: "0".repeat(64),
         },

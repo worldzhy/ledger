@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ledger_tabular_protocol::WorkerDiffRequest;
 use ledger_types::{
-    normalize_key_columns, DataSetRef, DiffRecord, DiffStatus, ExtractionRecord, Initiator,
+    normalize_key_columns, DatasetRef, DiffRecord, DiffStatus, ExtractionRecord, Initiator,
     RecordRef,
 };
 
@@ -17,8 +17,8 @@ use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
 
 pub struct DiffParams {
-    pub left: DataSetRef,
-    pub right: DataSetRef,
+    pub left: DatasetRef,
+    pub right: DatasetRef,
     pub key_columns: Option<Vec<String>>,
     pub initiator: Initiator,
     pub retry_of: Option<RecordRef>,
@@ -146,8 +146,8 @@ fn attempt(
         }
     }
 
-    let left_path = dataset::resolve_data_set_ref(project_dir, &params.left)?;
-    let right_path = dataset::resolve_data_set_ref(project_dir, &params.right)?;
+    let left_path = dataset::resolve_dataset_ref(project_dir, &params.left)?;
+    let right_path = dataset::resolve_dataset_ref(project_dir, &params.right)?;
     let result_path = staging.join(dataset::RESULT_FILE);
 
     let request = WorkerDiffRequest {
@@ -186,10 +186,10 @@ fn attempt(
 
 fn batch_manifest(
     project_dir: &Path,
-    table: &DataSetRef,
+    table: &DatasetRef,
 ) -> Result<Option<ExtractionRecord>, WorkspaceError> {
     match table {
-        DataSetRef::ExtractionBatch { extraction_id, .. } => Ok(Some(
+        DatasetRef::ExtractionBatch { extraction_id, .. } => Ok(Some(
             crate::extraction::load_blocking(project_dir, extraction_id)?,
         )),
         _ => Ok(None),

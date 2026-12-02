@@ -6,7 +6,7 @@
   `task_id PK, name, command, network, origin_run_id, analysis_spec (nullable JSON), status TEXT NOT NULL DEFAULT 'exploring', created_at`。
 - **Rust 行类型** [TaskRow](file:///Users/worldzhy/src/ledger/crates/ledger-db/src/task.rs#L18) 与 `insert / get / update_status` 函数齐备。
 - **`dag::finalize(project_dir, task_id, &DagWriteBack)`**（[dag.rs L43](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/dag.rs#L43)）：要求 task.status == `exploring`；会落 analysis_dag 行并把 task 转 `deliverable`。
-- **`DataSetRef::Backup { backup_id, sha256 }`** 是合法 deliver source（[dag.rs L177](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/dag.rs#L177)）。
+- **`DatasetRef::Backup { backup_id, sha256 }`** 是合法 deliver source（[dag.rs L177](file:///Users/worldzhy/src/ledger/crates/ledger-workspace/src/dag.rs#L177)）。
 - **`ledger_db::backup::list / get`**（[backup.rs](file:///Users/worldzhy/src/ledger/crates/ledger-db/src/backup.rs)）已能读 backup 行：`{ backup_id, parquet_hash, task_run_id: Option, target_table, created_at }`。
 - **现有 task_run_start(task_id)**（[data.rs L264](file:///Users/worldzhy/src/ledger/src-tauri/src/data.rs#L264)）从 deliverable task 启动，无需改动。
 
@@ -23,7 +23,7 @@
    - `network = "disabled"`
    - `origin_run_id = format!("backup:{backup_id}")`
    - `analysis_spec = Some(json!({"kind":"restore","backup_id":backup_id}))`
-3. 构造 `DagWriteBack { source: DataSetRef::Backup{backup_id, sha256: parquet_hash}, connection_id, target_table, plan: DeliverPlan{ strategy: UpsertAndDeleteNotListed, ... 默认字段 } }`。
+3. 构造 `DagWriteBack { source: DatasetRef::Backup{backup_id, sha256: parquet_hash}, connection_id, target_table, plan: DeliverPlan{ strategy: UpsertAndDeleteNotListed, ... 默认字段 } }`。
 4. 调 `dag::finalize(project_dir, &task_id, &dag)` → task 转 deliverable + analysis_dag 行落库。
 
 返回 task_id，前端随后调现有 `task_run_start(task_id)` 走 preview/gate 全链路。**不新增 execute 路径，不绕过审批。**

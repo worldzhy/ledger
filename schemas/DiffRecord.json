@@ -1,6 +1,6 @@
 {
   "$defs": {
-    "DataSetRef": {
+    "DatasetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
@@ -470,7 +470,7 @@
       ]
     },
     "left": {
-      "$ref": "#/$defs/DataSetRef"
+      "$ref": "#/$defs/DatasetRef"
     },
     "outputHash": {
       "type": [
@@ -502,7 +502,7 @@
       ]
     },
     "right": {
-      "$ref": "#/$defs/DataSetRef"
+      "$ref": "#/$defs/DatasetRef"
     },
     "schemaDelta": {
       "anyOf": [

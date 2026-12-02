@@ -1,10 +1,10 @@
-//! Resolves a `DataSetRef` to a concrete file with hash verification, and
+//! Resolves a `DatasetRef` to a concrete file with hash verification, and
 //! tracks cross-kind references.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use ledger_types::DataSetRef;
+use ledger_types::DatasetRef;
 
 use super::paths::parquet_file;
 use super::CatalogError;
@@ -40,12 +40,12 @@ fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, CatalogError> 
 
 /// Resolves an input to a concrete file, checking that its content still
 /// matches the recorded hash (ADR-013 decision one).
-pub fn resolve_data_set_ref(
+pub fn resolve_dataset_ref(
     project_dir: &Path,
-    table: &DataSetRef,
+    table: &DatasetRef,
 ) -> Result<PathBuf, CatalogError> {
     let path = match table {
-        DataSetRef::ExtractionBatch {
+        DatasetRef::ExtractionBatch {
             connection_id: _,
             resource: _,
             extraction_id,
@@ -85,7 +85,7 @@ pub fn resolve_data_set_ref(
             }
             path
         }
-        DataSetRef::ProjectFile { path, sha256 } => {
+        DatasetRef::ProjectFile { path, sha256 } => {
             let relative = Path::new(path);
             if relative.components().any(|component| {
                 matches!(
@@ -108,7 +108,7 @@ pub fn resolve_data_set_ref(
             }
             path
         }
-        DataSetRef::QueryResult { query_id, sha256 } => {
+        DatasetRef::QueryResult { query_id, sha256 } => {
             // ADR-032: artifact lives at `.ledger/parquet/<hash>.parquet`.
             let query_id_owned = query_id.clone();
             let row = ledger_db::run_sync(project_dir, move |pool| {
@@ -141,7 +141,7 @@ pub fn resolve_data_set_ref(
             }
             path
         }
-        DataSetRef::Backup { backup_id, sha256 } => {
+        DatasetRef::Backup { backup_id, sha256 } => {
             // ADR-032: a backup references the unified parquet blob store.
             let backup_id_owned = backup_id.clone();
             let row = ledger_db::run_sync(project_dir, move |pool| {
@@ -172,7 +172,7 @@ pub fn resolve_data_set_ref(
 }
 
 /// Whether any diff record references this input.
-pub fn referenced_by_diff(project_dir: &Path, target: &DataSetRef) -> Result<bool, CatalogError> {
+pub fn referenced_by_diff(project_dir: &Path, target: &DatasetRef) -> Result<bool, CatalogError> {
     // ADR-029: read diff records from ledger.db.
     let target_json = serde_json::to_value(target)
         .map_err(|e| CatalogError::Conflict(format!("serialize target: {e}")))?;
@@ -195,7 +195,7 @@ pub fn referenced_by_diff(project_dir: &Path, target: &DataSetRef) -> Result<boo
 }
 
 /// Whether a query record still uses the table as an input.
-pub fn referenced_by_query(project_dir: &Path, target: &DataSetRef) -> Result<bool, CatalogError> {
+pub fn referenced_by_query(project_dir: &Path, target: &DatasetRef) -> Result<bool, CatalogError> {
     // ADR-029: read query records from ledger.db.
     let target_json = serde_json::to_value(target)
         .map_err(|e| CatalogError::Conflict(format!("serialize target: {e}")))?;
@@ -222,7 +222,7 @@ pub fn referenced_by_query(project_dir: &Path, target: &DataSetRef) -> Result<bo
 }
 
 /// Refuses to clean an input that a diff, query or analysis still references.
-pub fn ensure_not_referenced(project_dir: &Path, target: &DataSetRef) -> Result<(), CatalogError> {
+pub fn ensure_not_referenced(project_dir: &Path, target: &DatasetRef) -> Result<(), CatalogError> {
     if referenced_by_diff(project_dir, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by a diff record and cannot be cleaned".to_string(),

@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::deliver::DeliverPlan;
-use super::extraction::DataSetRef;
+use super::extraction::DatasetRef;
 
 /// A finalized task DAG: an explicit directed graph of typed nodes.
 ///
@@ -340,7 +340,7 @@ pub enum InputPort {
     Upstream { from_node: String },
     /// Reads a known dataset directly (e.g. a restore flow's backup snapshot,
     /// or a previously-frozen extraction batch). No incoming edge.
-    Dataset { dataset: DataSetRef },
+    Dataset { dataset: DatasetRef },
 }
 
 /// A named output port: the dataset this node produces (bound after execution).
@@ -349,7 +349,7 @@ pub enum InputPort {
 pub struct OutputPort {
     pub name: String,
     /// The produced dataset; `None` until the node has executed at least once.
-    pub dataset_ref: Option<DataSetRef>,
+    pub dataset_ref: Option<DatasetRef>,
 }
 
 /// DAG execution mode — whether the executor runs every node in one pass or
@@ -529,7 +529,7 @@ mod tests {
         g.nodes[1] = GraphNode::Transform(TransformNodeConfig {
             id: "transform-1".into(),
             input: InputPort::Dataset {
-                dataset: DataSetRef::ExtractionBatch {
+                dataset: DatasetRef::ExtractionBatch {
                     connection_id: "conn".into(),
                     resource: "public.customers".into(),
                     extraction_id: "ext-1".into(),
@@ -555,7 +555,7 @@ mod tests {
             nodes: vec![GraphNode::Load(LoadNodeConfig {
                 id: "load-1".into(),
                 input: InputPort::Dataset {
-                    dataset: DataSetRef::Backup {
+                    dataset: DatasetRef::Backup {
                         backup_id: "bak-1".into(),
                         sha256: "deadbeef".into(),
                     },

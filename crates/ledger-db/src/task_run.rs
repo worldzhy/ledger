@@ -79,7 +79,7 @@ pub struct TaskRunRow {
     /// Stepwise pause state: current node index + completed nodes + pause
     /// reason. `None` until a stepwise run pauses at a node boundary.
     pub dag_state: Option<Value>,
-    /// The frozen source (DataSetRef) this deliver writes from.
+    /// The frozen source (DatasetRef) this deliver writes from.
     pub source_ref: Option<Value>,
 }
 

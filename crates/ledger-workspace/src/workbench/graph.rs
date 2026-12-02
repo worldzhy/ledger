@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ledger_types::{
-    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, DataSetRef, RunRecord,
+    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, DatasetRef, RunRecord,
     ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph, TraceNode, TraceNodeKind,
 };
 
@@ -151,7 +151,7 @@ pub fn build(
         for input in &analysis.inputs {
             match input {
                 AnalysisInput::Table {
-                    table: DataSetRef::ProjectFile { path, .. },
+                    table: DatasetRef::ProjectFile { path, .. },
                 } => {
                     let file = file_node(&mut nodes, path, "工作区文件");
                     push(
@@ -441,7 +441,7 @@ mod tests {
             "a1",
             Some("r1"),
             vec![AnalysisInput::Table {
-                table: DataSetRef::ProjectFile {
+                table: DatasetRef::ProjectFile {
                     path: String::from("data/in.csv"),
                     sha256: String::from("x"),
                 },

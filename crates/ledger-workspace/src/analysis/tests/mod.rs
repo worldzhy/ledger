@@ -1,6 +1,6 @@
 use super::*;
 use ledger_types::{
-    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema, DataSetRef,
+    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema, DatasetRef,
     Initiator, LogicalType, RecordKind, RecordRef, ReviewStatus, ScalarValue, TaskAnalysisSpec,
     TaskParameter, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };

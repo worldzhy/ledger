@@ -6,7 +6,7 @@
 
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, ConnectorSource, DagState, DataSetRef, DeliverPlan, DiffAttempt,
+    ArtifactPreview, Catalog, ConnectorSource, DagState, DatasetRef, DeliverPlan, DiffAttempt,
     DiffRecord, ExecutionMode, ExtractionBatchSummary, GraphNode, InputPort, LoadNodeConfig,
     QueryAttempt, QueryInput, RowImpact, TaskGraph, TransformSpec,
 };
@@ -43,7 +43,7 @@ pub struct TaskRunDto {
     /// Run-level row impact, kept for the same reason as `plan`.
     pub approved_row_impact: Option<RowImpact>,
     /// The frozen source for a direct-dataset load; `None` for upstream graphs.
-    pub source_ref: Option<DataSetRef>,
+    pub source_ref: Option<DatasetRef>,
     /// The stepwise pause state persisted on the row, when the run has one.
     pub dag_progress: Option<DagProgressDto>,
     /// One entry per load node (sink) of the finalized DAG. Each sink has its
@@ -345,8 +345,8 @@ pub async fn data_query(
 #[specta::specta]
 pub async fn data_diff(
     state: State<'_, AppState>,
-    left: DataSetRef,
-    right: DataSetRef,
+    left: DatasetRef,
+    right: DatasetRef,
     key_columns: Option<Vec<String>>,
 ) -> CommandResult<DiffAttempt> {
     let project_dir = project(&state)?;
@@ -369,7 +369,7 @@ pub async fn data_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRec
 #[specta::specta]
 pub async fn data_preview(
     state: State<'_, AppState>,
-    table: DataSetRef,
+    table: DatasetRef,
 ) -> CommandResult<ArtifactPreview> {
     let project_dir = project(&state)?;
     workbench::preview_table(&project_dir, &table).map_err(AppError::from)
@@ -394,7 +394,7 @@ pub async fn data_delete_batch(
     extraction_id: String,
 ) -> CommandResult<Vec<ExtractionBatchSummary>> {
     let project_dir = project(&state)?;
-    let table = DataSetRef::ExtractionBatch {
+    let table = DatasetRef::ExtractionBatch {
         connection_id: connection_id.clone(),
         resource: resource.clone(),
         extraction_id,
@@ -1485,7 +1485,7 @@ pub struct RestoreTaskDto {
 /// create a new execution path. It:
 /// 1. Reads the backup row (parquet hash + target table).
 /// 2. Seeds a task row tagged `command = "restore"`, status `exploring`.
-/// 3. Freezes a LoadNodePayload whose source is `DataSetRef::Backup` and whose
+/// 3. Freezes a LoadNodePayload whose source is `DatasetRef::Backup` and whose
 ///    strategy is `UpsertAndDeleteNotListed`.
 /// 4. Calls `dag::finalize` to move the task to `deliverable`.
 ///
@@ -1636,7 +1636,7 @@ pub async fn restore_create_task(
         match_keys: Vec::new(),
         column_map: Vec::new(),
     };
-    let dataset = DataSetRef::Backup {
+    let dataset = DatasetRef::Backup {
         backup_id: backup.backup_id.clone(),
         sha256: backup.file_hash.clone(),
     };

@@ -10,7 +10,7 @@ ADR-009 的校验是声明式规则，只判断行数、唯一性、合计等关
 
 ## 决策一：输入是统一的表引用
 
-`DataSetRef` 有三种：
+`DatasetRef` 有三种：
 
 | 变体 | 字段 |
 | --- | --- |
@@ -116,7 +116,7 @@ ADR-009 的校验是声明式规则，只判断行数、唯一性、合计等关
 
 ## 影响
 
-- `ledger-core` 新增 `DataSetRef`、`DiffRecord`、`DiffCounts`、`SchemaDelta`；比较方式是派生方法，不进入序列化。
+- `ledger-core` 新增 `DatasetRef`、`DiffRecord`、`DiffCounts`、`SchemaDelta`；比较方式是派生方法，不进入序列化。
 - 查询工作进程新增 diff 接口；工具面新增 `data.diff`。
 - 错误码新增 `NULL_KEY`、`KEY_MISMATCH`、`MISSING_KEY_COLUMN`、`TYPE_MISMATCH`、`UNSUPPORTED_FORMAT`、`INPUT_CHANGED`、`WRITE_MODE_MISMATCH`、`RESERVED_COLUMN`；沿用 `DUPLICATE_KEY` 与 `UNSUPPORTED_TYPE`。
 - 测试覆盖重复键、NULL 键、集合比较、schema 漂移、`writeMode` 不一致、类型不匹配、`_change_type` 保留名冲突、失败记录、输入引用检查与 `logicalHash` 黄金样本。

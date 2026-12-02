@@ -628,30 +628,30 @@ fn mirror_execute_to_db(
 // *draft* — the approval card edits match keys / column maps before any
 // dry-run (ADR-019: the plan is not auto-executed truth).
 
-use ledger_types::{ColumnSchema, DataSetRef, DeliverColumnMap, WriteStrategy};
+use ledger_types::{ColumnSchema, DatasetRef, DeliverColumnMap, WriteStrategy};
 
 /// Resolves the source batch's declared columns. Only an extraction batch
 /// or a backup can be a deliver source today.
 pub fn source_schema(
     project_dir: &Path,
-    source: &DataSetRef,
+    source: &DatasetRef,
 ) -> Result<Vec<ColumnSchema>, WorkspaceError> {
     match source {
-        DataSetRef::ExtractionBatch { extraction_id, .. } => {
+        DatasetRef::ExtractionBatch { extraction_id, .. } => {
             // ADR-029: schema source of truth is ledger.db. No manifest.json.
             let record = crate::extraction::load_blocking(project_dir, extraction_id)?;
             Ok(record.schema)
         }
-        DataSetRef::Backup { .. } => {
+        DatasetRef::Backup { .. } => {
             // ADR-032: a backup is a content-addressed parquet blob; its schema
             // is read straight from the blob (no backup schema column exists).
-            let path = ledger_parquet_catalog::resolve_data_set_ref(project_dir, source).map_err(
+            let path = ledger_parquet_catalog::resolve_dataset_ref(project_dir, source).map_err(
                 |error| WorkspaceError::InvalidRequest(format!("backup source: {error}")),
             )?;
             ledger_parquet_io::read_schema(&path)
                 .map_err(|error| WorkspaceError::InvalidRequest(format!("backup schema: {error}")))
         }
-        DataSetRef::ProjectFile { .. } | DataSetRef::QueryResult { .. } => {
+        DatasetRef::ProjectFile { .. } | DatasetRef::QueryResult { .. } => {
             Err(WorkspaceError::InvalidRequest(
                 "only an extraction batch or a backup can be the deliver source today".to_string(),
             ))
@@ -705,7 +705,7 @@ pub fn draft_match_keys(target: &ledger_types::Resource) -> Vec<String> {
 /// Returns `(plan, source_schema, target_schema)`.
 pub fn build_plan(
     project_dir: &Path,
-    source: &DataSetRef,
+    source: &DatasetRef,
     connection_id: &str,
     target_table: &str,
 ) -> Result<(DeliverPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), WorkspaceError> {

@@ -1,6 +1,6 @@
 {
   "$defs": {
-    "DataSetRef": {
+    "DatasetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
@@ -108,7 +108,7 @@
   },
   "$id": "/schemas/ExtractionBatchSummary.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops watermarks and file details and\ncarries the [`DataSetRef`] that preview and diff commands accept.",
+  "description": "Read model of one extraction batch for the workbench list and for picking\ndiff inputs.\n\nThe manifest stays authoritative; this drops watermarks and file details and\ncarries the [`DatasetRef`] that preview and diff commands accept.",
   "properties": {
     "bytes": {
       "format": "uint64",
@@ -156,7 +156,7 @@
       "$ref": "#/$defs/ExtractionStatus"
     },
     "table": {
-      "$ref": "#/$defs/DataSetRef"
+      "$ref": "#/$defs/DatasetRef"
     },
     "writeMode": {
       "$ref": "#/$defs/WriteMode"

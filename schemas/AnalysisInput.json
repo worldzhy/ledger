@@ -1,6 +1,6 @@
 {
   "$defs": {
-    "DataSetRef": {
+    "DatasetRef": {
       "description": "What a diff reads (ADR-013 decision one).",
       "oneOf": [
         {
@@ -93,17 +93,17 @@
   },
   "$id": "/schemas/AnalysisInput.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+  "description": "One content-fixed input of an analysis run. Broader than [`DatasetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
   "oneOf": [
     {
-      "description": "A tabular artifact referenced through the shared [`DataSetRef`] contract.",
+      "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.",
       "properties": {
         "kind": {
           "const": "table",
           "type": "string"
         },
         "table": {
-          "$ref": "#/$defs/DataSetRef"
+          "$ref": "#/$defs/DatasetRef"
         }
       },
       "required": [

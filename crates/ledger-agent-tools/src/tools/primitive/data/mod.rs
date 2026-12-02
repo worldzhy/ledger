@@ -16,7 +16,7 @@ use crate::error::{workspace_error, ToolError};
 pub(crate) use ledger_connector_client::access;
 pub(crate) use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
-use ledger_types::DataSetRef;
+use ledger_types::DatasetRef;
 pub(crate) use ledger_workspace::dataset;
 pub(crate) use ledger_workspace::extraction;
 #[cfg(test)]

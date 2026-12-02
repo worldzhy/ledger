@@ -1,7 +1,7 @@
 //! Orchestration tools: composite operations that combine channel primitives
 //! with business rules (two-phase gates, batch comparison).
 
-use ledger_types::{DataSetRef, RecordKind, RecordRef};
+use ledger_types::{DatasetRef, RecordKind, RecordRef};
 
 use crate::error::{workspace_error, ErrorCode, ToolError};
 use ledger_workspace::store;
@@ -18,17 +18,17 @@ mod tests;
 
 pub use diff::{DataDiffTool, DiffInput};
 
-/// Human-readable label for a DataSetRef, used in approval cards and audit.
-pub(super) fn explain(table: &DataSetRef) -> String {
+/// Human-readable label for a DatasetRef, used in approval cards and audit.
+pub(super) fn explain(table: &DatasetRef) -> String {
     match table {
-        DataSetRef::ExtractionBatch {
+        DatasetRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
-        DataSetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
-        DataSetRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
-        DataSetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
+        DatasetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
+        DatasetRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
+        DatasetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
     }
 }
 

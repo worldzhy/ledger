@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use ledger_error_codes::ErrorCode;
 
-use super::extraction::DataSetRef;
+use super::extraction::DatasetRef;
 use super::logical::ColumnSchema;
 use super::refs::{Initiator, RecordRef};
 
@@ -97,7 +97,7 @@ pub struct AnalysisFlowRef {
     pub requires_review: bool,
 }
 
-/// One content-fixed input of an analysis run. Broader than [`DataSetRef`]: an
+/// One content-fixed input of an analysis run. Broader than [`DatasetRef`]: an
 /// analysis can also consume a prior analysis result (ADR-016 decision six).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(
@@ -106,8 +106,8 @@ pub struct AnalysisFlowRef {
     tag = "kind"
 )]
 pub enum AnalysisInput {
-    /// A tabular artifact referenced through the shared [`DataSetRef`] contract.
-    Table { table: DataSetRef },
+    /// A tabular artifact referenced through the shared [`DatasetRef`] contract.
+    Table { table: DatasetRef },
     /// A prior successful analysis, fixed by the semantic hash it published.
     AnalysisResult {
         analysis_id: String,

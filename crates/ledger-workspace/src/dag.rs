@@ -15,7 +15,7 @@ use std::path::Path;
 use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
 use ledger_types::{
-    DataSetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph,
+    DatasetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph,
 };
 
 use crate::credentials::KeychainStore;
@@ -93,9 +93,9 @@ pub fn finalize(
 }
 
 /// Only ExtractionBatch and Backup datasets are valid deliver inputs today.
-fn validate_delivery_dataset(dataset: &DataSetRef) -> Result<(), WorkspaceError> {
+fn validate_delivery_dataset(dataset: &DatasetRef) -> Result<(), WorkspaceError> {
     match dataset {
-        DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => Ok(()),
+        DatasetRef::ExtractionBatch { .. } | DatasetRef::Backup { .. } => Ok(()),
         _ => Err(workspace_error(
             ErrorCode::InvalidRequest,
             "only an extraction batch or a backup can be the deliver dataset".to_string(),
@@ -220,7 +220,7 @@ pub fn load_finalized(
 /// load node. The dataset is resolved from the load node's InputPort:
 /// `Dataset { dataset }` → the given dataset; `Upstream { from_node }` → the
 /// upstream node's output port.
-pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef), WorkspaceError> {
+pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DatasetRef), WorkspaceError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         GraphNode::Load(c) => Some(c),
         _ => None,
@@ -246,7 +246,7 @@ pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef
 fn resolve_load_input_dataset(
     load: &LoadNodeConfig,
     graph: &TaskGraph,
-) -> Result<DataSetRef, WorkspaceError> {
+) -> Result<DatasetRef, WorkspaceError> {
     match &load.input {
         InputPort::Dataset { dataset } => Ok(dataset.clone()),
         InputPort::Upstream { from_node } => {
@@ -448,8 +448,8 @@ mod tests {
         }
     }
 
-    fn sample_dataset() -> DataSetRef {
-        DataSetRef::ExtractionBatch {
+    fn sample_dataset() -> DatasetRef {
+        DatasetRef::ExtractionBatch {
             connection_id: String::from("conn"),
             resource: String::from("public.customers"),
             extraction_id: String::from("batch-1"),
@@ -521,7 +521,7 @@ mod tests {
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
             c.input = InputPort::Dataset {
-                dataset: DataSetRef::ProjectFile {
+                dataset: DatasetRef::ProjectFile {
                     path: String::from("x.parquet"),
                     sha256: String::from("abc"),
                 },
@@ -593,7 +593,7 @@ mod tests {
             nodes: vec![GraphNode::Load(LoadNodeConfig {
                 id: String::from("load-1"),
                 input: InputPort::Dataset {
-                    dataset: DataSetRef::Backup {
+                    dataset: DatasetRef::Backup {
                         backup_id: String::from("bak-abc123"),
                         sha256: String::from(
                             "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
@@ -620,7 +620,7 @@ mod tests {
             .expect("graph present");
         let (plan, dataset) = load_node_delivery(&loaded).expect("load node");
         match &dataset {
-            DataSetRef::Backup { backup_id, sha256 } => {
+            DatasetRef::Backup { backup_id, sha256 } => {
                 assert_eq!(backup_id, "bak-abc123");
                 assert!(sha256.starts_with("deadbeef"));
             }
@@ -867,7 +867,7 @@ mod tests {
         let (plan, dataset) = load_node_delivery(&graph).expect("load node");
 
         // 6. Preview: dry-run over the resolved delivery.
-        let rows_dir = dataset::resolve_data_set_ref(project_dir, &dataset).expect("rows dir");
+        let rows_dir = dataset::resolve_dataset_ref(project_dir, &dataset).expect("rows dir");
         let impact = preview_write_back(&client, project_dir, plan, &rows_dir)
             .await
             .expect("preview");

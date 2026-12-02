@@ -347,7 +347,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         .expect("extract");
     let csv = project_dir.join("categories.csv");
     std::fs::write(&csv, "id,label\n1,one\n2,two\n3,three\n").expect("csv");
-    let categories = DataSetRef::ProjectFile {
+    let categories = DatasetRef::ProjectFile {
         path: String::from("categories.csv"),
         sha256: store::hash_file(&csv).expect("hash"),
     };
@@ -385,7 +385,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert_eq!(outcome.record.max_rows, 10_000);
     assert_eq!(outcome.record.inputs.len(), 2);
 
-    let query_ref = DataSetRef::QueryResult {
+    let query_ref = DatasetRef::QueryResult {
         query_id: outcome.record.query_id.clone(),
         sha256: outcome.record.result_hash.clone().expect("result hash"),
     };
@@ -409,7 +409,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert_eq!(diff.record.counts.expect("counts").unchanged, 2);
 
     // ADR-032: tamper the content-addressed blob.
-    let result = dataset::resolve_data_set_ref(project_dir, &query_ref).expect("query blob");
+    let result = dataset::resolve_dataset_ref(project_dir, &query_ref).expect("query blob");
     std::fs::write(&result, b"tampered").expect("tamper");
     let error = preview_table(project_dir, &query_ref).expect_err("tampered query");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use ledger_types::{DataSetRef, DiffRecord};
+use ledger_types::{DatasetRef, DiffRecord};
 
 use super::paths::{deliver_pending_file, parquet_file, tmp_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
@@ -40,9 +40,9 @@ pub fn list_diffs(project_dir: &Path, limit: usize) -> Result<Vec<DiffRecord>, C
 
 fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, CatalogError> {
     use ledger_types::DiffStatus;
-    let left: ledger_types::DataSetRef = serde_json::from_value(row.left.clone())
+    let left: ledger_types::DatasetRef = serde_json::from_value(row.left.clone())
         .map_err(|e| CatalogError::Conflict(format!("decode left: {e}")))?;
-    let right: ledger_types::DataSetRef = serde_json::from_value(row.right.clone())
+    let right: ledger_types::DatasetRef = serde_json::from_value(row.right.clone())
         .map_err(|e| CatalogError::Conflict(format!("decode right: {e}")))?;
     let status = match row.status.as_str() {
         "failed" => DiffStatus::Failed,
@@ -86,8 +86,8 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
 /// Deletes one extraction batch that no diff, query or analysis references.
 ///
 /// ADR-032: the parquet blob is content-addressed; we delete by hash.
-pub fn delete_extraction(project_dir: &Path, table: &DataSetRef) -> Result<(), CatalogError> {
-    let DataSetRef::ExtractionBatch { .. } = table else {
+pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), CatalogError> {
+    let DatasetRef::ExtractionBatch { .. } = table else {
         return Err(CatalogError::Conflict(
             "only extraction batches can be deleted here".to_string(),
         ));
@@ -103,7 +103,7 @@ pub fn delete_extraction(project_dir: &Path, table: &DataSetRef) -> Result<(), C
         ));
     }
     let extraction_id = match table {
-        DataSetRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
+        DatasetRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
         _ => unreachable!("guarded above"),
     };
     // R12-01: a pending deliver approval snapshot still references this batch
@@ -202,7 +202,7 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
         }
         batches.sort_by(|a, b| b.started_at.cmp(&a.started_at));
         for batch in batches.into_iter().skip(RETAINED_BATCHES_PER_RESOURCE) {
-            let target = DataSetRef::ExtractionBatch {
+            let target = DatasetRef::ExtractionBatch {
                 connection_id: batch.connection_id.clone(),
                 resource: batch.resource.clone(),
                 extraction_id: batch.extraction_id.clone(),
@@ -274,7 +274,7 @@ pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
         let Some(hash) = &row.result_hash else {
             continue;
         };
-        let target = DataSetRef::QueryResult {
+        let target = DatasetRef::QueryResult {
             query_id: row.query_id.clone(),
             sha256: hash.clone(),
         };

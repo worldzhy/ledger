@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use ledger_types::{
-    DataSetRef, DeliverPlan, InputPort, TaskGraph, ToolCategory, ToolResult, ToolStatus,
+    DatasetRef, DeliverPlan, InputPort, TaskGraph, ToolCategory, ToolResult, ToolStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -25,7 +25,7 @@ struct FinalizeTaskInput {
 /// Extracts the single load node's delivery plan and input dataset from a
 /// graph, for prepare-time validation and summary. Mirrors
 /// `ledger_workspace::dag::load_node_delivery`.
-fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef), ToolError> {
+fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DatasetRef), ToolError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         ledger_types::GraphNode::Load(c) => Some(c),
         _ => None,
@@ -121,7 +121,7 @@ impl Tool for TaskFinalizeTool {
         ctx.connection(&plan.connection_id)?;
         // The frozen dataset must be a deliver-capable dataset.
         match &dataset {
-            DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => {}
+            DatasetRef::ExtractionBatch { .. } | DatasetRef::Backup { .. } => {}
             _ => {
                 return Err(ToolError::InvalidRequest(
                     "only an extraction batch or a backup can be the deliver dataset".to_string(),
@@ -195,16 +195,16 @@ impl Tool for TaskFinalizeTool {
     }
 }
 
-fn describe_dataset(source: &DataSetRef) -> String {
+fn describe_dataset(source: &DatasetRef) -> String {
     match source {
-        DataSetRef::ExtractionBatch {
+        DatasetRef::ExtractionBatch {
             connection_id,
             resource,
             extraction_id,
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
-        DataSetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
-        DataSetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
-        DataSetRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
+        DatasetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
+        DatasetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
+        DatasetRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
     }
 }
 
@@ -285,8 +285,8 @@ mod tests {
         }
     }
 
-    fn sample_dataset() -> DataSetRef {
-        DataSetRef::ExtractionBatch {
+    fn sample_dataset() -> DatasetRef {
+        DatasetRef::ExtractionBatch {
             connection_id: String::from("conn"),
             resource: String::from("public.customers"),
             extraction_id: String::from("batch-1"),
@@ -408,7 +408,7 @@ mod tests {
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
             c.input = InputPort::Dataset {
-                dataset: DataSetRef::ProjectFile {
+                dataset: DatasetRef::ProjectFile {
                     path: String::from("x.parquet"),
                     sha256: String::from("abc"),
                 },

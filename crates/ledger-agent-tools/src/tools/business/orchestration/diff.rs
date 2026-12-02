@@ -11,8 +11,8 @@ use super::*;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffInput {
-    pub left: DataSetRef,
-    pub right: DataSetRef,
+    pub left: DatasetRef,
+    pub right: DatasetRef,
     #[serde(default)]
     pub key_columns: Option<Vec<String>>,
     #[serde(default)]

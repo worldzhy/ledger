@@ -41,7 +41,7 @@ import type {
   ReviewEntry,
   ReviewStatus,
   SnapshotUsage,
-  DataSetRef,
+  DatasetRef,
   TestOutcome,
   ToolCategory,
   TraceGraph,
@@ -159,10 +159,10 @@ export const api = {
     same<ExtractionBatchSummary[]>(commands.dataBatches(connectionId ?? null, resource ?? null)),
   dataQuery: (sql: string, inputs: QueryInput[], maxRows?: number) =>
     same<QueryAttempt>(commands.dataQuery(sql, inputs, maxRows ?? null)),
-  dataDiff: (left: DataSetRef, right: DataSetRef, keyColumns?: string[]) =>
+  dataDiff: (left: DatasetRef, right: DatasetRef, keyColumns?: string[]) =>
     same<DiffAttempt>(commands.dataDiff(left, right, keyColumns ?? null)),
   dataDiffs: () => same<DiffRecord[]>(commands.dataDiffs()),
-  dataPreview: (table: DataSetRef) => same<ArtifactPreview>(commands.dataPreview(table)),
+  dataPreview: (table: DatasetRef) => same<ArtifactPreview>(commands.dataPreview(table)),
   dataPreviewDiff: (diffId: string) => same<ArtifactPreview>(commands.dataPreviewDiff(diffId)),
   dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
     same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
