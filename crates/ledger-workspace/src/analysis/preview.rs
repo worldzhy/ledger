@@ -7,7 +7,7 @@ use ledger_types::{
 };
 
 use super::{dir, load_blocking};
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 
 /// Rows returned by one review preview (ADR-006: bounded reads only).
 pub const PREVIEW_ROWS: usize = 200;
@@ -22,10 +22,10 @@ pub fn preview(
     analysis_id: &str,
     status: Option<ReviewStatus>,
     limit: Option<usize>,
-) -> Result<ArtifactPreview, DataError> {
+) -> Result<ArtifactPreview, WorkspaceError> {
     let record = load_blocking(project_dir, analysis_id)?;
     let result_ref = record.result_ref.clone().ok_or_else(|| {
-        DataError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
+        WorkspaceError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
     })?;
     let path = dir(project_dir, analysis_id).join(&result_ref);
     let limit = limit.unwrap_or(PREVIEW_ROWS).clamp(1, PREVIEW_ROWS);

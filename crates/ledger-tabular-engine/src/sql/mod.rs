@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use duckdb::{ffi, Connection};
 use ledger_error_codes::ErrorCode;
-use ledger_parquet_io::{record_batch, BatchError, BatchSink};
+use ledger_parquet_io::{record_batch, ParquetIoError, BatchSink};
 use ledger_types::{ColumnSchema, LogicalType};
 
 use ledger_tabular_protocol::{
@@ -576,7 +576,7 @@ unsafe fn c_string(pointer: *const std::os::raw::c_char) -> String {
         .into_owned()
 }
 
-fn batch_failure(error: BatchError) -> WorkerError {
+fn batch_failure(error: ParquetIoError) -> WorkerError {
     failure(error.code(), error.message())
 }
 

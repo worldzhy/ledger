@@ -8,7 +8,7 @@ use ledger_types::{ArtifactChange, ProjectDirSummary};
 use sha2::{Digest, Sha256};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::error::EngineError;
+use crate::error::AgentRuntimeError;
 
 /// Directories that never belong to the user's data.
 const EXCLUDED_DIRECTORIES: [&str; 2] = [".ledger", ".git"];
@@ -20,7 +20,7 @@ pub struct FileFingerprint {
 }
 
 /// Records size and modification time of every regular file in the workspace.
-pub fn scan(root: &Path) -> Result<BTreeMap<String, FileFingerprint>, EngineError> {
+pub fn scan(root: &Path) -> Result<BTreeMap<String, FileFingerprint>, AgentRuntimeError> {
     let mut entries = BTreeMap::new();
 
     for item in WalkDir::new(root)
@@ -29,7 +29,7 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, FileFingerprint>, EngineErro
         .filter_entry(|entry| !is_excluded(entry))
     {
         let entry = item.map_err(|error| {
-            EngineError::Io(
+            AgentRuntimeError::Io(
                 error
                     .into_io_error()
                     .unwrap_or_else(|| std::io::Error::other("failed to walk workspace")),
@@ -39,7 +39,7 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, FileFingerprint>, EngineErro
             continue;
         }
         let metadata = entry.metadata().map_err(|error| {
-            EngineError::Io(
+            AgentRuntimeError::Io(
                 error
                     .into_io_error()
                     .unwrap_or_else(|| std::io::Error::other("failed to read file metadata")),
@@ -83,7 +83,7 @@ pub fn changes(
         .collect()
 }
 
-pub fn summarize(root: &Path) -> Result<ProjectDirSummary, EngineError> {
+pub fn summarize(root: &Path) -> Result<ProjectDirSummary, AgentRuntimeError> {
     let entries = scan(root)?;
     let total_bytes = entries.values().map(|entry| entry.size).sum();
     Ok(ProjectDirSummary {
@@ -94,7 +94,7 @@ pub fn summarize(root: &Path) -> Result<ProjectDirSummary, EngineError> {
 }
 
 /// Content hash of one file, streamed in fixed-size chunks.
-pub fn hash_file(path: &Path) -> Result<String, EngineError> {
+pub fn hash_file(path: &Path) -> Result<String, AgentRuntimeError> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];

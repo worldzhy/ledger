@@ -19,7 +19,7 @@ use ledger_types::{
 use crate::credentials::CredentialStore;
 use crate::dataset;
 use crate::diff::{self, DiffOutcome};
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 use crate::extraction::{self, ExtractParams};
 use crate::preview;
 use crate::query::{self, QueryOutcome};
@@ -34,7 +34,7 @@ pub async fn discover(
     connection_id: &str,
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
-) -> Result<Catalog, DataError> {
+) -> Result<Catalog, WorkspaceError> {
     let resolved = ledger_connector_client::access::resolve(
         project_dir,
         connection_id,
@@ -57,7 +57,7 @@ pub async fn extract(
     arguments: Option<serde_json::Value>,
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
-) -> Result<ExtractionBatchSummary, DataError> {
+) -> Result<ExtractionBatchSummary, WorkspaceError> {
     extract_inner(
         project_dir,
         connection_id,
@@ -79,7 +79,7 @@ pub(crate) async fn extract_for_task_run(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
     task_run_id: &str,
-) -> Result<ExtractionBatchSummary, DataError> {
+) -> Result<ExtractionBatchSummary, WorkspaceError> {
     extract_inner(
         project_dir,
         connection_id,
@@ -100,7 +100,7 @@ async fn extract_inner(
     client: &dyn ConnectorClient,
     credentials: &dyn CredentialStore,
     task_run_id: Option<String>,
-) -> Result<ExtractionBatchSummary, DataError> {
+) -> Result<ExtractionBatchSummary, WorkspaceError> {
     let resolved = ledger_connector_client::access::resolve(
         project_dir,
         connection_id,
@@ -143,7 +143,7 @@ pub fn query(
     sql: String,
     inputs: Vec<QueryInput>,
     max_rows: Option<u64>,
-) -> Result<QueryOutcome, DataError> {
+) -> Result<QueryOutcome, WorkspaceError> {
     query::query(
         project_dir,
         query::QueryParams {
@@ -161,7 +161,7 @@ pub fn diff(
     left: DataSetRef,
     right: DataSetRef,
     key_columns: Option<Vec<String>>,
-) -> Result<DiffOutcome, DataError> {
+) -> Result<DiffOutcome, WorkspaceError> {
     diff::diff(
         project_dir,
         diff::DiffParams {
@@ -175,14 +175,14 @@ pub fn diff(
 }
 
 /// Resolves a batch through its manifest and previews the file it names.
-pub fn preview_table(project_dir: &Path, table: &DataSetRef) -> Result<ArtifactPreview, DataError> {
+pub fn preview_table(project_dir: &Path, table: &DataSetRef) -> Result<ArtifactPreview, WorkspaceError> {
     let path = dataset::resolve_data_set_ref(project_dir, table)?;
     let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }
 
 /// Previews the verified result file of one diff.
-pub fn preview_diff(project_dir: &Path, diff_id: &str) -> Result<ArtifactPreview, DataError> {
+pub fn preview_diff(project_dir: &Path, diff_id: &str) -> Result<ArtifactPreview, WorkspaceError> {
     let path = dataset::resolve_diff_result(project_dir, diff_id)?;
     let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)

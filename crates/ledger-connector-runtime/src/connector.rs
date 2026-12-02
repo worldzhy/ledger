@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{ConnectorError, DeliverMode, ErrorCode, QueryMode};
-use ledger_parquet_io::{read_table, record_batch, BatchError, BatchSink, BatchSummary, Row};
+use ledger_parquet_io::{read_table, record_batch, ParquetIoError, BatchSink, BatchSummary, Row};
 use ledger_types::{Catalog, ColumnSchema, Connection, ConnectionKind, DeliverPlan};
 use serde_json::Value;
 
@@ -155,9 +155,9 @@ impl QuerySink {
 
     /// Declares the columns before the first write. Idempotent for an equal
     /// schema; a different one is a `SCHEMA_MISMATCH`.
-    pub fn begin(&mut self, columns: &[ColumnSchema]) -> Result<(), BatchError> {
+    pub fn begin(&mut self, columns: &[ColumnSchema]) -> Result<(), ParquetIoError> {
         match &self.schema {
-            Some(schema) if schema != columns => Err(BatchError::Data {
+            Some(schema) if schema != columns => Err(ParquetIoError::Data {
                 code: ErrorCode::SchemaMismatch,
                 message: String::from("query columns changed between batches"),
             }),
@@ -175,12 +175,12 @@ impl QuerySink {
     }
 
     /// Appends one batch; the schema must match the one declared with `begin`.
-    pub fn write(&mut self, columns: &[ColumnSchema], rows: &[Row]) -> Result<(), BatchError> {
+    pub fn write(&mut self, columns: &[ColumnSchema], rows: &[Row]) -> Result<(), ParquetIoError> {
         self.begin(columns)?;
         let batch = record_batch(columns, rows)?;
         self.sink
             .as_mut()
-            .ok_or_else(|| BatchError::Data {
+            .ok_or_else(|| ParquetIoError::Data {
                 code: ErrorCode::Internal,
                 message: String::from("query sink is not open"),
             })?
@@ -189,12 +189,12 @@ impl QuerySink {
 
     /// Closes the file. A connector that wrote no rows still calls `begin`, so
     /// an empty result keeps its schema.
-    pub fn finish(self) -> Result<WrittenQuery, BatchError> {
-        let columns = self.schema.ok_or_else(|| BatchError::Data {
+    pub fn finish(self) -> Result<WrittenQuery, ParquetIoError> {
+        let columns = self.schema.ok_or_else(|| ParquetIoError::Data {
             code: ErrorCode::Internal,
             message: String::from("query produced no schema"),
         })?;
-        let sink = self.sink.ok_or_else(|| BatchError::Data {
+        let sink = self.sink.ok_or_else(|| ParquetIoError::Data {
             code: ErrorCode::Internal,
             message: String::from("query sink is not open"),
         })?;
@@ -208,11 +208,11 @@ impl QuerySink {
 /// Maps a batch failure onto the shared wire codes.
 ///
 /// Connectors write through a `BatchSink`, so their `?` paths need this
-/// conversion; `BatchError` itself cannot know the wire type.
-pub fn batch_failure(error: BatchError) -> ConnectorError {
+/// conversion; `ParquetIoError` itself cannot know the wire type.
+pub fn batch_failure(error: ParquetIoError) -> ConnectorError {
     match error {
-        BatchError::Data { code, message } => ConnectorError::new(code, message),
-        BatchError::Io(error) => ConnectorError::new(ErrorCode::Internal, error.to_string()),
+        ParquetIoError::Data { code, message } => ConnectorError::new(code, message),
+        ParquetIoError::Io(error) => ConnectorError::new(ErrorCode::Internal, error.to_string()),
     }
 }
 

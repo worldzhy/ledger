@@ -4,7 +4,7 @@ pub use ledger_error_codes::ErrorCode;
 
 /// Builds a structured dataset failure; ingestion code never passes bare
 /// strings around.
-pub fn data_error(code: ErrorCode, message: impl Into<String>) -> ToolError {
+pub fn workspace_error(code: ErrorCode, message: impl Into<String>) -> ToolError {
     ToolError::Coded {
         code,
         message: message.into(),
@@ -81,21 +81,21 @@ impl Serialize for ToolError {
     }
 }
 
-impl From<ledger_parquet_io::BatchError> for ToolError {
-    fn from(error: ledger_parquet_io::BatchError) -> Self {
+impl From<ledger_parquet_io::ParquetIoError> for ToolError {
+    fn from(error: ledger_parquet_io::ParquetIoError) -> Self {
         match error {
-            ledger_parquet_io::BatchError::Data { code, message } => {
+            ledger_parquet_io::ParquetIoError::Data { code, message } => {
                 ToolError::Coded { code, message }
             }
-            ledger_parquet_io::BatchError::Io(error) => ToolError::Io(error),
+            ledger_parquet_io::ParquetIoError::Io(error) => ToolError::Io(error),
         }
     }
 }
 
 /// Data-plane failures enter the tool layer as coded errors; the code and the
 /// user-facing message are already in the shared vocabulary.
-impl From<ledger_workspace::DataError> for ToolError {
-    fn from(error: ledger_workspace::DataError) -> Self {
+impl From<ledger_workspace::WorkspaceError> for ToolError {
+    fn from(error: ledger_workspace::WorkspaceError) -> Self {
         ToolError::Coded {
             code: error.error_code(),
             message: error.to_string(),
@@ -105,7 +105,7 @@ impl From<ledger_workspace::DataError> for ToolError {
 
 impl From<ledger_parquet_catalog::CatalogError> for ToolError {
     fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
-        ToolError::from(ledger_workspace::DataError::from(error))
+        ToolError::from(ledger_workspace::WorkspaceError::from(error))
     }
 }
 
@@ -127,7 +127,7 @@ impl From<ledger_settings::SettingsError> for ToolError {
 
 impl From<ledger_connector_client::ConnectorClientError> for ToolError {
     fn from(error: ledger_connector_client::ConnectorClientError) -> Self {
-        ToolError::from(ledger_workspace::DataError::from(error))
+        ToolError::from(ledger_workspace::WorkspaceError::from(error))
     }
 }
 

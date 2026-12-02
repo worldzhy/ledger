@@ -14,7 +14,7 @@ use walkdir::WalkDir;
 
 use crate::command::{self, tail};
 use crate::container::{self, read_stream, Outcome};
-use crate::error::{format_command, EngineError};
+use crate::error::{format_command, AgentRuntimeError};
 use crate::project_dir_summary;
 
 /// Bump when the assembly logic changes; it participates in the cache key.
@@ -83,7 +83,7 @@ pub fn ensure(
     deps_root: &Path,
     run_directory: &Path,
     limits: ResourceLimits,
-) -> Result<Option<DependencyInfo>, EngineError> {
+) -> Result<Option<DependencyInfo>, AgentRuntimeError> {
     let Some(manifest) = detect_manifest(workspace_root)? else {
         return Ok(None);
     };
@@ -160,7 +160,7 @@ pub fn ensure(
 
 /// Picks the manifest to trust: `pyproject.toml` with a `[project]` table
 /// first, then `requirements.txt`.
-fn detect_manifest(root: &Path) -> Result<Option<ManifestKind>, EngineError> {
+fn detect_manifest(root: &Path) -> Result<Option<ManifestKind>, AgentRuntimeError> {
     let pyproject = root.join(ManifestKind::PyProject.manifest_file());
     if pyproject.is_file() {
         let text = fs::read_to_string(&pyproject)?;
@@ -200,7 +200,7 @@ fn generate_lock(
     run_directory: &Path,
     limits: ResourceLimits,
     manifest: ManifestKind,
-) -> Result<OutputStream, EngineError> {
+) -> Result<OutputStream, AgentRuntimeError> {
     let log_path = run_directory.join("deps-lock.log");
     let command = match manifest {
         ManifestKind::PyProject => format!("uv lock --python {PYTHON}"),
@@ -229,7 +229,7 @@ fn generate_lock(
     let generated = source.join(manifest.lock_file());
     if !generated.is_file() {
         let _ = fs::remove_dir_all(&source);
-        return Err(EngineError::DependencyFailed(format!(
+        return Err(AgentRuntimeError::DependencyFailed(format!(
             "dependency lock did not produce `{}`; log: {}",
             generated.display(),
             log_path.display()
@@ -254,7 +254,7 @@ fn install(
     platform: &str,
     package_index: &str,
     lock_hash: &str,
-) -> Result<OutputStream, EngineError> {
+) -> Result<OutputStream, AgentRuntimeError> {
     let staging = deps_root.join(format!(".staging-{}", short_id()));
     fs::create_dir_all(&staging)?;
 
@@ -313,7 +313,7 @@ fn install(
     if let Err(error) = fs::rename(&staging, &target) {
         let _ = fs::remove_dir_all(&staging);
         if !target.is_dir() {
-            return Err(EngineError::Io(error));
+            return Err(AgentRuntimeError::Io(error));
         }
     }
 
@@ -330,7 +330,7 @@ fn prepare_source(
     source_dir: &Path,
     manifest: ManifestKind,
     include_lock: bool,
-) -> Result<(), EngineError> {
+) -> Result<(), AgentRuntimeError> {
     fs::create_dir_all(source_dir)?;
     fs::copy(
         workspace_root.join(manifest.manifest_file()),
@@ -399,7 +399,7 @@ fn run_stage(
     args: &[String],
     name: &str,
     log_path: &Path,
-) -> Result<Outcome, EngineError> {
+) -> Result<Outcome, AgentRuntimeError> {
     let stderr_path = log_path.with_extension("stderr");
     let outcome = container::run(engine, args, name, DEPS_TIMEOUT, log_path, &stderr_path)?;
 
@@ -411,9 +411,9 @@ fn run_stage(
     Ok(outcome)
 }
 
-fn stage_error(stage: &str, outcome: &Outcome, log_path: &Path) -> EngineError {
+fn stage_error(stage: &str, outcome: &Outcome, log_path: &Path) -> AgentRuntimeError {
     let content = fs::read_to_string(log_path).unwrap_or_default();
-    EngineError::DependencyFailed(format!(
+    AgentRuntimeError::DependencyFailed(format!(
         "{stage} failed (exit={:?}, timed_out={}); log: {}; tail:\n{}",
         outcome.exit_code,
         outcome.timed_out,
@@ -422,7 +422,7 @@ fn stage_error(stage: &str, outcome: &Outcome, log_path: &Path) -> EngineError {
     ))
 }
 
-fn image_platform(engine: EngineKind, image: &str) -> Result<String, EngineError> {
+fn image_platform(engine: EngineKind, image: &str) -> Result<String, AgentRuntimeError> {
     let args: Vec<String> = [
         "image",
         "inspect",
@@ -435,7 +435,7 @@ fn image_platform(engine: EngineKind, image: &str) -> Result<String, EngineError
     .collect();
     let output = command::output(engine.binary(), &args)?;
     if !output.status.success() {
-        return Err(EngineError::CommandFailed {
+        return Err(AgentRuntimeError::CommandFailed {
             command: format_command(engine.binary(), &args),
             detail: command::text(&output.stderr),
         });

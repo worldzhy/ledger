@@ -6,7 +6,7 @@
 
 use ledger_error_codes::ErrorCode;
 
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 
 /// Failure detail of one attempt.
 #[derive(Debug)]
@@ -23,7 +23,7 @@ impl AttemptFailure {
         }
     }
 
-    pub(crate) fn from_error(error: DataError) -> Self {
+    pub(crate) fn from_error(error: WorkspaceError) -> Self {
         Self {
             code: error.error_code(),
             message: error.to_string(),
@@ -40,6 +40,6 @@ impl AttemptFailure {
 
 impl From<ledger_parquet_catalog::CatalogError> for AttemptFailure {
     fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
-        Self::from_error(DataError::from(error))
+        Self::from_error(WorkspaceError::from(error))
     }
 }

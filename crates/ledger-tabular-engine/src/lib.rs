@@ -9,7 +9,7 @@ pub mod diff;
 pub mod preview;
 pub mod sql;
 
-pub use diff::{run, DiffFailure};
+pub use diff::{run, DiffError};
 
 use ledger_error_codes::ErrorCode;
 use ledger_tabular_protocol::WorkerError;

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
-use crate::error::{data_error, ErrorCode, ToolError};
+use crate::error::{workspace_error, ErrorCode, ToolError};
 use ledger_connector_client::ConnectorClient;
 use ledger_workspace::credentials::CredentialStore;
 use ledger_workspace::store;
@@ -159,7 +159,7 @@ impl Tool for DbQueryTool {
             .clamp(1, HARD_MAX_ROWS) as u64;
         let destination = connection.clone();
         if !self.client.health().serves(destination.kind) {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::ConnectorUnavailable,
                 format!(
                     "the connector host does not serve {} connections",
@@ -297,7 +297,7 @@ pub async fn test(
         validate_credential(connection, &material)?;
         let wire = connection.clone();
         if !connector.health().serves(wire.kind) {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::ConnectorUnavailable,
                 format!(
                     "the connector host does not serve {} connections",

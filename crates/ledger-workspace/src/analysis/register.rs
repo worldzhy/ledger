@@ -12,12 +12,12 @@ use sha2::{Digest, Sha256};
 
 use super::validate::{validate_inputs, RunContext};
 use super::{dir, prune_analyses, AnalysisFailure, EVIDENCE_FILE};
-use crate::error::{DataError, ErrorCode};
+use crate::error::{WorkspaceError, ErrorCode};
 use crate::store;
 
 const RESULT_FILE: &str = "result.parquet";
 
-fn existing_within(project_dir: &Path, relative: &str) -> Result<Option<PathBuf>, DataError> {
+fn existing_within(project_dir: &Path, relative: &str) -> Result<Option<PathBuf>, WorkspaceError> {
     let resolved = store::resolve_within(project_dir, relative)?;
     if resolved.is_file() {
         Ok(Some(resolved))
@@ -37,7 +37,7 @@ fn register(
     mut record: AnalysisRecord,
     result_source: Option<&Path>,
     evidence_source: Option<&Path>,
-) -> Result<AnalysisAttempt, DataError> {
+) -> Result<AnalysisAttempt, WorkspaceError> {
     store::validate_id(&record.analysis_id)?;
     let target = dir(project_dir, &record.analysis_id);
     store::ensure_dir(&target)?;
@@ -92,8 +92,8 @@ fn mirror_to_db(
     project_dir: &Path,
     record: &AnalysisRecord,
     target: &Path,
-) -> Result<(), DataError> {
-    use crate::error::data_error;
+) -> Result<(), WorkspaceError> {
+    use crate::error::workspace_error;
     let record = record.clone();
     let target = target.to_path_buf();
     let project_dir = project_dir.to_path_buf();
@@ -181,7 +181,7 @@ fn mirror_to_db(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Enforces the reviewable-result contract on the copied files and appends the
@@ -306,7 +306,7 @@ pub fn register_from_run(
     command: &str,
     run: RunContext<'_>,
     params: &BTreeMap<String, String>,
-) -> Result<AnalysisAttempt, DataError> {
+) -> Result<AnalysisAttempt, WorkspaceError> {
     // The run outcome is checked first: an unclean run leaves no trustworthy
     // outputs to validate.
     let mut failure = run_failure(&run);

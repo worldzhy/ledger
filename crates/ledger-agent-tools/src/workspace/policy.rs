@@ -16,5 +16,5 @@ pub use ledger_workspace::policy::{
     grant, grant_connection, path, save, POLICY_FILE, POLICY_VERSION,
 };
 
-// Re-export load separately because its error type differs (DataError vs ToolError).
+// Re-export load separately because its error type differs (WorkspaceError vs ToolError).
 pub use ledger_workspace::policy::load;

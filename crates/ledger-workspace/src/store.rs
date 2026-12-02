@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use walkdir::WalkDir;
 
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 
 pub const LEDGER_DIR: &str = ".ledger";
 
@@ -24,7 +24,7 @@ pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-pub fn ensure_dir(path: &Path) -> Result<(), DataError> {
+pub fn ensure_dir(path: &Path) -> Result<(), WorkspaceError> {
     fs::create_dir_all(path)?;
     Ok(())
 }
@@ -34,20 +34,20 @@ const MAX_IMPORT_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Copies an external file into `<project_dir>/imports` and returns its
 /// project_dir-relative path. Existing names receive a numeric suffix.
-pub fn import_file(project_dir: &Path, source: &Path) -> Result<String, DataError> {
+pub fn import_file(project_dir: &Path, source: &Path) -> Result<String, WorkspaceError> {
     let name = source
         .file_name()
         .and_then(|value| value.to_str())
         .filter(|value| !value.is_empty() && *value != "." && *value != "..")
-        .ok_or_else(|| DataError::InvalidRequest(String::from("source file has no usable name")))?;
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("source file has no usable name")))?;
     let metadata = fs::metadata(source)?;
     if !metadata.is_file() {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(WorkspaceError::InvalidRequest(String::from(
             "source path is not a file",
         )));
     }
     if metadata.len() > MAX_IMPORT_BYTES {
-        return Err(DataError::TooLarge(format!(
+        return Err(WorkspaceError::TooLarge(format!(
             "file exceeds the 512 MiB import cap: {} bytes",
             metadata.len()
         )));
@@ -98,7 +98,7 @@ const DATA_EXTENSIONS: &[&str] = &[
 ///
 /// Hidden caches and tool output live in excluded directories so the
 /// conversation panel only shows inputs the user may want to reference.
-pub fn list_project_files(project_dir: &Path) -> Result<Vec<ProjectFile>, DataError> {
+pub fn list_project_files(project_dir: &Path) -> Result<Vec<ProjectFile>, WorkspaceError> {
     let mut files = Vec::new();
     for entry in WalkDir::new(project_dir)
         .min_depth(1)
@@ -154,7 +154,7 @@ fn is_ignored(name: &str) -> bool {
 
 /// Reads a JSON document, falling back to the default when the file is absent
 /// or empty.
-pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, DataError> {
+pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, WorkspaceError> {
     if !path.is_file() {
         return Ok(T::default());
     }
@@ -162,16 +162,16 @@ pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, DataEr
 }
 
 /// Reads a JSON document and fails when it is missing.
-pub fn read_json_required<T: DeserializeOwned>(path: &Path) -> Result<T, DataError> {
+pub fn read_json_required<T: DeserializeOwned>(path: &Path) -> Result<T, WorkspaceError> {
     let text = fs::read_to_string(path)?;
     Ok(serde_json::from_str(&text)?)
 }
 
 /// Writes JSON through a sibling temporary file and an atomic rename.
-pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), DataError> {
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), WorkspaceError> {
     let parent = path
         .parent()
-        .ok_or_else(|| DataError::InvalidRequest(String::from("path has no parent")))?;
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("path has no parent")))?;
     ensure_dir(parent)?;
     let text = serde_json::to_string_pretty(value)?;
     let tmp = path.with_extension("json.tmp");
@@ -181,7 +181,7 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), DataError>
 }
 
 /// Reads a JSON Lines file; missing files and blank lines yield an empty list.
-pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, DataError> {
+pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, WorkspaceError> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
@@ -193,10 +193,10 @@ pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, DataError>
     Ok(values)
 }
 
-pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), DataError> {
+pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), WorkspaceError> {
     let parent = path
         .parent()
-        .ok_or_else(|| DataError::InvalidRequest(String::from("path has no parent")))?;
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("path has no parent")))?;
     ensure_dir(parent)?;
     let line = serde_json::to_string(value)?;
     let mut file = fs::OpenOptions::new()
@@ -209,7 +209,7 @@ pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), DataErro
 
 /// Session and call identifiers are used as directory names, so they must be
 /// strictly limited.
-pub fn validate_id(id: &str) -> Result<(), DataError> {
+pub fn validate_id(id: &str) -> Result<(), WorkspaceError> {
     let valid = !id.is_empty()
         && id.len() <= 64
         && id.chars().all(|character| {
@@ -218,7 +218,7 @@ pub fn validate_id(id: &str) -> Result<(), DataError> {
     if valid {
         Ok(())
     } else {
-        Err(DataError::InvalidRequest(format!(
+        Err(WorkspaceError::InvalidRequest(format!(
             "invalid identifier `{id}`"
         )))
     }
@@ -226,10 +226,10 @@ pub fn validate_id(id: &str) -> Result<(), DataError> {
 
 /// Joins a project_dir-relative path, rejecting absolute paths and parent
 /// traversal.
-pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, DataError> {
+pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, WorkspaceError> {
     let path = Path::new(relative);
     if path.is_absolute() {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(WorkspaceError::InvalidRequest(String::from(
             "absolute paths are not allowed",
         )));
     }
@@ -243,14 +243,14 @@ pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, DataError>
             }
             Component::CurDir => {}
             _ => {
-                return Err(DataError::InvalidRequest(String::from(
+                return Err(WorkspaceError::InvalidRequest(String::from(
                     "path escapes the project_dir",
                 )))
             }
         }
     }
     if components == 0 {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(WorkspaceError::InvalidRequest(String::from(
             "path must point to a file",
         )));
     }
@@ -272,7 +272,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-pub fn hash_file(path: &Path) -> Result<String, DataError> {
+pub fn hash_file(path: &Path) -> Result<String, WorkspaceError> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut file = fs::File::open(path)?;

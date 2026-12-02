@@ -36,7 +36,7 @@ pub fn client_error(code: ErrorCode, message: impl Into<String>) -> ConnectorCli
     }
 }
 
-/// Failure of the connector client boundary. Mirrors the previous DataError
+/// Failure of the connector client boundary. Mirrors the previous WorkspaceError
 /// variants the client used to raise; consumer crates map it into their own
 /// error type.
 #[derive(Debug, thiserror::Error)]

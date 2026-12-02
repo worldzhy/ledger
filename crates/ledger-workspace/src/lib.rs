@@ -28,4 +28,4 @@ pub mod store;
 pub mod transform_runner;
 pub mod workbench;
 
-pub use error::DataError;
+pub use error::WorkspaceError;

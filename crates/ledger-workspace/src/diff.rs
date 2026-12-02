@@ -13,7 +13,7 @@ use ledger_types::{
 
 use super::failure::AttemptFailure;
 use crate::dataset;
-use crate::error::{DataError, ErrorCode};
+use crate::error::{WorkspaceError, ErrorCode};
 use crate::store;
 
 pub struct DiffParams {
@@ -39,7 +39,7 @@ impl DiffAttemptError {
         }
     }
 
-    fn from_error(error: DataError) -> Self {
+    fn from_error(error: WorkspaceError) -> Self {
         Self {
             failure: AttemptFailure::from_error(error),
             key_columns: None,
@@ -61,7 +61,7 @@ impl DiffAttemptError {
 
 impl From<ledger_parquet_catalog::CatalogError> for DiffAttemptError {
     fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
-        Self::from_error(DataError::from(error))
+        Self::from_error(WorkspaceError::from(error))
     }
 }
 
@@ -73,7 +73,7 @@ pub struct DiffOutcome {
 }
 
 /// Runs one diff and always leaves a `DiffRecord`, succeeded or failed.
-pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, DataError> {
+pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, WorkspaceError> {
     let diff_id = dataset::new_record_id();
     let started_at = store::now();
     let staging = dataset::diff_staging_dir(project_dir, &diff_id)?;
@@ -187,7 +187,7 @@ fn attempt(
 fn batch_manifest(
     project_dir: &Path,
     table: &DataSetRef,
-) -> Result<Option<ExtractionRecord>, DataError> {
+) -> Result<Option<ExtractionRecord>, WorkspaceError> {
     match table {
         DataSetRef::ExtractionBatch { extraction_id, .. } => Ok(Some(
             crate::extraction::load_blocking(project_dir, extraction_id)?,
@@ -276,8 +276,8 @@ fn mirror_to_db(
     project_dir: &Path,
     record: &DiffRecord,
     result_dir: &Path,
-) -> Result<(), DataError> {
-    use crate::error::{data_error, ErrorCode};
+) -> Result<(), WorkspaceError> {
+    use crate::error::{workspace_error, ErrorCode};
     let record = record.clone();
     let result_dir = result_dir.to_path_buf();
     let project_dir_owned = project_dir.to_path_buf();
@@ -340,5 +340,5 @@ fn mirror_to_db(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }

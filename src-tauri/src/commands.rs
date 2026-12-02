@@ -538,7 +538,7 @@ pub async fn create_task(
 ) -> CommandResult<TaskDto> {
     let name = name.trim().to_string();
     if name.is_empty() {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             "task name must not be empty",
         )));
@@ -577,13 +577,13 @@ pub async fn create_task(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
     })?
     .ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             "task row missing immediately after insert",
         ))
@@ -604,7 +604,7 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<TaskDto
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -637,20 +637,20 @@ pub async fn update_task_status(
             })
         })
         .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::Internal,
                 format!("ledger.db: {e}"),
             ))
         })?
         .ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` not found"),
             ))
         })?
     };
     if !ledger_db::task_can_transition(&current.status, &target) {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
                 "illegal transition: task `{task_id}` cannot move from `{}` to `{target}`",
@@ -673,13 +673,13 @@ pub async fn update_task_status(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
     })?
     .ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             "task row missing after status update",
         ))
@@ -701,13 +701,13 @@ pub async fn delete_task(state: State<'_, AppState>, task_id: String) -> Command
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
     })?;
     if !deleted {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!("task `{task_id}` not found"),
         )));

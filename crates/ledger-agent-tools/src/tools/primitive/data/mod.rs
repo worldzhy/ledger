@@ -12,7 +12,7 @@ pub(crate) use serde_json::Value;
 pub(crate) use super::super::{
     bounded_text, head, parse_args, transport_label, PolicyScope, PreparedCall, Tool, ToolContext,
 };
-use crate::error::{data_error, ToolError};
+use crate::error::{workspace_error, ToolError};
 pub(crate) use ledger_connector_client::access;
 pub(crate) use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
@@ -77,7 +77,7 @@ pub(crate) fn validate_extraction_retry(
         return Ok(());
     };
     if target.kind != RecordKind::Extraction {
-        return Err(data_error(
+        return Err(workspace_error(
             crate::error::ErrorCode::InvalidRequest,
             "retryOf of an extraction must reference an extraction record",
         ));
@@ -85,7 +85,7 @@ pub(crate) fn validate_extraction_retry(
     let extraction_id = target.id.as_str();
     let record = ledger_workspace::extraction::load_blocking(&ctx.project_dir, extraction_id)?;
     if record.connection_id != connection_id || record.resource != resource {
-        return Err(data_error(
+        return Err(workspace_error(
             crate::error::ErrorCode::ResourceNotFound,
             format!("retry target `{extraction_id}` belongs to another resource"),
         ));

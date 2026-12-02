@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 
 /// Process-wide locks keyed by `(connectionId, resource)`.
 pub struct ResourceLocks {
@@ -24,7 +24,7 @@ impl ResourceLocks {
         &self,
         connection_id: &str,
         resource: &str,
-    ) -> Result<OwnedMutexGuard<()>, DataError> {
+    ) -> Result<OwnedMutexGuard<()>, WorkspaceError> {
         self.try_acquire_key(
             format!("{connection_id}\u{0}{resource}"),
             "another extraction is running for this resource",
@@ -35,7 +35,7 @@ impl ResourceLocks {
     pub fn try_acquire_discover(
         &self,
         connection_id: &str,
-    ) -> Result<OwnedMutexGuard<()>, DataError> {
+    ) -> Result<OwnedMutexGuard<()>, WorkspaceError> {
         self.try_acquire_key(
             format!("{connection_id}\u{0}\u{1}discover"),
             "another discover is running for this connection",
@@ -46,12 +46,12 @@ impl ResourceLocks {
         &self,
         key: String,
         busy: &'static str,
-    ) -> Result<OwnedMutexGuard<()>, DataError> {
+    ) -> Result<OwnedMutexGuard<()>, WorkspaceError> {
         let mutex = {
             let mut guards = self
                 .guards
                 .lock()
-                .map_err(|_| data_error(ErrorCode::Internal, "lock registry poisoned"))?;
+                .map_err(|_| workspace_error(ErrorCode::Internal, "lock registry poisoned"))?;
             guards
                 .entry(key)
                 .or_insert_with(|| Arc::new(AsyncMutex::new(())))
@@ -59,6 +59,6 @@ impl ResourceLocks {
         };
         mutex
             .try_lock_owned()
-            .map_err(|_| data_error(ErrorCode::ReadBusy, busy))
+            .map_err(|_| workspace_error(ErrorCode::ReadBusy, busy))
     }
 }

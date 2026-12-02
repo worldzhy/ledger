@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use ledger_types::ResourceLimits;
 
-use crate::error::{data_error, DataError};
+use crate::error::{workspace_error, WorkspaceError};
 use ledger_error_codes::ErrorCode;
 
 /// What kind of agent-generated transform a container run executes.
@@ -51,7 +51,7 @@ pub struct TransformRunOutcome {
 }
 
 /// Failure of a transform container run, decoupled from the runtime crate's
-/// `EngineError` so this trait stays free of that dependency.
+/// `AgentRuntimeError` so this trait stays free of that dependency.
 #[derive(Debug, thiserror::Error)]
 #[error("transform container failed: {message}")]
 pub struct TransformRunError {
@@ -66,9 +66,9 @@ impl TransformRunError {
     }
 }
 
-impl From<TransformRunError> for DataError {
+impl From<TransformRunError> for WorkspaceError {
     fn from(error: TransformRunError) -> Self {
-        data_error(ErrorCode::InvalidRequest, error.message)
+        workspace_error(ErrorCode::InvalidRequest, error.message)
     }
 }
 

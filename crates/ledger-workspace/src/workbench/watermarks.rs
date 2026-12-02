@@ -5,7 +5,7 @@ use std::path::Path;
 use ledger_types::ExtractionWatermark;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 
 /// Persisted watermarks of one connection (view over ledger.db).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,7 +28,7 @@ impl Default for WatermarksFile {
 pub fn read_connection_watermarks(
     project_dir: &Path,
     connection_id: &str,
-) -> Result<WatermarksFile, DataError> {
+) -> Result<WatermarksFile, WorkspaceError> {
     let connection_id = connection_id.to_string();
     let rows = ledger_db::run_sync(project_dir, move |pool| {
         let connection_id = connection_id.clone();
@@ -38,7 +38,7 @@ pub fn read_connection_watermarks(
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let watermarks = rows
         .into_iter()
         .map(|row| ExtractionWatermark {
@@ -61,7 +61,7 @@ pub fn write_connection_watermarks(
     project_dir: &Path,
     connection_id: &str,
     file: &WatermarksFile,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let connection_id = connection_id.to_string();
     let watermarks = file.watermarks.clone();
     ledger_db::run_sync(project_dir, move |pool| {
@@ -81,7 +81,7 @@ pub fn write_connection_watermarks(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Reads the stored watermark of one `(connection, resource)` pair.
@@ -89,7 +89,7 @@ pub fn get_watermark(
     project_dir: &Path,
     connection_id: &str,
     resource: &str,
-) -> Result<Option<serde_json::Value>, DataError> {
+) -> Result<Option<serde_json::Value>, WorkspaceError> {
     let connection_id = connection_id.to_string();
     let resource = resource.to_string();
     let row = ledger_db::run_sync(project_dir, move |pool| {
@@ -101,7 +101,7 @@ pub fn get_watermark(
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     Ok(row.map(|r| r.watermark))
 }
 
@@ -109,7 +109,7 @@ pub fn get_watermark(
 pub fn upsert_watermark(
     project_dir: &Path,
     watermark: ExtractionWatermark,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     ledger_db::run_sync(project_dir, move |pool| {
         let connection_id = watermark.connection_id.clone();
         let resource = watermark.resource.clone();
@@ -122,5 +122,5 @@ pub fn upsert_watermark(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }

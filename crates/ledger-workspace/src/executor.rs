@@ -26,7 +26,7 @@ use ledger_types::{
 use serde_json::json;
 
 use crate::dataset;
-use crate::error::{data_error, DataError};
+use crate::error::{workspace_error, WorkspaceError};
 use crate::transform_runner::{TransformKind, TransformRunRequest, TransformRunner};
 
 /// The executor's view of a node's runtime artifacts.
@@ -91,24 +91,24 @@ fn resolve_input_path(
     project_dir: &Path,
     input: &InputPort,
     registry: &HashMap<String, NodeRuntime>,
-) -> Result<PathBuf, DataError> {
+) -> Result<PathBuf, WorkspaceError> {
     match input {
         InputPort::Upstream { from_node } => {
             let runtime = registry.get(from_node).ok_or_else(|| {
-                data_error(
+                workspace_error(
                     ErrorCode::Internal,
                     format!("upstream node `{from_node}` not yet executed"),
                 )
             })?;
             runtime.output_path.clone().ok_or_else(|| {
-                data_error(
+                workspace_error(
                     ErrorCode::Internal,
                     format!("upstream node `{from_node}` has no output path"),
                 )
             })
         }
         InputPort::Dataset { dataset } => dataset::resolve_data_set_ref(project_dir, dataset)
-            .map_err(|e| data_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))),
+            .map_err(|e| workspace_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))),
     }
 }
 
@@ -129,7 +129,7 @@ fn upstream_column_names(path: &Path) -> Option<Vec<String>> {
 ///
 /// The indegree zero set is always drained in alphabetical order so the output
 /// is stable (HashMap iteration order is non-deterministic).
-fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
+fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, WorkspaceError> {
     let mut indegree: Vec<(String, usize)> = graph
         .nodes
         .iter()
@@ -137,7 +137,7 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
         .collect();
     for edge in &graph.edges {
         if !indegree.iter().any(|(id, _)| id == &edge.from_node) {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::InvalidRequest,
                 format!("edge from unknown node `{}`", edge.from_node),
             ));
@@ -145,7 +145,7 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
         if let Some(entry) = indegree.iter_mut().find(|(id, _)| id == &edge.to_node) {
             entry.1 += 1;
         } else {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::InvalidRequest,
                 format!("edge to unknown node `{}`", edge.to_node),
             ));
@@ -176,7 +176,7 @@ fn topological_order(graph: &TaskGraph) -> Result<Vec<String>, DataError> {
         }
     }
     if order.len() != graph.nodes.len() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "graph contains a cycle".to_string(),
         ));
@@ -198,11 +198,11 @@ pub async fn execute_graph(
     mode: ExecutionMode,
     task_run_id: &str,
     resume_from: Option<DagState>,
-) -> Result<DagState, DataError> {
+) -> Result<DagState, WorkspaceError> {
     let order = topological_order(graph)?;
     graph
         .validate()
-        .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
 
     let skip: HashSet<String> = resume_from
         .as_ref()
@@ -240,14 +240,14 @@ pub async fn execute_graph(
             .iter()
             .find(|n| n.node_id() == node_id)
             .ok_or_else(|| {
-                data_error(
+                workspace_error(
                     ErrorCode::Internal,
                     format!("node `{node_id}` missing from graph"),
                 )
             })?;
 
         // Extract → Transform → Load dispatch.
-        let outcome: Result<(), DataError> = match node {
+        let outcome: Result<(), WorkspaceError> = match node {
             GraphNode::Extract(c) => execute_extract(client, project_dir, c, task_run_id)
                 .await
                 .map(|runtime| {
@@ -360,11 +360,11 @@ pub async fn preview_graph(
     graph: &TaskGraph,
     task_run_id: &str,
     resume_from: Option<DagState>,
-) -> Result<PreviewOutcome, DataError> {
+) -> Result<PreviewOutcome, WorkspaceError> {
     let order = topological_order(graph)?;
     graph
         .validate()
-        .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
 
     let skip: HashSet<String> = resume_from
         .as_ref()
@@ -393,7 +393,7 @@ pub async fn preview_graph(
             .iter()
             .find(|n| n.node_id() == node_id)
             .ok_or_else(|| {
-                data_error(
+                workspace_error(
                     ErrorCode::Internal,
                     format!("node `{node_id}` missing from graph"),
                 )
@@ -410,7 +410,7 @@ pub async fn preview_graph(
         }
 
         state.current_node = Some(node_id.clone());
-        let outcome: Result<(), DataError> = match node {
+        let outcome: Result<(), WorkspaceError> = match node {
             GraphNode::Extract(c) => execute_extract(client, project_dir, c, task_run_id)
                 .await
                 .map(|runtime| {
@@ -453,7 +453,7 @@ pub async fn preview_graph(
         })
         .collect();
     if loads.is_empty() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "graph has no load node; nothing to preview".to_string(),
         ));
@@ -505,7 +505,7 @@ pub async fn preview_graph(
 fn measured_sinks(
     project_dir: &Path,
     task_run_id: &str,
-) -> Result<HashMap<String, ledger_db::DeliverableRow>, DataError> {
+) -> Result<HashMap<String, ledger_db::DeliverableRow>, WorkspaceError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
     let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -516,7 +516,7 @@ fn measured_sinks(
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let mut measured = HashMap::new();
     for row in rows {
         let reusable = matches!(
@@ -552,18 +552,18 @@ fn persist_sink_measurement(
     project_dir: &Path,
     task_run_id: &str,
     sink: &PreviewSink,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let status = if sink.error.is_some() {
         ledger_db::DELIVERABLE_FAILED
     } else {
         ledger_db::DELIVERABLE_AWAITING
     };
     let plan = serde_json::to_value(&sink.plan)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("encode plan: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("encode plan: {e}")))?;
     let impact = match &sink.impact {
         Some(impact) => Some(
             serde_json::to_value(impact)
-                .map_err(|e| data_error(ErrorCode::Internal, format!("encode row impact: {e}")))?,
+                .map_err(|e| workspace_error(ErrorCode::Internal, format!("encode row impact: {e}")))?,
         ),
         None => None,
     };
@@ -598,7 +598,7 @@ fn persist_sink_measurement(
             .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Renders an absolute path relative to the project root for storage.
@@ -625,7 +625,7 @@ async fn execute_extract(
     project_dir: &Path,
     config: &ledger_types::ExtractNodeConfig,
     task_run_id: &str,
-) -> Result<NodeRuntime, DataError> {
+) -> Result<NodeRuntime, WorkspaceError> {
     let (connection_id, resource, arguments) = match &config.connector {
         ConnectorSource::Connector {
             connection_id,
@@ -649,7 +649,7 @@ async fn execute_extract(
     )
     .await
     .map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::InvalidRequest,
             format!("extract node `{}` failed: {e}", config.id),
         )
@@ -686,7 +686,7 @@ async fn execute_transform(
     config: &TransformNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
     task_run_id: &str,
-) -> Result<NodeRuntime, DataError> {
+) -> Result<NodeRuntime, WorkspaceError> {
     let input_path = resolve_input_path(project_dir, &config.input, registry)?;
 
     // Per-node work dir: mounted read-write at /work inside the container,
@@ -698,7 +698,7 @@ async fn execute_transform(
         .join(task_run_id)
         .join(&config.id);
     std::fs::create_dir_all(&work_dir).map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::Internal,
             format!("create work dir for transform {}: {e}", config.id),
         )
@@ -739,7 +739,7 @@ async fn execute_transform(
             // and catch column-name drift — things the container will happily
             // run but produce wrong or no output for.
             crate::sql_safety::ast_whitelist_check(query).map_err(|e| {
-                data_error(
+                workspace_error(
                     ErrorCode::InvalidRequest,
                     format!("transform {} AST whitelist violation: {e}", config.id),
                 )
@@ -749,7 +749,7 @@ async fn execute_transform(
                 crate::sql_safety::validate_columns_against_upstream(query, &upstream_cols)
             {
                 let available: Vec<_> = upstream_cols.to_vec();
-                return Err(data_error(
+                return Err(workspace_error(
                     ErrorCode::InvalidRequest,
                     format!(
                         "transform {} references unknown columns {:?}; upstream schema has {:?}",
@@ -808,7 +808,7 @@ async fn execute_transform(
         .await?;
 
     if outcome.timed_out || outcome.exit_code != Some(0) {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "transform node {} failed: exit={:?} timed_out={} {}",
@@ -833,9 +833,9 @@ fn write_work_file(
     work_dir: &Path,
     name: &str,
     contents: &str,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     std::fs::write(work_dir.join(name), contents).map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::Internal,
             format!("write {name} for transform {node_id}: {e}"),
         )
@@ -856,9 +856,9 @@ fn transform_resource_limits() -> ResourceLimits {
 /// be a readable parquet, and contain at least one row. Reads the parquet
 /// footer via `ledger-parquet-io` so a truncated or corrupted file fails here
 /// instead of poisoning the downstream node.
-fn verify_transform_output(node_id: &str, output_path: &Path) -> Result<(), DataError> {
+fn verify_transform_output(node_id: &str, output_path: &Path) -> Result<(), WorkspaceError> {
     let metadata = std::fs::metadata(output_path).map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "transform node {node_id} produced no output at {}: {e}",
@@ -867,7 +867,7 @@ fn verify_transform_output(node_id: &str, output_path: &Path) -> Result<(), Data
         )
     })?;
     if metadata.len() == 0 {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "transform node {node_id} wrote an empty output at {}",
@@ -876,7 +876,7 @@ fn verify_transform_output(node_id: &str, output_path: &Path) -> Result<(), Data
         ));
     }
     let rows = ledger_parquet_io::num_rows(output_path).map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "transform node {node_id} output is not a readable parquet at {}: {e}",
@@ -885,7 +885,7 @@ fn verify_transform_output(node_id: &str, output_path: &Path) -> Result<(), Data
         )
     })?;
     if rows == 0 {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "transform node {node_id} produced zero rows at {}",
@@ -917,10 +917,10 @@ async fn execute_load(
     config: &LoadNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
     task_run_id: &str,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let rows_dir = resolve_input_path(project_dir, &config.input, registry)?;
     let row = read_sink(project_dir, task_run_id, &config.id)?.ok_or_else(|| {
-        data_error(
+        workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "load node `{}` has no deliverable record; preview the run first",
@@ -932,7 +932,7 @@ async fn execute_load(
         return Ok(());
     }
     if row.status != ledger_db::DELIVERABLE_APPROVED {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "load node `{}` is `{}`; every sink must be approved before executing",
@@ -942,14 +942,14 @@ async fn execute_load(
     }
 
     let plan: DeliverPlan = serde_json::from_value(row.plan.clone()).map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::Internal,
             format!("decode plan for load node `{}`: {e}", config.id),
         )
     })?;
     let approved: RowImpact = match row.approved_row_impact.clone() {
         Some(value) => serde_json::from_value(value).map_err(|e| {
-            data_error(
+            workspace_error(
                 ErrorCode::Internal,
                 format!(
                     "decode approved row impact for load node `{}`: {e}",
@@ -979,7 +979,7 @@ async fn execute_load(
             approved,
             rerun,
             drifted_fields,
-        }) => Err(data_error(
+        }) => Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "load node `{}` blocked by the second gate: approved {} rows, re-measured {} rows (drifted: {})",
@@ -1002,7 +1002,7 @@ fn read_sink(
     project_dir: &Path,
     task_run_id: &str,
     node_id: &str,
-) -> Result<Option<ledger_db::DeliverableRow>, DataError> {
+) -> Result<Option<ledger_db::DeliverableRow>, WorkspaceError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
     let node_id_owned = node_id.to_string();
@@ -1015,7 +1015,7 @@ fn read_sink(
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Moves a sink to `running` right before its write.
@@ -1023,7 +1023,7 @@ fn mark_sink_running(
     project_dir: &Path,
     task_run_id: &str,
     node_id: &str,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     set_sink_status(
         project_dir,
         task_run_id,
@@ -1050,7 +1050,7 @@ fn set_sink_status(
     node_id: &str,
     status: &'static str,
     error_code: Option<&str>,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
     let node_id_owned = node_id.to_string();
@@ -1074,7 +1074,7 @@ fn set_sink_status(
             .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Stamps `dag_state` into `task_run.dag_state` so the Tauri layer can observe
@@ -1083,7 +1083,7 @@ fn persist_dag_state(
     project_dir: &Path,
     task_run_id: &str,
     state: &DagState,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let project_dir = project_dir.to_path_buf();
     let task_run_id = task_run_id.to_string();
     let state = state.clone();
@@ -1098,7 +1098,7 @@ fn persist_dag_state(
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 #[cfg(test)]

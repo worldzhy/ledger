@@ -26,4 +26,4 @@ pub mod selfcheck;
 pub mod snapshot;
 pub mod snapshot_lifecycle;
 
-pub use error::EngineError;
+pub use error::AgentRuntimeError;

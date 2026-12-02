@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::command::{tail, text};
-use crate::error::{format_command, EngineError};
+use crate::error::{format_command, AgentRuntimeError};
 
 /// Name under which the bootstrap image is built locally.
 pub const BASE_IMAGE: &str = "ledger-base:dev";
@@ -43,7 +43,7 @@ pub fn image_exists(engine: EngineKind) -> bool {
         .unwrap_or(false)
 }
 
-pub fn image_digest(engine: EngineKind) -> Result<String, EngineError> {
+pub fn image_digest(engine: EngineKind) -> Result<String, AgentRuntimeError> {
     let args = vec![
         String::from("image"),
         String::from("inspect"),
@@ -54,12 +54,12 @@ pub fn image_digest(engine: EngineKind) -> Result<String, EngineError> {
     let out = Command::new(engine.binary())
         .args(&args)
         .output()
-        .map_err(|error| EngineError::CommandFailed {
+        .map_err(|error| AgentRuntimeError::CommandFailed {
             command: format_command(engine.binary(), &args),
             detail: error.to_string(),
         })?;
     if !out.status.success() {
-        return Err(EngineError::CommandFailed {
+        return Err(AgentRuntimeError::CommandFailed {
             command: format_command(engine.binary(), &args),
             detail: text(&out.stderr),
         });
@@ -70,7 +70,7 @@ pub fn image_digest(engine: EngineKind) -> Result<String, EngineError> {
 /// Ensures the bootstrap image exists and matches the embedded Dockerfile,
 /// rebuilding when either condition fails. Building needs package sources; the
 /// execution stage does not.
-pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, EngineError> {
+pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, AgentRuntimeError> {
     let revision = source_revision();
     if image_exists(engine) && image_revision(engine).as_deref() == Some(revision.as_str()) {
         return Ok(ImageOutcome {
@@ -100,7 +100,7 @@ pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, EngineError> {
     let _ = fs::remove_dir_all(&context);
     let (success, log) = result?;
     if !success {
-        return Err(EngineError::CommandFailed {
+        return Err(AgentRuntimeError::CommandFailed {
             command: format_command(engine.binary(), &args),
             detail: tail(&log, 4000),
         });
@@ -119,7 +119,7 @@ fn run_build(
     engine: EngineKind,
     args: &[String],
     context: &Path,
-) -> Result<(bool, String), EngineError> {
+) -> Result<(bool, String), AgentRuntimeError> {
     let stdout_path = context.join("build.stdout.log");
     let stderr_path = context.join("build.stderr.log");
     let mut child = Command::new(engine.binary())
@@ -128,7 +128,7 @@ fn run_build(
         .stdout(Stdio::from(File::create(&stdout_path)?))
         .stderr(Stdio::from(File::create(&stderr_path)?))
         .spawn()
-        .map_err(|error| EngineError::CommandFailed {
+        .map_err(|error| AgentRuntimeError::CommandFailed {
             command: format_command(engine.binary(), args),
             detail: error.to_string(),
         })?;
@@ -141,7 +141,7 @@ fn run_build(
         if start.elapsed() >= BUILD_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(EngineError::CommandFailed {
+            return Err(AgentRuntimeError::CommandFailed {
                 command: format_command(engine.binary(), args),
                 detail: String::from("image build timed out after 40 minutes"),
             });

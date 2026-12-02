@@ -158,13 +158,13 @@ impl Tool for DataCallTool {
             "content": response.content,
         }))
         .map_err(|error| {
-            crate::error::data_error(
+            crate::error::workspace_error(
                 crate::error::ErrorCode::Internal,
                 format!("tool result could not be archived: {error}"),
             )
         })?;
         std::fs::write(&artifact, body).map_err(|error| {
-            crate::error::data_error(
+            crate::error::workspace_error(
                 crate::error::ErrorCode::Internal,
                 format!("tool result could not be archived: {error}"),
             )

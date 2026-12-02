@@ -440,7 +440,7 @@ pub async fn task_run_list_pending(state: State<'_, AppState>) -> CommandResult<
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -505,7 +505,7 @@ pub async fn task_run_start(
     // to the DAG executor — every node runs in topological order.
     let graph =
         ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
@@ -595,13 +595,13 @@ pub async fn task_run_next(
     let _guard = state.project_dir_lock.lock().await;
 
     let row = get_task_run_row(&project_dir, &task_run_id)?.ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
     if row.status != "running" {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
                 "task_run `{task_run_id}` is `{}`; only a stepwise run in progress can advance",
@@ -610,14 +610,14 @@ pub async fn task_run_next(
         )));
     }
     let task_id = row.task_id.clone().ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!("task_run `{task_run_id}` has no task"),
         ))
     })?;
     let graph =
         ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
@@ -665,13 +665,13 @@ pub async fn task_run_abort(
     let _guard = state.project_dir_lock.lock().await;
 
     let row = get_task_run_row(&project_dir, &task_run_id)?.ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
     if row.status != "running" && row.status != "awaiting_confirmation" {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
                 "task_run `{task_run_id}` is `{}`; only a running or awaiting run can be aborted",
@@ -704,7 +704,7 @@ pub async fn task_run_abort(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -760,7 +760,7 @@ fn complete_when_graph_finished(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -862,7 +862,7 @@ fn settle_run_status(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -885,7 +885,7 @@ fn list_deliverable_rows(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -908,7 +908,7 @@ fn with_deliverables(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -944,7 +944,7 @@ fn require_sinks_ready(project_dir: &std::path::Path, task_run_id: &str) -> Resu
     if pending.is_empty() {
         return Ok(());
     }
-    Err(AppError::from(ledger_workspace::error::data_error(
+    Err(AppError::from(ledger_workspace::error::workspace_error(
         ledger_workspace::error::ErrorCode::InvalidRequest,
         format!(
             "these sinks are not ready to execute: {}",
@@ -972,7 +972,7 @@ fn approve_measured_sinks(
     if !failed.is_empty() {
         let message = format!("preview failed for load node(s): {}", failed.join(", "));
         fail_task_run(project_dir, task_run_id, message.clone());
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             message,
         )));
@@ -984,13 +984,13 @@ fn approve_measured_sinks(
             continue;
         };
         let plan = serde_json::to_value(&sink.plan).map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::Internal,
                 format!("encode plan for `{}`: {e}", sink.node_id),
             ))
         })?;
         let impact = serde_json::to_value(impact).map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::Internal,
                 format!("encode row impact for `{}`: {e}", sink.node_id),
             ))
@@ -1012,7 +1012,7 @@ fn approve_measured_sinks(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1034,7 +1034,7 @@ fn cancel_sinks(project_dir: &std::path::Path, task_run_id: &str) -> Result<(), 
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1047,7 +1047,7 @@ fn decode_dag_state(row: &TaskRunRow) -> Result<Option<DagState>, AppError> {
         Some(value) => serde_json::from_value::<DagState>(value)
             .map(Some)
             .map_err(|e| {
-                AppError::from(ledger_workspace::error::data_error(
+                AppError::from(ledger_workspace::error::workspace_error(
                     ledger_workspace::error::ErrorCode::Internal,
                     format!("decode dag_state for task_run `{}`: {e}", row.task_run_id),
                 ))
@@ -1109,7 +1109,7 @@ fn insert_deliverable_run(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1138,7 +1138,7 @@ fn find_preview_run(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1173,7 +1173,7 @@ fn mark_task_run_running(project_dir: &std::path::Path, task_run_id: &str) -> Re
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1187,7 +1187,7 @@ fn read_task_run(project_dir: &std::path::Path, task_run_id: &str) -> CommandRes
     with_deliverables(project_dir, vec![row])?
         .pop()
         .ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::Internal,
                 "task_run row vanished while reading it".to_string(),
             ))
@@ -1210,7 +1210,7 @@ fn get_task_run_row(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1235,7 +1235,7 @@ pub async fn list_task_runs_by_task(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1294,7 +1294,7 @@ pub async fn task_run_preview(
 
     let graph =
         ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!("task `{task_id}` has no finalized DAG; finalize it first"),
             ))
@@ -1356,13 +1356,13 @@ pub async fn task_run_approve(
     let _guard = state.project_dir_lock.lock().await;
 
     let plan_value = serde_json::to_value(&plan).map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("encode plan: {e}"),
         ))
     })?;
     let impact_value = serde_json::to_value(&approved_row_impact).map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("encode row impact: {e}"),
         ))
@@ -1387,13 +1387,13 @@ pub async fn task_run_approve(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
     })?;
     if !approved {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
                 "load node `{node_id}` of task_run `{task_run_id}` is not awaiting confirmation"
@@ -1421,13 +1421,13 @@ pub async fn task_run_cancel(
     let _guard = state.project_dir_lock.lock().await;
 
     let row = get_task_run_row(&project_dir, &task_run_id)?.ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
     if row.status != "awaiting_confirmation" {
-        return Err(AppError::from(ledger_workspace::error::data_error(
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
                 "task_run `{task_run_id}` is `{}`, not awaiting_confirmation; cannot cancel",
@@ -1460,7 +1460,7 @@ pub async fn task_run_cancel(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
@@ -1513,13 +1513,13 @@ pub async fn restore_create_task(
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))
     })?
     .ok_or_else(|| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!("backup `{backup_id}` not found"),
         ))
@@ -1531,7 +1531,7 @@ pub async fn restore_create_task(
     let connection_id = connection_id
         .or_else(|| backup.connection_id.clone())
         .ok_or_else(|| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::InvalidRequest,
                 format!(
                     "backup `{backup_id}` has no recorded connection; pass connection_id explicitly"
@@ -1556,7 +1556,7 @@ pub async fn restore_create_task(
             })
         })
         .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::Internal,
                 format!("ledger.db: {e}"),
             ))
@@ -1571,7 +1571,7 @@ pub async fn restore_create_task(
             });
         }
         // Task exists but is not deliverable — refuse to avoid clobbering.
-        return Err(ledger_workspace::error::data_error(
+        return Err(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
                 "task `{task_id}` exists in status `{}`, not exploring; refusing to overwrite",
@@ -1619,7 +1619,7 @@ pub async fn restore_create_task(
             })
         })
         .map_err(|e| {
-            AppError::from(ledger_workspace::error::data_error(
+            AppError::from(ledger_workspace::error::workspace_error(
                 ledger_workspace::error::ErrorCode::Internal,
                 format!("ledger.db: {e}"),
             ))
@@ -1704,7 +1704,7 @@ pub async fn backup_list(state: State<'_, AppState>) -> CommandResult<Vec<Backup
         })
     })
     .map_err(|e| {
-        AppError::from(ledger_workspace::error::data_error(
+        AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             format!("ledger.db: {e}"),
         ))

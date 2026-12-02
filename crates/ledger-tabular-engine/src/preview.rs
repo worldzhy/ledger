@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use ledger_file_reader::read_preview;
-use ledger_parquet_io::BatchError;
+use ledger_parquet_io::ParquetIoError;
 use ledger_types::{ArtifactPreview, PreviewKind, ScalarValue};
 
 use ledger_tabular_protocol::{WorkerError, WorkerPreviewRequest};
@@ -16,7 +16,7 @@ const MAX_CELL_CHARS: usize = 200;
 pub fn run(request: WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError> {
     let path = Path::new(&request.path);
     let size = fs::metadata(path)
-        .map_err(BatchError::Io)
+        .map_err(ParquetIoError::Io)
         .map_err(failure)?
         .len();
     let table = read_preview(path, request.max_rows).map_err(failure)?;
@@ -42,7 +42,7 @@ pub fn run(request: WorkerPreviewRequest) -> Result<ArtifactPreview, WorkerError
     })
 }
 
-fn failure(error: BatchError) -> WorkerError {
+fn failure(error: ParquetIoError) -> WorkerError {
     WorkerError {
         code: error.code(),
         message: error.message(),

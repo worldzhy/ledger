@@ -12,7 +12,7 @@ use ledger_types::{
 };
 
 use crate::dataset;
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 use crate::store;
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
@@ -43,7 +43,7 @@ pub async fn discover(
     connection: &Connection,
     client: &dyn ConnectorClient,
     auth: &str,
-) -> Result<Catalog, DataError> {
+) -> Result<Catalog, WorkspaceError> {
     let _guard =
         dataset::ResourceLocks::global().try_acquire_discover(&connection.connection_id)?;
     let catalog = client.discover(connection, auth).await?;
@@ -64,14 +64,14 @@ pub async fn extract(
     client: &dyn ConnectorClient,
     auth: &str,
     params: &ExtractParams<'_>,
-) -> Result<ExtractionRecord, DataError> {
+) -> Result<ExtractionRecord, WorkspaceError> {
     let connection = params.connection;
     let resource = params.resource;
     // A catalogued resource fixes its schema at discover time; a schema-on-read
     // source (an MCP data tool) has none, and the write below defines it.
     let declared_schema = resource.schema.clone();
     let primary_key = normalize_key_columns(&resource.primary_key).map_err(|_| {
-        data_error(
+        workspace_error(
             ErrorCode::DuplicateKey,
             "resource primary key contains duplicates",
         )
@@ -101,7 +101,7 @@ pub async fn extract(
     let outcome = match client.extract(&request).await {
         Ok(outcome) => outcome,
         Err(error) => {
-            let error: DataError = error.into();
+            let error: WorkspaceError = error.into();
             return failed(
                 project_dir,
                 params,
@@ -184,7 +184,7 @@ pub async fn extract(
         .first()
         .map(|f| staging.join(&f.path))
         .ok_or_else(|| {
-            DataError::InvalidRequest("extraction produced no parquet file".to_string())
+            WorkspaceError::InvalidRequest("extraction produced no parquet file".to_string())
         })?;
     let file_hash = match store::hash_file(&file_path) {
         Ok(hash) => hash,
@@ -243,16 +243,16 @@ pub async fn extract(
 fn staged_schema(
     staging: &Path,
     outcome: &ExtractResponse,
-) -> Result<Vec<ColumnSchema>, DataError> {
+) -> Result<Vec<ColumnSchema>, WorkspaceError> {
     let first = outcome.files.first().ok_or_else(|| {
-        data_error(
+        workspace_error(
             ErrorCode::Internal,
             "connector host reported an extraction without files",
         )
     })?;
     let schema = ledger_parquet_io::read_schema(&staging.join(&first.path))?;
     if schema.is_empty() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::SchemaMismatch,
             "the source produced no columns; nothing to commit",
         ));
@@ -269,15 +269,15 @@ fn verify(
     staging: &Path,
     schema: &[ColumnSchema],
     outcome: &ExtractResponse,
-) -> Result<Vec<ledger_parquet_io::Row>, DataError> {
+) -> Result<Vec<ledger_parquet_io::Row>, WorkspaceError> {
     if outcome.files.is_empty() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "connector host reported an extraction without files",
         ));
     }
     let declared_hash = schema_hash(schema).map_err(|error| {
-        data_error(
+        workspace_error(
             ErrorCode::SchemaMismatch,
             format!("declared schema is invalid: {error}"),
         )
@@ -286,13 +286,13 @@ fn verify(
     let mut listed = BTreeSet::new();
     for file in &outcome.files {
         if !is_single_segment(&file.path) {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::Internal,
                 format!("host returned an unusable file name `{}`", file.path),
             ));
         }
         if !listed.insert(file.path.clone()) {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::Internal,
                 format!("host listed `{}` twice", file.path),
             ));
@@ -301,7 +301,7 @@ fn verify(
 
     let actual = directory_files(staging)?;
     if actual != listed {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             format!("staged directory {actual:?} does not match the reported files {listed:?}"),
         ));
@@ -313,13 +313,13 @@ fn verify(
         let path = staging.join(&file.path);
         let (columns, shard) = read_table(&path)?;
         let actual_hash = schema_hash(&columns).map_err(|error| {
-            data_error(
+            workspace_error(
                 ErrorCode::SchemaMismatch,
                 format!("staged schema is invalid: {error}"),
             )
         })?;
         if actual_hash != outcome.schema_hash || actual_hash != declared_hash {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::SchemaMismatch,
                 format!(
                     "staged schema of `{}` does not match the request",
@@ -330,7 +330,7 @@ fn verify(
         let actual_bytes = std::fs::metadata(&path)?.len();
         bytes += actual_bytes;
         if store::hash_file(&path)? != file.sha256 {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::Internal,
                 format!(
                     "staged file `{}` does not match its reported hash",
@@ -339,7 +339,7 @@ fn verify(
             ));
         }
         if file.row_count != shard.len() as u64 {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::Internal,
                 format!(
                     "staged file `{}` holds {} rows but {} were reported",
@@ -353,7 +353,7 @@ fn verify(
     }
 
     if outcome.row_count != rows.len() as u64 || outcome.bytes != bytes {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "reported row or byte totals do not match the staged files",
         ));
@@ -362,12 +362,12 @@ fn verify(
     Ok(rows)
 }
 
-fn directory_files(directory: &Path) -> Result<BTreeSet<String>, DataError> {
+fn directory_files(directory: &Path) -> Result<BTreeSet<String>, WorkspaceError> {
     let mut names = BTreeSet::new();
     for entry in std::fs::read_dir(directory)? {
         let entry = entry?;
         if !entry.file_type()?.is_file() {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::Internal,
                 format!(
                     "staging directory contains a non-file entry `{}`",
@@ -404,8 +404,8 @@ async fn failed(
     primary_key: &[String],
     watermark_before: Option<serde_json::Value>,
     started_at: String,
-    error: DataError,
-) -> Result<ExtractionRecord, DataError> {
+    error: WorkspaceError,
+) -> Result<ExtractionRecord, WorkspaceError> {
     remove_staged_files(staging);
     let record = build_record(
         extraction_id,
@@ -487,7 +487,7 @@ async fn write_and_commit(
     staging: &Path,
     _extraction_id: &str,
     record: &ExtractionRecord,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     // ADR-032: staging parquet moves into the content-addressed blob store
     // at `.ledger/parquet/<file_hash>.parquet`.
     if let Some(hash) = record.file_hash.as_deref() {
@@ -502,13 +502,13 @@ async fn write_and_commit(
 }
 
 /// ADR-029: writes the extraction record into ledger.db. Source of truth.
-async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(), DataError> {
+async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(), WorkspaceError> {
     let pool = ledger_db::open(project_dir)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("open ledger.db: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("open ledger.db: {e}")))?;
     // Upsert connection FK parent with real metadata from connections.json.
     let connections = ledger_settings::config::load_connections(project_dir)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("load connections: {e}")))?;
     let connection_row =
         match ledger_settings::config::find_connection(&connections, &record.connection_id) {
             Ok(conn) => ledger_db::ConnectionRow {
@@ -529,17 +529,17 @@ async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(
         };
     ledger_db::upsert_connection(&pool, &connection_row)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("upsert connection: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("upsert connection: {e}")))?;
     // Upsert parquet FK parent only for committed extractions (file_hash
     // present). Failed rows have no blob; skip the FK touch.
     if let Some(hash) = record.file_hash.as_deref() {
         let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
             .await
-            .map_err(|e| data_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
+            .map_err(|e| workspace_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
         store
             .touch_index(hash, record.bytes as i64, Some(record.row_count as i64))
             .await
-            .map_err(|e| data_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
+            .map_err(|e| workspace_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
     }
     let row = ledger_db::ExtractionRow {
         extraction_id: record.extraction_id.clone(),
@@ -567,21 +567,21 @@ async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(
     };
     ledger_db::insert_extraction(&pool, &row)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("insert extraction: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("insert extraction: {e}")))?;
     Ok(())
 }
 
 /// ADR-029: loads one extraction record from ledger.db. Async version for
 /// async call sites; sync callers use [`load_blocking`].
-pub async fn load(project_dir: &Path, extraction_id: &str) -> Result<ExtractionRecord, DataError> {
+pub async fn load(project_dir: &Path, extraction_id: &str) -> Result<ExtractionRecord, WorkspaceError> {
     let pool = ledger_db::open(project_dir)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let row = ledger_db::get_extraction(&pool, extraction_id)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?
         .ok_or_else(|| {
-            data_error(
+            workspace_error(
                 ErrorCode::ResourceNotFound,
                 format!("extraction `{extraction_id}` not found"),
             )
@@ -593,7 +593,7 @@ pub async fn load(project_dir: &Path, extraction_id: &str) -> Result<ExtractionR
 pub fn load_blocking(
     project_dir: &Path,
     extraction_id: &str,
-) -> Result<ExtractionRecord, DataError> {
+) -> Result<ExtractionRecord, WorkspaceError> {
     let extraction_id = extraction_id.to_string();
     let extraction_id_clone = extraction_id.clone();
     ledger_db::run_sync(project_dir, move |pool| {
@@ -611,17 +611,17 @@ pub fn load_blocking(
     .map_err(|e| {
         // Distinguish "not found" from real DB errors.
         if e.to_string().contains("not found") {
-            data_error(
+            workspace_error(
                 ErrorCode::ResourceNotFound,
                 format!("extraction `{extraction_id_clone}` not found"),
             )
         } else {
-            data_error(ErrorCode::Internal, format!("ledger.db: {e}"))
+            workspace_error(ErrorCode::Internal, format!("ledger.db: {e}"))
         }
     })
 }
 
-fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, DataError> {
+fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, WorkspaceError> {
     use ledger_types::{
         BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode,
     };
@@ -637,7 +637,7 @@ fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, Dat
         serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
             .unwrap_or_default();
     let schema: Vec<ColumnSchema> = serde_json::from_value(row.schema.clone())
-        .map_err(|e| data_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
     let files: Vec<BatchFile> =
         serde_json::from_value(row.files.clone().unwrap_or(serde_json::json!([])))
             .unwrap_or_default();

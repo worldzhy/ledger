@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use ledger_types::{SnapshotGranularity, SnapshotInfo, SnapshotUsage};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::error::EngineError;
+use crate::error::AgentRuntimeError;
 
 /// Directories that never belong to the user's data.
 const EXCLUDED_DIRECTORIES: [&str; 2] = [".ledger", ".git"];
@@ -19,13 +19,13 @@ pub const MAX_SNAPSHOTS: usize = 20;
 ///
 /// The snapshot lives outside the copied tree, so a failed run can always be
 /// rolled back by restoring the recorded directory.
-pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, EngineError> {
+pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, AgentRuntimeError> {
     let snapshots = snapshots_directory(root);
     fs::create_dir_all(&snapshots)?;
 
     let path = snapshots.join(run_id);
     if path.exists() {
-        return Err(EngineError::InvalidSnapshot(format!(
+        return Err(AgentRuntimeError::InvalidSnapshot(format!(
             "`{}` already exists",
             path.display()
         )));
@@ -47,7 +47,7 @@ pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, EngineError> {
 }
 
 /// Disk usage of the snapshots kept for one workspace.
-pub fn usage(root: &Path) -> Result<SnapshotUsage, EngineError> {
+pub fn usage(root: &Path) -> Result<SnapshotUsage, AgentRuntimeError> {
     let snapshots = snapshots_directory(root);
     let mut usage = SnapshotUsage { count: 0, bytes: 0 };
     if !snapshots.is_dir() {
@@ -62,7 +62,7 @@ pub fn usage(root: &Path) -> Result<SnapshotUsage, EngineError> {
         usage.count += 1;
         for item in WalkDir::new(entry.path()) {
             let item = item.map_err(|error| {
-                EngineError::Io(
+                AgentRuntimeError::Io(
                     error
                         .into_io_error()
                         .unwrap_or_else(|| std::io::Error::other("failed to walk a snapshot")),
@@ -78,7 +78,7 @@ pub fn usage(root: &Path) -> Result<SnapshotUsage, EngineError> {
 }
 
 /// Removes snapshots beyond the `keep` most recent ones.
-fn prune(snapshots: &Path, keep: usize) -> Result<(), EngineError> {
+fn prune(snapshots: &Path, keep: usize) -> Result<(), AgentRuntimeError> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(snapshots)? {
         let entry = entry?;
@@ -106,24 +106,24 @@ fn prune(snapshots: &Path, keep: usize) -> Result<(), EngineError> {
 ///
 /// `.ledger` and `.git` are preserved, so run records and the snapshot itself
 /// survive a restore.
-pub fn restore(root: &Path, info: &SnapshotInfo) -> Result<(), EngineError> {
+pub fn restore(root: &Path, info: &SnapshotInfo) -> Result<(), AgentRuntimeError> {
     let snapshot_root = fs::canonicalize(&info.path)
-        .map_err(|error| EngineError::InvalidSnapshot(format!("`{}`: {error}", info.path)))?;
+        .map_err(|error| AgentRuntimeError::InvalidSnapshot(format!("`{}`: {error}", info.path)))?;
     let allowed = fs::canonicalize(snapshots_directory(root)).map_err(|error| {
-        EngineError::InvalidSnapshot(format!(
+        AgentRuntimeError::InvalidSnapshot(format!(
             "`{}`: {error}",
             snapshots_directory(root).display()
         ))
     })?;
 
     if snapshot_root == allowed || !snapshot_root.starts_with(&allowed) {
-        return Err(EngineError::InvalidSnapshot(format!(
+        return Err(AgentRuntimeError::InvalidSnapshot(format!(
             "`{}` is outside the snapshot directory",
             info.path
         )));
     }
     if !snapshot_root.is_dir() {
-        return Err(EngineError::InvalidSnapshot(format!(
+        return Err(AgentRuntimeError::InvalidSnapshot(format!(
             "`{}` is not a directory",
             info.path
         )));
@@ -139,7 +139,7 @@ struct Copied {
     bytes: u64,
 }
 
-fn copy_tree(source: &Path, target: &Path) -> Result<Copied, EngineError> {
+fn copy_tree(source: &Path, target: &Path) -> Result<Copied, AgentRuntimeError> {
     let mut copied = Copied { files: 0, bytes: 0 };
 
     for item in WalkDir::new(source)
@@ -148,7 +148,7 @@ fn copy_tree(source: &Path, target: &Path) -> Result<Copied, EngineError> {
         .filter_entry(|entry| !is_excluded(entry))
     {
         let entry = item.map_err(|error| {
-            EngineError::Io(
+            AgentRuntimeError::Io(
                 error
                     .into_io_error()
                     .unwrap_or_else(|| std::io::Error::other("failed to walk the workspace")),
@@ -163,7 +163,7 @@ fn copy_tree(source: &Path, target: &Path) -> Result<Copied, EngineError> {
         let relative = entry
             .path()
             .strip_prefix(source)
-            .map_err(|error| EngineError::InvalidSnapshot(error.to_string()))?;
+            .map_err(|error| AgentRuntimeError::InvalidSnapshot(error.to_string()))?;
         let destination = target.join(relative);
 
         if file_type.is_dir() {
@@ -181,7 +181,7 @@ fn copy_tree(source: &Path, target: &Path) -> Result<Copied, EngineError> {
     Ok(copied)
 }
 
-fn remove_contents(root: &Path) -> Result<(), EngineError> {
+fn remove_contents(root: &Path) -> Result<(), AgentRuntimeError> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         if is_excluded_name(&entry.file_name()) {
@@ -334,7 +334,7 @@ mod tests {
         };
         assert!(matches!(
             restore(root, &forged),
-            Err(EngineError::InvalidSnapshot(_))
+            Err(AgentRuntimeError::InvalidSnapshot(_))
         ));
         assert!(root.join("data.txt").is_file());
     }

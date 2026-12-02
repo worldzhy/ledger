@@ -20,7 +20,7 @@ use ledger_types::{
 
 use crate::credentials::KeychainStore;
 use crate::deliver;
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 
 /// Outcome of [`finalize`]: the frozen graph plus the updated task row.
 #[derive(Debug, Clone)]
@@ -40,10 +40,10 @@ pub fn finalize(
     project_dir: &Path,
     task_id: &str,
     graph: &TaskGraph,
-) -> Result<FinalizedDag, DataError> {
+) -> Result<FinalizedDag, WorkspaceError> {
     graph
         .validate()
-        .map_err(|e| data_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
     // Freeze-time validation is structural: the graph must have at least one
     // load node, no two loads may write the same target, and every load's
     // input must be resolvable *by shape* — a direct dataset must be
@@ -55,7 +55,7 @@ pub fn finalize(
     let task_id_owned = task_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
     let graph_value = serde_json::to_value(graph)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("encode graph: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("encode graph: {e}")))?;
     let graph_clone = graph.clone();
 
     ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -86,17 +86,17 @@ pub fn finalize(
     })
     .map_err(|e| match e {
         ledger_db::DbError::Other(message) if message.starts_with("task `") => {
-            data_error(ErrorCode::InvalidRequest, message)
+            workspace_error(ErrorCode::InvalidRequest, message)
         }
-        other => data_error(ErrorCode::Internal, format!("ledger.db: {other}")),
+        other => workspace_error(ErrorCode::Internal, format!("ledger.db: {other}")),
     })
 }
 
 /// Only ExtractionBatch and Backup datasets are valid deliver inputs today.
-fn validate_delivery_dataset(dataset: &DataSetRef) -> Result<(), DataError> {
+fn validate_delivery_dataset(dataset: &DataSetRef) -> Result<(), WorkspaceError> {
     match dataset {
         DataSetRef::ExtractionBatch { .. } | DataSetRef::Backup { .. } => Ok(()),
-        _ => Err(data_error(
+        _ => Err(workspace_error(
             ErrorCode::InvalidRequest,
             "only an extraction batch or a backup can be the deliver dataset".to_string(),
         )),
@@ -114,7 +114,7 @@ fn validate_delivery_dataset(dataset: &DataSetRef) -> Result<(), DataError> {
 /// `dataset_ref` to be bound — that happens during execution. It only checks
 /// that the input is well formed: an `Upstream` input must point at an
 /// extract/transform node, a `Dataset` input must already be deliver-capable.
-fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), DataError> {
+fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), WorkspaceError> {
     let loads: Vec<&LoadNodeConfig> = graph
         .nodes
         .iter()
@@ -124,7 +124,7 @@ fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), DataError> 
         })
         .collect();
     if loads.is_empty() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "graph has no load node".to_string(),
         ));
@@ -141,7 +141,7 @@ fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), DataError> 
             .iter()
             .find(|(connection_id, table, _)| *connection_id == target.0 && *table == target.1)
         {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::InvalidRequest,
                 format!(
                     "load nodes `{previous}` and `{}` both write to {}.{}; one target can only be written once per run",
@@ -159,17 +159,17 @@ fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), DataError> 
 fn validate_load_input_for_finalize(
     graph: &TaskGraph,
     load: &LoadNodeConfig,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     match &load.input {
         InputPort::Dataset { dataset } => validate_delivery_dataset(dataset),
         InputPort::Upstream { from_node } => {
             match graph.nodes.iter().find(|n| n.node_id() == from_node) {
                 Some(GraphNode::Extract(_)) | Some(GraphNode::Transform(_)) => Ok(()),
-                Some(GraphNode::Load(_)) => Err(data_error(
+                Some(GraphNode::Load(_)) => Err(workspace_error(
                     ErrorCode::InvalidRequest,
                     format!("load node cannot consume another load node `{from_node}`"),
                 )),
-                None => Err(data_error(
+                None => Err(workspace_error(
                     ErrorCode::InvalidRequest,
                     format!("load node's Upstream input references unknown node `{from_node}`"),
                 )),
@@ -182,7 +182,7 @@ fn validate_load_input_for_finalize(
 ///
 /// Returns `None` when the task has no finalized DAG (still exploring).
 /// Fails when `task.dag` is present but not a [`TaskGraph`].
-pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGraph>, DataError> {
+pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGraph>, WorkspaceError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_id_owned = task_id.to_string();
     let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -193,7 +193,7 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGr
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let Some(task) = row else {
         return Ok(None);
     };
@@ -201,7 +201,7 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGr
         return Ok(None);
     };
     let graph: TaskGraph = serde_json::from_value(dag_value).map_err(|e| {
-        data_error(
+        workspace_error(
             ErrorCode::Internal,
             format!("decode task.dag for task `{task_id}`: {e}"),
         )
@@ -217,19 +217,19 @@ pub fn load_finalized(project_dir: &Path, task_id: &str) -> Result<Option<TaskGr
 /// load node. The dataset is resolved from the load node's InputPort:
 /// `Dataset { dataset }` → the given dataset; `Upstream { from_node }` → the
 /// upstream node's output port.
-pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef), DataError> {
+pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef), WorkspaceError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         GraphNode::Load(c) => Some(c),
         _ => None,
     });
     let load = loads.next().ok_or_else(|| {
-        data_error(
+        workspace_error(
             ErrorCode::InvalidRequest,
             "graph has no load node".to_string(),
         )
     })?;
     if loads.next().is_some() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "graph has more than one load node; multi-load graphs are not supported yet"
                 .to_string(),
@@ -243,7 +243,7 @@ pub fn load_node_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DataSetRef
 fn resolve_load_input_dataset(
     load: &LoadNodeConfig,
     graph: &TaskGraph,
-) -> Result<DataSetRef, DataError> {
+) -> Result<DataSetRef, WorkspaceError> {
     match &load.input {
         InputPort::Dataset { dataset } => Ok(dataset.clone()),
         InputPort::Upstream { from_node } => {
@@ -252,7 +252,7 @@ fn resolve_load_input_dataset(
                 .iter()
                 .find(|n| n.node_id() == from_node)
                 .ok_or_else(|| {
-                    data_error(
+                    workspace_error(
                         ErrorCode::Internal,
                         format!("load node's Upstream input references unknown node `{from_node}`"),
                     )
@@ -263,7 +263,7 @@ fn resolve_load_input_dataset(
                 GraphNode::Load(_) => None,
             };
             dataset_ref.ok_or_else(|| {
-                data_error(
+                workspace_error(
                     ErrorCode::InvalidRequest,
                     format!(
                         "load node's Upstream input `{from_node}` has no bound dataset_ref yet"
@@ -304,9 +304,9 @@ pub async fn preview_write_back(
     project_dir: &Path,
     plan: &DeliverPlan,
     rows_dir: &Path,
-) -> Result<RowImpact, DataError> {
+) -> Result<RowImpact, WorkspaceError> {
     let connections = ledger_settings::config::load_connections(project_dir)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("load connections: {e}")))?;
     let resolved = ledger_connector_client::access::resolve(
         project_dir,
         &plan.connection_id,
@@ -349,9 +349,9 @@ pub async fn execute_write_back(
     approved_row_impact: &RowImpact,
     task_run_id: &str,
     node_id: &str,
-) -> Result<deliver::SecondGateOutcome, DataError> {
+) -> Result<deliver::SecondGateOutcome, WorkspaceError> {
     let connections = ledger_settings::config::load_connections(project_dir)
-        .map_err(|e| data_error(ErrorCode::Internal, format!("load connections: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("load connections: {e}")))?;
     let resolved = ledger_connector_client::access::resolve(
         project_dir,
         &plan.connection_id,

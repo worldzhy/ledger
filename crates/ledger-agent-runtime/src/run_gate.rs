@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use ledger_types::{EngineKind, RunRecord, RunRequest, SelfCheckReport};
 
 use crate::detect;
-use crate::error::EngineError;
+use crate::error::AgentRuntimeError;
 use crate::execute;
 use crate::image;
 
@@ -38,8 +38,8 @@ pub struct Prepared {
 /// without Docker.
 #[async_trait::async_trait]
 pub trait Execution: Send + Sync {
-    async fn prepare(&self) -> Result<Prepared, EngineError>;
-    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, EngineError>;
+    async fn prepare(&self) -> Result<Prepared, AgentRuntimeError>;
+    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, AgentRuntimeError>;
 }
 
 /// Container-backed execution.
@@ -53,14 +53,14 @@ pub struct ContainerExecution {
 #[async_trait::async_trait]
 impl Execution for ContainerExecution {
     /// Checks engine, base image and self-check coverage.
-    async fn prepare(&self) -> Result<Prepared, EngineError> {
+    async fn prepare(&self) -> Result<Prepared, AgentRuntimeError> {
         let engine = self
             .engine
-            .ok_or_else(|| EngineError::InvalidRequest("select a container engine first".into()))?;
+            .ok_or_else(|| AgentRuntimeError::InvalidRequest("select a container engine first".into()))?;
 
         let outcome = tokio::task::spawn_blocking(move || image::ensure_image(engine))
             .await
-            .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))??;
+            .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))??;
         // A self-check captured before the caller started must still count, so
         // both the captured and the persisted report are consulted.
         let covered = [self.self_check.as_ref(), self.persisted_self_check.as_ref()]
@@ -68,14 +68,14 @@ impl Execution for ContainerExecution {
             .flatten()
             .any(|report| report_covers(report, engine, &outcome.digest));
         if !covered {
-            return Err(EngineError::InvalidRequest(
+            return Err(AgentRuntimeError::InvalidRequest(
                 "environment check has not passed; prepare the environment first".into(),
             ));
         }
 
         let version = tokio::task::spawn_blocking(move || detect::engine_version(engine))
             .await
-            .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))??;
+            .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))??;
         Ok(Prepared {
             engine,
             version,
@@ -83,7 +83,7 @@ impl Execution for ContainerExecution {
         })
     }
 
-    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, EngineError> {
+    async fn run(&self, prepared: Prepared, request: RunRequest) -> Result<RunRecord, AgentRuntimeError> {
         let deps_root = self.deps_cache.clone();
         tokio::task::spawn_blocking(move || {
             execute::execute(
@@ -96,7 +96,7 @@ impl Execution for ContainerExecution {
             )
         })
         .await
-        .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))?
+        .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))?
     }
 }
 
@@ -183,7 +183,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Execution for RecordingExecution {
-        async fn prepare(&self) -> Result<Prepared, EngineError> {
+        async fn prepare(&self) -> Result<Prepared, AgentRuntimeError> {
             Ok(Prepared {
                 engine: EngineKind::Docker,
                 version: String::from("28.5.1"),
@@ -191,7 +191,7 @@ mod tests {
             })
         }
 
-        async fn run(&self, _prepared: Prepared, request: RunRequest) -> Result<RunRecord, EngineError> {
+        async fn run(&self, _prepared: Prepared, request: RunRequest) -> Result<RunRecord, AgentRuntimeError> {
             assert!(
                 self.lock.try_lock().is_err(),
                 "execution must run under the workspace lock"

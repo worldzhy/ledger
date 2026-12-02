@@ -13,7 +13,7 @@ use ledger_types::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus}
 
 use super::failure::AttemptFailure as AttemptError;
 use crate::dataset;
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 use crate::store;
 
 pub(crate) const DEFAULT_MAX_ROWS: u64 = 10_000;
@@ -34,7 +34,7 @@ pub struct QueryOutcome {
 }
 
 /// Runs one local query and always leaves a `QueryRecord`, succeeded or failed.
-pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, DataError> {
+pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, WorkspaceError> {
     let query_id = dataset::new_record_id();
     let started_at = store::now();
     let max_rows = params.max_rows.clamp(1, HARD_MAX_ROWS);
@@ -180,7 +180,7 @@ fn mirror_to_db(
     project_dir: &Path,
     record: &QueryRecord,
     result_dir: &Path,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let record = record.clone();
     let result_dir = result_dir.to_path_buf();
     let project_dir_owned = project_dir.to_path_buf();
@@ -232,18 +232,18 @@ fn mirror_to_db(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 fn verify_result(
     staging: &Path,
     result_path: &Path,
     response: &WorkerQueryResponse,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     for entry in fs::read_dir(staging)? {
         let entry = entry?;
         if entry.file_name() != dataset::RESULT_FILE {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::Internal,
                 format!(
                     "query worker left an unexpected staging entry `{}`",
@@ -253,7 +253,7 @@ fn verify_result(
         }
     }
     if !result_path.is_file() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "query worker reported success without a result file",
         ));
@@ -261,31 +261,31 @@ fn verify_result(
 
     let (schema, rows) = read_table(result_path)?;
     schema_hash(&schema).map_err(|error| {
-        data_error(
+        workspace_error(
             ErrorCode::SchemaMismatch,
             format!("query result schema is invalid: {error}"),
         )
     })?;
     if schema != response.schema {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::SchemaMismatch,
             "query result schema does not match the worker response",
         ));
     }
     if rows.len() as u64 != response.row_count {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "query result row count does not match the worker response",
         ));
     }
     if fs::metadata(result_path)?.len() != response.bytes {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "query result size does not match the worker response",
         ));
     }
     if store::hash_file(result_path)? != response.result_hash {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::Internal,
             "query result hash does not match the worker response",
         ));

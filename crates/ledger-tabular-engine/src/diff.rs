@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ledger_error_codes::ErrorCode;
-use ledger_parquet_io::{compare_rows, record_batch, BatchError, BatchSink, Row};
+use ledger_parquet_io::{compare_rows, record_batch, ParquetIoError, BatchSink, Row};
 use ledger_types::{
     encode_value, normalize_key_columns, schema_delta, schema_hash, union_schema, ChangeKind,
     ColumnSchema, DiffCounts, DiffHashHeader, DiffHasher, EncodingError, LogicalType, ScalarValue,
@@ -14,12 +14,12 @@ use ledger_types::{
 use ledger_tabular_protocol::{WorkerDiffRequest, WorkerDiffResponse};
 
 #[derive(Debug, Clone)]
-pub struct DiffFailure {
+pub struct DiffError {
     pub code: ErrorCode,
     pub message: String,
 }
 
-impl DiffFailure {
+impl DiffError {
     fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -28,27 +28,27 @@ impl DiffFailure {
     }
 }
 
-fn failure(error: BatchError) -> DiffFailure {
+fn failure(error: ParquetIoError) -> DiffError {
     match error {
-        BatchError::Data { code, message } => DiffFailure::new(code, message),
-        other => DiffFailure::new(ErrorCode::Internal, other.to_string()),
+        ParquetIoError::Data { code, message } => DiffError::new(code, message),
+        other => DiffError::new(ErrorCode::Internal, other.to_string()),
     }
 }
 
-fn encoding_failure(error: EncodingError) -> DiffFailure {
+fn encoding_failure(error: EncodingError) -> DiffError {
     match error {
-        EncodingError::DuplicateKeyColumn(name) => DiffFailure::new(
+        EncodingError::DuplicateKeyColumn(name) => DiffError::new(
             ErrorCode::DuplicateKey,
             format!("duplicate key column `{name}`"),
         ),
-        EncodingError::DuplicateColumn(name) => DiffFailure::new(
+        EncodingError::DuplicateColumn(name) => DiffError::new(
             ErrorCode::ReservedColumn,
             format!("duplicate column `{name}`"),
         ),
         EncodingError::TypeMismatch | EncodingError::ScaleMismatch => {
-            DiffFailure::new(ErrorCode::TypeMismatch, "column types do not match")
+            DiffError::new(ErrorCode::TypeMismatch, "column types do not match")
         }
-        other => DiffFailure::new(ErrorCode::Internal, other.to_string()),
+        other => DiffError::new(ErrorCode::Internal, other.to_string()),
     }
 }
 
@@ -60,7 +60,7 @@ struct SharedColumn {
 }
 
 /// Executes one diff and writes the result Parquet file.
-pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure> {
+pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffError> {
     let left_path = Path::new(&request.left_path);
     let right_path = Path::new(&request.right_path);
 
@@ -71,7 +71,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
 
     for column in left_columns.iter().chain(right_columns.iter()) {
         if column.name == CHANGE_TYPE_COLUMN {
-            return Err(DiffFailure::new(
+            return Err(DiffError::new(
                 ErrorCode::ReservedColumn,
                 "input already contains the reserved _change_type column",
             ));
@@ -101,7 +101,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
         for (index, row) in right_rows.iter().enumerate() {
             let key = encode_key(row, &right_key_indices, &right_types)?;
             if right_map.insert(key, index).is_some() {
-                return Err(DiffFailure::new(
+                return Err(DiffError::new(
                     ErrorCode::DuplicateKey,
                     "key is not unique on the right side",
                 ));
@@ -113,7 +113,7 @@ pub fn run(request: WorkerDiffRequest) -> Result<WorkerDiffResponse, DiffFailure
         for row in &left_rows {
             let key = encode_key(row, &left_key_indices, &left_types)?;
             if left_seen.insert(key.clone(), ()).is_some() {
-                return Err(DiffFailure::new(
+                return Err(DiffError::new(
                     ErrorCode::DuplicateKey,
                     "key is not unique on the left side",
                 ));
@@ -263,13 +263,13 @@ fn validate_key_columns(
     keys: &[String],
     left: &[ColumnSchema],
     right: &[ColumnSchema],
-) -> Result<(), DiffFailure> {
+) -> Result<(), DiffError> {
     for key in keys {
         let left_column = left
             .iter()
             .find(|column| &column.name == key)
             .ok_or_else(|| {
-                DiffFailure::new(
+                DiffError::new(
                     ErrorCode::MissingKeyColumn,
                     format!("key column `{key}` is missing on the left"),
                 )
@@ -278,13 +278,13 @@ fn validate_key_columns(
             .iter()
             .find(|column| &column.name == key)
             .ok_or_else(|| {
-                DiffFailure::new(
+                DiffError::new(
                     ErrorCode::MissingKeyColumn,
                     format!("key column `{key}` is missing on the right"),
                 )
             })?;
         if left_column.logical_type != right_column.logical_type {
-            return Err(DiffFailure::new(
+            return Err(DiffError::new(
                 ErrorCode::TypeMismatch,
                 format!("key column `{key}` has different types"),
             ));
@@ -340,10 +340,10 @@ fn types_at(columns: &[ColumnSchema], indices: &[usize]) -> Vec<LogicalType> {
         .collect()
 }
 
-fn validate_key_values(rows: &[Row], indices: &[usize]) -> Result<(), DiffFailure> {
+fn validate_key_values(rows: &[Row], indices: &[usize]) -> Result<(), DiffError> {
     for row in rows {
         if indices.iter().any(|index| row[*index].is_none()) {
-            return Err(DiffFailure::new(
+            return Err(DiffError::new(
                 ErrorCode::NullKey,
                 "key column contains NULL",
             ));
@@ -352,7 +352,7 @@ fn validate_key_values(rows: &[Row], indices: &[usize]) -> Result<(), DiffFailur
     Ok(())
 }
 
-fn encode_key(row: &Row, indices: &[usize], types: &[LogicalType]) -> Result<Vec<u8>, DiffFailure> {
+fn encode_key(row: &Row, indices: &[usize], types: &[LogicalType]) -> Result<Vec<u8>, DiffError> {
     let mut bytes = Vec::new();
     for (index, logical_type) in indices.iter().zip(types) {
         bytes.extend_from_slice(
@@ -366,7 +366,7 @@ fn encode_set_key(
     row: &Row,
     shared: &[SharedColumn],
     left_side: bool,
-) -> Result<Vec<u8>, DiffFailure> {
+) -> Result<Vec<u8>, DiffError> {
     let mut bytes = Vec::new();
     for column in shared {
         let index = if left_side { column.left } else { column.right };

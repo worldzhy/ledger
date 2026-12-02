@@ -13,4 +13,4 @@ mod workspace;
 pub use workspace::{audit, capabilities, policy, session};
 
 pub use error::ToolError;
-pub use ledger_workspace::DataError;
+pub use ledger_workspace::WorkspaceError;

@@ -14,7 +14,7 @@ use crate::checks;
 use crate::command::tail;
 use crate::container::{read_stream, run as run_container};
 use crate::deps;
-use crate::error::EngineError;
+use crate::error::AgentRuntimeError;
 use crate::project_dir_summary;
 use crate::snapshot;
 
@@ -102,10 +102,10 @@ pub fn execute(
     image_digest: &str,
     deps_root: &Path,
     request: &RunRequest,
-) -> Result<RunRecord, EngineError> {
+) -> Result<RunRecord, AgentRuntimeError> {
     let root = PathBuf::from(&request.project_dir);
     if !root.is_dir() {
-        return Err(EngineError::InvalidWorkspace(request.project_dir.clone()));
+        return Err(AgentRuntimeError::InvalidWorkspace(request.project_dir.clone()));
     }
 
     let run_id = request.run_id.clone().unwrap_or_else(build_run_id);
@@ -309,7 +309,7 @@ pub struct MinimalOutcome {
 /// `engine_version` and `image_digest` are accepted for audit parity with
 /// [`execute`]; execution gating (engine ready + self-check covers) happens in
 /// the caller before this is invoked.
-pub fn execute_minimal(request: MinimalRunRequest<'_>) -> Result<MinimalOutcome, EngineError> {
+pub fn execute_minimal(request: MinimalRunRequest<'_>) -> Result<MinimalOutcome, AgentRuntimeError> {
     let args = build_run_args(
         request.container_name,
         request.image,
@@ -337,7 +337,7 @@ pub fn execute_minimal(request: MinimalRunRequest<'_>) -> Result<MinimalOutcome,
 }
 
 /// Loads recorded runs for a workspace, newest first.
-pub fn list_runs(root: &Path, limit: usize) -> Result<Vec<RunRecord>, EngineError> {
+pub fn list_runs(root: &Path, limit: usize) -> Result<Vec<RunRecord>, AgentRuntimeError> {
     let runs_directory = root.join(".ledger").join("runs");
     if !runs_directory.is_dir() {
         return Ok(Vec::new());
@@ -361,9 +361,9 @@ pub fn list_runs(root: &Path, limit: usize) -> Result<Vec<RunRecord>, EngineErro
 }
 
 /// Loads one recorded run by id.
-pub fn find_run(root: &Path, run_id: &str) -> Result<RunRecord, EngineError> {
+pub fn find_run(root: &Path, run_id: &str) -> Result<RunRecord, AgentRuntimeError> {
     if !is_valid_run_id(run_id) {
-        return Err(EngineError::RunNotFound(run_id.to_string()));
+        return Err(AgentRuntimeError::RunNotFound(run_id.to_string()));
     }
 
     let record_path = root
@@ -373,9 +373,9 @@ pub fn find_run(root: &Path, run_id: &str) -> Result<RunRecord, EngineError> {
         .join("run.json");
     let text = fs::read_to_string(&record_path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
-            EngineError::RunNotFound(run_id.to_string())
+            AgentRuntimeError::RunNotFound(run_id.to_string())
         } else {
-            EngineError::Io(error)
+            AgentRuntimeError::Io(error)
         }
     })?;
     Ok(serde_json::from_str(&text)?)
@@ -399,7 +399,7 @@ fn combined_hash(artifacts: &[Artifact]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-fn dependency_lock_hash(root: &Path) -> Result<Option<String>, EngineError> {
+fn dependency_lock_hash(root: &Path) -> Result<Option<String>, AgentRuntimeError> {
     for name in LOCK_FILE_NAMES {
         let candidate = root.join(name);
         if candidate.is_file() {
@@ -473,11 +473,11 @@ mod tests {
 
         assert!(matches!(
             find_run(root, "missing"),
-            Err(EngineError::RunNotFound(_))
+            Err(AgentRuntimeError::RunNotFound(_))
         ));
         assert!(matches!(
             find_run(root, "../escape"),
-            Err(EngineError::RunNotFound(_))
+            Err(AgentRuntimeError::RunNotFound(_))
         ));
     }
 

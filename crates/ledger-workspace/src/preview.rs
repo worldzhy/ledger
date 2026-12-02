@@ -9,7 +9,7 @@ use ledger_tabular_protocol::WorkerPreviewRequest;
 use ledger_types::{ArtifactPreview, PreviewKind};
 use serde_json::Value;
 
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 use crate::paths::{resolve_existing, resolve_existing_internal};
 
 const TABLE_BYTES: u64 = 256 * 1024;
@@ -20,16 +20,16 @@ const MAX_COLUMNS: usize = 64;
 const MAX_CELL_CHARS: usize = 200;
 
 /// Reads a bounded preview of `raw`, which must be a file inside `root`.
-pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, DataError> {
+pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, WorkspaceError> {
     read_with(root, raw, false)
 }
 
 /// Host-only variant: internal artifacts under `.ledger` are readable.
-pub fn read_internal(root: &Path, raw: &str) -> Result<ArtifactPreview, DataError> {
+pub fn read_internal(root: &Path, raw: &str) -> Result<ArtifactPreview, WorkspaceError> {
     read_with(root, raw, true)
 }
 
-fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPreview, DataError> {
+fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPreview, WorkspaceError> {
     let (path, relative) = if allow_ledger {
         resolve_existing_internal(root, raw)?
     } else {
@@ -44,7 +44,7 @@ fn read_with(root: &Path, raw: &str, allow_ledger: bool) -> Result<ArtifactPrevi
         Some("csv") | Some("tsv") | Some("xlsx") | Some("xls") | Some("parquet") => {
             if matches!(extension.as_deref(), Some("xlsx") | Some("xls")) && size > MAX_EXCEL_BYTES
             {
-                return Err(DataError::InvalidRequest(format!(
+                return Err(WorkspaceError::InvalidRequest(format!(
                     "Excel 文件超过 {} MiB，暂不支持预览",
                     MAX_EXCEL_BYTES / (1024 * 1024)
                 )));
@@ -64,13 +64,13 @@ fn table_preview(
     path: &Path,
     display: String,
     max_rows: usize,
-) -> Result<ArtifactPreview, DataError> {
+) -> Result<ArtifactPreview, WorkspaceError> {
     let request = WorkerPreviewRequest {
         path: path.display().to_string(),
         display,
         max_rows,
     };
-    ledger_tabular_client::preview(&request).map_err(|error| DataError::Coded {
+    ledger_tabular_client::preview(&request).map_err(|error| WorkspaceError::Coded {
         code: error.code,
         message: error.message,
     })
@@ -84,11 +84,11 @@ pub fn read_parquet(
     path: &Path,
     display: String,
     max_rows: usize,
-) -> Result<ArtifactPreview, DataError> {
+) -> Result<ArtifactPreview, WorkspaceError> {
     table_preview(path, display, max_rows)
 }
 
-fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, DataError> {
+fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, WorkspaceError> {
     Ok(match table_from_json(path)? {
         Some((headers, rows, truncated)) => ArtifactPreview {
             path: relative,
@@ -107,7 +107,7 @@ fn json_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPrev
 type Table = (Vec<String>, Vec<Vec<String>>, bool);
 
 /// Arrays of objects become tables; anything else is shown as text.
-fn table_from_json(path: &Path) -> Result<Option<Table>, DataError> {
+fn table_from_json(path: &Path) -> Result<Option<Table>, WorkspaceError> {
     let (data, mut truncated) = read_window(path, TABLE_BYTES)?;
     let value: Value = match serde_json::from_slice(&data) {
         Ok(value) => value,
@@ -163,7 +163,7 @@ fn json_cell(value: &Value) -> String {
     }
 }
 
-fn text_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, DataError> {
+fn text_preview(path: &Path, relative: String, size: u64) -> Result<ArtifactPreview, WorkspaceError> {
     let (data, truncated) = read_window(path, TEXT_BYTES)?;
     Ok(match decode(&data) {
         Some(text) => ArtifactPreview {
@@ -198,7 +198,7 @@ fn decode(data: &[u8]) -> Option<String> {
     }
 }
 
-fn read_window(path: &Path, limit: u64) -> Result<(Vec<u8>, bool), DataError> {
+fn read_window(path: &Path, limit: u64) -> Result<(Vec<u8>, bool), WorkspaceError> {
     let size = fs::metadata(path)?.len();
     let mut buffer = Vec::new();
     fs::File::open(path)?.take(limit).read_to_end(&mut buffer)?;

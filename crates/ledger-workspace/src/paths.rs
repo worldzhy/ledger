@@ -3,9 +3,9 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 
-pub fn validate_relative(raw: &str) -> Result<PathBuf, DataError> {
+pub fn validate_relative(raw: &str) -> Result<PathBuf, WorkspaceError> {
     validate_relative_with(raw, false)
 }
 
@@ -13,15 +13,15 @@ pub fn validate_relative(raw: &str) -> Result<PathBuf, DataError> {
 ///
 /// `allow_ledger` exists for host-only previews of internal artifacts such as
 /// diff results; tools never set it and `.git` stays blocked either way.
-fn validate_relative_with(raw: &str, allow_ledger: bool) -> Result<PathBuf, DataError> {
+fn validate_relative_with(raw: &str, allow_ledger: bool) -> Result<PathBuf, WorkspaceError> {
     if raw.trim().is_empty() {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(WorkspaceError::InvalidRequest(String::from(
             "path must not be empty",
         )));
     }
     let path = Path::new(raw);
     if path.is_absolute() {
-        return Err(DataError::InvalidRequest(format!(
+        return Err(WorkspaceError::InvalidRequest(format!(
             "{raw} 必须是工作区相对路径"
         )));
     }
@@ -34,7 +34,7 @@ fn validate_relative_with(raw: &str, allow_ledger: bool) -> Result<PathBuf, Data
                 }
             }
             _ => {
-                return Err(DataError::InvalidRequest(format!(
+                return Err(WorkspaceError::InvalidRequest(format!(
                     "{raw} 不能包含 .、.. 或根前缀"
                 )))
             }
@@ -46,19 +46,19 @@ fn validate_relative_with(raw: &str, allow_ledger: bool) -> Result<PathBuf, Data
         _ => false,
     };
     if blocked {
-        return Err(DataError::Denied(format!(
+        return Err(WorkspaceError::Denied(format!(
             "{raw} 位于受保护目录，工具不可访问"
         )));
     }
     Ok(path.to_path_buf())
 }
 
-pub fn resolve_existing(root: &Path, raw: &str) -> Result<(PathBuf, String), DataError> {
+pub fn resolve_existing(root: &Path, raw: &str) -> Result<(PathBuf, String), WorkspaceError> {
     resolve_existing_with(root, raw, false)
 }
 
 /// Resolves a host-only preview target; `.ledger` artifacts are readable.
-pub fn resolve_existing_internal(root: &Path, raw: &str) -> Result<(PathBuf, String), DataError> {
+pub fn resolve_existing_internal(root: &Path, raw: &str) -> Result<(PathBuf, String), WorkspaceError> {
     resolve_existing_with(root, raw, true)
 }
 
@@ -66,18 +66,18 @@ fn resolve_existing_with(
     root: &Path,
     raw: &str,
     allow_ledger: bool,
-) -> Result<(PathBuf, String), DataError> {
+) -> Result<(PathBuf, String), WorkspaceError> {
     let relative = validate_relative_with(raw, allow_ledger)?;
     let root = root.canonicalize()?;
     let full = root.join(&relative);
     let canonical = full
         .canonicalize()
-        .map_err(|_| DataError::InvalidRequest(format!("{raw} 不存在")))?;
+        .map_err(|_| WorkspaceError::InvalidRequest(format!("{raw} 不存在")))?;
     if !canonical.starts_with(&root) {
-        return Err(DataError::Denied(format!("{raw} 越出工作区")));
+        return Err(WorkspaceError::Denied(format!("{raw} 越出工作区")));
     }
     if !canonical.is_file() {
-        return Err(DataError::InvalidRequest(format!("{raw} 不是文件")));
+        return Err(WorkspaceError::InvalidRequest(format!("{raw} 不是文件")));
     }
     Ok((canonical, relative.to_string_lossy().to_string()))
 }

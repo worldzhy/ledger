@@ -11,7 +11,7 @@ use std::path::Path;
 
 use ledger_parquet_catalog as catalog;
 
-use crate::error::DataError;
+use crate::error::WorkspaceError;
 use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
@@ -36,14 +36,14 @@ pub async fn list_extractions(
     connection_id: Option<&str>,
     resource: Option<&str>,
     limit: usize,
-) -> Result<Vec<ledger_types::ExtractionBatchSummary>, DataError> {
-    use crate::error::{data_error, ErrorCode};
+) -> Result<Vec<ledger_types::ExtractionBatchSummary>, WorkspaceError> {
+    use crate::error::{workspace_error, ErrorCode};
     let pool = ledger_db::open(project_dir)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let rows = ledger_db::list_extractions(&pool, connection_id, resource, limit)
         .await
-        .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let record = row_to_record(&row)?;
@@ -54,8 +54,8 @@ pub async fn list_extractions(
 
 fn row_to_record(
     row: &ledger_db::ExtractionRow,
-) -> Result<ledger_types::ExtractionRecord, DataError> {
-    use crate::error::{data_error, ErrorCode};
+) -> Result<ledger_types::ExtractionRecord, WorkspaceError> {
+    use crate::error::{workspace_error, ErrorCode};
     use ledger_types::{
         BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode,
     };
@@ -71,7 +71,7 @@ fn row_to_record(
         serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
             .unwrap_or_default();
     let schema: Vec<ColumnSchema> = serde_json::from_value(row.schema.clone())
-        .map_err(|e| data_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
     let files: Vec<BatchFile> =
         serde_json::from_value(row.files.clone().unwrap_or(serde_json::json!([])))
             .unwrap_or_default();
@@ -109,6 +109,6 @@ fn row_to_record(
 pub fn ensure_not_referenced(
     project_dir: &Path,
     target: &ledger_types::DataSetRef,
-) -> Result<(), DataError> {
-    catalog::ensure_not_referenced(project_dir, target).map_err(DataError::from)
+) -> Result<(), WorkspaceError> {
+    catalog::ensure_not_referenced(project_dir, target).map_err(WorkspaceError::from)
 }

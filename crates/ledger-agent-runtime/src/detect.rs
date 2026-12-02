@@ -3,7 +3,7 @@ use std::process::Command;
 use ledger_types::{EngineCandidate, EngineKind};
 
 use crate::command::text;
-use crate::error::EngineError;
+use crate::error::AgentRuntimeError;
 
 /// Probes both supported engines. Probing never panics: a missing binary is a
 /// normal, reportable state.
@@ -49,9 +49,9 @@ pub fn probe(kind: EngineKind) -> EngineCandidate {
 }
 
 /// Returns the server version of a running engine daemon.
-pub fn engine_version(kind: EngineKind) -> Result<String, EngineError> {
+pub fn engine_version(kind: EngineKind) -> Result<String, AgentRuntimeError> {
     server_version(kind)
-        .map_err(|detail| EngineError::EngineUnavailable(format!("{}: {detail}", kind.label())))
+        .map_err(|detail| AgentRuntimeError::EngineUnavailable(format!("{}: {detail}", kind.label())))
 }
 
 fn server_version(kind: EngineKind) -> Result<String, String> {

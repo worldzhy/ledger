@@ -34,18 +34,18 @@ pub type Row = Vec<Option<ScalarValue>>;
 /// on the wire unchanged; `Io` is the only failure that has no code of its own
 /// and is reported as `INTERNAL` when one is required.
 #[derive(Debug, thiserror::Error)]
-pub enum BatchError {
+pub enum ParquetIoError {
     #[error("{message}")]
     Data { code: ErrorCode, message: String },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
 
-impl BatchError {
+impl ParquetIoError {
     pub fn code(&self) -> ErrorCode {
         match self {
-            BatchError::Data { code, .. } => *code,
-            BatchError::Io(_) => ErrorCode::Internal,
+            ParquetIoError::Data { code, .. } => *code,
+            ParquetIoError::Io(_) => ErrorCode::Internal,
         }
     }
 
@@ -54,19 +54,19 @@ impl BatchError {
     }
 }
 
-pub fn data_error(code: ErrorCode, message: impl Into<String>) -> BatchError {
-    BatchError::Data {
+pub fn workspace_error(code: ErrorCode, message: impl Into<String>) -> ParquetIoError {
+    ParquetIoError::Data {
         code,
         message: message.into(),
     }
 }
 
-fn ensure_dir(path: &Path) -> Result<(), BatchError> {
+fn ensure_dir(path: &Path) -> Result<(), ParquetIoError> {
     std::fs::create_dir_all(path)?;
     Ok(())
 }
 
-fn hash_file(path: &Path) -> Result<String, BatchError> {
+fn hash_file(path: &Path) -> Result<String, ParquetIoError> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut file = File::open(path)?;
@@ -83,20 +83,20 @@ fn hash_file(path: &Path) -> Result<String, BatchError> {
 }
 
 /// Map one logical type to its canonical Arrow type.
-pub fn arrow_type(logical_type: &LogicalType) -> Result<DataType, BatchError> {
+pub fn arrow_type(logical_type: &LogicalType) -> Result<DataType, ParquetIoError> {
     Ok(match logical_type {
         LogicalType::Boolean => DataType::Boolean,
         LogicalType::Int64 => DataType::Int64,
         LogicalType::Double => DataType::Float64,
         LogicalType::Decimal { precision, scale } => {
             if *precision == 0 || *precision > 38 {
-                return Err(data_error(
+                return Err(workspace_error(
                     ErrorCode::TypeOutOfRange,
                     "decimal precision must be between 1 and 38",
                 ));
             }
             let scale = i8::try_from(*scale).map_err(|_| {
-                data_error(ErrorCode::TypeOutOfRange, "decimal scale is out of range")
+                workspace_error(ErrorCode::TypeOutOfRange, "decimal scale is out of range")
             })?;
             DataType::Decimal128(*precision as u8, scale)
         }
@@ -111,7 +111,7 @@ pub fn arrow_type(logical_type: &LogicalType) -> Result<DataType, BatchError> {
 }
 
 /// Arrow schema written for an extraction batch or a diff result.
-pub fn arrow_schema(columns: &[ColumnSchema]) -> Result<Schema, BatchError> {
+pub fn arrow_schema(columns: &[ColumnSchema]) -> Result<Schema, ParquetIoError> {
     let fields = columns
         .iter()
         .map(|column| {
@@ -121,13 +121,13 @@ pub fn arrow_schema(columns: &[ColumnSchema]) -> Result<Schema, BatchError> {
                 column.nullable,
             ))
         })
-        .collect::<Result<Vec<_>, BatchError>>()?;
+        .collect::<Result<Vec<_>, ParquetIoError>>()?;
     Ok(Schema::new(fields))
 }
 
 /// Reverse mapping used when reading an input; rejects anything that is not a
 /// canonical ADR-015 type (implementation spec §6.1).
-pub fn columns_from_arrow(schema: &Schema) -> Result<Vec<ColumnSchema>, BatchError> {
+pub fn columns_from_arrow(schema: &Schema) -> Result<Vec<ColumnSchema>, ParquetIoError> {
     schema
         .fields()
         .iter()
@@ -163,13 +163,13 @@ pub fn columns_from_arrow(schema: &Schema) -> Result<Vec<ColumnSchema>, BatchErr
                 | DataType::LargeUtf8
                 | DataType::LargeBinary
                 | DataType::Timestamp(_, _) => {
-                    return Err(data_error(
+                    return Err(workspace_error(
                         ErrorCode::UnsupportedFormat,
                         format!("column `{}` is not normalized", field.name()),
                     ))
                 }
                 _ => {
-                    return Err(data_error(
+                    return Err(workspace_error(
                         ErrorCode::UnsupportedType,
                         format!("column `{}` has an unsupported type", field.name()),
                     ))
@@ -188,19 +188,19 @@ pub fn columns_from_arrow(schema: &Schema) -> Result<Vec<ColumnSchema>, BatchErr
 ///
 /// The connector host uses this to report the schema it actually wrote
 /// (implementation spec §5.3).
-pub fn read_schema(path: &Path) -> Result<Vec<ColumnSchema>, BatchError> {
+pub fn read_schema(path: &Path) -> Result<Vec<ColumnSchema>, ParquetIoError> {
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        .map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     columns_from_arrow(builder.schema())
 }
 
 /// Number of rows recorded in one Parquet file, read from the footer metadata
 /// without materializing rows.
-pub fn num_rows(path: &Path) -> Result<u64, BatchError> {
+pub fn num_rows(path: &Path) -> Result<u64, ParquetIoError> {
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        .map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     let rows: i64 = builder
         .metadata()
         .row_groups()
@@ -235,7 +235,7 @@ pub struct BatchSink {
 }
 
 impl BatchSink {
-    pub fn create(path: &Path, columns: &[ColumnSchema]) -> Result<Self, BatchError> {
+    pub fn create(path: &Path, columns: &[ColumnSchema]) -> Result<Self, ParquetIoError> {
         Self::create_with_max_rows(path, columns, None)
     }
 
@@ -245,7 +245,7 @@ impl BatchSink {
         path: &Path,
         columns: &[ColumnSchema],
         max_rows: Option<u64>,
-    ) -> Result<Self, BatchError> {
+    ) -> Result<Self, ParquetIoError> {
         if let Some(parent) = path.parent() {
             ensure_dir(parent)?;
         }
@@ -262,7 +262,7 @@ impl BatchSink {
 
     /// Creates a sink whose schema is not known yet: the file is opened by the
     /// first [`BatchSink::declare_schema`], so no write may precede it.
-    pub fn create_undeclared(path: &Path, max_rows: Option<u64>) -> Result<Self, BatchError> {
+    pub fn create_undeclared(path: &Path, max_rows: Option<u64>) -> Result<Self, ParquetIoError> {
         if let Some(parent) = path.parent() {
             ensure_dir(parent)?;
         }
@@ -279,7 +279,7 @@ impl BatchSink {
     ///
     /// A sink that already has a schema keeps it: the caller's declaration is
     /// redundant, and [`BatchSink::write`] still rejects a mismatched batch.
-    pub fn declare_schema(&mut self, columns: &[ColumnSchema]) -> Result<(), BatchError> {
+    pub fn declare_schema(&mut self, columns: &[ColumnSchema]) -> Result<(), ParquetIoError> {
         if self.schema.is_some() {
             return Ok(());
         }
@@ -294,15 +294,15 @@ impl BatchSink {
         self.schema.as_ref()
     }
 
-    pub fn write(&mut self, batch: &RecordBatch) -> Result<(), BatchError> {
+    pub fn write(&mut self, batch: &RecordBatch) -> Result<(), ParquetIoError> {
         let declared = self.schema.as_ref().ok_or_else(|| {
-            data_error(
+            workspace_error(
                 ErrorCode::InvalidRequest,
                 "sink schema is undeclared; call declare_schema before the first write",
             )
         })?;
         if batch.schema().fields() != declared.fields() {
-            return Err(data_error(
+            return Err(workspace_error(
                 ErrorCode::SchemaMismatch,
                 "batch schema does not match the declared schema",
             ));
@@ -310,7 +310,7 @@ impl BatchSink {
         if let Some(max_rows) = self.max_rows {
             let incoming = batch.num_rows() as u64;
             if self.row_count.saturating_add(incoming) > max_rows {
-                return Err(data_error(
+                return Err(workspace_error(
                     ErrorCode::TooLarge,
                     format!(
                         "batch would exceed the {max_rows} row cap ({} rows already written, \
@@ -323,24 +323,24 @@ impl BatchSink {
         let writer = self
             .writer
             .as_mut()
-            .ok_or_else(|| data_error(ErrorCode::Internal, "sink already finished"))?;
+            .ok_or_else(|| workspace_error(ErrorCode::Internal, "sink already finished"))?;
         writer
             .write(batch)
-            .map_err(|error| data_error(ErrorCode::Internal, error.to_string()))?;
+            .map_err(|error| workspace_error(ErrorCode::Internal, error.to_string()))?;
         self.row_count += batch.num_rows() as u64;
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<BatchSummary, BatchError> {
+    pub fn finish(mut self) -> Result<BatchSummary, ParquetIoError> {
         let writer = self.writer.take().ok_or_else(|| {
-            data_error(
+            workspace_error(
                 ErrorCode::InvalidRequest,
                 "source declared no schema and wrote no rows; there is no batch to commit",
             )
         })?;
         writer
             .close()
-            .map_err(|error| data_error(ErrorCode::Internal, error.to_string()))?;
+            .map_err(|error| workspace_error(ErrorCode::Internal, error.to_string()))?;
         let bytes = std::fs::metadata(&self.path)?.len();
         let sha256 = hash_file(&self.path)?;
         Ok(BatchSummary {
@@ -353,32 +353,32 @@ impl BatchSink {
 }
 
 /// Opens one Parquet writer for a declared schema.
-fn open_writer(path: &Path, schema: Arc<Schema>) -> Result<ArrowWriter<File>, BatchError> {
+fn open_writer(path: &Path, schema: Arc<Schema>) -> Result<ArrowWriter<File>, ParquetIoError> {
     let properties = WriterProperties::builder()
         .set_compression(Compression::SNAPPY)
         .build();
     ArrowWriter::try_new(File::create(path)?, schema, Some(properties))
-        .map_err(|error| data_error(ErrorCode::Internal, error.to_string()))
+        .map_err(|error| workspace_error(ErrorCode::Internal, error.to_string()))
 }
 
 /// Builds a record batch from normalized rows, used by connectors and by the
 /// diff result writer.
-pub fn record_batch(columns: &[ColumnSchema], rows: &[Row]) -> Result<RecordBatch, BatchError> {
+pub fn record_batch(columns: &[ColumnSchema], rows: &[Row]) -> Result<RecordBatch, ParquetIoError> {
     let schema = Arc::new(arrow_schema(columns)?);
     let arrays = columns
         .iter()
         .enumerate()
         .map(|(index, column)| build_array(column, index, rows))
-        .collect::<Result<Vec<ArrayRef>, BatchError>>()?;
+        .collect::<Result<Vec<ArrayRef>, ParquetIoError>>()?;
     RecordBatch::try_new(schema, arrays)
-        .map_err(|error| data_error(ErrorCode::SchemaMismatch, error.to_string()))
+        .map_err(|error| workspace_error(ErrorCode::SchemaMismatch, error.to_string()))
 }
 
-fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<ArrayRef, BatchError> {
+fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<ArrayRef, ParquetIoError> {
     let mut values = Vec::with_capacity(rows.len());
     for row in rows {
         let value = row.get(index).ok_or_else(|| {
-            data_error(
+            workspace_error(
                 ErrorCode::SchemaMismatch,
                 "row width does not match the schema",
             )
@@ -386,7 +386,7 @@ fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<Arra
         values.push(value.as_ref());
     }
     let type_mismatch = || {
-        data_error(
+        workspace_error(
             ErrorCode::TypeMismatch,
             "value does not match the column type",
         )
@@ -421,7 +421,7 @@ fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<Arra
         LogicalType::Decimal { precision, scale } => {
             let mut builder = Decimal128Builder::new()
                 .with_precision_and_scale(*precision as u8, *scale as i8)
-                .map_err(|error| data_error(ErrorCode::TypeOutOfRange, error.to_string()))?;
+                .map_err(|error| workspace_error(ErrorCode::TypeOutOfRange, error.to_string()))?;
             for value in &values {
                 match value {
                     None => builder.append_null(),
@@ -457,7 +457,7 @@ fn build_array(column: &ColumnSchema, index: usize, rows: &[Row]) -> Result<Arra
 }
 
 /// Reads every row of one canonical Parquet file.
-pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), BatchError> {
+pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), ParquetIoError> {
     let (columns, rows, _) = read_table_limit(path, usize::MAX)?;
     Ok((columns, rows))
 }
@@ -469,21 +469,21 @@ pub fn read_table(path: &Path) -> Result<(Vec<ColumnSchema>, Vec<Row>), BatchErr
 pub fn read_table_limit(
     path: &Path,
     max_rows: usize,
-) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), BatchError> {
+) -> Result<(Vec<ColumnSchema>, Vec<Row>, bool), ParquetIoError> {
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        .map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     let columns = columns_from_arrow(builder.schema())?;
     // One extra row distinguishes "exactly max_rows" from "truncated".
     let bound = max_rows.saturating_add(1);
     let reader = builder
         .with_limit(bound)
         .build()
-        .map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+        .map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
     let mut rows = Vec::new();
     for batch in reader {
         let batch =
-            batch.map_err(|error| data_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
+            batch.map_err(|error| workspace_error(ErrorCode::UnsupportedFormat, error.to_string()))?;
         for index in 0..batch.num_rows() {
             let mut row = Vec::with_capacity(columns.len());
             for (column, array) in columns.iter().zip(batch.columns()) {
@@ -501,7 +501,7 @@ fn scalar_at(
     array: &ArrayRef,
     index: usize,
     logical_type: &LogicalType,
-) -> Result<Option<ScalarValue>, BatchError> {
+) -> Result<Option<ScalarValue>, ParquetIoError> {
     if array.is_null(index) {
         return Ok(None);
     }
@@ -530,31 +530,31 @@ fn scalar_at(
     Ok(Some(value))
 }
 
-fn downcast<T: 'static>(array: &ArrayRef) -> Result<&T, BatchError> {
+fn downcast<T: 'static>(array: &ArrayRef) -> Result<&T, ParquetIoError> {
     array.as_any().downcast_ref::<T>().ok_or_else(|| {
-        data_error(
+        workspace_error(
             ErrorCode::UnsupportedFormat,
             "column array type does not match the schema",
         )
     })
 }
 
-fn encoding_error(error: EncodingError) -> BatchError {
+fn encoding_error(error: EncodingError) -> ParquetIoError {
     match error {
-        EncodingError::DuplicateColumn(name) => data_error(
+        EncodingError::DuplicateColumn(name) => workspace_error(
             ErrorCode::SchemaMismatch,
             format!("duplicate column `{name}`"),
         ),
-        EncodingError::DuplicateKeyColumn(name) => data_error(
+        EncodingError::DuplicateKeyColumn(name) => workspace_error(
             ErrorCode::DuplicateKey,
             format!("duplicate key column `{name}`"),
         ),
-        EncodingError::TypeMismatch | EncodingError::ScaleMismatch => data_error(
+        EncodingError::TypeMismatch | EncodingError::ScaleMismatch => workspace_error(
             ErrorCode::TypeMismatch,
             "value does not match the column type",
         ),
-        EncodingError::RowWidth => data_error(ErrorCode::SchemaMismatch, "row width mismatch"),
-        EncodingError::InvalidSchemaHash => data_error(ErrorCode::Internal, "invalid schema hash"),
+        EncodingError::RowWidth => workspace_error(ErrorCode::SchemaMismatch, "row width mismatch"),
+        EncodingError::InvalidSchemaHash => workspace_error(ErrorCode::Internal, "invalid schema hash"),
     }
 }
 
@@ -565,10 +565,10 @@ pub fn compute_content_hash(
     path: &Path,
     columns: &[ColumnSchema],
     key_columns: &[String],
-) -> Result<String, BatchError> {
+) -> Result<String, ParquetIoError> {
     let (read_columns, rows) = read_table(path)?;
     if !same_columns(columns, &read_columns) {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::SchemaMismatch,
             "file schema does not match the declared schema",
         ));
@@ -581,7 +581,7 @@ pub fn content_hash_rows(
     columns: &[ColumnSchema],
     key_columns: &[String],
     rows: &[Row],
-) -> Result<String, BatchError> {
+) -> Result<String, ParquetIoError> {
     let key_indices = key_indices(columns, key_columns)?;
 
     if !key_indices.is_empty() {
@@ -590,7 +590,7 @@ pub fn content_hash_rows(
                 .iter()
                 .any(|index| row.get(*index).map(Option::is_none).unwrap_or(true))
             {
-                return Err(data_error(ErrorCode::NullKey, "key column contains NULL"));
+                return Err(workspace_error(ErrorCode::NullKey, "key column contains NULL"));
             }
         }
     }
@@ -601,7 +601,7 @@ pub fn content_hash_rows(
     if !key_indices.is_empty() {
         for pair in order.windows(2) {
             if keys_equal(&rows[pair[0]], &rows[pair[1]], &key_indices) {
-                return Err(data_error(ErrorCode::DuplicateKey, "key is not unique"));
+                return Err(workspace_error(ErrorCode::DuplicateKey, "key is not unique"));
             }
         }
     }
@@ -620,7 +620,7 @@ pub fn content_hash_rows(
     Ok(hasher.finish())
 }
 
-fn key_indices(columns: &[ColumnSchema], key_columns: &[String]) -> Result<Vec<usize>, BatchError> {
+fn key_indices(columns: &[ColumnSchema], key_columns: &[String]) -> Result<Vec<usize>, ParquetIoError> {
     if key_columns.is_empty() {
         let mut indices: Vec<usize> = (0..columns.len()).collect();
         indices.sort_by(|left, right| {
@@ -638,7 +638,7 @@ fn key_indices(columns: &[ColumnSchema], key_columns: &[String]) -> Result<Vec<u
                 .iter()
                 .position(|column| &column.name == key)
                 .ok_or_else(|| {
-                    data_error(
+                    workspace_error(
                         ErrorCode::MissingKeyColumn,
                         format!("key column `{key}` is missing"),
                     )

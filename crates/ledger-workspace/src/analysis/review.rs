@@ -12,7 +12,7 @@ use super::dir;
 use super::load_blocking;
 use super::preview::count_statuses;
 use super::register::{row_id_of, write_table};
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 use crate::store;
 
 /// Append-only audit log of row-level review actions (ADR-016 decision four).
@@ -31,32 +31,32 @@ pub fn set_review_status(
     row_ids: &[String],
     action: ReviewStatus,
     note: Option<&str>,
-) -> Result<AnalysisRecord, DataError> {
+) -> Result<AnalysisRecord, WorkspaceError> {
     if action == ReviewStatus::Pending {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(WorkspaceError::InvalidRequest(String::from(
             "pending is not a review action",
         )));
     }
     if row_ids.is_empty() {
-        return Err(DataError::InvalidRequest(String::from(
+        return Err(WorkspaceError::InvalidRequest(String::from(
             "select at least one row",
         )));
     }
     let mut record = load_blocking(project_dir, analysis_id)?;
     if record.status != AnalysisStatus::Succeeded || !record.flow.requires_review {
-        return Err(DataError::InvalidRequest(format!(
+        return Err(WorkspaceError::InvalidRequest(format!(
             "analysis `{analysis_id}` has no reviewable result"
         )));
     }
     let result_ref = record.result_ref.clone().ok_or_else(|| {
-        DataError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
+        WorkspaceError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
     })?;
     let evidence_ref = record.evidence_ref.clone().ok_or_else(|| {
-        DataError::InvalidRequest(format!("analysis `{analysis_id}` has no evidence"))
+        WorkspaceError::InvalidRequest(format!("analysis `{analysis_id}` has no evidence"))
     })?;
     let target = dir(project_dir, analysis_id);
     if !target.join(&evidence_ref).is_file() {
-        return Err(DataError::InvalidRequest(format!(
+        return Err(WorkspaceError::InvalidRequest(format!(
             "evidence for analysis `{analysis_id}` is missing"
         )));
     }
@@ -65,11 +65,11 @@ pub fn set_review_status(
     let id_index = columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
-        .ok_or_else(|| DataError::InvalidRequest(String::from("result has no row ids")))?;
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("result has no row ids")))?;
     let status_index = columns
         .iter()
         .position(|column| column.name == REVIEW_STATUS_COLUMN)
-        .ok_or_else(|| DataError::InvalidRequest(String::from("result has no review status")))?;
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("result has no review status")))?;
 
     let positions: HashMap<&str, usize> = rows
         .iter()
@@ -80,7 +80,7 @@ pub fn set_review_status(
     for id in row_ids {
         let position = *positions
             .get(id.as_str())
-            .ok_or_else(|| DataError::InvalidRequest(format!("row not found: {id}")))?;
+            .ok_or_else(|| WorkspaceError::InvalidRequest(format!("row not found: {id}")))?;
         if !targets.contains(&position) {
             targets.push(position);
         }
@@ -92,7 +92,7 @@ pub fn set_review_status(
     let evidence_index = evidence_columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
-        .ok_or_else(|| DataError::InvalidRequest(String::from("evidence has no row ids")))?;
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("evidence has no row ids")))?;
     let covered: HashSet<&str> = evidence_rows
         .iter()
         .filter_map(|row| row_id_of(row, evidence_index))
@@ -100,7 +100,7 @@ pub fn set_review_status(
     for position in &targets {
         let id = row_id_of(&rows[*position], id_index).unwrap_or_default();
         if !covered.contains(id) {
-            return Err(DataError::InvalidRequest(format!(
+            return Err(WorkspaceError::InvalidRequest(format!(
                 "no evidence for row {id}"
             )));
         }
@@ -110,7 +110,7 @@ pub fn set_review_status(
     for position in &targets {
         rows[*position][status_index] = Some(ScalarValue::String(label.clone()));
     }
-    write_table(&result_path, &columns, &rows).map_err(DataError::InvalidRequest)?;
+    write_table(&result_path, &columns, &rows).map_err(WorkspaceError::InvalidRequest)?;
 
     let reviews_path = target.join(REVIEWS_FILE);
     let at = store::now();
@@ -142,7 +142,7 @@ pub fn set_review_status(
 fn mirror_review_to_db(
     project_dir: &Path,
     record: &ledger_types::AnalysisRecord,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let review_counts_json = record
         .review_counts
         .as_ref()
@@ -185,14 +185,14 @@ fn mirror_review_to_db(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 /// Audit log of review actions on one analysis, oldest first.
 pub fn review_entries(
     project_dir: &Path,
     analysis_id: &str,
-) -> Result<Vec<ReviewEntry>, DataError> {
+) -> Result<Vec<ReviewEntry>, WorkspaceError> {
     store::validate_id(analysis_id)?;
     store::read_jsonl(&dir(project_dir, analysis_id).join(REVIEWS_FILE))
 }

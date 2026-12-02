@@ -44,12 +44,12 @@ impl CommandRunner for EngineRunner {
 
 /// Maps an engine error to the tool error vocabulary.
 fn map_engine_error(
-    error: ledger_agent_runtime::EngineError,
+    error: ledger_agent_runtime::AgentRuntimeError,
 ) -> ToolError {
     let code = match &error {
-        ledger_agent_runtime::EngineError::RunNotFound(_) => ErrorCode::NotFound,
-        ledger_agent_runtime::EngineError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
-        ledger_agent_runtime::EngineError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+        ledger_agent_runtime::AgentRuntimeError::RunNotFound(_) => ErrorCode::NotFound,
+        ledger_agent_runtime::AgentRuntimeError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
+        ledger_agent_runtime::AgentRuntimeError::InvalidRequest(_) => ErrorCode::InvalidRequest,
         _ => ErrorCode::Internal,
     };
     ToolError::Coded {
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn engine_error_keeps_its_code() {
-        let mapped = map_engine_error(ledger_agent_runtime::EngineError::InvalidRequest(
+        let mapped = map_engine_error(ledger_agent_runtime::AgentRuntimeError::InvalidRequest(
             "prepare the environment first".into(),
         ));
         assert_eq!(mapped.error_code(), ErrorCode::InvalidRequest);

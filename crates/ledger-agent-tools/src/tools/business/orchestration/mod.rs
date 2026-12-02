@@ -3,7 +3,7 @@
 
 use ledger_types::{DataSetRef, RecordKind, RecordRef};
 
-use crate::error::{data_error, ErrorCode, ToolError};
+use crate::error::{workspace_error, ErrorCode, ToolError};
 use ledger_workspace::store;
 
 // Re-export the shared tool-layer symbols for sub-modules.
@@ -42,7 +42,7 @@ pub(crate) fn validate_diff_retry(
         return Ok(());
     };
     if target.kind != RecordKind::Diff {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "retryOf of a diff must reference a diff record",
         ));
@@ -59,9 +59,9 @@ pub(crate) fn validate_diff_retry(
             Ok(row.is_some())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     if !exists {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::ResourceNotFound,
             format!("retry target `{diff_id}` is not a diff record"),
         ));

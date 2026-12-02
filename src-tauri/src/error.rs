@@ -58,18 +58,18 @@ impl From<ledger_agent_tools::ToolError> for AppError {
     }
 }
 
-impl From<ledger_workspace::DataError> for AppError {
-    fn from(error: ledger_workspace::DataError) -> Self {
+impl From<ledger_workspace::WorkspaceError> for AppError {
+    fn from(error: ledger_workspace::WorkspaceError) -> Self {
         Self::new(error.error_code(), error.to_string())
     }
 }
 
-impl From<ledger_agent_runtime::EngineError> for AppError {
-    fn from(error: ledger_agent_runtime::EngineError) -> Self {
+impl From<ledger_agent_runtime::AgentRuntimeError> for AppError {
+    fn from(error: ledger_agent_runtime::AgentRuntimeError) -> Self {
         let code = match &error {
-            ledger_agent_runtime::EngineError::RunNotFound(_) => ErrorCode::NotFound,
-            ledger_agent_runtime::EngineError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
-            ledger_agent_runtime::EngineError::InvalidRequest(_) => ErrorCode::InvalidRequest,
+            ledger_agent_runtime::AgentRuntimeError::RunNotFound(_) => ErrorCode::NotFound,
+            ledger_agent_runtime::AgentRuntimeError::InvalidWorkspace(_) => ErrorCode::InvalidRequest,
+            ledger_agent_runtime::AgentRuntimeError::InvalidRequest(_) => ErrorCode::InvalidRequest,
             _ => ErrorCode::Internal,
         };
         Self::new(code, error.to_string())
@@ -78,19 +78,19 @@ impl From<ledger_agent_runtime::EngineError> for AppError {
 
 impl From<ledger_settings::SettingsError> for AppError {
     fn from(error: ledger_settings::SettingsError) -> Self {
-        AppError::from(ledger_workspace::DataError::from(error))
+        AppError::from(ledger_workspace::WorkspaceError::from(error))
     }
 }
 
 impl From<ledger_connector_client::ConnectorClientError> for AppError {
     fn from(error: ledger_connector_client::ConnectorClientError) -> Self {
-        AppError::from(ledger_workspace::DataError::from(error))
+        AppError::from(ledger_workspace::WorkspaceError::from(error))
     }
 }
 
 impl From<ledger_parquet_catalog::CatalogError> for AppError {
     fn from(error: ledger_parquet_catalog::CatalogError) -> Self {
-        AppError::from(ledger_workspace::DataError::from(error))
+        AppError::from(ledger_workspace::WorkspaceError::from(error))
     }
 }
 

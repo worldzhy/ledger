@@ -14,7 +14,7 @@ use ledger_types::{
 };
 
 use crate::detect;
-use crate::error::EngineError;
+use crate::error::AgentRuntimeError;
 use crate::execute;
 use crate::image;
 use crate::project_dir_summary;
@@ -33,39 +33,39 @@ pub struct SnapshotRequest {
 /// Rolls the project directory back to the snapshot taken before `run_id`.
 ///
 /// The caller must hold the workspace lock (ADR-004).
-pub async fn restore_snapshot(project_dir: &Path, run_id: &str) -> Result<(), EngineError> {
+pub async fn restore_snapshot(project_dir: &Path, run_id: &str) -> Result<(), AgentRuntimeError> {
     let run_id = run_id.to_string();
     let root = project_dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let record = execute::find_run(root.as_path(), &run_id)?;
         let info = record.snapshot.ok_or_else(|| {
-            EngineError::InvalidSnapshot(format!("run `{run_id}` has no snapshot"))
+            AgentRuntimeError::InvalidSnapshot(format!("run `{run_id}` has no snapshot"))
         })?;
         snapshot::restore(root.as_path(), &info)
     })
     .await
-    .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))?
+    .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))?
 }
 
 /// Disk usage of the snapshots kept under `.ledger/snapshots`.
-pub async fn snapshot_usage(project_dir: Option<PathBuf>) -> Result<SnapshotUsage, EngineError> {
+pub async fn snapshot_usage(project_dir: Option<PathBuf>) -> Result<SnapshotUsage, AgentRuntimeError> {
     let Some(project_dir) = project_dir else {
         return Ok(SnapshotUsage { count: 0, bytes: 0 });
     };
     tokio::task::spawn_blocking(move || snapshot::usage(&project_dir))
         .await
-        .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))?
+        .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))?
 }
 
 /// Drops stale staging left behind by a previous project in this workspace.
 ///
 /// Cleanup is best effort: a missed file only costs space, and a failed switch
 /// would be worse than a leftover directory.
-pub async fn cleanup_stale_staging(root: PathBuf) -> Result<(), EngineError> {
+pub async fn cleanup_stale_staging(root: PathBuf) -> Result<(), AgentRuntimeError> {
     tokio::task::spawn_blocking(move || ledger_workspace::dataset::cleanup_stale_staging(&root))
         .await
-        .map_err(|e| EngineError::Io(std::io::Error::other(e.to_string())))?
-        .map_err(|error| EngineError::DependencyFailed(error.to_string()))
+        .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))?
+        .map_err(|error| AgentRuntimeError::DependencyFailed(error.to_string()))
 }
 
 /// Collects everything the first screen needs, without mutating the workspace.

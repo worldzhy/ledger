@@ -1,5 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum EngineError {
+pub enum AgentRuntimeError {
     #[error("container engine `{0}` is not available")]
     EngineUnavailable(String),
     #[error("{0}")]

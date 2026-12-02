@@ -3,7 +3,7 @@ use ledger_types::{DiffRecord, DiffStatus, ToolCategory, ToolResult, ToolStatus}
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::error::{data_error, ErrorCode, ToolError};
+use crate::error::{workspace_error, ErrorCode, ToolError};
 use ledger_workspace::diff::{self, DiffParams};
 
 use super::*;
@@ -121,7 +121,7 @@ impl Tool for DataDiffTool {
         let outcome = tokio::task::spawn_blocking(move || diff::diff(&workspace, params))
             .await
             .map_err(|error| {
-                data_error(ErrorCode::Internal, format!("diff task failed: {error}"))
+                workspace_error(ErrorCode::Internal, format!("diff task failed: {error}"))
             })??;
         Ok(result_of(ctx, outcome.record, outcome.message))
     }

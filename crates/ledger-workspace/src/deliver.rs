@@ -15,7 +15,7 @@ use std::path::Path;
 use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
 use ledger_types::{ActivityKind, Connection, DeliverPlan, RowImpact, ScalarValue};
 
-use crate::error::{data_error, DataError, ErrorCode};
+use crate::error::{workspace_error, WorkspaceError, ErrorCode};
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
 use ledger_connector_client::{ConnectorClientError, HostHealth};
@@ -53,7 +53,7 @@ pub async fn dry_run(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
     options: &DryRunOptions,
-) -> Result<RowImpact, DataError> {
+) -> Result<RowImpact, WorkspaceError> {
     // The real backup window is the dry-run read itself: pulling the target
     // table (up to ~1 GB) from the customer DB and streaming it into the
     // content-addressed blob store. Stamp the window around `send`, not around
@@ -100,15 +100,15 @@ fn persist_backup(
     backup_path: &str,
     started_at: &str,
     finished_at: &str,
-) -> Result<String, DataError> {
+) -> Result<String, WorkspaceError> {
     let file_name = std::path::Path::new(backup_path)
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| data_error(ErrorCode::Internal, "backup path has no file name"))?;
+        .ok_or_else(|| workspace_error(ErrorCode::Internal, "backup path has no file name"))?;
     let hash = file_name
         .strip_suffix(".parquet")
         .ok_or_else(|| {
-            data_error(
+            workspace_error(
                 ErrorCode::Internal,
                 format!("backup path `{backup_path}` is not content-addressed"),
             )
@@ -152,7 +152,7 @@ fn persist_backup(
 pub async fn execute(
     client: &dyn ConnectorClient,
     context: &DeliverContext<'_>,
-) -> Result<u64, DataError> {
+) -> Result<u64, WorkspaceError> {
     let response = send(
         client,
         ActivityKind::Deliver,
@@ -188,7 +188,7 @@ pub async fn execute_with_second_gate(
     context: &DeliverContext<'_>,
     options: &DryRunOptions,
     approved: &RowImpact,
-) -> Result<SecondGateOutcome, DataError> {
+) -> Result<SecondGateOutcome, WorkspaceError> {
     let rerun = dry_run(client, context, options).await?;
     if !second_gate_passes(approved, &rerun) {
         let drifted_fields: Vec<&'static str> = [
@@ -253,7 +253,7 @@ pub async fn reconcile_target_row_count(
     auth: &str,
     target_table: &str,
     written_rows: u64,
-) -> Result<ReconciliationOutcome, DataError> {
+) -> Result<ReconciliationOutcome, WorkspaceError> {
     // A unique temp file keeps concurrent reconciliations from reading each
     // other's count; it is removed as soon as the value is read.
     let path = std::env::temp_dir().join(format!(
@@ -306,10 +306,10 @@ pub async fn reconcile_target_row_count(
 /// to a different name on case-sensitive engines and could also smuggle SQL
 /// through the approved plan's table name. An empty or over-long name fails
 /// closed instead of being guessed at.
-fn quote_target_table(table: &str) -> Result<String, DataError> {
+fn quote_target_table(table: &str) -> Result<String, WorkspaceError> {
     let parts: Vec<&str> = table.split('.').map(str::trim).collect();
     if parts.iter().any(|part| part.is_empty()) || parts.len() > 3 {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "target table `{table}` must be `table`, `schema.table` or `database.schema.table`"
@@ -324,9 +324,9 @@ fn quote_target_table(table: &str) -> Result<String, DataError> {
 }
 
 /// Reads the single numeric cell of a `SELECT COUNT(*)` result set.
-fn read_count(path: &Path) -> Result<u64, DataError> {
+fn read_count(path: &Path) -> Result<u64, WorkspaceError> {
     let (_, rows) = ledger_parquet_io::read_table(path).map_err(|error| {
-        data_error(
+        workspace_error(
             ErrorCode::Internal,
             format!("cannot read the reconciliation result: {error}"),
         )
@@ -336,7 +336,7 @@ fn read_count(path: &Path) -> Result<u64, DataError> {
         .and_then(|row| row.first())
         .and_then(Option::as_ref)
         .ok_or_else(|| {
-            data_error(
+            workspace_error(
                 ErrorCode::Internal,
                 "the reconciliation query returned no count",
             )
@@ -345,7 +345,7 @@ fn read_count(path: &Path) -> Result<u64, DataError> {
         ScalarValue::Int64(count) => Ok((*count).max(0) as u64),
         ScalarValue::Double(count) => Ok(count.max(0.0) as u64),
         ScalarValue::Decimal { unscaled, scale } => Ok(decimal_count(*unscaled, *scale)),
-        other => Err(data_error(
+        other => Err(workspace_error(
             ErrorCode::Internal,
             format!("the reconciliation count is not numeric: {other:?}"),
         )),
@@ -386,15 +386,15 @@ pub enum ReconciliationOutcome {
 /// Contract validation used to live inside each connector's dispatch; it is
 /// the control plane's responsibility now — the connector trusts the request
 /// shape and only implements the dialect execution primitives.
-fn validate_plan_shape(plan: &DeliverPlan) -> Result<(), DataError> {
+fn validate_plan_shape(plan: &DeliverPlan) -> Result<(), WorkspaceError> {
     if plan.match_keys.is_empty() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "deliver plan requires at least one match key",
         ));
     }
     if plan.column_map.is_empty() {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "deliver plan requires at least one column mapping",
         ));
@@ -408,12 +408,12 @@ async fn send(
     mode: DeliverMode,
     context: &DeliverContext<'_>,
     options: Option<&DryRunOptions>,
-) -> Result<DeliverResponse, DataError> {
+) -> Result<DeliverResponse, WorkspaceError> {
     // The stamp is non-negotiable: a pass that arrives without Deliver is
     // rejected by the host anyway, but stamping it here — never defaulting —
     // keeps the fail-closed invariant visible at the call site too.
     if activity_kind != ActivityKind::Deliver {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             "a deliver pass must be stamped Deliver; analysis runs cannot open a writable connection",
         ));
@@ -446,15 +446,15 @@ async fn send(
 ///
 /// Returns `Ok(())` when the hash matches; returns `Err` when the file is
 /// missing or the hash prefix diverges.
-pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
+pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), WorkspaceError> {
     let file_name = snapshot_path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| data_error(ErrorCode::InvalidRequest, "snapshot path has no file name"))?;
+        .ok_or_else(|| workspace_error(ErrorCode::InvalidRequest, "snapshot path has no file name"))?;
     // Expected hash prefix = the file name's first 12 chars (before `.parquet`).
     let expected_prefix = file_name.trim_end_matches(".parquet");
     if expected_prefix.len() != 12 {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "snapshot file name `{file_name}` is not content-addressed (expected 12-char hash prefix)"
@@ -463,7 +463,7 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
     }
 
     let bytes = std::fs::read(snapshot_path).map_err(|error| {
-        data_error(
+        workspace_error(
             ErrorCode::ResourceNotFound,
             format!("cannot read snapshot `{snapshot_path:?}`: {error}"),
         )
@@ -471,7 +471,7 @@ pub fn verify_snapshot_hash(snapshot_path: &Path) -> Result<(), DataError> {
     let actual_hash = ledger_types::sha256_hex(&bytes);
     let actual_prefix = &actual_hash[..12];
     if actual_prefix != expected_prefix {
-        return Err(data_error(
+        return Err(workspace_error(
             ErrorCode::InvalidRequest,
             format!(
                 "snapshot `{snapshot_path:?}` hash mismatch: filename says `{expected_prefix}` but content hashes to `{actual_prefix}`"
@@ -501,7 +501,7 @@ pub async fn finalize_execute(
     approved_row_impact: &RowImpact,
     rerun_row_impact: RowImpact,
     project_dir: &Path,
-) -> Result<ledger_types::DeliverRecord, DataError> {
+) -> Result<ledger_types::DeliverRecord, WorkspaceError> {
     let reconciliation = match reconcile_target_row_count(
         client,
         context.connection,
@@ -564,7 +564,7 @@ fn mirror_execute_to_db(
     node_id: &str,
     written_rows: u64,
     record: &ledger_types::DeliverRecord,
-) -> Result<(), DataError> {
+) -> Result<(), WorkspaceError> {
     let record = record.clone();
     let task_run_id = task_run_id.to_string();
     let node_id = node_id.to_string();
@@ -614,7 +614,7 @@ fn mirror_execute_to_db(
             Ok(())
         })
     })
-    .map_err(|e| data_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -633,7 +633,7 @@ use ledger_types::{ColumnSchema, DataSetRef, DeliverColumnMap, WriteStrategy};
 pub fn source_schema(
     project_dir: &Path,
     source: &DataSetRef,
-) -> Result<Vec<ColumnSchema>, DataError> {
+) -> Result<Vec<ColumnSchema>, WorkspaceError> {
     match source {
         DataSetRef::ExtractionBatch { extraction_id, .. } => {
             // ADR-029: schema source of truth is ledger.db. No manifest.json.
@@ -644,12 +644,12 @@ pub fn source_schema(
             // ADR-032: a backup is a content-addressed parquet blob; its schema
             // is read straight from the blob (no backup schema column exists).
             let path = ledger_parquet_catalog::resolve_data_set_ref(project_dir, source)
-                .map_err(|error| DataError::InvalidRequest(format!("backup source: {error}")))?;
+                .map_err(|error| WorkspaceError::InvalidRequest(format!("backup source: {error}")))?;
             ledger_parquet_io::read_schema(&path)
-                .map_err(|error| DataError::InvalidRequest(format!("backup schema: {error}")))
+                .map_err(|error| WorkspaceError::InvalidRequest(format!("backup schema: {error}")))
         }
         DataSetRef::ProjectFile { .. } | DataSetRef::QueryResult { .. } => {
-            Err(DataError::InvalidRequest(
+            Err(WorkspaceError::InvalidRequest(
                 "only an extraction batch or a backup can be the deliver source today".to_string(),
             ))
         }
@@ -661,14 +661,14 @@ pub fn target_schema(
     project_dir: &Path,
     connection_id: &str,
     target_table: &str,
-) -> Result<Vec<ColumnSchema>, DataError> {
+) -> Result<Vec<ColumnSchema>, WorkspaceError> {
     let resource = ledger_connector_client::access::catalog_resource(
         project_dir,
         connection_id,
         target_table,
     )?;
     resource.schema.ok_or_else(|| {
-        DataError::InvalidRequest(format!(
+        WorkspaceError::InvalidRequest(format!(
             "target table `{target_table}` declares no schema; discover it with its columns first"
         ))
     })
@@ -705,7 +705,7 @@ pub fn build_plan(
     source: &DataSetRef,
     connection_id: &str,
     target_table: &str,
-) -> Result<(DeliverPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), DataError> {
+) -> Result<(DeliverPlan, Vec<ColumnSchema>, Vec<ColumnSchema>), WorkspaceError> {
     let source = source_schema(project_dir, source)?;
     let target_resource = ledger_connector_client::access::catalog_resource(
         project_dir,

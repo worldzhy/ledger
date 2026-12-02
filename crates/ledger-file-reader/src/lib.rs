@@ -17,7 +17,7 @@ use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 
 /// Failure of one table read. Shares `ledger-parquet-io`'s error so every
 /// ingestion failure already has a code the rest of the system understands.
-pub type Error = ledger_parquet_io::BatchError;
+pub type Error = ledger_parquet_io::ParquetIoError;
 
 /// How a malformed record is treated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -414,7 +414,7 @@ fn strip_bom<'a>(text: &'a str, options: &ReadOptions) -> &'a str {
 }
 
 fn table_error(message: impl Into<String>) -> Error {
-    ledger_parquet_io::data_error(ErrorCode::UnsupportedFormat, message)
+    ledger_parquet_io::workspace_error(ErrorCode::UnsupportedFormat, message)
 }
 
 fn csv_error(error: csv::Error) -> Error {

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use ledger_types::{EngineKind, OutputStream};
 
-use crate::error::{format_command, EngineError};
+use crate::error::{format_command, AgentRuntimeError};
 
 /// Outputs above this size stay on disk and only the path is returned.
 pub const INLINE_OUTPUT_LIMIT: u64 = 1024 * 1024;
@@ -31,7 +31,7 @@ pub fn run(
     timeout: Duration,
     stdout_path: &Path,
     stderr_path: &Path,
-) -> Result<Outcome, EngineError> {
+) -> Result<Outcome, AgentRuntimeError> {
     let start = Instant::now();
     let mut child = Command::new(engine.binary())
         .args(args)
@@ -39,7 +39,7 @@ pub fn run(
         .stdout(Stdio::from(File::create(stdout_path)?))
         .stderr(Stdio::from(File::create(stderr_path)?))
         .spawn()
-        .map_err(|error| EngineError::CommandFailed {
+        .map_err(|error| AgentRuntimeError::CommandFailed {
             command: format_command(engine.binary(), args),
             detail: error.to_string(),
         })?;
@@ -79,7 +79,7 @@ pub fn run(
 }
 
 /// Reads a captured stream, inlining content below the size limit.
-pub fn read_stream(path: &Path) -> Result<OutputStream, EngineError> {
+pub fn read_stream(path: &Path) -> Result<OutputStream, AgentRuntimeError> {
     let bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     let inline = if bytes <= INLINE_OUTPUT_LIMIT {
         let mut buffer = Vec::new();
