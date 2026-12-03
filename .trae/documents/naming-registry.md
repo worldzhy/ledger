@@ -333,6 +333,17 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 ## 8. 映射评审结论与执行门禁
 
+**状态（2026-12-03 批次 A 后）**
+
+| 条目 | 状态 | 证据 |
+|---|---|---|
+| NRM-03 | 已关闭 | `45fa6f6` |
+| NRM-04a | 已关闭 | `63ed973` |
+| NRM-04b | 待裁决（ADR-007 冲突） | 见下文 |
+| NRM-07（测试部分） | 已关闭 | `dc6cff7` |
+| NRM-09 | 已关闭 | `c788ac5` |
+| NRM-01/02/05/08/10 | 待裁决 | — |
+
 ### NRM-01　`data.query` 目标存在跨面语义冲突，工具批暂停在这一项
 
 - 模型 `db.query`：对配置的**外部 Connection**执行只读 SQL，写 session CSV artifact；不创建 `QueryRecord`（`primitive/data/query.rs:28-35,61-85,174-187`）。
@@ -356,12 +367,14 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 - `data.diff` schema/prepare 与中英文 system prompt 仍写 `.ledger/diffs/...`，实际最终 blob 为 `.ledger/parquet/<hash>.parquet`（`business/orchestration/diff.rs:44,69`、`agent-runtime/src/agent.rs` 工具段落）。
 - 未使用的 i18n `createTask*` 键仍含 `task_create`；当前 `composer.tsx:20-29` 只注册 create-skill，所以它们不是运行时 prompt。应删除死键及类型声明，或在未来真正启用前重新评审，不能把死键当作现行工具面。
 - 这些修改会改变模型指令、前端行为或可见契约，必须分别带测试并与纯 rename 分开审查和提交。
+- **已关闭（2026-12-03，`45fa6f6`）**：前端改为按 `task.finalize` 刷新任务并补 listener 级测试；`task.finalize` 的 `taskId` 描述不再引用 `task.create`；`extract`/`diff` schema 与中英文 prompt 路径改为 `.ledger/parquet`；删除未使用的 `createTask*` i18n 键。
 
 ### NRM-04　工具输入 schema 与 Rust 解码契约存在两处独立冲突
 
 - `task.finalize` schema 宣告并要求 `taskId,dag`，`FinalizeTaskInput` 实际解码 `taskId,graph`（`business/entity/finalize.rs:17-23,85-106,116-118`）。按 schema 调用会缺 `graph`；先裁决唯一字段名，再同步 schema、decoder 与成功/失败回归测试。
 - `FetchInput` 接受 `outputName`，schema properties 未声明它（`primitive/data/fetch.rs:20-33,126-153`）。先决定保留并公开还是删除解码字段，再提交契约修复与测试。
 - 两项都是现行行为缺口；工具纯改名不得悄悄统一 `dag/graph` 或增删 `outputName`。
+- **04b 取证更新（2026-12-03）**：`outputName` 不是无消费者的解码残留——ADR-007 第 87 行与 `m4-tools-and-conversation.md:178` 明确把它写成公开能力（会话产物目录内的扁平文件名），`fetch.rs` 有 `validate_output_name` 与 `output_names_stay_flat` 测试保护。因此“删除解码字段”会撤销一项已记录的 ADR 决定；若要删除须先以 ADR addendum supersede 该条。当前建议改为**保留能力并把 `outputName` 补进 schema properties**（原选项 A），待用户确认后提交。
 
 ### NRM-05　OS/component 词源尚未统一，不能混入 IPC 纯改名
 
@@ -380,6 +393,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 - 该测试只验证正则与反向解析可逆，没有显式断言完整 canonical 集合和 wire 集合 cardinality 相等且无重复。
 - 后续门禁至少应覆盖：72 个 IPC 精确注册项、12 个工具 canonical/wire 唯一性、prompt/schema/emit/listen/bindings/i18n labels 一致性、生成物漂移、companion golden wire、SQLite/保留列词源、公开实体唯一 owner 与 secondary effects。
 - CI 只保证实现符合本表；NRM-01/02/05/08/10 的业务语义仍需人评审，不能声称测试可自动推导 owner。
+- **测试部分已关闭（2026-12-03，`dc6cff7`）**：新增 `wire_names_cover_every_registered_tool`，遍历 registry 本体断言 canonical/wire 无碰撞、可逆，并钉住 builtin 工具集；其余注册表门禁仍未实现。
 
 ### NRM-08　两个 delete IPC 实际是 blob 保留策略，不是聚合记录删除
 
@@ -392,6 +406,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 - 深层链接入口在 `src-tauri/src/lib.rs:171-179` 发射 URL string；`oauth_handle_callback` 又在 `src-tauri/src/oauth.rs:203-205` 向同一事件发射 `"done"`。
 - `login-page.tsx:112-120` 把每个 payload 都当 URL 并调用 `oauthHandleCallback`，所以 `"done"` 会触发第二次 callback；当前事件不是单一 URL、无副作用的完成通知契约。
 - 先独立修复：删除冗余完成 emit，或把完成通知拆成不同事件；补“一个 URL 只处理一次、完成标记不再作为 URL”回归测试。不得把该行为修复藏进 `agent://event` 的纯改名批。
+- **已关闭（2026-12-03，`c788ac5`）**：删除 `oauth_handle_callback` 的 `"done"` emit 及随之无用的 `AppHandle` 参数；前端只转发 callback 形态 payload；`login-page.test.tsx` 断言非 URL payload 不会触达 `oauthHandleCallback`。
 
 ### NRM-10　`reference` 与 `deliver-pending` 是未接线/防御性遗留，不是现行状态源
 
