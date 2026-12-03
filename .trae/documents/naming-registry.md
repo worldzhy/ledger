@@ -22,7 +22,7 @@
 | 边界 | 当前数量 | 事实源 |
 |---|---:|---|
 | Tauri IPC | 72 | `src-tauri/src/lib.rs:201-274` 注册表，逐项与 `src/lib/bindings.ts:7-222` 对照 |
-| 模型工具 | 13（12 个 chat-exposed + 隐藏 `model.infer`） | `crates/ledger-agent-tools/src/tools/mod.rs:163-206`；`capability_tools()` 12 个（含 `TaskFinalizeTool` 与隐藏的 `ModelInferTool`）+ 条件注册的 `RunCommandTool` |
+| 模型工具 | 13（12 个 chat-exposed + 隐藏 `model.infer`） | `crates/ledger-agent-tools/src/tools/mod.rs:163-206`；`capability_tools()` 12 个（含 `TaskFinalizeTool` 与隐藏的 `ModelInferTool`）+ 条件注册的 `ComputeRunTool` |
 | Rust→前端事件 | 3 | `agent://event`、`oauth://deep-link`、`oauth://auth-expired` |
 | connector-host 命令 | 7 | `crates/ledger-connector-protocol/src/protocol.rs:64-80` |
 | tabular-engine 命令 | 3 | `crates/ledger-tabular-protocol/src/lib.rs:13-17` |
@@ -69,7 +69,7 @@
 | axis / namespace | owner | 公开实体 | surface / operation_kind | consumers |
 |---|---|---|---|---|
 | component / agent-runtime | 会话运行时、run gate、容器引擎与自检 | `AgentRuntime`、`ApprovalGate`、`EventSink`、`TurnLocks`、`PreparedChecks`、`RunEnvironment`、`Prepared`、`Execution`、`ContainerExecution`、`Outcome`（`ledger_agent_runtime::container`）、`ImageOutcome`、`EngineKind`、`EngineCandidate`、`SelfCheckStep`、`SelfCheckReport`、`MinimalRunRequest`、`MinimalOutcome`、`AgentRuntimeError` | IPC/public API / command+contract | app engine settings、run execution、conversation runtime、Tauri runner adapters |
-| component / agent-tools | 工具协议、授权计划与注册实现 | `TOOL_PROTOCOL`、`Tool`、`Registry`（`ledger_agent_tools::tools`）、`PreparedCall`、`PolicyScope`、`ToolPlan`、`ToolContext`、`ToolError`、`CommandRunner`、`ProjectReadTool`、`ProjectWriteTool`、`SkillCreateTool`、`TaskFinalizeTool`、`DbQueryTool`、`DataFetchTool`、`ModelInferTool`、`DataDiscoverTool`、`DataExtractTool`、`DataCallTool`、`DataDiffTool`、`RunCommandTool` | model tool/public API / contract+command | agent runtime、policy、prompt、Tauri engine adapter |
+| component / agent-tools | 工具协议、授权计划与注册实现 | `TOOL_PROTOCOL`、`Tool`、`Registry`（`ledger_agent_tools::tools`）、`PreparedCall`、`PolicyScope`、`ToolPlan`、`ToolContext`、`ToolError`、`CommandRunner`、`ProjectReadTool`、`ProjectWriteTool`、`SkillCreateTool`、`TaskFinalizeTool`、`ConnectionPreviewTool`、`HttpFetchTool`、`ModelInferTool`、`ConnectionDiscoverTool`、`ConnectionExtractTool`、`ConnectionCallTool`、`DatasetDiffTool`、`ComputeRunTool` | model tool/public API / contract+command | agent runtime、policy、prompt、Tauri engine adapter |
 | component / agent-tools | 工具输入解码与模型传输 DTO | `DiffInput`、`RunInput`、`CallInput`、`DiscoverInput`、`ExtractInput`、`FetchInput`、`ReadInput`、`WriteInput`、`DbQueryInput`、`ChatRequest`、`ChatOutcome`、`ModelInferInput` | model tool/public API / contract | §3 对应工具与 agent runtime；业务 payload owner 按各工具及 resource/model 登记 |
 | component / agent-context | 上下文装配与数据画像 API | `ContextError`、`ContextBundle`、`ProfileOptions`、`ColumnProfile`、`TableProfile` | public API / contract+query | agent runtime、project context；画像 payload owner=dataset |
 | component / connector-host | 协议 envelope 与生命周期 | `PROTOCOL_VERSION`、`RequestEnvelope`、`Request`、`ResponseEnvelope`、`Response`、`CancelRequest`、`CancelResponse`、`HealthResponse`、`ConnectorError` | companion / protocol+command | connector client/runtime |
@@ -342,7 +342,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 |---|---|---|
 | NRM-01 | 已关闭 | ADR-035 定 `db.query → connection.query`；ADR-036 再改 `connection.query → connection.preview`、`data.query → dataset.transform`；IPC 侧由 NRM-12 定 `data_query → dataset_transform` |
 | NRM-11 | 已关闭 | ADR-036 + 本批次纯改名提交：`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`；`data` 域解散为 `dataset`；`POLICY_VERSION` 5→6；全量 `cargo test` + `tsc --noEmit` + `types:check` 通过 |
-| NRM-12 | 进行中 | ADR-036 补记（§2 复核）：IPC `data_*` 11 项按来源拆为 `connection_*`(5) / `dataset_*`(6)，`data_query→dataset_transform`；实现类型与 `primitive/data/` 目录下沉；两个代码提交 + 注册表回填后关闭 |
+| NRM-12 | 已关闭 | ADR-036 补记 + `c74c037`（IPC 拆分）+ `9ee749c`（类型/目录下沉）：IPC `data_*` 11 项拆为 `connection_*`(5) / `dataset_*`(6)；8 个实现类型改名；`primitive/data/` 解散为 `connection/` `dataset/` `http/` `project/` + `shared.rs`；全量验证通过 |
 | NRM-02 | 已关闭 | 删除死类型 `TaskRunOutcome`；注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合 |
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |
