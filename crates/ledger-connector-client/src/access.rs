@@ -110,7 +110,7 @@ pub fn catalog_resource(
     let catalog = super::read_catalog(project_dir, connection_id)?.ok_or_else(|| {
         client_error(
             ErrorCode::ResourceNotFound,
-            "catalog is missing; run data.discover first",
+            "catalog is missing; run connection.discover first",
         )
     })?;
     catalog

@@ -93,7 +93,7 @@ impl FetchInput {
         }
 
         Ok(PreparedCall {
-            tool: String::from("data.fetch"),
+            tool: String::from("http.fetch"),
             target: origin.clone(),
             category,
             summary: format!("向 {display} 发送 {method} 请求"),
@@ -120,14 +120,14 @@ pub struct DataFetchTool;
 #[async_trait]
 impl Tool for DataFetchTool {
     fn name(&self) -> &'static str {
-        "data.fetch"
+        "http.fetch"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.fetch",
+                "name": "http.fetch",
                 "description": "Send an HTTP request from the host and save the response body as a session artifact. Returns the status code, byte counts and the file path.",
                 "parameters": {
                     "type": "object",

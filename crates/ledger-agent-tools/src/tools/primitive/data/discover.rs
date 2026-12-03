@@ -25,7 +25,7 @@ impl DiscoverInput {
         let resolved = resolve(ctx, client, &self.connection_id)?;
         let connection = &resolved.connection;
         Ok(PreparedCall {
-            tool: String::from("data.discover"),
+            tool: String::from("connection.discover"),
             target: destination(connection, &resolved.auth),
             category: ToolCategory::InboundRead,
             summary: format!(
@@ -75,14 +75,14 @@ impl DataDiscoverTool {
 #[async_trait]
 impl Tool for DataDiscoverTool {
     fn name(&self) -> &'static str {
-        "data.discover"
+        "connection.discover"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.discover",
+                "name": "connection.discover",
                 "description": "List the resources of a configured connection and record their schema, primary key and write mode in .ledger/connections/<id>/catalog.json. Returns the catalog fingerprint and a per-resource schema summary.",
                 "parameters": {
                     "type": "object",

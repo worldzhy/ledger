@@ -12,7 +12,7 @@ use ledger_types::{ConnectionGrant, PolicyGrant, ProjectPolicy};
 use crate::{now, read_json, write_json, SettingsError};
 
 pub const POLICY_FILE: &str = "policy.json";
-pub const POLICY_VERSION: u32 = 4;
+pub const POLICY_VERSION: u32 = 5;
 
 pub fn path(project_dir: &Path) -> PathBuf {
     crate::ledger_dir(project_dir).join(POLICY_FILE)
@@ -99,7 +99,7 @@ mod tests {
         let mut policy = ProjectPolicy::default();
         grant(
             &mut policy,
-            "data.fetch",
+            "http.fetch",
             "https://api.example.com",
             ToolCategory::OutboundWrite,
         );
@@ -125,7 +125,7 @@ mod tests {
                 ToolCategory::OutboundWrite,
             ),
             (
-                "data.fetch",
+                "http.fetch",
                 "https://example.com",
                 ToolCategory::OutboundWrite,
             ),
@@ -153,7 +153,7 @@ mod tests {
         ensure_dir(&ledger_dir(project_dir)).expect("ledger dir");
         std::fs::write(
             path(project_dir),
-            r#"{"version":1,"grants":[{"tool":"db.query","target":"erp","category":"inboundRead","createdAt":"2026-01-01T00:00:00Z"}]}"#,
+            r#"{"version":1,"grants":[{"tool":"connection.query","target":"erp","category":"inboundRead","createdAt":"2026-01-01T00:00:00Z"}]}"#,
         )
         .expect("legacy policy");
         let loaded = load(project_dir).expect("load");

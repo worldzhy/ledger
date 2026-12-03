@@ -151,7 +151,7 @@ impl Registry {
         Self::with_client(Arc::new(UnavailableConnectorClient::new()))
     }
 
-    /// Adds `container.run`, backed by the host's engine adapter.
+    /// Adds `compute.run`, backed by the host's engine adapter.
     pub fn with_runner(
         runner: Arc<dyn primitive::compute::CommandRunner>,
         limits: ResourceLimits,
@@ -159,7 +159,7 @@ impl Registry {
         Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
     }
 
-    /// Adds `container.run` and the connector client the dataset tools use.
+    /// Adds `compute.run` and the connector client the dataset tools use.
     pub fn with_client_and_runner(
         client: Arc<dyn ConnectorClient>,
         runner: Arc<dyn primitive::compute::CommandRunner>,
@@ -172,7 +172,7 @@ impl Registry {
         Self { tools }
     }
 
-    /// Adds the connector client used by `data.discover` and `data.extract`.
+    /// Adds the connector client used by `connection.discover` and `data.extract`.
     ///
     /// All three dataset tools are registered by every constructor; when no
     /// connector host is available the two remote tools fail explicitly.
@@ -347,7 +347,7 @@ mod tests {
 
     /// Guards NRM-07: wire uniqueness must hold for every registered tool, not
     /// just the chat-exposed subset (the chat schema omits `model.infer` and
-    /// `container.run`).
+    /// `compute.run`).
     #[test]
     fn wire_names_cover_every_registered_tool() {
         let registry = Registry::builtin();
@@ -383,13 +383,13 @@ mod tests {
         assert_eq!(
             sorted,
             vec![
-                "container.run", // only with a runner; not in `builtin()`
-                "data.call",
+                "compute.run", // only with a runner; not in `builtin()`
+                "connection.call",
+                "connection.discover",
+                "connection.query",
                 "data.diff",
-                "data.discover",
                 "data.extract",
-                "data.fetch",
-                "db.query",
+                "http.fetch",
                 "model.infer",
                 "project.read",
                 "project.write",

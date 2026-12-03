@@ -246,7 +246,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let discovered = call(
         &registry,
         &ctx,
-        "data.discover",
+        "connection.discover",
         json!({ "connectionId": CONNECTION }),
         "call-discover",
     )

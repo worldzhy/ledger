@@ -253,7 +253,7 @@ pub(crate) fn prepare_worker() -> bool {
 #[test]
 fn dataset_tools_are_always_registered() {
     let builtin = Registry::builtin();
-    for name in ["data.discover", "data.extract", "data.diff"] {
+    for name in ["connection.discover", "data.extract", "data.diff"] {
         assert!(builtin.get(name).is_some(), "{name} missing");
     }
 }
@@ -266,7 +266,7 @@ fn discover_without_a_connector_is_rejected() {
     let registry = Registry::builtin();
     let error = registry
         .plan(
-            "data.discover",
+            "connection.discover",
             &json!({ "connectionId": CONNECTION }).to_string(),
             &ctx,
         )

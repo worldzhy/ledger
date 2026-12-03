@@ -49,14 +49,14 @@ pub struct RunInput {
 #[async_trait]
 impl Tool for RunCommandTool {
     fn name(&self) -> &'static str {
-        "container.run"
+        "compute.run"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "container.run",
+                "name": "compute.run",
                 "description": "Run a shell command inside the workspace container. The workspace is mounted read-write and .ledger read-only. Network is off unless explicitly enabled for this run. Returns the exit code, changed artifacts, the verification verdict and bounded stdout/stderr tails.",
                 "parameters": {
                     "type": "object",
@@ -93,7 +93,7 @@ impl Tool for RunCommandTool {
             NetworkPolicy::Disabled
         };
         Ok(PreparedCall {
-            tool: String::from("container.run"),
+            tool: String::from("compute.run"),
             target: String::from("project"),
             category: ToolCategory::Execute,
             summary: format!(

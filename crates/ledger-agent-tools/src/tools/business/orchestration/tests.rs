@@ -24,7 +24,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     let discovered = call(
         &registry,
         &ctx,
-        "data.discover",
+        "connection.discover",
         json!({ "connectionId": CONNECTION }),
         "call-discover",
     )

@@ -365,10 +365,10 @@ mod tests {
 
     #[test]
     fn run_calls_link_to_runs_and_artifacts() {
-        let mut run_call = call("c1", "container.run", "project_dir");
+        let mut run_call = call("c1", "compute.run", "project_dir");
         run_call.category = ToolCategory::Execute;
         run_call.run_id = Some(String::from("r1"));
-        let mut orphan = call("c2", "container.run", "project_dir");
+        let mut orphan = call("c2", "compute.run", "project_dir");
         orphan.run_id = Some(String::from("missing"));
 
         let record = run(

@@ -160,7 +160,7 @@ pub struct ToolResult {
     pub row_count: Option<u64>,
     pub columns: Vec<ColumnInfo>,
     pub truncated: bool,
-    /// HTTP status code for `data.fetch`.
+    /// HTTP status code for `http.fetch`.
     pub status_code: Option<u16>,
     /// Bounded text returned to the model for small workspace reads.
     #[serde(default)]

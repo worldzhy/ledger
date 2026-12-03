@@ -613,7 +613,7 @@ mod tests {
         let mut assembler = StreamAssembler::default();
         let first = br#"data: {"choices":[{"delta":{"content":"\u4f60\u597d"}}]}
 
-data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"db.query","arguments":"{\"connectionId\":"}}]}}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"connection.query","arguments":"{\"connectionId\":"}}]}}]}
 
 "#;
         let deltas = assembler.push(first).expect("push");
@@ -628,7 +628,7 @@ data: [DONE]
         let outcome = assembler.finish();
         assert_eq!(outcome.content, "你好");
         assert_eq!(outcome.tool_calls.len(), 1);
-        assert_eq!(outcome.tool_calls[0].tool, "db.query");
+        assert_eq!(outcome.tool_calls[0].tool, "connection.query");
         assert_eq!(outcome.tool_calls[0].id, "call_1");
         assert_eq!(
             outcome.tool_calls[0].arguments,

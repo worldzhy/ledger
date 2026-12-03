@@ -298,7 +298,7 @@
           "$ref": "#/$defs/ToolStatus"
         },
         "statusCode": {
-          "description": "HTTP status code for `data.fetch`.",
+          "description": "HTTP status code for `http.fetch`.",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0,

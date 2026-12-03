@@ -963,7 +963,7 @@ mod tests {
             },
             ModelToolCall {
                 id: String::from("c2"),
-                tool: String::from("container.run"),
+                tool: String::from("compute.run"),
                 arguments: String::from("{}"),
             },
         ];
@@ -1021,12 +1021,12 @@ mod tests {
     #[test]
     fn a_permanent_approval_without_a_connection_keeps_the_tool_triple() {
         let mut project_policy = ProjectPolicy::default();
-        let prepared = prepared("data.fetch", None);
+        let prepared = prepared("http.fetch", None);
         assert!(remember(&mut project_policy, &prepared, None));
         assert!(project_policy.connection_grants.is_empty());
         assert!(is_granted(
             &project_policy,
-            "data.fetch",
+            "http.fetch",
             "sqlite-abc123#abcd",
             ToolCategory::InboundRead
         ));

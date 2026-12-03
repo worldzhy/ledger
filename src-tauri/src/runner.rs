@@ -1,4 +1,4 @@
-//! Bridges the conversation's `container.run` tool to the engine.
+//! Bridges the conversation's `compute.run` tool to the engine.
 
 use ledger_agent_runtime::run_gate::Execution;
 use ledger_agent_tools::error::ToolError;

@@ -1394,7 +1394,7 @@ export type ToolResult = {
 	rowCount: number | null,
 	columns: ColumnInfo[],
 	truncated: boolean,
-	/**  HTTP status code for `data.fetch`. */
+	/**  HTTP status code for `http.fetch`. */
 	statusCode: number | null,
 	/**  Bounded text returned to the model for small workspace reads. */
 	text?: string | null,

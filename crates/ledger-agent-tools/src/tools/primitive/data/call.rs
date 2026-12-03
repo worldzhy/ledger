@@ -37,7 +37,7 @@ impl CallInput {
                 self.arguments.to_string()
             };
         Ok(PreparedCall {
-            tool: String::from("data.call"),
+            tool: String::from("connection.call"),
             target: destination(connection, &resolved.auth),
             category: ToolCategory::OutboundWrite,
             summary: format!(
@@ -85,14 +85,14 @@ impl DataCallTool {
 #[async_trait]
 impl Tool for DataCallTool {
     fn name(&self) -> &'static str {
-        "data.call"
+        "connection.call"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.call",
+                "name": "connection.call",
                 "description": "Invoke one action-style tool exposed by an MCP connection (e.g. post a message, create an issue). The result returns inline and is archived as a session artifact; it never lands in a dataset batch.",
                 "parameters": {
                     "type": "object",
@@ -143,7 +143,7 @@ impl Tool for DataCallTool {
                 auth: serde_json::Value::String(resolved.auth.clone()),
                 name: input.name.clone(),
                 arguments,
-                // A data.call is an outward action; the host opens a writable
+                // A connection.call is an outward action; the host opens a writable
                 // MCP connection for it only when stamped Deliver (ADR-028).
                 activity_kind: ActivityKind::Deliver,
             })

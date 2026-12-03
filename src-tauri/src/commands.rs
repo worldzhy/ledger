@@ -239,7 +239,7 @@ pub async fn list_project_files(
 
 /// Assembles the container execution for one call from the current state.
 ///
-/// Used by the conversation's `container.run` tool bridge ([crate::runner])
+/// Used by the conversation's `compute.run` tool bridge ([crate::runner])
 /// to reach the run gate through the standard prepare → lock → execute path.
 /// The caller is responsible for acquiring the workspace lock before running.
 pub(crate) fn run_execution(
