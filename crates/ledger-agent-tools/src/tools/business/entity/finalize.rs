@@ -19,7 +19,10 @@ use crate::error::ToolError;
 struct FinalizeTaskInput {
     task_id: String,
     /// The candidate graph (nodes + edges) to freeze as the task's DAG.
-    graph: TaskGraph,
+    ///
+    /// Named `dag` to match the schema property, the `task_run.dag` column and
+    /// the "finalize the DAG" wording the model sees.
+    dag: TaskGraph,
 }
 
 /// Extracts the single load node's delivery plan and input dataset from a
@@ -115,7 +118,7 @@ impl Tool for TaskFinalizeTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let (plan, dataset) = graph_delivery(&input.graph)?;
+        let (plan, dataset) = graph_delivery(&input.dag)?;
         // The frozen target must resolve to a configured connection so the
         // prepare-time approval card can show where the delivery lands.
         ctx.connection(&plan.connection_id)?;
@@ -166,8 +169,8 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let (plan, dataset) = graph_delivery(&input.graph)?;
-        ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.graph)
+        let (plan, dataset) = graph_delivery(&input.dag)?;
+        ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
@@ -269,7 +272,7 @@ mod tests {
     }
 
     fn arguments(task_id: &str, graph: &TaskGraph) -> String {
-        json!({ "taskId": task_id, "graph": graph }).to_string()
+        json!({ "taskId": task_id, "dag": graph }).to_string()
     }
 
     fn sample_plan() -> DeliverPlan {
@@ -436,5 +439,24 @@ mod tests {
                 dataset_ref: None,
             },
         };
+    }
+
+    /// Guards NRM-04a: the published schema requires `dag`, so the decoder
+    /// must accept exactly that key and reject the old `graph` spelling.
+    #[test]
+    fn schema_field_name_matches_decoder() {
+        let schema = TaskFinalizeTool.schema();
+        let required = schema["function"]["parameters"]["required"]
+            .as_array()
+            .expect("required array");
+        assert!(required.iter().any(|field| field == "dag"));
+
+        let dag = json!({ "nodes": [], "edges": [] });
+        let accepted: Result<FinalizeTaskInput, _> =
+            parse_args(&json!({ "taskId": "task-1", "dag": dag.clone() }));
+        assert!(accepted.is_ok());
+        let rejected: Result<FinalizeTaskInput, _> =
+            parse_args(&json!({ "taskId": "task-1", "graph": dag }));
+        assert!(rejected.is_err());
     }
 }
