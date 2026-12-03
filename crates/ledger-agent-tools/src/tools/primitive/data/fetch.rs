@@ -128,7 +128,7 @@ impl Tool for DataFetchTool {
             "type": "function",
             "function": {
                 "name": "data.fetch",
-                "description": "Send an HTTP request from the host and save the response body to a workspace file. Returns the status code, byte counts and the file path.",
+                "description": "Send an HTTP request from the host and save the response body as a session artifact. Returns the status code, byte counts and the file path.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -145,7 +145,11 @@ impl Tool for DataFetchTool {
                             "type": "string",
                             "description": "Workspace-relative file sent as the request body."
                         },
-                        "maxBytes": { "type": "integer" }
+                        "maxBytes": { "type": "integer" },
+                        "outputName": {
+                            "type": "string",
+                            "description": "Flat file name for the saved response inside this call's session artifact directory. Paths, separators and parent segments are rejected."
+                        }
                     },
                     "required": ["method", "url"]
                 }
@@ -386,5 +390,25 @@ mod tests {
     fn methods_are_limited() {
         assert!(validate_method("GET").is_ok());
         assert!(validate_method("TRACE").is_err());
+    }
+
+    /// Guards NRM-04b: every `FetchInput` field must be declared in the
+    /// published schema (ADR-007 documents `outputName` as a capability).
+    #[test]
+    fn schema_declares_every_decoded_field() {
+        let schema = DataFetchTool.schema();
+        let properties = schema["function"]["parameters"]["properties"]
+            .as_object()
+            .expect("properties object");
+        for field in [
+            "method",
+            "url",
+            "headers",
+            "bodyPath",
+            "outputName",
+            "maxBytes",
+        ] {
+            assert!(properties.contains_key(field), "schema omits `{field}`");
+        }
     }
 }
