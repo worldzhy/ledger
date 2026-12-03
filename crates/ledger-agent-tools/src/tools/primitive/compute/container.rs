@@ -27,12 +27,12 @@ pub trait CommandRunner: Send + Sync {
     async fn execute(&self, request: RunRequest) -> Result<RunRecord, ToolError>;
 }
 
-pub struct RunCommandTool {
+pub struct ComputeRunTool {
     runner: Arc<dyn CommandRunner>,
     limits: ResourceLimits,
 }
 
-impl RunCommandTool {
+impl ComputeRunTool {
     pub fn new(runner: Arc<dyn CommandRunner>, limits: ResourceLimits) -> Self {
         Self { runner, limits }
     }
@@ -47,7 +47,7 @@ pub struct RunInput {
 }
 
 #[async_trait]
-impl Tool for RunCommandTool {
+impl Tool for ComputeRunTool {
     fn name(&self) -> &'static str {
         "compute.run"
     }

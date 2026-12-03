@@ -72,18 +72,18 @@ impl CallInput {
     }
 }
 
-pub struct DataCallTool {
+pub struct ConnectionCallTool {
     client: Arc<dyn ConnectorClient>,
 }
 
-impl DataCallTool {
+impl ConnectionCallTool {
     pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
         Self { client }
     }
 }
 
 #[async_trait]
-impl Tool for DataCallTool {
+impl Tool for ConnectionCallTool {
     fn name(&self) -> &'static str {
         "connection.call"
     }

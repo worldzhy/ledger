@@ -1,14 +1,14 @@
 //! Orchestration-tool tests: `dataset.diff`.
 //!
-//! Shared fakes and helpers live in `primitive::data::tests`; this module
+//! Shared fakes and helpers live in `primitive::connection::tests`; this module
 //! re-uses them via `pub(crate)`.
 
 use ledger_types::{Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef, ToolStatus};
 use serde_json::json;
 
 use super::super::super::parse_args;
-use super::super::super::primitive::data::tests::*;
-use super::super::super::primitive::data::{destination, validate_extraction_retry};
+use super::super::super::primitive::connection::tests::*;
+use super::super::super::primitive::connection::{destination, validate_extraction_retry};
 use super::validate_diff_retry;
 use crate::tools::business::orchestration::DiffInput;
 use crate::tools::Registry;

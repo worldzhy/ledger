@@ -115,10 +115,10 @@ impl FetchInput {
     }
 }
 
-pub struct DataFetchTool;
+pub struct HttpFetchTool;
 
 #[async_trait]
-impl Tool for DataFetchTool {
+impl Tool for HttpFetchTool {
     fn name(&self) -> &'static str {
         "http.fetch"
     }
@@ -396,7 +396,7 @@ mod tests {
     /// published schema (ADR-007 documents `outputName` as a capability).
     #[test]
     fn schema_declares_every_decoded_field() {
-        let schema = DataFetchTool.schema();
+        let schema = HttpFetchTool.schema();
         let properties = schema["function"]["parameters"]["properties"]
             .as_object()
             .expect("properties object");

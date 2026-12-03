@@ -76,16 +76,16 @@ impl DataQueryInput {
     }
 }
 
-pub struct DataQueryTool;
+pub struct DatasetTransformTool;
 
-impl DataQueryTool {
+impl DatasetTransformTool {
     pub fn new() -> Self {
         Self
     }
 }
 
 #[async_trait]
-impl Tool for DataQueryTool {
+impl Tool for DatasetTransformTool {
     fn name(&self) -> &'static str {
         "dataset.transform"
     }
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn schema_declares_data_query() {
-        let tool = DataQueryTool::new();
+        let tool = DatasetTransformTool::new();
         assert_eq!(tool.name(), "dataset.transform");
         assert!(tool.chat_exposed());
         let schema = tool.schema();

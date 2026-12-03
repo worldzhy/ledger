@@ -53,10 +53,10 @@ impl DiffInput {
     }
 }
 
-pub struct DataDiffTool;
+pub struct DatasetDiffTool;
 
 #[async_trait]
-impl Tool for DataDiffTool {
+impl Tool for DatasetDiffTool {
     fn name(&self) -> &'static str {
         "dataset.diff"
     }

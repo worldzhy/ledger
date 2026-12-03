@@ -4,5 +4,9 @@
 //! comparison and workspace entities live in the `business` layer.
 
 pub mod compute;
-pub mod data;
+pub mod connection;
+pub mod dataset;
+pub mod http;
 pub mod model;
+pub mod project;
+pub(crate) mod shared;

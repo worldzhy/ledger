@@ -149,7 +149,7 @@ async fn a_query_is_forwarded_and_rendered_as_csv() {
         rows,
         seen_params: Mutex::new(Vec::new()),
     });
-    let tool = DbQueryTool::new(connector.clone());
+    let tool = ConnectionPreviewTool::new(connector.clone());
     let args = json!({
         "connectionId": "local",
         "sql": "SELECT id, name FROM items WHERE id > $1",
@@ -184,7 +184,7 @@ async fn a_sqlite_profile_is_refused_without_a_sqlite_connector() {
         rows: Vec::new(),
         seen_params: Mutex::new(Vec::new()),
     });
-    let tool = DbQueryTool::new(connector);
+    let tool = ConnectionPreviewTool::new(connector);
     let args = json!({
         "connectionId": "local",
         "sql": "SELECT 1",

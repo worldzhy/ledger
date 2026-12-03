@@ -99,18 +99,18 @@ impl ExtractInput {
     }
 }
 
-pub struct DataExtractTool {
+pub struct ConnectionExtractTool {
     client: Arc<dyn ConnectorClient>,
 }
 
-impl DataExtractTool {
+impl ConnectionExtractTool {
     pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
         Self { client }
     }
 }
 
 #[async_trait]
-impl Tool for DataExtractTool {
+impl Tool for ConnectionExtractTool {
     fn name(&self) -> &'static str {
         "connection.extract"
     }

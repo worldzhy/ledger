@@ -86,18 +86,18 @@ impl DbQueryInput {
     }
 }
 
-pub struct DbQueryTool {
+pub struct ConnectionPreviewTool {
     client: Arc<dyn ConnectorClient>,
 }
 
-impl DbQueryTool {
+impl ConnectionPreviewTool {
     pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
         Self { client }
     }
 }
 
 #[async_trait]
-impl Tool for DbQueryTool {
+impl Tool for ConnectionPreviewTool {
     fn name(&self) -> &'static str {
         "connection.preview"
     }

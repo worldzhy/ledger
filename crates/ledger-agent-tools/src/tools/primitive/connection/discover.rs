@@ -62,18 +62,18 @@ impl DiscoverInput {
     }
 }
 
-pub struct DataDiscoverTool {
+pub struct ConnectionDiscoverTool {
     client: Arc<dyn ConnectorClient>,
 }
 
-impl DataDiscoverTool {
+impl ConnectionDiscoverTool {
     pub fn new(client: Arc<dyn ConnectorClient>) -> Self {
         Self { client }
     }
 }
 
 #[async_trait]
-impl Tool for DataDiscoverTool {
+impl Tool for ConnectionDiscoverTool {
     fn name(&self) -> &'static str {
         "connection.discover"
     }

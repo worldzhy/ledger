@@ -8,15 +8,15 @@ use ledger_workspace::store;
 
 // Re-export the shared tool-layer symbols for sub-modules.
 pub(crate) use super::super::{bounded_text, parse_args, PreparedCall, Tool, ToolContext};
-// diff relies on the data-domain helpers defined in primitive/data.
-pub(crate) use crate::tools::primitive::data::{agent, dataset, table_ref_schema};
+// diff relies on shared helpers from the primitive layer.
+pub(crate) use crate::tools::primitive::shared::{agent, dataset, table_ref_schema};
 
 mod diff;
 
 #[cfg(test)]
 mod tests;
 
-pub use diff::{DataDiffTool, DiffInput};
+pub use diff::{DatasetDiffTool, DiffInput};
 
 /// Human-readable label for a DatasetRef, used in approval cards and audit.
 pub(super) fn explain(table: &DatasetRef) -> String {

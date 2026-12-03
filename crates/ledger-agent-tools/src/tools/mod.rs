@@ -166,7 +166,7 @@ impl Registry {
         limits: ResourceLimits,
     ) -> Self {
         let mut tools = Self::capability_tools(client);
-        tools.push(Arc::new(primitive::compute::RunCommandTool::new(
+        tools.push(Arc::new(primitive::compute::ComputeRunTool::new(
             runner, limits,
         )));
         Self { tools }
@@ -185,26 +185,29 @@ impl Registry {
 
     fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
         use business::entity::{SkillCreateTool, TaskFinalizeTool};
-        use business::orchestration::DataDiffTool;
-        use primitive::data::{
-            DataCallTool, DataDiscoverTool, DataExtractTool, DataFetchTool, DataQueryTool,
-            DbQueryTool, ProjectReadTool, ProjectWriteTool,
+        use business::orchestration::DatasetDiffTool;
+        use primitive::connection::{
+            ConnectionCallTool, ConnectionDiscoverTool, ConnectionExtractTool,
+            ConnectionPreviewTool,
         };
+        use primitive::dataset::DatasetTransformTool;
+        use primitive::http::HttpFetchTool;
         use primitive::model::ModelInferTool;
+        use primitive::project::{ProjectReadTool, ProjectWriteTool};
 
         vec![
             Arc::new(ProjectReadTool),
             Arc::new(ProjectWriteTool),
             Arc::new(SkillCreateTool),
             Arc::new(TaskFinalizeTool),
-            Arc::new(DbQueryTool::new(client.clone())),
-            Arc::new(DataFetchTool),
+            Arc::new(ConnectionPreviewTool::new(client.clone())),
+            Arc::new(HttpFetchTool),
             Arc::new(ModelInferTool),
-            Arc::new(DataDiscoverTool::new(client.clone())),
-            Arc::new(DataExtractTool::new(client.clone())),
-            Arc::new(DataCallTool::new(client.clone())),
-            Arc::new(DataQueryTool::new()),
-            Arc::new(DataDiffTool),
+            Arc::new(ConnectionDiscoverTool::new(client.clone())),
+            Arc::new(ConnectionExtractTool::new(client.clone())),
+            Arc::new(ConnectionCallTool::new(client.clone())),
+            Arc::new(DatasetTransformTool::new()),
+            Arc::new(DatasetDiffTool),
         ]
     }
 
