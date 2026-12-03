@@ -1,6 +1,6 @@
 //! Local-DuckDB SQL query over already-extracted data.
 //!
-//! Unlike `connection.query`, this tool targets `DatasetRef` inputs
+//! Unlike `connection.preview`, this tool targets `DatasetRef` inputs
 //! (extraction batches, query results, project files) and always creates
 //! a `QueryRecord` + `query_run` row in ledger.db. The result is staged
 //! through `ledger_workspace::query`, committed with its content-addressed
@@ -49,7 +49,7 @@ impl DataQueryInput {
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
         Ok(PreparedCall {
-            tool: String::from("data.query"),
+            tool: String::from("dataset.transform"),
             target: ctx.project_dir.to_string_lossy().into_owned(),
             category: ToolCategory::LocalRead,
             summary: format!("对本地 {} 个输入执行只读查询", self.inputs.len()),
@@ -87,14 +87,14 @@ impl DataQueryTool {
 #[async_trait]
 impl Tool for DataQueryTool {
     fn name(&self) -> &'static str {
-        "data.query"
+        "dataset.transform"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.query",
+                "name": "dataset.transform",
                 "description": "Run a read-only DuckDB SQL query over locally extracted data (extraction batches, prior query results, or workspace files). Creates a QueryRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and the CSV artifact path, never the data rows.",
                 "parameters": {
                     "type": "object",
@@ -279,10 +279,10 @@ mod tests {
     #[test]
     fn schema_declares_data_query() {
         let tool = DataQueryTool::new();
-        assert_eq!(tool.name(), "data.query");
+        assert_eq!(tool.name(), "dataset.transform");
         assert!(tool.chat_exposed());
         let schema = tool.schema();
-        assert_eq!(schema["function"]["name"], "data.query");
+        assert_eq!(schema["function"]["name"], "dataset.transform");
         assert!(schema["function"]["parameters"]["properties"]
             .get("sql")
             .is_some());

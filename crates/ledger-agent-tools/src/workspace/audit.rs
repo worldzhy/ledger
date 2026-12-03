@@ -63,7 +63,7 @@ mod tests {
         append_tool_call(directory.path(), &record).expect("append");
         let text = std::fs::read_to_string(directory.path().join(TOOL_CALLS_FILE)).expect("read");
         assert_eq!(text.lines().count(), 2);
-        assert!(text.contains("\"tool\":\"connection.query\""));
+        assert!(text.contains("\"tool\":\"connection.preview\""));
     }
 
     #[test]
@@ -87,7 +87,7 @@ mod tests {
     fn sample(id: &str, session_id: &str, started_at: &str) -> ToolCallRecord {
         ToolCallRecord {
             id: id.to_string(),
-            tool: String::from("connection.query"),
+            tool: String::from("connection.preview"),
             target: String::from("erp"),
             category: ToolCategory::InboundRead,
             request_summary: String::from("select 1"),

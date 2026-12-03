@@ -172,10 +172,11 @@ impl Registry {
         Self { tools }
     }
 
-    /// Adds the connector client used by `connection.discover` and `data.extract`.
+    /// Adds the connector client used by `connection.discover`,
+    /// `connection.extract` and `connection.preview`.
     ///
-    /// All three dataset tools are registered by every constructor; when no
-    /// connector host is available the two remote tools fail explicitly.
+    /// All three connection tools are registered by every constructor; when no
+    /// connector host is available the remote tools fail explicitly.
     pub fn with_client(client: Arc<dyn ConnectorClient>) -> Self {
         Self {
             tools: Self::capability_tools(client),
@@ -387,10 +388,10 @@ mod tests {
                 "compute.run", // only with a runner; not in `builtin()`
                 "connection.call",
                 "connection.discover",
-                "connection.query",
-                "data.diff",
-                "data.extract",
-                "data.query",
+                "connection.extract",
+                "connection.preview",
+                "dataset.diff",
+                "dataset.transform",
                 "http.fetch",
                 "model.infer",
                 "project.read",

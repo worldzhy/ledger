@@ -339,7 +339,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | 条目 | 状态 | 证据 |
 |---|---|---|
 | NRM-01 | 已关闭 | ADR-035 定 `db.query → connection.query`；ADR-036 再改 `connection.query → connection.preview`、`data.query → dataset.transform`；IPC `data_query` 保留（独立 surface） |
-| NRM-11 | 进行中 | ADR-036：数据工具按来源分域；`data` 域解散为 `dataset`；`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`；纯改名提交落地后关闭 |
+| NRM-11 | 已关闭 | ADR-036 + 本批次纯改名提交：`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`；`data` 域解散为 `dataset`；`POLICY_VERSION` 5→6；全量 `cargo test` + `tsc --noEmit` + `types:check` 通过 |
 | NRM-02 | 已关闭 | 删除死类型 `TaskRunOutcome`；注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合 |
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |

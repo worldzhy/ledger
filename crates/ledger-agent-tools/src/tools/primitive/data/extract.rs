@@ -55,7 +55,7 @@ impl ExtractInput {
             .map(|schema| schema.len())
             .unwrap_or(0);
         Ok(PreparedCall {
-            tool: String::from("data.extract"),
+            tool: String::from("connection.extract"),
             target: destination(connection, &resolved.auth),
             category: ToolCategory::InboundRead,
             summary: format!("从 {} 抽取资源 {}", connection.label, resource.resource),
@@ -112,14 +112,14 @@ impl DataExtractTool {
 #[async_trait]
 impl Tool for DataExtractTool {
     fn name(&self) -> &'static str {
-        "data.extract"
+        "connection.extract"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.extract",
+                "name": "connection.extract",
                 "description": "Extract one catalogued resource into an immutable Parquet batch in the workspace parquet store (.ledger/parquet) and advance its watermark. Returns the extraction id, row count, byte count, content hash and the DatasetRef of the new batch.",
                 "parameters": {
                     "type": "object",

@@ -59,7 +59,7 @@ impl DbQueryInput {
                 .unwrap_or_else(|_| connection.credential_ref.clone()),
         );
         Ok(PreparedCall {
-            tool: String::from("connection.query"),
+            tool: String::from("connection.preview"),
             target: destination.clone(),
             category: ToolCategory::InboundRead,
             summary: format!("在 {} 上执行只读查询", connection.label),
@@ -99,14 +99,14 @@ impl DbQueryTool {
 #[async_trait]
 impl Tool for DbQueryTool {
     fn name(&self) -> &'static str {
-        "connection.query"
+        "connection.preview"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "connection.query",
+                "name": "connection.preview",
                 "description": "Run a read-only SQL query against a configured database and save the result as a CSV file in the workspace. Returns row count, columns and the file path, never the data rows.",
                 "parameters": {
                     "type": "object",

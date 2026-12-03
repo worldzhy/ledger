@@ -53,7 +53,7 @@ const session: ConversationSession = {
 
 const approval: ApprovalRequest = {
   id: "call-1",
-  tool: "data.extract",
+  tool: "connection.extract",
   target: "postgres://demo",
   category: "inboundRead",
   summary: "抽取资源",

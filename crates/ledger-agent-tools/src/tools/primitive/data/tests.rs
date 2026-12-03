@@ -207,7 +207,7 @@ pub(crate) async fn extract(registry: &Registry, ctx: &ToolContext, id: &str) ->
     let result = call(
         registry,
         ctx,
-        "data.extract",
+        "connection.extract",
         json!({ "connectionId": CONNECTION, "resource": "orders" }),
         id,
     )
@@ -251,9 +251,9 @@ pub(crate) fn prepare_worker() -> bool {
 }
 
 #[test]
-fn dataset_tools_are_always_registered() {
+fn connection_and_dataset_tools_are_always_registered() {
     let builtin = Registry::builtin();
-    for name in ["connection.discover", "data.extract", "data.diff"] {
+    for name in ["connection.discover", "connection.extract", "dataset.diff"] {
         assert!(builtin.get(name).is_some(), "{name} missing");
     }
 }
@@ -299,7 +299,7 @@ async fn manual_and_agent_share_the_missing_catalog_error() {
     .expect_err("manual extract without a catalog");
     let agent = Registry::with_client(client)
         .plan(
-            "data.extract",
+            "connection.extract",
             &json!({ "connectionId": CONNECTION, "resource": "orders" }).to_string(),
             &ctx,
         )

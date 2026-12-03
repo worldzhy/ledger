@@ -118,7 +118,7 @@ async fn extract(registry: &Registry, ctx: &ToolContext, call_id: &str) -> Strin
     let result = call(
         registry,
         ctx,
-        "data.extract",
+        "connection.extract",
         json!({ "connectionId": CONNECTION, "resource": "items" }),
         call_id,
     )
@@ -292,7 +292,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let diff = call(
         &registry,
         &ctx,
-        "data.diff",
+        "dataset.diff",
         json!({
             "left": batch_ref(&first),
             "right": batch_ref(&second),
@@ -320,7 +320,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let repeated = call(
         &registry,
         &ctx,
-        "data.diff",
+        "dataset.diff",
         json!({
             "left": batch_ref(&first),
             "right": batch_ref(&second),

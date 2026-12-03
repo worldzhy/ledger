@@ -36,7 +36,7 @@ impl DiffInput {
             fields.push(format!("重试来源：{}", target.id));
         }
         Ok(PreparedCall {
-            tool: String::from("data.diff"),
+            tool: String::from("dataset.diff"),
             target: String::from("project"),
             category: ToolCategory::InboundRead,
             summary: format!("比较{}与{}", explain(&self.left), explain(&self.right)),
@@ -58,14 +58,14 @@ pub struct DataDiffTool;
 #[async_trait]
 impl Tool for DataDiffTool {
     fn name(&self) -> &'static str {
-        "data.diff"
+        "dataset.diff"
     }
 
     fn schema(&self) -> Value {
         json!({
             "type": "function",
             "function": {
-                "name": "data.diff",
+                "name": "dataset.diff",
                 "description": "Compare two immutable inputs record by record and write the result Parquet into the workspace parquet store (.ledger/parquet). Workspace files may be CSV, TSV, XLSX/XLS (first worksheet) or Parquet; keyColumns is required for workspace files and query results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
                 "parameters": {
                     "type": "object",

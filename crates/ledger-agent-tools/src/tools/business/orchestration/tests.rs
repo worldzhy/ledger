@@ -1,4 +1,4 @@
-//! Orchestration-tool tests: `data.diff`.
+//! Orchestration-tool tests: `dataset.diff`.
 //!
 //! Shared fakes and helpers live in `primitive::data::tests`; this module
 //! re-uses them via `pub(crate)`.
@@ -41,7 +41,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     let retried = call(
         &registry,
         &ctx,
-        "data.extract",
+        "connection.extract",
         json!({
             "connectionId": CONNECTION,
             "resource": "orders",
@@ -70,7 +70,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     let failed = call(
         &registry,
         &ctx,
-        "data.diff",
+        "dataset.diff",
         json!({ "left": batch_ref(&left), "right": batch_ref(&right), "keyColumns": ["name"] }),
         "call-diff-bad",
     )
@@ -100,7 +100,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     let diff = call(
         &registry,
         &ctx,
-        "data.diff",
+        "dataset.diff",
         json!({ "left": batch_ref(&left), "right": batch_ref(&right), "keyColumns": ["id"] }),
         "call-diff",
     )
@@ -129,7 +129,7 @@ async fn discover_extract_and_diff_run_through_the_tools() {
     let retried = call(
         &registry,
         &ctx,
-        "data.diff",
+        "dataset.diff",
         json!({
             "left": batch_ref(&left),
             "right": batch_ref(&right),
@@ -170,7 +170,7 @@ fn a_local_diff_is_never_granted_permanently() {
     }))
     .expect("args");
     let prepared = input.prepare(&ctx).expect("prepare");
-    assert_eq!(prepared.tool, "data.diff");
+    assert_eq!(prepared.tool, "dataset.diff");
     assert!(!prepared.permanent_allowed);
     assert!(prepared.policy.is_none());
 }

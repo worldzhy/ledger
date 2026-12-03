@@ -93,14 +93,14 @@ mod tests {
         let mut policy = ProjectPolicy::default();
         assert!(!is_granted(
             &policy,
-            "connection.query",
+            "connection.preview",
             "erp",
             ToolCategory::InboundRead
         ));
 
         // Push manually because `grant` (which uses store::now) lives in orchestration.
         policy.grants.push(PolicyGrant {
-            tool: "connection.query".into(),
+            tool: "connection.preview".into(),
             target: "erp".into(),
             category: ToolCategory::InboundRead,
             created_at: String::from("2026-01-01T00:00:00Z"),
@@ -108,26 +108,26 @@ mod tests {
 
         assert!(is_granted(
             &policy,
-            "connection.query",
+            "connection.preview",
             "erp",
             ToolCategory::InboundRead
         ));
         assert!(!is_granted(
             &policy,
-            "connection.query",
+            "connection.preview",
             "other",
             ToolCategory::InboundRead
         ));
 
         assert!(revoke(
             &mut policy,
-            "connection.query",
+            "connection.preview",
             "erp",
             ToolCategory::InboundRead
         ));
         assert!(!is_granted(
             &policy,
-            "connection.query",
+            "connection.preview",
             "erp",
             ToolCategory::InboundRead
         ));

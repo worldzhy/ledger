@@ -90,7 +90,7 @@ export function useConversation({
       if (record?.tool === "task.finalize" && record.status === "succeeded") {
         onTasksChanged?.();
       }
-      if (record?.tool === "data.diff") {
+      if (record?.tool === "dataset.diff") {
         void contextData.applyDiffRecord(record);
       }
       void contextData.reload();

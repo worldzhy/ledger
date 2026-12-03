@@ -13,7 +13,7 @@ export type ToolResult = { protocol: string, status: ToolStatus, errorCode: Erro
  */
 artifactPath: string | null, bytesIn: number, bytesOut: number, contentHash: string | null, rowCount: number | null, columns: Array<ColumnInfo>, truncated: boolean, 
 /**
- * HTTP status code for `data.fetch`.
+ * HTTP status code for `http.fetch`.
  */
 statusCode: number | null, 
 /**
