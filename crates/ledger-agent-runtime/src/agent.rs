@@ -202,6 +202,26 @@ impl AgentRuntime {
             self.credentials.clone(),
             self.http.clone(),
         )?;
+        // Surface locally-committed extraction batches, query runs and diff runs
+        // so the model knows which DatasetRef inputs `data.query` can target.
+        let (extraction_batches, query_runs, diff_runs) = tokio::join!(
+            ledger_workspace::dataset::list_extractions(project_dir, None, None, 50),
+            {
+                let pd = project_dir.to_path_buf();
+                tokio::task::spawn_blocking(move || {
+                    ledger_workspace::dataset::list_queries(&pd, 50).unwrap_or_default()
+                })
+            },
+            {
+                let pd = project_dir.to_path_buf();
+                tokio::task::spawn_blocking(move || {
+                    ledger_workspace::dataset::list_diffs(&pd, 50).unwrap_or_default()
+                })
+            },
+        );
+        let extraction_batches = extraction_batches.unwrap_or_default();
+        let query_runs = query_runs.unwrap_or_default();
+        let diff_runs = diff_runs.unwrap_or_default();
         let skill_context = skills
             .iter()
             .map(|skill| format!("### {}\n{}", skill.name, skill.content))
@@ -216,7 +236,14 @@ impl AgentRuntime {
             context_text.push_str(skill_header);
             context_text.push_str(&skill_context);
         }
-        let system = system_prompt(&context_text, &tool_context.connections, self.locale);
+        let system = system_prompt(
+            &context_text,
+            &tool_context.connections,
+            &extraction_batches,
+            &query_runs,
+            &diff_runs,
+            self.locale,
+        );
         let session_dir = session::dir(project_dir, session_id)?;
 
         let (impact, summary, field_labels, trimmed_extra, loaded_skills, denied_notice) =
@@ -838,7 +865,35 @@ fn tool_message(call: &ledger_types::ModelToolCall, result: ToolResult) -> ChatM
     }
 }
 
-fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> String {
+fn extraction_status_label(status: ledger_types::ExtractionStatus) -> &'static str {
+    match status {
+        ledger_types::ExtractionStatus::Committed => "committed",
+        ledger_types::ExtractionStatus::Failed => "failed",
+    }
+}
+
+fn query_status_label(status: ledger_types::QueryStatus) -> &'static str {
+    match status {
+        ledger_types::QueryStatus::Succeeded => "succeeded",
+        ledger_types::QueryStatus::Failed => "failed",
+    }
+}
+
+fn diff_status_label(status: ledger_types::DiffStatus) -> &'static str {
+    match status {
+        ledger_types::DiffStatus::Succeeded => "succeeded",
+        ledger_types::DiffStatus::Failed => "failed",
+    }
+}
+
+fn system_prompt(
+    context: &str,
+    connections: &[Connection],
+    extraction_batches: &[ledger_types::ExtractionBatchSummary],
+    query_runs: &[ledger_types::QueryRecord],
+    diff_runs: &[ledger_types::DiffRecord],
+    locale: Locale,
+) -> String {
     let mut text = context.to_string();
     match locale {
         Locale::Chinese => {
@@ -855,18 +910,57 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
                     ));
                 }
             }
+            text.push_str("\n## 本地已提交数据\n");
+            let any =
+                !extraction_batches.is_empty() || !query_runs.is_empty() || !diff_runs.is_empty();
+            if !any {
+                text.push_str("（无；先用 connection_discover / data_extract / http_fetch 建立数据集，然后用 data_query 分析）\n");
+            } else {
+                for batch in extraction_batches {
+                    text.push_str(&format!(
+                        "- 抽取批次 {} | 连接 {} | 资源 {} | {} 行 | {}\n",
+                        batch.extraction_id,
+                        batch.connection_id,
+                        batch.resource,
+                        batch.row_count,
+                        extraction_status_label(batch.status)
+                    ));
+                }
+                for query in query_runs {
+                    let row_count = query.row_count.unwrap_or(0);
+                    text.push_str(&format!(
+                        "- 查询 {} | {} 行 | {} | 发起于 {}\n",
+                        query.query_id,
+                        row_count,
+                        query_status_label(query.status),
+                        query.started_at
+                    ));
+                }
+                for diff in diff_runs {
+                    text.push_str(&format!(
+                        "- 对比 {} | {} | 发起于 {}\n",
+                        diff.diff_id,
+                        diff_status_label(diff.status),
+                        diff.started_at
+                    ));
+                }
+            }
             text.push_str(
                 "\n## 可用工具\n\
                  - project_read / project_write：读写项目目录内 UTF-8 文本，路径必须相对项目目录；不可访问 .ledger 与 .git。\n\
-                 - skill_create：仅在用户明确要求创建技能时使用；生成名称、slug、描述与完整 Markdown 正文后调用。global 表示全局技能，project 表示项目技能；范围不明确时先询问，不得默认或覆盖同名技能。\n\
-                 - task_finalize：仅在用户在探索期 dry-run 预览上确认回写方案后调用；把定稿的单步回写定义（来源批次、目标连接、目标表、逻辑计划）冻结为任务的 deliverable DAG，并把任务状态从 exploring 迁移为 deliverable。不要在用户确认前定稿。\n\
-                 - container_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
-                 - db_query / data_fetch：获取外部数据并写入项目目录文件。\n\
-                 - data_diff：对比两个项目目录文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
+                 - connection_query：对外部连接执行只读 SQL 探针，产物 CSV 写入会话目录；不产生 QueryRecord，数据行不会进入对话。\n\
+                 - connection_discover：读取连接的 catalog，写入 .ledger/connections/<id>/catalog.json。\n\
+                 - connection_call：在 MCP 连接上调用一个 action。\n\
+                 - data_extract：对已发现的 catalog 抽取批次，产生 ExtractionRecord + watermark + Parquet。\n\
+                 - data_query：对本地已提交数据（抽取批次 / 之前的查询 / 项目文件）执行 DuckDB SQL，产生 QueryRecord 与 .ledger/parquet 内容寻址 blob；结果可以作为后续 DAG 的输入。\n\
+                 - data_diff：对比两个文件或数据集，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它。\n\
+                 - http_fetch：HTTP/HTTPS 任意方法请求，响应写入项目目录。\n\
+                 - compute_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
+                 - skill_create：仅在用户明确要求创建技能时使用；global 表示全局技能，project 表示项目技能。\n\
+                 - task_finalize：仅在用户确认探索期 dry-run 预览后调用，把定稿的回写定义冻结为任务的 deliverable DAG。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n先用 project_read 查看现状，再用 project_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
-                 工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
-                 运行记录会执行项目根目录的 ledger.checks.json；若校验未通过，必须明确告知用户结果不可信。",
+                 \n先用 project_read 查看现状；对外部数据用 connection_query 探针或 connection_discover / data_extract 抽取；对本地已提交数据用 data.query 做 SQL 分析。\n\
+                 工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。",
             );
         }
         Locale::English => {
@@ -883,18 +977,57 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
                     ));
                 }
             }
+            text.push_str("\n## Available local data\n");
+            let any =
+                !extraction_batches.is_empty() || !query_runs.is_empty() || !diff_runs.is_empty();
+            if !any {
+                text.push_str("(none yet; use connection_discover / data_extract / http_fetch to create datasets, then data.query to analyze)\n");
+            } else {
+                for batch in extraction_batches {
+                    text.push_str(&format!(
+                        "- Extraction {} | connection {} | resource {} | {} rows | {}\n",
+                        batch.extraction_id,
+                        batch.connection_id,
+                        batch.resource,
+                        batch.row_count,
+                        extraction_status_label(batch.status)
+                    ));
+                }
+                for query in query_runs {
+                    let row_count = query.row_count.unwrap_or(0);
+                    text.push_str(&format!(
+                        "- Query {} | {} rows | {} | started {}\n",
+                        query.query_id,
+                        row_count,
+                        query_status_label(query.status),
+                        query.started_at
+                    ));
+                }
+                for diff in diff_runs {
+                    text.push_str(&format!(
+                        "- Diff {} | {} | started {}\n",
+                        diff.diff_id,
+                        diff_status_label(diff.status),
+                        diff.started_at
+                    ));
+                }
+            }
             text.push_str(
                 "\n## Available tools\n\
-                 - project_read / project_write: read/write UTF-8 text inside the project directory; paths must be relative to the project directory; .ledger and .git are off-limits.\n\
-                 - skill_create: use only when the user explicitly asks to create a skill; generate a name, slug, description, and full Markdown body before calling. `global` means a global skill, `project` means a project skill; when scope is ambiguous, ask first—never default or overwrite a same-named skill.\n\
-                 - task_finalize: use only after the user has confirmed the exploring-phase dry-run preview; freeze the accepted single-step write-back (source batch, target connection, target table, logical plan) as the task's deliverable DAG and transition the task exploring -> deliverable. Never finalize before the user confirms.\n\
-                 - container_run: run commands inside the project container; the project directory is writable, .ledger is read-only, and networking is disabled by default.\n\
-                 - db_query / data_fetch: fetch external data and write it into project files.\n\
-                 - data_diff: compare two project files (CSV / TSV / XLSX / Parquet) or batches; results are written to .ledger/parquet and shown under \"Diff results\". When the user asks to compare two files, prefer this tool—do not write your own diffing script.\n\
-                 - model_infer is not available inside the conversation; when needed, tell the user to start it from the explicit entry point.\n\
-                 \nStart with project_read to inspect the current state, then use project_write to write code, then container_run to execute and observe the output; on failure, fix based on the output and retry.\n\
-                 Tool results return only paths, row counts, and column metadata—data rows never enter the conversation; when statistics are needed, let SQL or container code produce the target file directly.\n\
-                 Runs execute ledger.checks.json at the project root; when checks fail, you must clearly tell the user the result is not trustworthy.",
+                 - project_read / project_write: read/write UTF-8 text inside the project directory; paths must be relative; .ledger and .git are off-limits.\n\
+                 - connection_query: read-only SQL probe against an external connection; result written as CSV artifact, no QueryRecord produced, no data rows returned.\n\
+                 - connection_discover: read a connection's catalog and write it to .ledger/connections/<id>/catalog.json.\n\
+                 - connection_call: invoke an action on an MCP connection.\n\
+                 - data_extract: extract a batch from a discovered catalog; produces ExtractionRecord + watermark + Parquet.\n\
+                 - data_query: DuckDB SQL over locally-committed data (extraction batches / prior query results / workspace files); produces QueryRecord + content-addressed .ledger/parquet blob; result can be piped into downstream DAG nodes.\n\
+                 - data_diff: compare two files or datasets; results under .ledger/parquet, shown in the UI Diff results view.\n\
+                 - http_fetch: arbitrary HTTP/HTTPS request, response written to project files.\n\
+                 - compute_run: run commands inside the project container; project dir writable, .ledger read-only, no networking by default.\n\
+                 - skill_create: use only when the user explicitly asks to create a skill.\n\
+                 - task_finalize: use only after the user confirms the exploring-phase dry-run preview; freeze the accepted write-back plan as the deliverable DAG.\n\
+                 - model_infer is not available inside the conversation.\n\
+                 \nStart with project_read to inspect state; probe external data with connection_query or extract with connection_discover / data_extract; analyze local committed data with data.query.\n\
+                 Tool results return only paths, row counts and column metadata—data rows never enter the conversation.",
             );
         }
     }
@@ -938,7 +1071,7 @@ mod tests {
     #[test]
     fn system_prompt_excludes_unregistered_task_create() {
         for locale in [Locale::Chinese, Locale::English] {
-            let prompt = system_prompt("", &[], locale);
+            let prompt = system_prompt("", &[], &[], &[], &[], locale);
             assert!(!prompt.contains("task_create"));
             assert!(prompt.contains("task_finalize"));
         }

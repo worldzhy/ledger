@@ -38,6 +38,61 @@ pub fn list_diffs(project_dir: &Path, limit: usize) -> Result<Vec<DiffRecord>, C
     Ok(diffs)
 }
 
+/// Lists query_run rows from ledger.db, newest first. Used by the agent
+/// to surface locally-committed query results as potential inputs for
+/// follow-up queries or DAG nodes.
+pub fn list_queries(
+    project_dir: &Path,
+    limit: usize,
+) -> Result<Vec<ledger_types::QueryRecord>, CatalogError> {
+    let rows = ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::list_query_runs(&pool, limit)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Conflict(format!("ledger.db: {e}")))?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(row_to_query_record(&row)?);
+    }
+    Ok(out)
+}
+
+fn row_to_query_record(
+    row: &ledger_db::QueryRunRow,
+) -> Result<ledger_types::QueryRecord, CatalogError> {
+    use ledger_types::QueryStatus;
+    let inputs: Vec<ledger_types::QueryInput> = serde_json::from_value(row.inputs.clone())
+        .map_err(|e| CatalogError::Conflict(format!("decode inputs: {e}")))?;
+    let schema: Option<Vec<ledger_types::ColumnSchema>> = row
+        .schema
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let status = match row.status.as_str() {
+        "failed" => QueryStatus::Failed,
+        _ => QueryStatus::Succeeded,
+    };
+    Ok(ledger_types::QueryRecord {
+        query_id: row.query_id.clone(),
+        sql: row.sql.clone(),
+        inputs,
+        max_rows: row.max_rows as u64,
+        status,
+        schema,
+        row_count: row.row_count.map(|r| r as u64),
+        bytes: row.bytes.map(|b| b as u64),
+        result_ref: row.result_ref.clone(),
+        result_hash: row.result_hash.clone(),
+        error_code: None,
+        initiated_by: serde_json::from_value(row.initiated_by.clone())
+            .unwrap_or(ledger_types::Initiator::Manual),
+        started_at: row.started_at.clone(),
+        finished_at: row.finished_at.clone(),
+    })
+}
+
 fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, CatalogError> {
     use ledger_types::DiffStatus;
     let left: ledger_types::DatasetRef = serde_json::from_value(row.left.clone())

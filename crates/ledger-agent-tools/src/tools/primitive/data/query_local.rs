@@ -16,9 +16,7 @@ use ledger_workspace::query::{query as run_query, QueryParams};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{
-    agent, head, parse_args, table_ref_schema, PreparedCall, Tool, ToolContext,
-};
+use super::{agent, head, parse_args, table_ref_schema, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
 
 mod validate;
@@ -216,7 +214,13 @@ impl Tool for DataQueryTool {
 fn read_result(
     project_dir: &std::path::Path,
     record: &QueryRecord,
-) -> Result<(Vec<ColumnSchema>, Vec<Vec<Option<ledger_types::ScalarValue>>>), ToolError> {
+) -> Result<
+    (
+        Vec<ColumnSchema>,
+        Vec<Vec<Option<ledger_types::ScalarValue>>>,
+    ),
+    ToolError,
+> {
     let hash = record
         .result_hash
         .as_deref()
@@ -279,8 +283,12 @@ mod tests {
         assert!(tool.chat_exposed());
         let schema = tool.schema();
         assert_eq!(schema["function"]["name"], "data.query");
-        assert!(schema["function"]["parameters"]["properties"].get("sql").is_some());
-        assert!(schema["function"]["parameters"]["properties"].get("inputs").is_some());
+        assert!(schema["function"]["parameters"]["properties"]
+            .get("sql")
+            .is_some());
+        assert!(schema["function"]["parameters"]["properties"]
+            .get("inputs")
+            .is_some());
     }
 
     #[test]
