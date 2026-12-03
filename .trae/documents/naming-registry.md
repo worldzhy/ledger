@@ -2,7 +2,7 @@
 
 - 日期：2026-12-03
 - 代码锚点：`dev@f6b37ca`（批次 A 完成，2026-12-03）
-- 规范锚点：ADR-035（工具面命名轴）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、项目记忆硬约束 L26
+- 规范锚点：ADR-036（域判据修订：数据工具按来源分域，解散 data 域）、ADR-035（工具面命名轴，决策一/二/三已被 ADR-036 取代）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、项目记忆硬约束 L26
 - 性质：当前实现的完整边界清单 + 目标映射评审；不是改名完成记录
 - 范围：IPC、事件、模型工具、companion 协议、进程/OS 集成、持久化记录、工作区文件协议、跨边界公开实体。前端生成物只作为消费者，不作为独立事实源。
 
@@ -49,10 +49,10 @@
 | resource / task_run | 保存任务执行的组合结果（与 DB row 不同，见 NRM-02） | `TaskRunOutcome` | public API / contract | 组合 RunRecord + 可选 AnalysisAttempt；不是 `TaskRunRow` 的序列化别名 | saved-task execution |
 | resource / run | 容器运行记录与运行输入 | `RunRecord`、`RunRequest`、`RunObservation`、`Artifact`、`ArtifactChange`、`OutputStream`、`DependencyKind`、`DependencyInfo`、`NetworkPolicy`、`ResourceLimits`、`MountSpec`、`CheckStatus`、`CheckRuleResult`、`VerificationResult` | IPC/tool DTO、`.ledger/runs`、public API / command+query | 写 Snapshot、项目 artifacts、checks；task_id 只作引用，不把 RunRecord 归 task_run | `compute.run` 目标、run/trace views |
 | resource / analysis | 项目定义分析结果与行复核 | `AnalysisRecord`、`AnalysisAttempt`、`AnalysisFlowRef`、`AnalysisInput`、`AnalysisStatus`、`RunContext`（`ledger_workspace::analysis::validate`）、`ReviewEntry`、`ReviewStatus`、`ReviewCounts` | IPC DTO、探索阶段 `task_run`、`.ledger/analyses`、public API / command+query | 写 Parquet、reviews.jsonl；与 Diff 同属结果族但 owner 不同；`reference` 表当前未接线 | `analysis_*` 目标 IPC、复核视图 |
-| resource / data | Extraction / Dataset / Watermark | `BatchFile`、`ExtractionStatus`、`ExtractionRecord`、`ExtractionRow`、`ExtractionWatermark`、`ExtractionWatermarkRow`、`WatermarksFile`、`DatasetRef`、`ExtractionBatchSummary`、`ExtractParams` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | Connection 读取、task_run 关联、Parquet 写入；`reference` 表当前未接线 | `data.extract/batches/preview`、connector `extract` |
-| resource / data | Diff 结果与哈希契约 | `DiffStatus`、`SchemaDeltaEntry`、`SchemaDelta`、`DiffCounts`、`DiffRecord`、`DiffRunRow`、`DiffAttempt`、`DiffParams`、`DiffOutcome`（后两者为 `ledger_workspace::diff` API）、`ChangeKind`、`DiffHashHeader`、`DiffHasher`、`DatasetHasher`、`EncodingError` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | 读取 Dataset/Query/Backup；写 Parquet；`reference` 表当前未接线；结果族身份不改变 data owner | `data.diff/diffs/preview_diff`、worker `diff` |
-| resource / data | 本地 SQL 查询记录与安全检查 | `QueryInput`、`QueryStatus`、`QueryRecord`、`QueryRunRow`、`QueryAttempt`、`QueryParams`、`QueryOutcome`（`ledger_workspace::query`）、`SqlCheckResult` | IPC/companion DTO、SQLite `query_run` row、public API / command+query | 读取 DatasetRef、写 Parquet | IPC `data_query`、worker `query` |
-| resource / data | Catalog 与逻辑数据契约 | `ResourceKind`、`Resource`、`Catalog`、`LogicalType`、`ColumnSchema`、`ScalarValue`、`WriteMode` | IPC/tool/companion DTO、持久化 schema、public API / contract | discover 写 `.ledger/connections/<id>/catalog.json`；Connection 是输入而非 Catalog owner | `data.discover/catalog`、extraction/query/diff |
+| resource / data | Extraction / Dataset / Watermark | `BatchFile`、`ExtractionStatus`、`ExtractionRecord`、`ExtractionRow`、`ExtractionWatermark`、`ExtractionWatermarkRow`、`WatermarksFile`、`DatasetRef`、`ExtractionBatchSummary`、`ExtractParams` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | Connection 读取、task_run 关联、Parquet 写入；`reference` 表当前未接线 | `connection.extract/batches/preview`、connector `extract` |
+| resource / data | Diff 结果与哈希契约 | `DiffStatus`、`SchemaDeltaEntry`、`SchemaDelta`、`DiffCounts`、`DiffRecord`、`DiffRunRow`、`DiffAttempt`、`DiffParams`、`DiffOutcome`（后两者为 `ledger_workspace::diff` API）、`ChangeKind`、`DiffHashHeader`、`DiffHasher`、`DatasetHasher`、`EncodingError` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | 读取 Dataset/Query/Backup；写 Parquet；`reference` 表当前未接线；结果族身份不改变 data owner | `dataset.diff/diffs/preview_diff`、worker `diff` |
+| resource / data | 本地 SQL 查询记录与安全检查 | `QueryInput`、`QueryStatus`、`QueryRecord`、`QueryRunRow`、`QueryAttempt`、`QueryParams`、`QueryOutcome`（`ledger_workspace::query`）、`SqlCheckResult` | IPC/companion DTO、SQLite `query_run` row、public API / command+query | 读取 DatasetRef、写 Parquet | `dataset.transform`、IPC `data_query`、worker `query` |
+| resource / data | Catalog 与逻辑数据契约 | `ResourceKind`、`Resource`、`Catalog`、`LogicalType`、`ColumnSchema`、`ScalarValue`、`WriteMode` | IPC/tool/companion DTO、持久化 schema、public API / contract | discover 写 `.ledger/connections/<id>/catalog.json`；Connection 是输入而非 Catalog owner | `connection.discover/catalog`、extraction/query/diff |
 | resource / backup | 写回前镜像与恢复输入 | `BackupRow`、`BackupRowDto` | IPC DTO、SQLite `backup`、Parquet / command+query | 由 task_run dry-run 产生；restore 模板读取后创建 Task | `backup_list`、`task_create_restore` |
 | resource / connection | 外部连接配置与凭证引用 | `Connection`、`ConnectionKind`、`ConnectionTransport`、`ConnectionRow`、`ConnectionsFile` | IPC/companion DTO、`.ledger/connections.json`、SQLite `connection` / command+query | Keychain 写入/删除；discover/extract/query/deliver 读取 | `connection_*`、connector-host、credential store |
 | resource / conversation | 会话、消息与上下文审计 | `ChatRole`、`ModelToolCall`、`ChatMessage`、`ConversationSession`、`ConversationSummary`、`DocumentSummary`、`ContextFileDetail`、`ContextRecord` | IPC DTO、`.ledger/sessions`、public API / command+query+event | model/tool calls、run/analysis 记录由各自 owner 写入 | `conversation_*`、`send_message` |
@@ -193,18 +193,19 @@
 | `project.write` → `project_write` | 是 | `path,content,overwrite` | command / resource / project / ProjectFile | 工作区写入、ToolCallRecord | 不变；system prompt、policy、audit |
 | `skill.create` → `skill_create` | 是 | `source,slug,name,description,content` | command / resource / skill / Skill | 写 PromptCapabilities 投影、ToolCallRecord | 不变；system prompt、composer、settings |
 | `task.finalize` → `task_finalize` | 是 | schema=`taskId,dag`；Rust 解码=`taskId,graph` | command / resource / task / Task+TaskGraph | 状态 exploring→deliverable；校验 Connection/Dataset、ToolCallRecord | 不变；孤儿描述见 NRM-03，`dag`/`graph` 冲突见 NRM-04 |
-| `db.query` → `db_query` | 是 | `connectionId,sql,params,maxRows` | command / resource / data / 外部 Connection SQL + session artifact | Connection 读取、CSV/Parquet 临时产物、ToolCallRecord | **NRM-01 关闭后再定**；R18 预定 `data.query` 与 IPC 本地 QueryRecord 不是同一操作 |
-| `data.fetch` → `data_fetch` | 是 | `method,url,headers,bodyPath,maxBytes`（Rust 另收 `outputName`） | command / capability / http / 通用 HTTP 通道 | 外部 HTTP、Conversation session artifact、ToolCallRecord | `http.fetch` → `http_fetch`；同步 prompt/schema/audit/grants/labels；schema 缺字段见 NRM-04 |
+| `connection.preview` → `connection_preview` | 是 | `connectionId,sql,params,maxRows` | command / resource / connection / 外部 Connection SQL 探针 | Connection 读取、CSV 会话产物、ToolCallRecord；不建 QueryRecord、无下游、parquet 即写即删 | ADR-036：`connection.query`→`connection.preview`；预览探针，不物化 |
+| `connection.discover` → `connection_discover` | 是 | `connectionId` | command / resource / connection / Catalog | Connection 读取、catalog.json、ToolCallRecord | B4 由 `data.discover` 改名；catalog 是 Connection 的发现产物，不是 data 聚合 |
+| `connection.call` → `connection_call` | 是 | `connectionId,name,arguments` | command / resource / connection / MCP action | 外部动作、session artifact、ToolCallRecord；`permanent_allowed=false`，不写新永久 Connection grant | B4 由 `data.call` 改名；MCP 是 ConnectionKind，不是独立域 |
+| `connection.extract` → `connection_extract` | 是 | `connectionId,resource,watermark,retryOf` | command / resource / connection / ExtractionRecord | Watermark/Parquet、ToolCallRecord；`reference` 表当前未接线 | ADR-036：`data.extract`→`connection.extract`；读外部 connection，按来源归 connection 域 |
+| `dataset.transform` → `dataset_transform` | 是 | `sql,inputs,maxRows` | command / resource / dataset / QueryRecord | 读取 DatasetRef、写 Parquet + QueryRecord、ToolCallRecord | ADR-036：`data.query`→`dataset.transform`；物化本地 DatasetRef，可被下游 DAG 引用 |
+| `dataset.diff` → `dataset_diff` | 是 | `left,right,keyColumns,retryOf` | command / resource / dataset / DiffRecord | diff_run、Parquet、ToolCallRecord；`reference` 表当前未接线 | ADR-036：`data.diff`→`dataset.diff`（域 data→dataset） |
+| `http.fetch` → `http_fetch` | 是 | `method,url,headers,bodyPath,maxBytes`（Rust 另收 `outputName`） | command / capability / http / 通用 HTTP 通道 | 外部 HTTP、Conversation session artifact、ToolCallRecord | B4 由 `data.fetch` 改名；唯一接入族例外（无聚合无记录） |
+| `compute.run` → `compute_run` | 是 | `command,network` | command / capability / compute / 通用工作区执行通道 | RunRecord、Snapshot、Project artifacts、checks、ToolCallRecord | B4 由 `container.run` 改名；注册表 L203 钉住 |
 | `model.infer` → `model_infer` | **否** | `endpointId,inputPath,instruction,outputSchema,maxBytes` | command / resource / model / ModelEndpoint | 外部推理、Conversation/Context/ToolCall/session artifact | 不变；只经 IPC `model_infer` 显式入口 |
-| `data.discover` → `data_discover` | 是 | `connectionId` | command / resource / data / Catalog | Connection 读取、catalog.json、ToolCallRecord | 不变 |
-| `data.extract` → `data_extract` | 是 | `connectionId,resource,watermark,retryOf` | command / resource / data / ExtractionRecord | Watermark/Parquet、ToolCallRecord；`reference` 表当前未接线 | 不变；路径描述按 NRM-03 修正 |
-| `data.call` → `data_call` | 是 | `connectionId,name,arguments` | command / capability / mcp / 通用 MCP action 通道 | 外部动作、session artifact、ToolCallRecord；`permanent_allowed=false`，不写新永久 Connection grant | `mcp.call` → `mcp_call`；同步 policy/audit/labels/tests |
-| `data.diff` → `data_diff` | 是 | `left,right,keyColumns,retryOf` | command / resource / data / DiffRecord | diff_run、Parquet、ToolCallRecord；`reference` 表当前未接线 | 不变；路径描述按 NRM-03 修正 |
-| `container.run` → `container_run` | 是 | `command,network` | command / capability / compute / 通用工作区执行通道 | RunRecord、Snapshot、Project artifacts、checks、ToolCallRecord | `compute.run` → `compute_run`；同步 prompt/audit/grants/labels/tests |
 
 工具纯改名还必须同步前端展示查表：`src/i18n/en.ts:796-805`、`src/i18n/zh.ts:772-781` 以 canonical 名为字典键，`src/lib/labels.ts:99-101` 的 `toolLabel` 直接用 `dict.tools[tool]` 查询；它们不是可忽略的文案。
 
-当前 12 个 canonical 与 12 个 wire 均可逐项区分，模型 chat 面为 11 个；`model.infer` 保留在 Registry 但不发送给会话模型。改名后的 `data_query / http_fetch / mcp_call / compute_run` 与既有工具 wire 不冲突。现有测试只证明部分 wire 可逆，没有显式断言 canonical/wire 集合唯一，需按 NRM-07 补门禁。
+当前 13 个 canonical（12 chat-exposed + 隐藏的 `model.infer`）与 13 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / dataset_transform / dataset_diff / http_fetch / compute_run / skill_create / task_finalize / model_infer`。`data_query` 是 IPC 命令（§2），不是工具 wire。
 
 ## 4. 事件与 deep link
 
@@ -237,7 +238,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 | command wire | kind | component owner | payload / resource owner | consumers |
 |---|---|---|---|---|
-| `diff` | command | tabular-engine | `WorkerDiffRequest/Response` / data.Diff | `ledger-tabular-client`、data.diff |
+| `diff` | command | tabular-engine | `WorkerDiffRequest/Response` / data.Diff | `ledger-tabular-client`、dataset.diff |
 | `preview` | query | tabular-engine | `WorkerPreviewRequest` → bounded rows / app.ArtifactPreview | data/analysis preview |
 | `query` | command | tabular-engine | `WorkerQueryRequest/Response` / data.QueryRecord | 本地 IPC data query |
 
@@ -260,7 +261,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `extraction` | data | `extraction_id,connection_id,resource,write_mode,status,primary_key,schema,row_count,bytes,file_hash,rows_hash,watermark_before,watermark_after,initiated_by,retry_of,task_run_id,started_at,finished_at,files` | connection/parquet/task_run 引用 |
 | `parquet` | data（统一物理 blob 索引） | `sha256,size_bytes,row_count,created_at,ref_count` | analysis/backup/task_run/diff/query/extraction 共用；组件实现为 parquet-catalog |
 | `reference` | data（预留跨资源引用索引） | `id,source_type,source_id,target_type,target_id` | schema 已创建但当前无读写 consumer；删除/保留检查实际遍历业务记录，不能登记为现行完整性机制；见 NRM-10 |
-| `diff_run` | data | `diff_id,left,right,key_columns,schema_delta,counts,result_ref,result_hash,output_hash,status,error_code,initiated_by,retry_of,started_at,finished_at` | parquet、data.diff；`reference` 表当前未接线 |
+| `diff_run` | data | `diff_id,left,right,key_columns,schema_delta,counts,result_ref,result_hash,output_hash,status,error_code,initiated_by,retry_of,started_at,finished_at` | parquet、dataset.diff；`reference` 表当前未接线 |
 | `query_run` | data | `query_id,sql,inputs,max_rows,status,schema,row_count,bytes,result_ref,result_hash,error_code,initiated_by,started_at,finished_at` | parquet、local dataset SQL |
 | `task` | task | `task_id,name,command,network,origin_run_id,analysis_spec,dag,status,created_at` | run/conversation/analysis 声明引用 |
 | `task_run` | task_run | `task_run_id,task_id,phase,status,inputs,initiated_by,retry_of,started_at,finished_at,error_code,flow_name,script_hash,param_hash,requires_review,result_ref,result_hash,schema,row_count,semantic_hash,evidence_ref,evidence_hash,review_counts,plan,approved_row_impact,rerun_row_impact,second_gate_passed,written_rows,reconciliation,dag_state,source_ref` | phase=exploring 时承载 AnalysisRecord；deliverable 时关联 Backup/Parquet/Connection |
@@ -280,7 +281,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | 应用配置目录 `config.json` | application file / record | app.AppConfig | 当前/最近项目、engine、language；由 `src-tauri/src/storage.rs` 读写 |
 | 应用配置目录 `self-check.json` | application file / record | app 组合持久化；payload=agent-runtime.SelfCheckReport | prepare/select engine、首屏自检读取；可清除重建 |
 | 应用配置目录 `model.json` | application file / record | model | model IPC、infer/test；不是现行项目 `.ledger/model.json` |
-| `.ledger/connections/<id>/catalog.json` | workspace file / record | data.Catalog | data.discover/catalog/extract；Connection 为输入 |
+| `.ledger/connections/<id>/catalog.json` | workspace file / record | data.Catalog | connection.discover/catalog/extract；Connection 为输入 |
 | `.ledger/sessions/<id>/session.json` | workspace file / record | conversation | create/load/send session |
 | `.ledger/sessions/<id>/tool-calls.jsonl` | workspace file / record | conversation.ToolCallRecord | 全工具审计、trace graph |
 | `.ledger/sessions/<id>/context.jsonl` | workspace file / record | conversation.ContextRecord | model context audit、context IPC |
@@ -333,11 +334,12 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 ## 8. 映射评审结论与执行门禁
 
-**状态（2026-12-03 批次 A + ADR-035 落定后）**
+**状态（2026-12-03 批次 B 完成 + ADR-036 域判据修订后）**
 
 | 条目 | 状态 | 证据 |
 |---|---|---|
-| NRM-01 | 已关闭 | ADR-035：`db.query → connection.query`；IPC `data_query` 保留给新增的 `data.query`（本地 DatasetRef SQL） |
+| NRM-01 | 已关闭 | ADR-035 定 `db.query → connection.query`；ADR-036 再改 `connection.query → connection.preview`、`data.query → dataset.transform`；IPC `data_query` 保留（独立 surface） |
+| NRM-11 | 进行中 | ADR-036：数据工具按来源分域；`data` 域解散为 `dataset`；`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`；纯改名提交落地后关闭 |
 | NRM-02 | 已关闭 | 删除死类型 `TaskRunOutcome`；注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合 |
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |
@@ -348,9 +350,11 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | NRM-09 | 已关闭 | `c788ac5` |
 | NRM-10 | 已关闭 | 删除 `reference` 表、`deliver-pending` 路径与守卫、`parquet.ref_count` 三函数；独立结构清理提交 |
 
-### NRM-01 落位（ADR-035）
+### NRM-01 落位（ADR-035，ADR-036 增补）
 
-`connection.query` 作用于外部 Connection，不建 QueryRecord，归 connection 域；IPC `data_query` 保留给新增的 `data.query`（本地 DatasetRef SQL，建 QueryRecord）。二者按"写入的聚合"正确分域，不再冲突。R18 原定 `db.query → data.query` 取消。
+ADR-035：`connection.query` 作用于外部 Connection，不建 QueryRecord，归 connection 域；IPC `data_query` 保留给新增的 `data.query`（本地 DatasetRef SQL，建 QueryRecord）。二者按"写入的聚合"正确分域，不再冲突。R18 原定 `db.query → data.query` 取消。
+
+ADR-036 增补：复核发现 `query` 动词在两个工具上语义相反（`connection.query` 是预览探针无下游，`data.query` 是物化变换可被下游引用），且域前缀无运行时语义、组合靠 `DatasetRef` 句柄。故判据改为数据来源：`data.extract → connection.extract`（读外部 connection）、`connection.query → connection.preview`、`data.query → dataset.transform`、`data.diff → dataset.diff`，`data` 域解散为 `dataset`。
 
 ### NRM-02 落位
 
@@ -376,6 +380,18 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 - `parquet.ref_count` + `inc_ref / dec_ref / gc` 三函数（仅测试调用，`gc()` 一旦调用会删掉全部 blob = 陷阱函数）
 
 独立结构清理提交，无运行时影响。
+
+### NRM-11 落位（ADR-036）
+
+域判据从 ADR-035 的"写入的聚合"修订为：数据面工具按**数据来源**分域（`connection` = 外部连接，`dataset` = 本地已物化 DatasetRef，`http` = 任意 URL 接入族例外）；对象域（project/task/skill/model）与执行域（compute）维持不变，三原则并存。
+
+四个工具纯改名（行为/结构不变）：
+- `data.extract → connection.extract`：读外部 connection，按来源归 connection 域；产物 ExtractionRecord + DatasetRef 不变，下游组合靠 DatasetRef 不受影响
+- `connection.query → connection.preview`：它是预览探针（无 Record、无下游、CSV 会话产物、parquet 即写即删），`query` 动词从工具面退役
+- `data.query → dataset.transform`：物化本地 DatasetRef 为新 DatasetRef，是变换不是查询
+- `data.diff → dataset.diff`：仅域改名 data→dataset
+
+`data` 作为工具面域前缀彻底消失。IPC 命令 `data_extract / data_query / data_diff` 不在本批（§2 复核另议），未上线前允许与工具面暂时不一致。`POLICY_VERSION` 5→6。
 
 ### 建议执行顺序（批次 B）
 

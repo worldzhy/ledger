@@ -6,6 +6,8 @@
 - 取代：命名注册表 §1.1 "领域.动作" 句，改为本文域判据 + 闭集
 - 依据：命名注册表 R19/R20 评审；批次 A 完成后对 NRM-01/02/05/08/10 的逐项裁决取证
 
+> **修订（2026-12-03）**：本 ADR 的决策一（域判据）、决策二（域闭集）、决策三（逐工具落点）已被 [ADR-036](./036-domain-criterion-source-axis.md) 取代：数据工具改为按数据来源分域，`data` 域解散为 `dataset`，`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`。决策四（NRM 裁决关系）与执行门禁为当时记录，保留不变。
+
 ## 背景
 
 批次 A 已完成并本地提交（`63ed973`–`f6b37ca`），覆盖 NRM-03、04a、04b、07（测试部分）、09。批次 B 需要为 NRM-01/02/05/08/10 做语义裁决，然后执行工具/IPC/事件纯改名与遗留清理。
