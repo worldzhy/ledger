@@ -1,8 +1,8 @@
 # 公开实体所有权与边界命名注册表
 
 - 日期：2026-12-03
-- 代码锚点：`dev@2ec234c`（批 2a 提交后）
-- 规范锚点：项目记忆 `Naming Convention（2026-12-03，R19 后结构版）`，含当日 `bundle-id` / `<scheme>` 修正
+- 代码锚点：`dev@f6b37ca`（批次 A 完成，2026-12-03）
+- 规范锚点：ADR-035（工具面命名轴）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、项目记忆硬约束 L26
 - 性质：当前实现的完整边界清单 + 目标映射评审；不是改名完成记录
 - 范围：IPC、事件、模型工具、companion 协议、进程/OS 集成、持久化记录、工作区文件协议、跨边界公开实体。前端生成物只作为消费者，不作为独立事实源。
 
@@ -333,93 +333,57 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 ## 8. 映射评审结论与执行门禁
 
-**状态（2026-12-03 批次 A 后）**
+**状态（2026-12-03 批次 A + ADR-035 落定后）**
 
 | 条目 | 状态 | 证据 |
 |---|---|---|
+| NRM-01 | 已关闭 | ADR-035：`db.query → connection.query`；IPC `data_query` 保留给新增的 `data.query`（本地 DatasetRef SQL） |
+| NRM-02 | 已关闭 | 删除死类型 `TaskRunOutcome`；注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合 |
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |
 | NRM-04b | 已关闭 | `4284ff6`（保留能力，补进 schema） |
+| NRM-05 | 已关闭 | (a) `nw-oauth-* → oauth-*` + ADR-026 dated addendum；(b) `LEDGER_QUERY_BIN → LEDGER_TABULAR_ENGINE_BIN`；(c) `connector-runtime` 不改（ADR-024 取代 ADR-018 规则） |
 | NRM-07（测试部分） | 已关闭 | `dc6cff7` |
+| NRM-08 | 已关闭 | 对齐 `prune` 语义：删行 + 无共享 hash 时删 blob；独立行为变更提交 |
 | NRM-09 | 已关闭 | `c788ac5` |
-| NRM-01/02/05/08/10 | 待裁决 | — |
+| NRM-10 | 已关闭 | 删除 `reference` 表、`deliver-pending` 路径与守卫、`parquet.ref_count` 三函数；独立结构清理提交 |
 
-### NRM-01　`data.query` 目标存在跨面语义冲突，工具批暂停在这一项
+### NRM-01 落位（ADR-035）
 
-- 模型 `db.query`：对配置的**外部 Connection**执行只读 SQL，写 session CSV artifact；不创建 `QueryRecord`（`primitive/data/query.rs:28-35,61-85,174-187`）。
-- IPC `data_query`：对本地 `DatasetRef` 命名输入执行 DuckDB SQL，创建 `QueryRecord/QueryAttempt`、`query_run` 与统一 Parquet（`ledger-types/.../query.rs:34-68`、`schema.sql:96-113`）。
-- 因此不能仅执行 R18 的 `db.query → data.query` 并宣称“一词一义”已成立。可选裁决：
-  1. 保留 IPC `data_query` 给本地 QueryRecord，把模型工具改为 `connection.query`（外部连接读取），或
-  2. 保留工具目标 `data.query`，把 IPC 改成带明确本地数据集对象的 `data_query_dataset`，并补 ADR 说明两个 query 契约。
-- 在裁决前，其余 11 个工具映射可审阅，但不得单独提交包含 `db.query` 的批量改名。
+`connection.query` 作用于外部 Connection，不建 QueryRecord，归 connection 域；IPC `data_query` 保留给新增的 `data.query`（本地 DatasetRef SQL，建 QueryRecord）。二者按"写入的聚合"正确分域，不再冲突。R18 原定 `db.query → data.query` 取消。
 
-### NRM-02　`TaskRunOutcome` 与 `TaskRunRow/TaskRunDto` 不是同一个持久化契约
+### NRM-02 落位
 
-- `TaskRunOutcome` 组合 `RunRecord + AnalysisAttempt`；`TaskRunRow/Dto` 是 SQLite DAG task_run 及其 sink 状态。
-- 本注册表暂把二者都归 resource/task_run，并显式标注不同契约；不得把 `TaskRunOutcome` 机械改名成 `RunOutcome` 或把 `RunRecord` 并入 task_run。
-- 若要统一“task run”概念，需先用 ADR addendum 决定 saved-task container execution 与 DAG task_run 的关系；这不是纯 rename。
+`TaskRunOutcome` 在全仓零生产/消费方，删除该类型与 `export-types.rs` 清单项，重新生成会删 `TaskRunOutcome.ts` 与 index 导出行，零运行时影响。注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合，不再试图合并。
 
-### NRM-03　模型可见文字与前端消费者仍有孤儿工具名和旧存储路径
+### NRM-05 落位（独立于 ADR-035）
 
-- `task.finalize` schema 用 “as returned by task.create” 描述 `taskId`，但 Registry 无 `task.create`；应引用 IPC 创建的任务 ID，不应暗示模型可调用该工具（`business/entity/finalize.rs:86-106`）。
-- `src/features/conversation/use-conversation.ts:86-96` 在工具完成后检查 `record?.tool === "task.create"` 才刷新任务；实际工具名是 `task.finalize`。这是现行前端消费者，不是死文案，会导致 finalize 成功后任务列表不刷新；应修正判断并补回归测试。
-- `data.extract` schema 仍写 `.ledger/extractions`，实际 prepare 与统一存储为 `.ledger/parquet`（`primitive/data/extract.rs:62,123`）。
-- `data.diff` schema/prepare 与中英文 system prompt 仍写 `.ledger/diffs/...`，实际最终 blob 为 `.ledger/parquet/<hash>.parquet`（`business/orchestration/diff.rs:44,69`、`agent-runtime/src/agent.rs` 工具段落）。
-- 未使用的 i18n `createTask*` 键仍含 `task_create`；当前 `composer.tsx:20-29` 只注册 create-skill，所以它们不是运行时 prompt。应删除死键及类型声明，或在未来真正启用前重新评审，不能把死键当作现行工具面。
-- 这些修改会改变模型指令、前端行为或可见契约，必须分别带测试并与纯 rename 分开审查和提交。
-- **已关闭（2026-12-03，`45fa6f6`）**：前端改为按 `task.finalize` 刷新任务并补 listener 级测试；`task.finalize` 的 `taskId` 描述不再引用 `task.create`；`extract`/`diff` schema 与中英文 prompt 路径改为 `.ledger/parquet`；删除未使用的 `createTask*` i18n 键。
+(a) keychain account `nw-oauth-* → oauth-*`，service 恒为 `ledger`；ADR-026 第 47 行钉住旧键名，需加 dated addendum。未上线不做双读兼容；本机开发会掉登录态。
 
-### NRM-04　工具输入 schema 与 Rust 解码契约存在两处独立冲突
+(b) `LEDGER_QUERY_BIN → LEDGER_TABULAR_ENGINE_BIN`（26 处，纯开发契约，无运行时行为），与 ADR-024 的 `query-worker → tabular-engine` 改名一致。
 
-- `task.finalize` schema 宣告并要求 `taskId,dag`，`FinalizeTaskInput` 实际解码 `taskId,graph`（`business/entity/finalize.rs:17-23,85-106,116-118`）。按 schema 调用会缺 `graph`；先裁决唯一字段名，再同步 schema、decoder 与成功/失败回归测试。
-- `FetchInput` 接受 `outputName`，schema properties 未声明它（`primitive/data/fetch.rs:20-33,126-153`）。先决定保留并公开还是删除解码字段，再提交契约修复与测试。
-- 两项都是现行行为缺口；工具纯改名不得悄悄统一 `dag/graph` 或增删 `outputName`。
-- **04b 取证更新（2026-12-03）**：`outputName` 不是无消费者的解码残留——ADR-007 第 87 行与 `m4-tools-and-conversation.md:178` 明确把它写成公开能力（会话产物目录内的扁平文件名），`fetch.rs` 有 `validate_output_name` 与 `output_names_stay_flat` 测试保护。因此“删除解码字段”会撤销一项已记录的 ADR 决定；若要删除须先以 ADR addendum supersede 该条。当前建议改为**保留能力并把 `outputName` 补进 schema properties**（原选项 A），待用户确认后提交。
-- **已关闭（2026-12-03，`4284ff6`）**：复核确认 ADR-007 该条仍然成立——`artifact_file` 仍把产物放在每调用目录、`validate_output_name` 仍拒绝路径与父段，没有任何后续 ADR 取代它；缺失只在 schema 声明。已补 `outputName` 属性、把描述从“工作区文件”改为“会话产物”，并加“解码字段必须出现在 schema”回归测试。
+(c) `connector-runtime`（crate/进程）不改——它是 ADR-024 已接受的命名，取代 ADR-018 的 `-host` 规则；角色词（connector host）与实现 crate 名不同，注册表登记该区分，不做改名。
 
-### NRM-05　OS/component 词源尚未统一，不能混入 IPC 纯改名
+### NRM-08 落位
 
-- OAuth 五个 keychain account 使用 `nw-oauth-*`，与 keychain service=`ledger` 不一致；目标采用 service 内的 `oauth-*`。
-- 同一 tabular 组件出现 `ledger-tabular-engine`、`LEDGER_QUERY_BIN`、`query worker` 三组词。注册表选定 canonical component=`tabular-engine`，建议 env 改 `LEDGER_TABULAR_ENGINE_BIN`。
-- connector 同时出现 component 角色 `connector-host` 与 crate/binary `connector-runtime`。角色与实现 crate 可不同，但若要把 crate/binary 也统一为 `ledger-connector-host`，需单独决策；本注册表不擅自改 binary。
+`delete_extraction` / `delete_diff` 当前只删 blob、保留行（悬空记录 = 行为缺口）。对齐 `prune` 语义：删行 + 无共享 hash 时删 blob；独立行为变更提交，带回归测试（watermark 的 `last_extraction_id` 变悬空软引用，当前无反查）。
 
-### NRM-06　Skill 与 PromptCapability 共享文件，必须保留双 owner 效果登记
+### NRM-10 落位
 
-- `skill.create` 主 owner=skill；settings 的 `policy_*_prompt_capability` 主 owner=policy；二者可读写同一份 `SKILL.md`。
-- 这不是允许“同一聚合多重归属”的反例：前者是技能创建命令，后者是 PromptCapability 设置投影。注册表要求每次写操作登记另一侧为 secondary effect，CI 不得简单按文件路径断言唯一业务 owner。
+三个独立遗留全部删除：
+- SQLite `reference` 表（零 SQL 读写）
+- `.ledger/deliver-pending/` 路径构造与存在性守卫（无 producer，审批态已在 `task_run_deliverable`）
+- `parquet.ref_count` + `inc_ref / dec_ref / gc` 三函数（仅测试调用，`gc()` 一旦调用会删掉全部 blob = 陷阱函数）
 
-### NRM-07　注册表门禁尚未实现，现有 wire 测试只覆盖 10/12 工具
+独立结构清理提交，无运行时影响。
 
-- `wire_names_are_api_safe_and_reversible` 基于 `Registry::builtin()` 的 `chat_tools()`，只遍历 **10 个 chat schema**：不含条件注册的 `container.run`，也不含 Registry 内但 `chat_exposed=false` 的 `model.infer`（`tools/mod.rs:163-206,213-227,326-344`）。它不是 12/12 全集测试。
-- 该测试只验证正则与反向解析可逆，没有显式断言完整 canonical 集合和 wire 集合 cardinality 相等且无重复。
-- 后续门禁至少应覆盖：72 个 IPC 精确注册项、12 个工具 canonical/wire 唯一性、prompt/schema/emit/listen/bindings/i18n labels 一致性、生成物漂移、companion golden wire、SQLite/保留列词源、公开实体唯一 owner 与 secondary effects。
-- CI 只保证实现符合本表；NRM-01/02/05/08/10 的业务语义仍需人评审，不能声称测试可自动推导 owner。
-- **测试部分已关闭（2026-12-03，`dc6cff7`）**：新增 `wire_names_cover_every_registered_tool`，遍历 registry 本体断言 canonical/wire 无碰撞、可逆，并钉住 builtin 工具集；其余注册表门禁仍未实现。
+### 建议执行顺序（批次 B）
 
-### NRM-08　两个 delete IPC 实际是 blob 保留策略，不是聚合记录删除
+1. **结构清理提交**：NRM-02（删 `TaskRunOutcome`）、NRM-10（删 `reference` 表 + `deliver-pending` 守卫 + ref_count 三函数），各带编译/生成物验证。
+2. **行为修复提交**：NRM-08（`delete_*` 对齐 `prune` 语义），带回归测试。
+3. **OS/component 提交**：NRM-05(a) keychain account + ADR-026 addendum、NRM-05(b) env 改名。(c) 不改。
+4. **工具纯改名提交**：一次覆盖全部 12+1 个工具：canonical 名、PreparedCall.tool/target、schema properties、system prompt 中英文段落、policy 测试、audit 测试、i18n labels、wire 测试；`POLICY_VERSION` 4→5。目标名见 ADR-035 决策三。
+5. **IPC 纯改名提交**：按最终 72 项映射更新 Rust handler、生成 bindings、`api.ts`、UI 调用和契约测试；按 namespace 分批提交，生成物单独再生并验证。
+6. **注册表更新**：逐 Surface 目标名按 ADR-035 落地。
 
-- `delete_extraction` 只在无共享引用时删除物理 blob；不删除 extraction DB 行，也不清 `reference` 表（`ledger-parquet-catalog/src/listing.rs:89-148`）。handler 随后列出仍保留的批次记录（`src-tauri/src/data.rs:390-423`）。
-- `delete_diff` 删除结果 blob 但保留 `diff_run`（`listing.rs:152-172`），handler 同样返回保留记录投影。
-- 因此不能直接把 `data_delete_batch/data_delete_diff` 当成“删除记录”的纯改名映射。先裁决是保留行为并改成显式 blob/artifact 语义，还是另设真正删除记录的行为契约；任何行为变化都必须独立提交并带测试。
-
-### NRM-09　`oauth://deep-link` 有两个生产者和两种 payload，现行消费者会重入 callback
-
-- 深层链接入口在 `src-tauri/src/lib.rs:171-179` 发射 URL string；`oauth_handle_callback` 又在 `src-tauri/src/oauth.rs:203-205` 向同一事件发射 `"done"`。
-- `login-page.tsx:112-120` 把每个 payload 都当 URL 并调用 `oauthHandleCallback`，所以 `"done"` 会触发第二次 callback；当前事件不是单一 URL、无副作用的完成通知契约。
-- 先独立修复：删除冗余完成 emit，或把完成通知拆成不同事件；补“一个 URL 只处理一次、完成标记不再作为 URL”回归测试。不得把该行为修复藏进 `agent://event` 的纯改名批。
-- **已关闭（2026-12-03，`c788ac5`）**：删除 `oauth_handle_callback` 的 `"done"` emit 及随之无用的 `AppHandle` 参数；前端只转发 callback 形态 payload；`login-page.test.tsx` 断言非 URL payload 不会触达 `oauthHandleCallback`。
-
-### NRM-10　`reference` 与 `deliver-pending` 是未接线/防御性遗留，不是现行状态源
-
-- SQLite `reference` 仅由 schema 创建，当前无读写 consumer；删除和 prune 的引用检查遍历 extraction/diff/query/analysis/backup 等业务记录。它只能登记为预留索引。
-- `.ledger/deliver-pending/<id>.json` 只有路径构造和防御性存在性检查，没有当前 producer；DAG 审批状态已在 `task_run_deliverable`。它不能登记为现行 dry-run approval snapshot。
-- 分别裁决删除遗留结构或正式接线；未上线无需兼容层，但移除/启用都是独立结构或行为变更，不能借路径/表名改名暗中完成。
-
-### 建议执行顺序
-
-1. **独立契约/行为修复**：NRM-03、NRM-04、NRM-09；按问题拆分提交并带回归测试，不夹带 wire rename。
-2. **语义与遗留裁决**：NRM-01、NRM-02、NRM-05、NRM-08、NRM-10；用 ADR header pointer/addendum 落结论，结构清理或行为变更另行提交。
-3. **工具纯改名**：在 NRM-01、NRM-04 关闭后一次覆盖 canonical、wire、PreparedCall、prompt、policy、audit、i18n labels、测试；`POLICY_VERSION` 4→5。其余工具按本表目标执行。
-4. **IPC 纯改名**：在 NRM-08 关闭后按最终 72 项映射更新 Rust handler、生成 bindings、`api.ts`、UI 调用和契约测试；按 namespace 分批提交，生成物单独再生并验证。
-5. **事件纯改名**：在 NRM-09 关闭后只改 `agent://event` → `conversation://event`，emit/listen/测试同提交；OAuth 事件按独立裁决执行。
-6. **OS/component 批次**：keychain、env、externalBin/CLI、bundle identifier 分开评审与提交；未上线不做兼容 alias，但也不把这些变更伪装成无行为影响。
+批次 A 7 个提交（`63ed973`–`f6b37ca`）保持未推送；批次 B 完成后分批推送，纯改名与行为变更严格分开。
