@@ -339,7 +339,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 |---|---|---|
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |
-| NRM-04b | 待裁决（ADR-007 冲突） | 见下文 |
+| NRM-04b | 已关闭 | `4284ff6`（保留能力，补进 schema） |
 | NRM-07（测试部分） | 已关闭 | `dc6cff7` |
 | NRM-09 | 已关闭 | `c788ac5` |
 | NRM-01/02/05/08/10 | 待裁决 | — |
@@ -375,6 +375,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 - `FetchInput` 接受 `outputName`，schema properties 未声明它（`primitive/data/fetch.rs:20-33,126-153`）。先决定保留并公开还是删除解码字段，再提交契约修复与测试。
 - 两项都是现行行为缺口；工具纯改名不得悄悄统一 `dag/graph` 或增删 `outputName`。
 - **04b 取证更新（2026-12-03）**：`outputName` 不是无消费者的解码残留——ADR-007 第 87 行与 `m4-tools-and-conversation.md:178` 明确把它写成公开能力（会话产物目录内的扁平文件名），`fetch.rs` 有 `validate_output_name` 与 `output_names_stay_flat` 测试保护。因此“删除解码字段”会撤销一项已记录的 ADR 决定；若要删除须先以 ADR addendum supersede 该条。当前建议改为**保留能力并把 `outputName` 补进 schema properties**（原选项 A），待用户确认后提交。
+- **已关闭（2026-12-03，`4284ff6`）**：复核确认 ADR-007 该条仍然成立——`artifact_file` 仍把产物放在每调用目录、`validate_output_name` 仍拒绝路径与父段，没有任何后续 ADR 取代它；缺失只在 schema 声明。已补 `outputName` 属性、把描述从“工作区文件”改为“会话产物”，并加“解码字段必须出现在 schema”回归测试。
 
 ### NRM-05　OS/component 词源尚未统一，不能混入 IPC 纯改名
 
