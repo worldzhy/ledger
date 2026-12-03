@@ -151,22 +151,22 @@ export const api = {
   deleteConnection: (id: string) => same<Connection[]>(commands.deleteConnection(id)),
   testConnection: (id: string) => same<TestOutcome>(commands.testConnection(id)),
 
-  dataCatalog: (connectionId: string) => same<Catalog | null>(commands.dataCatalog(connectionId)),
-  dataDiscover: (connectionId: string) => same<Catalog>(commands.dataDiscover(connectionId)),
-  dataExtract: (connectionId: string, resource: string) =>
-    same<ExtractionBatchSummary>(commands.dataExtract(connectionId, resource)),
-  dataBatches: (connectionId?: string, resource?: string) =>
-    same<ExtractionBatchSummary[]>(commands.dataBatches(connectionId ?? null, resource ?? null)),
-  dataQuery: (sql: string, inputs: QueryInput[], maxRows?: number) =>
-    same<QueryAttempt>(commands.dataQuery(sql, inputs, maxRows ?? null)),
-  dataDiff: (left: DatasetRef, right: DatasetRef, keyColumns?: string[]) =>
-    same<DiffAttempt>(commands.dataDiff(left, right, keyColumns ?? null)),
-  dataDiffs: () => same<DiffRecord[]>(commands.dataDiffs()),
-  dataPreview: (table: DatasetRef) => same<ArtifactPreview>(commands.dataPreview(table)),
-  dataPreviewDiff: (diffId: string) => same<ArtifactPreview>(commands.dataPreviewDiff(diffId)),
-  dataDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
-    same<ExtractionBatchSummary[]>(commands.dataDeleteBatch(connectionId, resource, extractionId)),
-  dataDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.dataDeleteDiff(diffId)),
+  connectionGetCatalog: (connectionId: string) => same<Catalog | null>(commands.connectionGetCatalog(connectionId)),
+  connectionDiscover: (connectionId: string) => same<Catalog>(commands.connectionDiscover(connectionId)),
+  connectionExtract: (connectionId: string, resource: string) =>
+    same<ExtractionBatchSummary>(commands.connectionExtract(connectionId, resource)),
+  connectionListBatches: (connectionId?: string, resource?: string) =>
+    same<ExtractionBatchSummary[]>(commands.connectionListBatches(connectionId ?? null, resource ?? null)),
+  datasetTransform: (sql: string, inputs: QueryInput[], maxRows?: number) =>
+    same<QueryAttempt>(commands.datasetTransform(sql, inputs, maxRows ?? null)),
+  datasetDiff: (left: DatasetRef, right: DatasetRef, keyColumns?: string[]) =>
+    same<DiffAttempt>(commands.datasetDiff(left, right, keyColumns ?? null)),
+  datasetListDiffs: () => same<DiffRecord[]>(commands.datasetListDiffs()),
+  datasetPreview: (table: DatasetRef) => same<ArtifactPreview>(commands.datasetPreview(table)),
+  datasetPreviewDiff: (diffId: string) => same<ArtifactPreview>(commands.datasetPreviewDiff(diffId)),
+  connectionDeleteBatch: (connectionId: string, resource: string, extractionId: string) =>
+    same<ExtractionBatchSummary[]>(commands.connectionDeleteBatch(connectionId, resource, extractionId)),
+  datasetDeleteDiff: (diffId: string) => same<DiffRecord[]>(commands.datasetDeleteDiff(diffId)),
   taskRunListPending: () => same<TaskRunDto[]>(commands.taskRunListPending()),
   /** The task's finalized DAG, for the graph panel; null before finalization. */
   taskGraph: (taskId: string) => same<DagGraphDto | null>(commands.taskGraph(taskId)),

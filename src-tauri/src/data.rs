@@ -258,7 +258,7 @@ fn first_line(text: &str) -> String {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_catalog(
+pub async fn connection_get_catalog(
     state: State<'_, AppState>,
     connection_id: String,
 ) -> CommandResult<Option<Catalog>> {
@@ -268,7 +268,7 @@ pub async fn data_catalog(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_discover(
+pub async fn connection_discover(
     state: State<'_, AppState>,
     connection_id: String,
 ) -> CommandResult<Catalog> {
@@ -285,7 +285,7 @@ pub async fn data_discover(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_extract(
+pub async fn connection_extract(
     state: State<'_, AppState>,
     connection_id: String,
     resource: String,
@@ -305,7 +305,7 @@ pub async fn data_extract(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_batches(
+pub async fn connection_list_batches(
     state: State<'_, AppState>,
     connection_id: Option<String>,
     resource: Option<String>,
@@ -323,7 +323,7 @@ pub async fn data_batches(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_query(
+pub async fn dataset_transform(
     state: State<'_, AppState>,
     sql: String,
     inputs: Vec<QueryInput>,
@@ -343,7 +343,7 @@ pub async fn data_query(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_diff(
+pub async fn dataset_diff(
     state: State<'_, AppState>,
     left: DatasetRef,
     right: DatasetRef,
@@ -360,14 +360,14 @@ pub async fn data_diff(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRecord>> {
+pub async fn dataset_list_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRecord>> {
     let project_dir = crate::project::resolve(&state)?;
     dataset::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_preview(
+pub async fn dataset_preview(
     state: State<'_, AppState>,
     table: DatasetRef,
 ) -> CommandResult<ArtifactPreview> {
@@ -377,7 +377,7 @@ pub async fn data_preview(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_preview_diff(
+pub async fn dataset_preview_diff(
     state: State<'_, AppState>,
     diff_id: String,
 ) -> CommandResult<ArtifactPreview> {
@@ -387,7 +387,7 @@ pub async fn data_preview_diff(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_delete_batch(
+pub async fn connection_delete_batch(
     state: State<'_, AppState>,
     connection_id: String,
     resource: String,
@@ -413,7 +413,7 @@ pub async fn data_delete_batch(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn data_delete_diff(
+pub async fn dataset_delete_diff(
     state: State<'_, AppState>,
     diff_id: String,
 ) -> CommandResult<Vec<DiffRecord>> {

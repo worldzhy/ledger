@@ -32,7 +32,7 @@ vi.mock("@/lib/api", () => ({
     contextRecords: vi.fn(),
     listProjectFiles: vi.fn(),
     projectPolicy: vi.fn(),
-    dataDiffs: vi.fn(),
+    datasetListDiffs: vi.fn(),
     readArtifact: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),

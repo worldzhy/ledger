@@ -64,7 +64,7 @@ export function useDataWorkbench() {
     void (async () => {
       setBusy(dict.busyLoadingConnections);
       try {
-        const [connectionList, diffList] = await Promise.all([api.connections(), api.dataDiffs()]);
+        const [connectionList, diffList] = await Promise.all([api.connections(), api.datasetListDiffs()]);
         if (!cancelled) {
           setConnections(connectionList);
           setDiffs(diffList);
@@ -91,7 +91,7 @@ export function useDataWorkbench() {
       setConnections(list);
       setCatalogs({});
       setBatches([]);
-      setDiffs(await api.dataDiffs());
+      setDiffs(await api.datasetListDiffs());
     });
   }, [run]);
 
@@ -103,8 +103,8 @@ export function useDataWorkbench() {
     }));
     try {
       const [nextCatalog, nextBatches] = await Promise.all([
-        api.dataDiscover(connectionId),
-        api.dataBatches(connectionId),
+        api.connectionDiscover(connectionId),
+        api.connectionListBatches(connectionId),
       ]);
       setCatalogs((current) => ({
         ...current,
@@ -140,8 +140,8 @@ export function useDataWorkbench() {
   const extractOne = useCallback(
     async (connectionId: string, resource: string) => {
       await run(dict.busyExtractResource.replace("{resource}", resource), async () => {
-        await api.dataExtract(connectionId, resource);
-        const updated = await api.dataBatches(connectionId);
+        await api.connectionExtract(connectionId, resource);
+        const updated = await api.connectionListBatches(connectionId);
         setCatalogs((current) => {
           const existing = current[connectionId];
           if (!existing) {
@@ -161,7 +161,7 @@ export function useDataWorkbench() {
   const runQuery = useCallback(
     async (sql: string, inputs: QueryInput[]) => {
       await run(dict.busyRunQuery, async () => {
-        const attempt = await api.dataQuery(sql, inputs);
+        const attempt = await api.datasetTransform(sql, inputs);
         setQueryAttempt(attempt);
         if (attempt.record.status === "failed") {
           setPreview(null);
@@ -181,7 +181,7 @@ export function useDataWorkbench() {
         };
         setPreview({
           key: `query:${attempt.record.queryId}`,
-          value: await api.dataPreview(table),
+          value: await api.datasetPreview(table),
         });
       });
     },
@@ -191,8 +191,8 @@ export function useDataWorkbench() {
   const runDiff = useCallback(
     async (left: DatasetRef, right: DatasetRef, keyColumns: string[]) => {
       await run(dict.busyRunDiff, async () => {
-        const attempt = await api.dataDiff(left, right, keyColumns.length > 0 ? keyColumns : undefined);
-        setDiffs(await api.dataDiffs());
+        const attempt = await api.datasetDiff(left, right, keyColumns.length > 0 ? keyColumns : undefined);
+        setDiffs(await api.datasetListDiffs());
         if (attempt.record.status === "failed") {
           setError(attempt.message ?? dict.diffFailed.replace("{code}", attempt.record.errorCode ?? "UNKNOWN"));
         }
@@ -206,7 +206,7 @@ export function useDataWorkbench() {
       await run(dict.busyPreviewBatch, async () => {
         setPreview({
           key: `batch:${batch.extractionId}`,
-          value: await api.dataPreview(batch.table),
+          value: await api.datasetPreview(batch.table),
         });
       });
     },
@@ -216,7 +216,7 @@ export function useDataWorkbench() {
   const previewDiff = useCallback(
     async (diffId: string) => {
       await run(dict.busyPreviewDiff, async () => {
-        setPreview({ key: `diff:${diffId}`, value: await api.dataPreviewDiff(diffId) });
+        setPreview({ key: `diff:${diffId}`, value: await api.datasetPreviewDiff(diffId) });
       });
     },
     [run],

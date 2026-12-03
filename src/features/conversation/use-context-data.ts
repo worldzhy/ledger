@@ -49,7 +49,7 @@ export function useContextData({ projectDir, active, onError, onBusy }: ContextD
       const [files, nextPolicy, nextDiffs] = await Promise.all([
         api.listProjectFiles(),
         api.projectPolicy(),
-        api.dataDiffs(),
+        api.datasetListDiffs(),
       ]);
       setDataFiles(files);
       setPolicy(nextPolicy);
@@ -71,7 +71,7 @@ export function useContextData({ projectDir, active, onError, onBusy }: ContextD
       onBusy(dict.loadingDiffResult);
       onError(null);
       try {
-        setDiffPreview(await api.dataPreviewDiff(diffId));
+        setDiffPreview(await api.datasetPreviewDiff(diffId));
         setDiffError(null);
       } catch (caught) {
         setDiffPreview(null);
