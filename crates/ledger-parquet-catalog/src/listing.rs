@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use ledger_types::{DatasetRef, DiffRecord};
 
-use super::paths::{deliver_pending_file, parquet_file, tmp_root};
+use super::paths::{parquet_file, tmp_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
 use super::{analysis::referenced_by_analysis, CatalogError};
 
@@ -106,15 +106,6 @@ pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), C
         DatasetRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
         _ => unreachable!("guarded above"),
     };
-    // R12-01: a pending deliver approval snapshot still references this batch
-    // as its source. Deleting the batch would leave the pending snapshot with
-    // no readable input; refuse until the deliver pass executes or is revoked.
-    let pending_path = deliver_pending_file(project_dir, &extraction_id)?;
-    if pending_path.is_file() {
-        return Err(CatalogError::Conflict(
-            "extraction batch is the source of a pending deliver approval".to_string(),
-        ));
-    }
     let row = ledger_db::run_sync(project_dir, move |pool| {
         let extraction_id = extraction_id.clone();
         Box::pin(async move {
@@ -212,14 +203,6 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
                 || referenced_by_analysis(project_dir, &target)?
             {
                 continue;
-            }
-            // R13-01: skip batches that are still the source of a pending
-            // deliver approval. Same guard as delete_extraction so an
-            // auto-prune cannot strand an un-executed snapshot.
-            if let Ok(pending_path) = deliver_pending_file(project_dir, &batch.extraction_id) {
-                if pending_path.is_file() {
-                    continue;
-                }
             }
             if let Some(hash) = batch.file_hash.as_deref() {
                 // R10-04: only remove the blob if no other extraction row

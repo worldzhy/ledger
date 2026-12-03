@@ -59,18 +59,7 @@ CREATE TABLE IF NOT EXISTS parquet (
     sha256     TEXT PRIMARY KEY,            -- full 64-char hash; filename = first 12
     size_bytes INTEGER NOT NULL,
     row_count  INTEGER,
-    created_at TEXT NOT NULL,
-    ref_count  INTEGER NOT NULL DEFAULT 0    -- cached reference count for GC
-);
-
--- reference: many-to-many reference index (replaces directory scans).
-CREATE TABLE IF NOT EXISTS reference (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_type TEXT NOT NULL,               -- extraction / task_run / backup
-    source_id   TEXT NOT NULL,
-    target_type TEXT NOT NULL,
-    target_id   TEXT NOT NULL,
-    UNIQUE (source_type, source_id, target_type, target_id)
+    created_at TEXT NOT NULL
 );
 
 -- diff_run: one record-level diff execution.

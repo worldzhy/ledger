@@ -130,7 +130,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         DatasetRef => "DatasetRef",
         TaskAnalysisSpec => "TaskAnalysisSpec",
         TaskParameter => "TaskParameter",
-        TaskRunOutcome => "TaskRunOutcome",
         RecordKind => "RecordKind",
         RecordRef => "RecordRef",
         Initiator => "Initiator",

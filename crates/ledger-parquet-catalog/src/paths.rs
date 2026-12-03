@@ -57,21 +57,6 @@ pub fn query_staging_dir(project_dir: &Path, query_id: &str) -> Result<PathBuf, 
     Ok(tmp_root(project_dir).join("queries").join(query_id))
 }
 
-/// Root holding approval snapshots for dry-run passes that have not executed
-/// yet (ADR-019 decision four, first gate). JSON, not parquet.
-pub fn deliver_pending_root(project_dir: &Path) -> PathBuf {
-    ledger_dir(project_dir).join("deliver-pending")
-}
-
-/// One dry-run approval snapshot file, keyed by the extraction batch id.
-pub fn deliver_pending_file(
-    project_dir: &Path,
-    extraction_id: &str,
-) -> Result<PathBuf, CatalogError> {
-    validate_id(extraction_id)?;
-    Ok(deliver_pending_root(project_dir).join(format!("{extraction_id}.json")))
-}
-
 /// `<UTC timestamp>-<6 hex>`, used for extraction, diff and query identities.
 pub fn new_record_id() -> String {
     let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ");

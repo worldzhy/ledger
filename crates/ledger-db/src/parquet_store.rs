@@ -100,48 +100,6 @@ impl ParquetStore {
         Ok(())
     }
 
-    /// Deletes unreferenced blobs (ref_count = 0). Returns the count of
-    /// deleted files.
-    pub async fn gc(&self) -> Result<u64> {
-        let orphans: Vec<(String,)> =
-            sqlx::query_as("SELECT sha256 FROM parquet WHERE ref_count = 0")
-                .fetch_all(&self.pool)
-                .await?;
-        let mut deleted = 0u64;
-        for (hash,) in orphans {
-            let path = self.file_path(&hash);
-            if path.exists() {
-                fs::remove_file(&path)
-                    .await
-                    .map_err(|error| DbError::Io(format!("cannot delete `{path:?}`: {error}")))?;
-                deleted += 1;
-            }
-            sqlx::query("DELETE FROM parquet WHERE sha256 = ?")
-                .bind(&hash)
-                .execute(&self.pool)
-                .await?;
-        }
-        Ok(deleted)
-    }
-
-    /// Increments the cached reference count for a blob.
-    pub async fn inc_ref(&self, hash: &str) -> Result<()> {
-        sqlx::query("UPDATE parquet SET ref_count = ref_count + 1 WHERE sha256 = ?")
-            .bind(hash)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
-    /// Decrements the cached reference count for a blob.
-    pub async fn dec_ref(&self, hash: &str) -> Result<()> {
-        sqlx::query("UPDATE parquet SET ref_count = MAX(ref_count - 1, 0) WHERE sha256 = ?")
-            .bind(hash)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
     fn file_path(&self, hash: &str) -> PathBuf {
         self.dir.join(format!("{hash}.parquet"))
     }
@@ -183,20 +141,5 @@ mod tests {
             .filter_map(|e| e.ok())
             .collect();
         assert_eq!(files.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn gc_removes_unreferenced() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let pool = crate::open(dir.path()).await.expect("open");
-        let store = ParquetStore::new(dir.path(), pool.clone())
-            .await
-            .expect("store");
-        let hash = store.put(b"orphan", None).await.expect("put");
-        // ref_count defaults to 0 -> GC removes it.
-        let deleted = store.gc().await.expect("gc");
-        assert_eq!(deleted, 1);
-        let result = store.get(&hash).await;
-        assert!(matches!(result, Err(DbError::NotFound(_))));
     }
 }

@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::data::{AnalysisAttempt, DeliverRecord};
+use crate::data::DeliverRecord;
 
 /// How the user wants the interface to be localized (ADR-017 decision one).
 ///
@@ -291,19 +291,6 @@ pub struct RunRecord {
     /// Outcome of the deliver two-gate chain; analysis-only runs have none.
     #[serde(default)]
     pub deliver: Option<DeliverRecord>,
-}
-
-/// Outcome of running a saved task: the run plus the analysis attempt the run
-/// registered, when the task declares an analysis flow (ADR-016).
-///
-/// The attempt carries the human-readable failure detail that the persisted
-/// manifest intentionally does not store.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct TaskRunOutcome {
-    pub run: RunRecord,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub analysis: Option<AnalysisAttempt>,
 }
 
 /// Outcome of one declared check (ADR-009).

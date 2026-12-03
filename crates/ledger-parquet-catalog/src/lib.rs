@@ -30,8 +30,8 @@ pub use listing::{
     prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
 };
 pub use paths::{
-    deliver_pending_file, deliver_pending_root, diff_staging_dir, extraction_staging_dir,
-    new_record_id, parquet_file, parquet_root, query_staging_dir, tmp_root,
+    diff_staging_dir, extraction_staging_dir, new_record_id, parquet_file, parquet_root,
+    query_staging_dir, tmp_root,
 };
 pub use records::commit_staging;
 pub use resolve::{
