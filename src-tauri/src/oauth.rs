@@ -164,7 +164,6 @@ pub async fn oauth_start_login(state: State<'_, AppState>) -> CommandResult<Star
 #[tauri::command]
 #[specta::specta]
 pub async fn oauth_handle_callback(
-    app: AppHandle,
     state: State<'_, AppState>,
     deep_link_url: String,
 ) -> CommandResult<AuthSnapshot> {
@@ -199,9 +198,6 @@ pub async fn oauth_handle_callback(
     // 4. Persist to keychain.
     persist_token_set(&token_set).map_err(AppError::internal)?;
     state.session.set_logged_in(true);
-
-    // 5. Emit a "ready" event so the frontend can transition.
-    let _ = app.emit(EVENT_DEEP_LINK, "done");
 
     Ok(AuthSnapshot {
         logged_in: true,

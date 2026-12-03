@@ -99,6 +99,17 @@ export function LoginPage({
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 
+/**
+ * Deep-link scheme registered in `tauri.conf.json`. Only callback-shaped
+ * payloads are forwarded: the event has carried non-URL completion markers
+ * before, and re-entering the callback with one fails pending-flow validation.
+ */
+const OAUTH_CALLBACK_PREFIX = "ledger://oauth/callback";
+
+function isOAuthCallbackUrl(payload: string): boolean {
+  return payload.startsWith(OAUTH_CALLBACK_PREFIX);
+}
+
 function DeepLinkBridge({
   onAuthenticated,
   onError,
@@ -111,6 +122,9 @@ function DeepLinkBridge({
     let cancelled = false;
     void listen<string>("oauth://deep-link", (event) => {
       const url = event.payload;
+      if (!isOAuthCallbackUrl(url)) {
+        return;
+      }
       void (async () => {
         try {
           await api.oauthHandleCallback(url);
