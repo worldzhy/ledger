@@ -3,10 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { LocaleProvider } from "@/i18n/locale";
-import type { ApprovalRequest, ConversationSession } from "@/lib/generated";
+import type { AgentEvent, ApprovalRequest, ConversationSession, ToolCallRecord } from "@/lib/generated";
+
+const { listeners } = vi.hoisted(() => ({
+  listeners: {} as Record<string, (event: { payload: unknown }) => void>,
+}));
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => () => {}),
+  listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
+    listeners[name] = handler;
+    return () => {
+      delete listeners[name];
+    };
+  }),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(async () => null),
@@ -62,6 +71,46 @@ function mockApi() {
 
 function wrapWithProvider() {
   return ({ children }: { children: ReactNode }) => <LocaleProvider locale="chinese">{children}</LocaleProvider>;
+}
+
+/** A succeeded tool record shaped like `tool-calls.jsonl` lines. */
+function toolRecord(tool: string): ToolCallRecord {
+  return {
+    id: "call-1",
+    tool,
+    target: "demo",
+    category: "localWrite",
+    requestSummary: "",
+    requestHash: "",
+    approval: null,
+    authorization: null,
+    status: "succeeded",
+    bytesIn: 0,
+    bytesOut: 0,
+    artifactPath: null,
+    artifactHash: null,
+    rowCount: null,
+    errorCode: null,
+    errorMessage: null,
+    startedAt: "2026-01-01T00:00:00Z",
+    finishedAt: "2026-01-01T00:00:00Z",
+    durationMs: 0,
+    sessionId: "s1",
+    runId: null,
+  } as unknown as ToolCallRecord;
+}
+
+function toolFinishedEvent(tool: string): AgentEvent {
+  return {
+    kind: "toolFinished",
+    sessionId: "s1",
+    messageId: null,
+    text: null,
+    message: null,
+    approval: null,
+    record: toolRecord(tool),
+    error: null,
+  } as unknown as AgentEvent;
 }
 
 describe("useConversation approvals", () => {
@@ -131,5 +180,39 @@ describe("useConversation boot without a workspace", () => {
     expect(api.pendingApprovals).not.toHaveBeenCalled();
     expect(result.current.error).toBeNull();
     expect(result.current.active).toBeNull();
+  });
+});
+
+describe("useConversation tool completion", () => {
+  beforeEach(() => {
+    vi.mocked(api.loadSession).mockReset();
+    vi.mocked(api.pendingApprovals).mockReset();
+    vi.mocked(api.contextRecords).mockReset();
+    mockApi();
+  });
+
+  it("refreshes the task list after task.finalize, not the retired task.create", async () => {
+    const onTasksChanged = vi.fn();
+    const { result } = renderHook(
+      () => useConversation({ projectDir: "/workspace", disabled: false, onTasksChanged }),
+      { wrapper: wrapWithProvider() },
+    );
+
+    await act(async () => {
+      await result.current.openSession("s1");
+    });
+
+    const handler = listeners["agent://event"];
+    expect(handler).toBeTypeOf("function");
+
+    await act(async () => {
+      handler({ payload: toolFinishedEvent("task.create") });
+    });
+    expect(onTasksChanged).not.toHaveBeenCalled();
+
+    await act(async () => {
+      handler({ payload: toolFinishedEvent("task.finalize") });
+    });
+    expect(onTasksChanged).toHaveBeenCalledTimes(1);
   });
 });

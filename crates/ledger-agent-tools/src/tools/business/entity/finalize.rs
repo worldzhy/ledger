@@ -88,7 +88,7 @@ impl Tool for TaskFinalizeTool {
                     "properties": {
                         "taskId": {
                             "type": "string",
-                            "description": "The exploring task to finalize (as returned by task.create)."
+                            "description": "The exploring task to finalize, by task id from the task list."
                         },
                         "dag": {
                             "type": "object",

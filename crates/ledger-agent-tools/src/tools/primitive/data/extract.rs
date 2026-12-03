@@ -120,7 +120,7 @@ impl Tool for DataExtractTool {
             "type": "function",
             "function": {
                 "name": "data.extract",
-                "description": "Extract one catalogued resource into an immutable Parquet batch under .ledger/extractions and advance its watermark. Returns the extraction id, row count, byte count, content hash and the DatasetRef of the new batch.",
+                "description": "Extract one catalogued resource into an immutable Parquet batch in the workspace parquet store (.ledger/parquet) and advance its watermark. Returns the extraction id, row count, byte count, content hash and the DatasetRef of the new batch.",
                 "parameters": {
                     "type": "object",
                     "properties": {

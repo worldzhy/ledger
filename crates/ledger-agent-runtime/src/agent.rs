@@ -862,7 +862,7 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
                  - task_finalize：仅在用户在探索期 dry-run 预览上确认回写方案后调用；把定稿的单步回写定义（来源批次、目标连接、目标表、逻辑计划）冻结为任务的 deliverable DAG，并把任务状态从 exploring 迁移为 deliverable。不要在用户确认前定稿。\n\
                  - container_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
                  - db_query / data_fetch：获取外部数据并写入项目目录文件。\n\
-                 - data_diff：对比两个项目目录文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/diffs 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
+                 - data_diff：对比两个项目目录文件（CSV / TSV / XLSX / Parquet）或批次，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它，不要自己写脚本做差异。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
                  \n先用 project_read 查看现状，再用 project_write 写下代码，然后用 container_run 执行并观察产物；失败时根据输出修正后重试。\n\
                  工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。\n\
@@ -890,7 +890,7 @@ fn system_prompt(context: &str, connections: &[Connection], locale: Locale) -> S
                  - task_finalize: use only after the user has confirmed the exploring-phase dry-run preview; freeze the accepted single-step write-back (source batch, target connection, target table, logical plan) as the task's deliverable DAG and transition the task exploring -> deliverable. Never finalize before the user confirms.\n\
                  - container_run: run commands inside the project container; the project directory is writable, .ledger is read-only, and networking is disabled by default.\n\
                  - db_query / data_fetch: fetch external data and write it into project files.\n\
-                 - data_diff: compare two project files (CSV / TSV / XLSX / Parquet) or batches; results are written to .ledger/diffs and shown under \"Diff results\". When the user asks to compare two files, prefer this tool—do not write your own diffing script.\n\
+                 - data_diff: compare two project files (CSV / TSV / XLSX / Parquet) or batches; results are written to .ledger/parquet and shown under \"Diff results\". When the user asks to compare two files, prefer this tool—do not write your own diffing script.\n\
                  - model_infer is not available inside the conversation; when needed, tell the user to start it from the explicit entry point.\n\
                  \nStart with project_read to inspect the current state, then use project_write to write code, then container_run to execute and observe the output; on failure, fix based on the output and retry.\n\
                  Tool results return only paths, row counts, and column metadata—data rows never enter the conversation; when statistics are needed, let SQL or container code produce the target file directly.\n\

@@ -41,7 +41,7 @@ impl DiffInput {
             category: ToolCategory::InboundRead,
             summary: format!("比较{}与{}", explain(&self.left), explain(&self.right)),
             impact: String::from(
-                "只读两侧本地输入，结果写入 .ledger/diffs/<diffId>/result.parquet，不改动输入",
+                "只读两侧本地输入，结果写入 .ledger/parquet（内容寻址），不改动输入",
             ),
             reversible: true,
             fields,
@@ -66,7 +66,7 @@ impl Tool for DataDiffTool {
             "type": "function",
             "function": {
                 "name": "data.diff",
-                "description": "Compare two immutable inputs record by record and write result.parquet under .ledger/diffs. Workspace files may be CSV, TSV, XLSX/XLS (first worksheet) or Parquet; keyColumns is required for workspace files and query results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
+                "description": "Compare two immutable inputs record by record and write the result Parquet into the workspace parquet store (.ledger/parquet). Workspace files may be CSV, TSV, XLSX/XLS (first worksheet) or Parquet; keyColumns is required for workspace files and query results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
                 "parameters": {
                     "type": "object",
                     "properties": {

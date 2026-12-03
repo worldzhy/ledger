@@ -374,9 +374,6 @@ export interface AppCopy {
       footerHint: string;
       /** Built-in slash command templates */
       builtin: {
-        createTaskName: string;
-        createTaskDescription: string;
-        createTaskContent: string;
         createSkillName: string;
         createSkillDescription: string;
         createSkillContent: string;

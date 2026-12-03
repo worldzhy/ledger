@@ -324,10 +324,6 @@ export const zh: AppCopy = {
       sourceGlobal: "全局",
       footerHint: "⌘/Ctrl + Enter 发送 · 引用文件会复制到工作区 imports/",
       builtin: {
-        createTaskName: "创建任务",
-        createTaskDescription: "把成功运行固化为可重复任务",
-        createTaskContent:
-          "请把当前流程固化为可重复任务。如果还没有成功且通过校验的运行，先完成并运行一次；然后用该运行返回的 runId 调用 task_create，并给出简洁的任务名称。如我需要复核，请同时确认复核声明。任务目标：",
         createSkillName: "创建技能",
         createSkillDescription: "由 Agent 生成并保存全局或项目技能",
         createSkillContent:
