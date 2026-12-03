@@ -467,7 +467,7 @@ export const en: AppCopy = {
       pin: "Pin session",
     },
   },
-  data: {
+  dataset: {
     connectionPicker: {
       title: "Connections",
       description:

@@ -32,7 +32,7 @@ function countsLabel(diff: DiffRecord): string {
 
 export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPreview, onDelete }: Props) {
   const labels = useDictionary().labels;
-  const dict = useDictionary().data.diff;
+  const dict = useDictionary().dataset.diff;
   const formatTime = useFormatTime();
   const [leftId, setLeftId] = useState("");
   const [rightId, setRightId] = useState("");

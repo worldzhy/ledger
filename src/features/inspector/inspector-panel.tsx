@@ -3,8 +3,8 @@ import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import type { DataWorkbench } from "@/features/data/use-data-workbench";
-import { ReviewPanel } from "@/features/data/review-panel";
+import type { DatasetWorkbench } from "@/features/dataset/use-dataset-workbench";
+import { ReviewPanel } from "@/features/dataset/review-panel";
 import { DagTab } from "@/features/inspector/dag-tab";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
@@ -37,7 +37,7 @@ export type InspectorPanelProps = {
     onRestore: (runId: string) => Promise<void>;
   };
   preview: {
-    workbench: DataWorkbench;
+    workbench: DatasetWorkbench;
     artifact: ArtifactPreview | null;
     error: string | null;
     loading: boolean;

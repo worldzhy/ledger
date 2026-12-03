@@ -34,8 +34,8 @@ type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
  * as the pending diff selection. Catalogs are cached per connection so the
  * left-side panel can show every connection without forcing a single active one.
  */
-export function useDataWorkbench() {
-  const dict = useDictionary().data.workbench;
+export function useDatasetWorkbench() {
+  const dict = useDictionary().dataset.workbench;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections
@@ -245,4 +245,4 @@ export function useDataWorkbench() {
   };
 }
 
-export type DataWorkbench = ReturnType<typeof useDataWorkbench>;
+export type DatasetWorkbench = ReturnType<typeof useDatasetWorkbench>;

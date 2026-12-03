@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useDataWorkbench } from "@/features/data/use-data-workbench";
+import { useDatasetWorkbench } from "@/features/dataset/use-dataset-workbench";
 import { api, errorMessage } from "@/lib/api";
 import type { BackupRowDto, ProjectFile } from "@/lib/bindings";
 import type { ArtifactPreview, DiffRecord } from "@/lib/generated";
@@ -30,7 +30,7 @@ export type ConversationSidebarOptions = {
  * props object instead of a flat list of thirty-odd values.
  */
 export function useConversationSidebar(options: ConversationSidebarOptions) {
-  const workbench = useDataWorkbench();
+  const workbench = useDatasetWorkbench();
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);

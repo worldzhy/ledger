@@ -18,7 +18,7 @@ type Props = {
 };
 
 export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props) {
-  const dict = useDictionary().data.query;
+  const dict = useDictionary().dataset.query;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const formatTime = useFormatTime();
   const [aliases, setAliases] = useState<Record<string, string>>({});

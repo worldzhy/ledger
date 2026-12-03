@@ -18,7 +18,7 @@ const ACTIONS: ReviewStatus[] = ["accepted", "rejected", "deferred"];
 
 function countsLabel(
   record: AnalysisRecord,
-  dict: ReturnType<typeof useDictionary>["data"]["review"]["countsLabel"],
+  dict: ReturnType<typeof useDictionary>["dataset"]["review"]["countsLabel"],
 ): string {
   const counts = record.reviewCounts;
   if (!counts) {
@@ -41,7 +41,7 @@ export function ReviewPanel({
   onRetryAnalysis: (analysisId: string) => void | Promise<void>;
 }) {
   const labels = useDictionary().labels;
-  const dict = useDictionary().data.review;
+  const dict = useDictionary().dataset.review;
   const formatTime = useFormatTime();
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);

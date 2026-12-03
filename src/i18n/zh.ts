@@ -450,7 +450,7 @@ export const zh: AppCopy = {
       pin: "置顶会话",
     },
   },
-  data: {
+  dataset: {
     connectionPicker: {
       title: "连接",
       description: "工作台直接以本机凭证访问连接；每次抽取与对比都会写入工作区的批次记录。",

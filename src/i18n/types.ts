@@ -505,7 +505,7 @@ export interface AppCopy {
       pin: string;
     };
   };
-  data: {
+  dataset: {
     /** ConnectionPicker */
     connectionPicker: {
       title: string;
@@ -606,7 +606,7 @@ export interface AppCopy {
       failedNotice: string;
       failedNoticeSuffix: string;
     };
-    /** useDataWorkbench busy/error status strings */
+    /** useDatasetWorkbench busy/error status strings */
     workbench: {
       busyLoadingConnections: string;
       busyRefreshConnections: string;
