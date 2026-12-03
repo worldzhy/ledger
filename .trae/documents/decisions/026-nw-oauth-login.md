@@ -89,3 +89,18 @@ nw 侧的能力建设已由 nightwatch-backend ADR-081 拍板（新增最小化 
 ### 已知妥协
 
 - deep link 在 macOS 上的唤起依赖 LaunchServices 已注册该 scheme；首次安装后未注册完成前用户点登录会失败——安装流程需保证 Info.plist 已写入，文档侧说明"首次打开后请等待安装完成"。
+
+---
+
+## Dated Addendum（2026-12-03，NRM-05a）
+
+L47 的 keychain account 命名从 `nw-oauth-*` 更改为 `oauth-*`。
+
+**原因**：keychain service 已固定为 `ledger`，account 前缀 `nw-` 引入了一个不必要的额外轴——同一个凭证在同一个 service 下不需要再区分"是 nw 的"。应用未来若接第二个 provider（如 Google），其 account 会自然地命名为 `google-oauth-*`，比当前 `nw-oauth-*` 更符合直觉。
+
+**动作**：`src-tauri/src/oauth.rs` 的五个常量改为：
+- `oauth-access-token` / `oauth-refresh-token` / `oauth-scope` / `oauth-expires-at-ms` / `oauth-account-id`
+
+**影响**：未上线，无迁移脚本或兼容层；本机已安装 ledger 的开发者升级后需要重新登录一次（旧 keychain entry 不再被读取）。
+
+**对应 registry 条目**：NRM-05(a)。ADR-035 §决策三确认 NRM-05 三项整体结论。

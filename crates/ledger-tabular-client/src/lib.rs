@@ -34,7 +34,7 @@ pub fn query(request: &WorkerQueryRequest) -> Result<WorkerQueryResponse, Worker
 
 fn run<T: DeserializeOwned>(request: &WorkerRequest, timeout: Duration) -> Result<T, WorkerError> {
     let binary = worker_binary()
-        .ok_or_else(|| internal("query worker binary not found; set LEDGER_QUERY_BIN"))?;
+        .ok_or_else(|| internal("query worker binary not found; set LEDGER_TABULAR_ENGINE_BIN"))?;
     execute(Command::new(binary), request, timeout)
 }
 
@@ -168,7 +168,7 @@ fn internal(message: impl Into<String>) -> WorkerError {
 }
 
 fn worker_binary() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("LEDGER_QUERY_BIN") {
+    if let Some(path) = std::env::var_os("LEDGER_TABULAR_ENGINE_BIN") {
         return Some(PathBuf::from(path));
     }
     let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);

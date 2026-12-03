@@ -175,7 +175,7 @@ fn save_profile(project_dir: &Path, id: &str) {
 /// The test binary lives under `target/debug/build/...`, so the worker is not
 /// adjacent to it; point the control plane at the built binary.
 fn prepare_worker() -> bool {
-    if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
+    if std::env::var_os("LEDGER_TABULAR_ENGINE_BIN").is_some() {
         return true;
     }
     let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
@@ -185,7 +185,7 @@ fn prepare_worker() -> bool {
     if !candidate.is_file() {
         return false;
     }
-    std::env::set_var("LEDGER_QUERY_BIN", &candidate);
+    std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", &candidate);
     true
 }
 
@@ -251,7 +251,7 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
 
     assert!(
         prepare_worker(),
-        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running workbench tests"
     );
     let preview = preview_table(project_dir, &first.table).expect("preview");
     assert_eq!(preview.kind, PreviewKind::Table);
@@ -299,7 +299,7 @@ async fn two_batches_diff_with_the_expected_counts() {
 
     assert!(
         prepare_worker(),
-        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running workbench tests"
     );
 
     let outcome = diff(
@@ -354,7 +354,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
 
     assert!(
         prepare_worker(),
-        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running workbench tests"
+        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running workbench tests"
     );
     let outcome = query(
         project_dir,

@@ -235,7 +235,7 @@ mod tests {
     }
 
     fn prepare_worker() {
-        if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
+        if std::env::var_os("LEDGER_TABULAR_ENGINE_BIN").is_some() {
             return;
         }
         let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
@@ -244,9 +244,9 @@ mod tests {
             .join(name);
         assert!(
             candidate.is_file(),
-            "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running preview tests"
+            "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running preview tests"
         );
-        std::env::set_var("LEDGER_QUERY_BIN", candidate);
+        std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", candidate);
     }
 
     #[test]

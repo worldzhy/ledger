@@ -92,7 +92,7 @@ pub(super) fn write_evidence(path: &Path, ids: &[&str]) {
 }
 
 pub(super) fn prepare_worker() {
-    if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
+    if std::env::var_os("LEDGER_TABULAR_ENGINE_BIN").is_some() {
         return;
     }
     let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
@@ -101,9 +101,9 @@ pub(super) fn prepare_worker() {
         .join(name);
     assert!(
         candidate.is_file(),
-        "build ledger-tabular-engine or set LEDGER_QUERY_BIN before running analysis preview tests"
+        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running analysis preview tests"
     );
-    std::env::set_var("LEDGER_QUERY_BIN", candidate);
+    std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", candidate);
 }
 
 pub(super) fn register_reviewable(project_dir: &Path) -> AnalysisRecord {

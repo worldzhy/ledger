@@ -39,11 +39,11 @@ pub const EVENT_AUTH_EXPIRED: &str = "oauth://auth-expired";
 
 /// Keychain references. Stable across releases — changing these orphans
 /// previously stored tokens.
-const KEYCHAIN_ACCESS_TOKEN: &str = "nw-oauth-access-token";
-const KEYCHAIN_REFRESH_TOKEN: &str = "nw-oauth-refresh-token";
-const KEYCHAIN_SCOPE: &str = "nw-oauth-scope";
-const KEYCHAIN_EXPIRES_AT: &str = "nw-oauth-expires-at-ms";
-const KEYCHAIN_ACCOUNT_ID: &str = "nw-oauth-account-id";
+const KEYCHAIN_ACCESS_TOKEN: &str = "oauth-access-token";
+const KEYCHAIN_REFRESH_TOKEN: &str = "oauth-refresh-token";
+const KEYCHAIN_SCOPE: &str = "oauth-scope";
+const KEYCHAIN_EXPIRES_AT: &str = "oauth-expires-at-ms";
+const KEYCHAIN_ACCOUNT_ID: &str = "oauth-account-id";
 
 /// The pending authorize flow held in memory (never persisted).
 ///

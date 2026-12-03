@@ -236,7 +236,7 @@ pub(crate) fn batch_ref(extraction_id: &str) -> Value {
 /// The test binary lives under `target/debug/build/...`, so the worker is
 /// not adjacent to it; point the control plane at the built binary.
 pub(crate) fn prepare_worker() -> bool {
-    if std::env::var_os("LEDGER_QUERY_BIN").is_some() {
+    if std::env::var_os("LEDGER_TABULAR_ENGINE_BIN").is_some() {
         return true;
     }
     let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
@@ -246,7 +246,7 @@ pub(crate) fn prepare_worker() -> bool {
     if !candidate.is_file() {
         return false;
     }
-    std::env::set_var("LEDGER_QUERY_BIN", &candidate);
+    std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", &candidate);
     true
 }
 

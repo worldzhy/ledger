@@ -3,7 +3,7 @@
 //!
 //! The companion binaries must already be built next to the test binary
 //! (`cargo build --project_dir`), or be pointed at with
-//! `LEDGER_CONNECTOR_HOST_BIN` and `LEDGER_QUERY_BIN`.
+//! `LEDGER_CONNECTOR_HOST_BIN` and `LEDGER_TABULAR_ENGINE_BIN`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -169,14 +169,14 @@ async fn the_workbench_previews_real_extracted_batches() {
         }
     };
     std::env::set_var("LEDGER_CONNECTOR_HOST_BIN", &host);
-    let worker = match binary("LEDGER_QUERY_BIN", "ledger-tabular-engine") {
+    let worker = match binary("LEDGER_TABULAR_ENGINE_BIN", "ledger-tabular-engine") {
         Some(path) => path,
         None => {
             eprintln!("skipping end-to-end run: build ledger-tabular-engine first");
             return;
         }
     };
-    std::env::set_var("LEDGER_QUERY_BIN", &worker);
+    std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", &worker);
 
     let client = StdioConnectorClient::spawn().await.expect("connector host");
     let directory = tempfile::tempdir().expect("project_dir");
@@ -280,14 +280,14 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     );
     assert!(dataset::cleanup_stale_staging(project_dir).is_ok());
 
-    let worker = match binary("LEDGER_QUERY_BIN", "ledger-tabular-engine") {
+    let worker = match binary("LEDGER_TABULAR_ENGINE_BIN", "ledger-tabular-engine") {
         Some(path) => path,
         None => {
             eprintln!("skipping diff: build ledger-tabular-engine first");
             return;
         }
     };
-    std::env::set_var("LEDGER_QUERY_BIN", &worker);
+    std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", &worker);
 
     let diff = call(
         &registry,
