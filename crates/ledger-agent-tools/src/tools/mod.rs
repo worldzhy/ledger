@@ -186,8 +186,8 @@ impl Registry {
         use business::entity::{SkillCreateTool, TaskFinalizeTool};
         use business::orchestration::DataDiffTool;
         use primitive::data::{
-            DataCallTool, DataDiscoverTool, DataExtractTool, DataFetchTool, DbQueryTool,
-            ProjectReadTool, ProjectWriteTool,
+            DataCallTool, DataDiscoverTool, DataExtractTool, DataFetchTool, DataQueryTool,
+            DbQueryTool, ProjectReadTool, ProjectWriteTool,
         };
         use primitive::model::ModelInferTool;
 
@@ -201,7 +201,8 @@ impl Registry {
             Arc::new(ModelInferTool),
             Arc::new(DataDiscoverTool::new(client.clone())),
             Arc::new(DataExtractTool::new(client.clone())),
-            Arc::new(DataCallTool::new(client)),
+            Arc::new(DataCallTool::new(client.clone())),
+            Arc::new(DataQueryTool::new()),
             Arc::new(DataDiffTool),
         ]
     }
@@ -389,6 +390,7 @@ mod tests {
                 "connection.query",
                 "data.diff",
                 "data.extract",
+                "data.query",
                 "http.fetch",
                 "model.infer",
                 "project.read",

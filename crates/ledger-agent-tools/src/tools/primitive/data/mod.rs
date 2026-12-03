@@ -28,6 +28,7 @@ mod extract;
 mod fetch;
 mod file;
 mod query;
+mod query_local;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -38,6 +39,7 @@ pub use extract::{DataExtractTool, ExtractInput};
 pub use fetch::DataFetchTool;
 pub use file::{ProjectReadTool, ProjectWriteTool};
 pub use query::{test, validate_credential, validate_endpoint, DbQueryTool};
+pub use query_local::DataQueryTool;
 
 /// Resolves the connection through the shared data-plane prologue.
 pub(crate) fn resolve(
