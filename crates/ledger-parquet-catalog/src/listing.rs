@@ -106,8 +106,9 @@ pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), C
         DatasetRef::ExtractionBatch { extraction_id, .. } => extraction_id.clone(),
         _ => unreachable!("guarded above"),
     };
+    let extraction_id_for_get = extraction_id.clone();
     let row = ledger_db::run_sync(project_dir, move |pool| {
-        let extraction_id = extraction_id.clone();
+        let extraction_id = extraction_id_for_get.clone();
         Box::pin(async move {
             ledger_db::get_extraction(&pool, &extraction_id)
                 .await
@@ -136,6 +137,15 @@ pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), C
     if ref_count == 0 {
         fs::remove_file(path)?;
     }
+    // Align with prune semantics: delete the DB row (NRM-08).
+    let project_dir_del = project_dir.to_path_buf();
+    let _ = ledger_db::run_sync(&project_dir_del, move |pool| {
+        let extraction_id_del = extraction_id.clone();
+        Box::pin(async move {
+            let _ = ledger_db::delete_extraction(&pool, &extraction_id_del).await;
+            Ok(())
+        })
+    });
     Ok(())
 }
 
@@ -160,6 +170,15 @@ pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError
         return Err(CatalogError::NotFound);
     }
     fs::remove_file(path)?;
+    // Align with prune semantics: delete the DB row (NRM-08).
+    let diff_id_del = diff_id.to_string();
+    let project_dir_del = project_dir.to_path_buf();
+    let _ = ledger_db::run_sync(&project_dir_del, move |pool| {
+        Box::pin(async move {
+            let _ = ledger_db::delete_diff_run(&pool, &diff_id_del).await;
+            Ok(())
+        })
+    });
     Ok(())
 }
 
