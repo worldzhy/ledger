@@ -82,3 +82,80 @@ ADR-035 声称的"单一写入侧判据"对 `connection` 和 `http` 已不成立
 3. IPC 面（`data_extract` / `data_query` / `data_diff`）不在本批次，留待注册表 §2 复核裁决。
 4. 验证：`cargo check --workspace && cargo test --workspace && cargo fmt`，前端 `tsc --noEmit` 确认生成物一致。
 5. 不 push，等用户明确指令。
+
+---
+
+## 补记（2026-12-03）：注册表 §2 复核裁决
+
+本补记只增补决策二留下的悬置项（IPC 面是否跟随来源判据），不改动上文任何正文。
+
+### 取证
+
+11 个 `data_*` IPC 命令全部可按来源归类，无跨类残留：
+
+| 现名 | 参数 → 返回 | 来源侧 | 对应工具 |
+|---|---|---|---|
+| `data_catalog` | `connectionId` → `Catalog?` | 外部 connection（读 `.ledger/connections/<id>/catalog.json`） | — |
+| `data_discover` | `connectionId` → `Catalog` | 外部 connection | `connection.discover` |
+| `data_extract` | `connectionId,resource` → `ExtractionBatchSummary` | 外部 connection | `connection.extract` |
+| `data_batches` | `connectionId,resource` → `ExtractionBatchSummary[]` | 外部 connection | — |
+| `data_delete_batch` | `connectionId,resource,extractionId` → `ExtractionBatchSummary[]` | 外部 connection | — |
+| `data_query` | `sql,inputs,maxRows` → `QueryAttempt` | 本地 DatasetRef | `dataset.transform` |
+| `data_diff` | `left,right,keyColumns` → `DiffAttempt` | 本地 DatasetRef | `dataset.diff` |
+| `data_diffs` | `()` → `DiffRecord[]` | 本地 DatasetRef | — |
+| `data_preview` | `table: DatasetRef` → `ArtifactPreview` | 本地 DatasetRef | — |
+| `data_preview_diff` | `diffId` → `ArtifactPreview` | 本地 DatasetRef | — |
+| `data_delete_diff` | `diffId` → `DiffRecord[]` | 本地 DatasetRef | — |
+
+无运行时前缀依赖（`resolve.rs` 按记录类型解析，policy/audit 不看工具名或命令名前缀）；前端 14 处调用点 / 8 个文件；Rust 侧 11 个 handler + `lib.rs` 注册表 + `bindings.rs` 生成清单 + 2 处契约测试字符串。故 IPC 拆分为纯改名。
+
+### 补记决策一：IPC 跟随来源判据，`data_*` 拆分为 `connection_*` / `dataset_*`
+
+| 现名 | 目标名 |
+|---|---|
+| `data_catalog` | `connection_get_catalog` |
+| `data_discover` | `connection_discover` |
+| `data_extract` | `connection_extract` |
+| `data_batches` | `connection_list_batches` |
+| `data_delete_batch` | `connection_delete_batch` |
+| `data_query` | `dataset_transform` |
+| `data_diff` | `dataset_diff` |
+| `data_diffs` | `dataset_list_diffs` |
+| `data_preview` | `dataset_preview` |
+| `data_preview_diff` | `dataset_preview_diff` |
+| `data_delete_diff` | `dataset_delete_diff` |
+
+`data` 作为 IPC 资源 namespace 同时退场：注册表 §1.1 原 `resource / data` 四行按来源拆为 `resource / connection`（Extraction/Watermark、Catalog 与逻辑数据契约）与 `resource / dataset`（`DatasetRef` 与 Query 记录、Diff 结果）。
+
+**接受 4 对跨面同名**：`connection_discover`、`connection_extract`、`dataset_transform`、`dataset_diff` 在 IPC 命令与工具 wire 上是同一字符串。依据注册表 §0.1「同一名字在不同 surface 是不同注册项」——同一操作跨面同词是目标而非冲突；区分靠 surface 与结构化字段，不靠名称后缀。
+
+### 补记决策二：`data_query → dataset_transform`，不采用 `dataset_query`
+
+IPC `data_query` 与工具 `dataset.transform` 调用同一 `workspace::query` 实现（入参同为 `sql,inputs,maxRows`，同样写 `QueryRecord` + 内容寻址 Parquet）。IPC 面若保留 `query` 谓词，会重新制造正文背景第 2 条的并置歧义：`dataset_preview` 返回 `ArtifactPreview`、不落记录，`dataset_query` 落 `QueryRecord`，二者同域并置正是 `connection.query` 被改名的原因。`query` 动词在 IPC 面同样退役。
+
+### 补记决策三：名称不变式下沉到实现类型与目录
+
+工具实现类型名与 canonical 名对齐（纯改名，行为不变）：
+
+| 现类型名 | 目标类型名 | 实现工具 |
+|---|---|---|
+| `DataDiscoverTool` | `ConnectionDiscoverTool` | `connection.discover` |
+| `DataExtractTool` | `ConnectionExtractTool` | `connection.extract` |
+| `DataCallTool` | `ConnectionCallTool` | `connection.call` |
+| `DbQueryTool` | `ConnectionPreviewTool` | `connection.preview` |
+| `DataQueryTool` | `DatasetTransformTool` | `dataset.transform` |
+| `DataDiffTool` | `DatasetDiffTool` | `dataset.diff` |
+| `DataFetchTool` | `HttpFetchTool` | `http.fetch` |
+| `RunCommandTool` | `ComputeRunTool` | `compute.run`（同类不一致，一并处理） |
+
+`crates/ledger-agent-tools/src/tools/primitive/data/` 解散为按域子目录：`connection/`（`call`/`discover`/`extract`/`preview`）、`dataset/`（`transform`）、`http/`（`fetch`）、`project/`（`file`）。跨域共用的前导（`resolve`、`agent`、`table_ref_schema`）迁至 `tools/primitive/shared.rs`；`destination` 与 `validate_extraction_retry` 归 `connection`。
+
+**边界**：`tools/business/orchestration/diff.rs` 只改类型名，不移动文件——把它迁入 `primitive/dataset/` 属分层变更（primitive 层承诺"单次原子通道操作"，diff 是组合对比），不在纯改名范围。
+
+### 执行门禁（补记）
+
+1. **IPC 拆分提交**：11 个 handler 名 + `lib.rs` 注册表 + `bindings.rs` 生成清单 + 生成 `bindings.ts` + `api.ts` 适配器 + UI 调用（14 处）+ session 契约测试字符串。不夹带行为变化。
+2. **实现类型/目录下沉提交**：8 个类型改名 + `primitive/data/` 拆分 + `mod.rs`/`use` 路径调整。不夹带行为变化。
+3. **注册表更新提交**：关闭 NRM-12，回填两个提交 hash。
+4. 每批验证：`cargo check --workspace && cargo test --workspace && cargo fmt`、`npm run check && npm run types:check && npm run fmt:check && npm run test`。
+5. 未上线不做旧命令别名或双注册兼容层；不 push，等用户明确指令。
