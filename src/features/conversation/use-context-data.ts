@@ -83,7 +83,7 @@ export function useContextData({ projectDir, active, onError, onBusy }: ContextD
     [onBusy, onError, projectDir],
   );
 
-  /** Auto-preview for a finished `data.diff` tool call. */
+  /** Auto-preview for a finished `dataset.diff` tool call. */
   const applyDiffRecord = useCallback(async (record: ToolCallRecord) => {
     if (record.status === "succeeded" && record.artifactPath) {
       try {
