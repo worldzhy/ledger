@@ -321,6 +321,7 @@ pub(crate) fn bounded_text(value: &Value) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn wire_names_are_api_safe_and_reversible() {
@@ -342,5 +343,64 @@ mod tests {
             let internal = registry.resolve_wire(wire).expect("internal name");
             assert_eq!(wire_tool_name(internal), wire);
         }
+    }
+
+    /// Guards NRM-07: wire uniqueness must hold for every registered tool, not
+    /// just the chat-exposed subset (the chat schema omits `model.infer` and
+    /// `container.run`).
+    #[test]
+    fn wire_names_cover_every_registered_tool() {
+        let registry = Registry::builtin();
+        let mut canonical: Vec<String> = Vec::new();
+        let mut wires: Vec<String> = Vec::new();
+        for tool in &registry.tools {
+            let name = tool.name();
+            let wire = wire_tool_name(name);
+            assert!(
+                wire.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                "{wire} is not accepted by model APIs"
+            );
+            assert_eq!(
+                registry.resolve_wire(&wire).expect("internal name"),
+                name,
+                "{wire} does not round-trip"
+            );
+            canonical.push(name.to_string());
+            wires.push(wire);
+        }
+
+        let unique = |values: &[String]| values.iter().collect::<BTreeSet<_>>().len();
+        assert_eq!(
+            unique(&canonical),
+            canonical.len(),
+            "canonical names collide"
+        );
+        assert_eq!(unique(&wires), wires.len(), "wire names collide");
+
+        let mut sorted = canonical.clone();
+        sorted.sort();
+        assert_eq!(
+            sorted,
+            vec![
+                "container.run", // only with a runner; not in `builtin()`
+                "data.call",
+                "data.diff",
+                "data.discover",
+                "data.extract",
+                "data.fetch",
+                "db.query",
+                "model.infer",
+                "project.read",
+                "project.write",
+                "skill.create",
+                "task.finalize",
+            ]
+            .into_iter()
+            .filter(|name| registry.get(name).is_some())
+            .map(String::from)
+            .collect::<Vec<_>>(),
+            "builtin registry drifted from the documented tool set"
+        );
     }
 }
