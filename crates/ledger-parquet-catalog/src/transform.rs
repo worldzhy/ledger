@@ -109,9 +109,23 @@ pub fn prune_transforms(project_dir: &Path) -> Result<(), CatalogError> {
             _ => None,
         })
         .collect();
+    // A frozen task DAG pins the products it delivers or consumes, so it is a
+    // reference just like another transform's input.
+    let dags = super::resolve::task_dags(project_dir)?;
     // Newest-first ordering (list_transforms already sorts by started_at desc).
     for record in records.iter().skip(RETAINED_TRANSFORMS_PER_PROJECT) {
         if referenced.contains(record.transform_id.as_str()) {
+            continue;
+        }
+        let product = serde_json::json!({
+            "kind": "transformResult",
+            "transformId": record.transform_id,
+            "semanticHash": record.semantic_hash.clone().unwrap_or_default(),
+        });
+        if dags
+            .iter()
+            .any(|dag| super::resolve::dag_mentions(dag, &product))
+        {
             continue;
         }
         let _ = std::fs::remove_dir_all(transform_dir(project_dir, &record.transform_id));

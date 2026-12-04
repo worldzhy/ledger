@@ -4,7 +4,18 @@ use super::*;
 /// directly into the DB as `transform_run` rows instead of running the
 /// registration path.
 fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<TransformInput>) {
-    let record = stored_record(id, started_at, inputs);
+    seed_record_with_hash(project_dir, id, started_at, inputs, None);
+}
+
+fn seed_record_with_hash(
+    project_dir: &Path,
+    id: &str,
+    started_at: &str,
+    inputs: Vec<TransformInput>,
+    semantic_hash: Option<&str>,
+) {
+    let mut record = stored_record(id, started_at, inputs);
+    record.semantic_hash = semantic_hash.map(str::to_string);
     let project_dir_owned = project_dir.to_path_buf();
     let id_owned = id.to_string();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -72,6 +83,46 @@ fn record_exists(project_dir: &Path, id: &str) -> bool {
         })
     })
     .expect("query")
+}
+
+/// Seeds one finalized task whose frozen DAG names `dataset` as its load input.
+fn seed_task_referencing(project_dir: &Path, dataset: serde_json::Value) {
+    let dag = serde_json::json!({
+        "nodes": [{
+            "kind": "load",
+            "id": "load-1",
+            "input": { "kind": "dataset", "dataset": dataset },
+            "delivery": {
+                "connectionId": "conn",
+                "targetTable": "public.customers",
+                "strategy": "updateListed",
+            },
+        }],
+        "edges": [],
+    });
+    let project_dir = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::insert_task(
+                &pool,
+                &ledger_db::TaskRow {
+                    task_id: String::from("task-1"),
+                    name: String::from("deliver"),
+                    command: String::from("deliver"),
+                    network: String::from("deny"),
+                    origin_run_id: String::from("run-1"),
+                    provenance: None,
+                    dag: Some(dag),
+                    status: String::from("deliverable"),
+                    created_at: String::from("2026-01-01T00:00:00Z"),
+                },
+            )
+            .await
+            .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok(())
+        })
+    })
+    .expect("seed task");
 }
 
 /// Seeds `RETAINED_TRANSFORMS_PER_PROJECT + 2` records and replaces the newest
@@ -151,4 +202,40 @@ fn retention_keeps_transforms_referenced_as_downstream_inputs() {
         }],
     );
     assert_retention_outcome(&project_dir, &oldest);
+}
+
+/// A finalized task DAG pins the product it delivers: re-running the task
+/// resolves the source again, so retention must keep it even though no other
+/// transform cites it.
+#[test]
+fn retention_keeps_transforms_a_finalized_task_delivers() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path().to_path_buf();
+    let count = RETAINED_TRANSFORMS_PER_PROJECT + 2;
+    for index in 0..count {
+        seed_record_with_hash(
+            &project_dir,
+            &format!("a{index:02}"),
+            &format!("2026-01-01T00:{index:02}:00Z"),
+            Vec::new(),
+            Some("h"),
+        );
+    }
+    seed_task_referencing(
+        &project_dir,
+        serde_json::json!({
+            "kind": "transformResult",
+            "transformId": "a00",
+            "semanticHash": "h",
+        }),
+    );
+
+    prune_transforms(&project_dir).expect("prune");
+
+    assert!(
+        record_exists(&project_dir, "a00"),
+        "a product a finalized task delivers must survive retention"
+    );
+    assert!(!record_exists(&project_dir, "a01"));
+    assert!(!dir(&project_dir, "a01").is_dir());
 }

@@ -196,7 +196,50 @@ pub fn referenced_by_diff(project_dir: &Path, target: &DatasetRef) -> Result<boo
     Ok(result)
 }
 
-/// Refuses to clean an input that a diff or transform still references.
+/// Every frozen task DAG in the project, as raw JSON.
+///
+/// A finalized DAG is a durable reference: re-running a deliverable task
+/// resolves its load input through [`resolve_dataset_ref`], so the artifact it
+/// names must survive retention even when no record cites it.
+pub fn task_dags(project_dir: &Path) -> Result<Vec<serde_json::Value>, CatalogError> {
+    let rows = ledger_db::run_sync(project_dir, |pool| {
+        Box::pin(async move {
+            ledger_db::list_tasks(&pool)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
+    Ok(rows.into_iter().filter_map(|row| row.dag).collect())
+}
+
+/// Whether any object inside `dag` equals `target`.
+///
+/// A [`DatasetRef`] serializes identically wherever a DAG embeds it (node
+/// input, node output, delivery source), so structural equality is the whole
+/// match — no field list to keep in sync.
+pub fn dag_mentions(dag: &serde_json::Value, target: &serde_json::Value) -> bool {
+    if dag == target {
+        return true;
+    }
+    match dag {
+        serde_json::Value::Array(items) => items.iter().any(|item| dag_mentions(item, target)),
+        serde_json::Value::Object(map) => map.values().any(|value| dag_mentions(value, target)),
+        _ => false,
+    }
+}
+
+/// Whether a frozen task DAG names this table as its input or source.
+pub fn referenced_by_task(project_dir: &Path, target: &DatasetRef) -> Result<bool, CatalogError> {
+    let target = serde_json::to_value(target)
+        .map_err(|e| CatalogError::Conflict(format!("serialize target: {e}")))?;
+    Ok(task_dags(project_dir)?
+        .iter()
+        .any(|dag| dag_mentions(dag, &target)))
+}
+
+/// Refuses to clean an input that a diff, transform or frozen task still
+/// references.
 pub fn ensure_not_referenced(project_dir: &Path, target: &DatasetRef) -> Result<(), CatalogError> {
     if referenced_by_diff(project_dir, target)? {
         return Err(CatalogError::Conflict(
@@ -206,6 +249,11 @@ pub fn ensure_not_referenced(project_dir: &Path, target: &DatasetRef) -> Result<
     if super::transform::referenced_by_transform(project_dir, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by a transform result and cannot be cleaned".to_string(),
+        ));
+    }
+    if referenced_by_task(project_dir, target)? {
+        return Err(CatalogError::Conflict(
+            "input is referenced by a finalized task and cannot be cleaned".to_string(),
         ));
     }
     Ok(())

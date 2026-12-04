@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use ledger_types::{DatasetRef, DiffRecord};
 
 use super::paths::{parquet_file, tmp_root};
-use super::resolve::referenced_by_diff;
+use super::resolve::{dag_mentions, referenced_by_diff};
 use super::{transform::referenced_by_transform, CatalogError};
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
@@ -200,6 +200,8 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
             .or_default()
             .push(row);
     }
+    // Frozen task DAGs pin their inputs the same way diff/transform records do.
+    let dags = super::resolve::task_dags(project_dir)?;
     for (_resource, mut batches) in by_resource {
         if batches.len() <= RETAINED_BATCHES_PER_RESOURCE {
             continue;
@@ -211,8 +213,12 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
                 resource: batch.resource.clone(),
                 extraction_id: batch.extraction_id.clone(),
             };
+            let target_json = serde_json::to_value(&target).ok();
             if referenced_by_diff(project_dir, &target)?
                 || referenced_by_transform(project_dir, &target)?
+                || target_json
+                    .as_ref()
+                    .is_some_and(|target| dags.iter().any(|dag| dag_mentions(dag, target)))
             {
                 continue;
             }
