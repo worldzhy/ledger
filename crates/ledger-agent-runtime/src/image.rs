@@ -22,6 +22,11 @@ const REVISION_LABEL: &str = "dev.ledger.revision";
 /// without extra files. Business dependencies are installed per project.
 const DOCKERFILE: &str = include_str!("../../../images/base/Dockerfile");
 
+/// Entry point the Dockerfile `COPY`s into the image. It has to reach the build
+/// context as well, and it participates in the revision so editing the runner
+/// rebuilds the image instead of serving a stale one.
+const TRANSFORM_RUNNER: &str = include_str!("../../../images/base/transform_runner.py");
+
 /// A build that stalls on a package source must not hang the interface. The
 /// first build downloads a full toolchain, so slow mirrors still fit.
 const BUILD_TIMEOUT: Duration = Duration::from_secs(40 * 60);
@@ -84,6 +89,7 @@ pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, AgentRuntimeErro
     fs::create_dir_all(&context)?;
     let dockerfile_path = context.join("Dockerfile");
     fs::write(&dockerfile_path, DOCKERFILE)?;
+    fs::write(context.join("transform_runner.py"), TRANSFORM_RUNNER)?;
 
     let args = vec![
         String::from("build"),
@@ -154,10 +160,12 @@ fn run_build(
     Ok((status.success(), format!("{stdout}\n{stderr}")))
 }
 
-/// Content hash of the embedded Dockerfile.
+/// Content hash of the embedded Dockerfile and entry point.
 fn source_revision() -> String {
     let mut hasher = Sha256::new();
     hasher.update(DOCKERFILE.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(TRANSFORM_RUNNER.as_bytes());
     format!("{:x}", hasher.finalize())
 }
 
