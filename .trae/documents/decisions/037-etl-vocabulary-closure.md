@@ -1,6 +1,6 @@
 # 037 ETL 词汇闭合：`analysis` 归入 `transform`
 
-- 状态：已接受（执行待接线，见执行门禁）
+- 状态：已执行（2026-12-04，执行补记见文末）
 - 日期：2026-12-04
 - 承接：ADR-036（数据工具按来源分域，解散 `data` 域）
 - 相关：ADR-016（分析结果记录与行复核语义，行为不变）、ADR-019/028（deliver 的 activity-kind 门禁）、命名注册表 §1.1/§2.1/§7/§8
@@ -80,3 +80,44 @@ TransformRecord {
 | 存储 | `.ledger/analyses/<id>/{result.parquet,evidence.parquet,reviews.jsonl}` | `.ledger/transforms/<id>/...` |
 | 前端 | `src/features/dataset/review-panel.tsx`（由 inspector 渲染）、`dataset.review` i18n key | `transform` 复核视图；key 归属随域合并重定 |
 | 注册表 | §1.1 `resource / analysis` 行、§2.1 四行、§7 存储行 | 由 NRM-13 承载 |
+
+## 执行补记（2026-12-04）
+
+决策一至三按原文执行；决策四的门禁已关闭，决策二留下的开放问题在接线后按真实产出形状落定。本节只记录执行事实与偏差，不改写正文。
+
+### 门禁关闭情况
+
+1. **Declared 生产者已接通**：`894e1d6` 让 DAG executor 在节点成功/失败后调用 `register_transform`，记录带 `node_id` 与 `parent_run_id`；`.ledger/transforms/<id>/{result.parquet,evidence.parquet}` 成为真实产物路径。
+2. **E→T(Declared)→review→L 已跑通**：`workspace::workbench` 的端到端用例覆盖 transform 登记 → 复核行写入 `_review_status` → deliver 读取；`5259858` 补上"被下游以 `TransformResult` 表引用的记录不被保留策略删除"。
+3. 后续提交按门禁顺序落地，纯改名与行为变化分开。
+
+### 决策二的开放问题：单表 `transform_run` + `kind`
+
+原 ADR 把"单记录双 kind 还是两张表"留给接线后判断。结论是**一张表**，理由取自两 kind 的实际产出形状：
+
+| 观察 | AdHoc | Declared |
+|---|---|---|
+| 产物位置 | `.ledger/transforms/<id>/result.parquet` | 同左 |
+| 解析契约 | `semantic_hash` + `result_hash` | 同左 |
+| 复核门 | 无（固定 `requires_review=false`） | 可选 |
+| 差异列 | `max_rows` 有值 | `node_id` / `parent_run_id` 有值 |
+
+两 kind 的解析路径与产物契约完全一致，差异只是几个可空列；两张表会把"如何解析一个变换产物"复制成两套代码。`kind` 因此是记录字段而不是表。
+
+### 执行偏差
+
+1. **`QueryRecord` 家族整体删除**（决策二原文只要求"保留现 `dataset.transform`"）。`query_run` 与 `transform_run` 的列几乎同构（`sql` 即 `implementation`），留两套记录等于把 `AdHoc` 和 `Declared` 又拆成两个域。即时 SQL 现在登记为 `TransformRecord{kind: AdHoc, implementation: sql, max_rows, inputs[alias]}`，`query_run` 表删除。
+2. **`TransformInput` 收敛为结构体** `{ table: DatasetRef, alias?: String }`。原 `TransformResult` 变体与 `DatasetRef::TransformResult` 表达同一事实（ADR-038 已把变换产物定为一等 DatasetRef），保留双表示会让 `validate`/`retention`/`resolve` 各写两套分支。`DatasetRef::QueryResult` 随之删除。
+3. **`task_run` 的探索期变换列保留但不再写入**。`flow_name` / `script_hash` / `requires_review` / `semantic_hash` / `evidence_ref` / `evidence_hash` / `review_counts` 在 `task_run` 中已无 writer；因不承载行为、且删列要动 deliver 的行映射，留待下一次 schema 清理，注释已标 reserved。
+4. **复核仍是 Declared 专属**：`requires_review` 在 AdHoc 上恒为 false，所以复核面板不需要按 `kind` 分组——AdHoc 记录不会出现。前端只把 AdHoc 的 trace 节点标签改为 SQL 首行（记录 `name` 对 AdHoc 固定为 `adhoc`）。
+5. **`TaskAnalysisSpec` 不再改名成 `TaskTransformSpec`**：它在本 ADR 执行前已退化为 `task.provenance`（任务血缘声明），没有独立的变换声明类型可改名。
+
+### 验证
+
+- `cargo check --workspace --all-targets`、`cargo test --workspace`（53 个测试套件全绿）、`cargo fmt --all -- --check`。
+- `npm run check`（`tsc --noEmit`）、`npm run fmt:check`、`npm run test`（11 个 vitest 用例）、`npm run types:check`。
+- 提交：`894e1d6`（接线）→ `5259858`（保留引用）→ `81106d4`（词汇改名）→ `765ad10`（合并为 `transform_run`）→ `63e6760`（删 `DatasetRef::QueryResult`、收敛 `TransformInput`）→ `7a66d94`（前端文案）。未 push。
+
+### 未做
+
+- IPC 命令名仍是 `list_transforms` / `preview_transform` / `review_transform_rows` / `list_review_entries`；按注册表 §2.1 的命名轴目标是 `transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries`，属批次 B 剩余的纯改名项，本次不动，避免与行为提交混在一起。
