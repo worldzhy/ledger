@@ -54,13 +54,42 @@
 - 网关/反向代理放行 `.well-known/*`。
 - 验收：ledger 仍用 `/account/me` 登录成功；nw 前端登录与刷新无异常；现存 access token 失效后由 refresh 续期或重登一次。
 
-### 阶段 2：`openid` scope + `id_token` + `nonce`
+### 阶段 2：`openid` scope + `id_token` + `nonce`（已落地）
 
-- authorize：仅当请求 scope 含 `openid` 时才签发 id_token；`nonce` 从 authorize 请求透传到授权码记录（`oauth` 的 code 表新增 `nonce` 列）。
-- `oauth.service.ts` 的 token 响应在 `data` 内增加 `idToken`（沿用现有 camelCase 约定，不改信封）。
-- id_token claims：`iss`（issuer）、`sub`（**继续使用 userId**，不引入 opaque sub，避免 nw 后端与审计日志的映射改动）、`aud`（client_id）、`exp`、`iat`、`nonce`。
-- 新增 `GET /userinfo`（可选但建议）：Bearer access token → `{sub, name?, email?}`，受 `openid` scope 约束；ledger 不依赖它。
-- 验收：用标准 OIDC 调试器/手工请求可完成 discovery → authorize → token → 验签 → userinfo 全链路。
+**实现**
+
+- `OAuthAuthorizationCode` 表新增可空 `nonce` 列（迁移 `20261204000000_oauth_authorization_code_nonce`）。SQL 经 `prisma migrate diff` 离线 + shadow DB 双重核对，确认为 `ALTER TABLE "module/oauth"."OAuthAuthorizationCode" ADD COLUMN "nonce" TEXT;`。
+- `authorize` / `approveConsent` / `issueCode` 全链路透传 `nonce`：authorize 的 query → 授权码记录 → `exchangeCodeForToken`。
+- **`nonce` 强制**：请求 scope 含 `openid` 时 `nonce` 必传，否则 `invalid_request`。原计划只写「透传」，实际收紧为必填——OIDC 对 code flow 的 nonce 虽是推荐，但本生态内 ledger 总会带，强制可防 id_token 重放且不增加合规负担。
+- `TokenService.signIdToken`：与 access token 共用同一把 RS256 密钥与 `kid`（依赖方经 `/.well-known/jwks.json` 验签）。claims 严格按 OIDC Core：`iss`（取自 `modules.security.oidc.issuer`，阶段 1 已配）、`sub`=userId、`aud`=clientId、`exp`、`iat`、`nonce`（有则带）。**关键实现点**：未用 jsonwebtoken 的 `subject` 选项——它会覆盖 payload 的 `sub`，而 id_token 的 `sub` 必须是用户 id。
+- token 响应：授予 scope 含 `openid` 时在 `data` 内返回 `idToken`（camelCase，沿用信封，不改 wire 格式）；不含时该字段缺省。
+- 新增 `GET /userinfo`：Bearer access token 鉴权；OAuth 会话必须带 `openid` scope，否则 403 `insufficient_scope`；普通 Web 会话（`oauthScope` 为空）视为用户自取自身信息，放行。返回 `{sub, email?, name?}`。ledger 不依赖此端点。
+- discovery 更新：`scopes_supported` 增加 `"openid"`，新增 `userinfo_endpoint` 与 `claims_supported: ["sub","iss","aud","exp","iat","nonce","email","name"]`。
+
+**与原计划的偏差**
+
+- nw 前端 consent 页需透传 `nonce`：首次授权走 consent 页时，`nonce` 必须经前端回传到 `approveConsent`，否则 id_token 缺 nonce、ledger 比对失败。因此「阶段 2 零前端改动」不准确——实际有 1 处 5 行的 consent 页改动（仅在 nonce 非空时附带字段，非 OIDC 流程不受影响）。阶段 1 / 阶段 4 仍零前端改动。
+- `/userinfo` 从「可选但建议」改为「已实现」。
+
+**验证证据**（容器内 `worldzhy/node:v2.0` 执行）
+
+- `npm run format:check` / `lint` / `build` 全绿。
+- 单测：本次涉及的 oauth / token / oidc / userinfo 共 44 项全过（新增 12 项：nonce 必填、standing-consent 存 nonce、approveConsent 存 nonce、openid 换 token 返回 id_token 并校验签发参数、signIdToken 真实 RS256 签名 + 公钥验签 + sub=用户 id、无 nonce 时缺省 claim、issuer 缺失 fail-closed、userinfo 4 项行为、discovery 断言）。
+- 全量 `npm test`：1470 通过 / 1 失败。唯一失败是 `penetration-testing-authorization` 的 ISO-8601 日期断言——已在干净树（stash 本次改动后）复现，确认预存、与本阶段无关。
+
+**落地 commit**
+
+- newbie-modules `dev` @ `fb550b4`（oauth + security 模块回灌）。
+- nightwatch-backend `dev` @ `b1a47b55`（含迁移、lock 刷新到 `fb550b4`，`newbie modules apply --check` 绿）。
+- nightwatch-frontend `dev` @ `472d89c1`（consent 页 nonce 透传）。
+
+**上线前数据步骤**（非代码）
+
+- ledger 客户端记录的 `scopes` 白名单需包含 `openid` 与 `account.read`（管理后台 IAM 接口维护），否则 authorize 以 `invalid_scope` 拒绝。
+- 执行迁移 `20261204000000_oauth_authorization_code_nonce`。
+- `SECURITY_OIDC_ISSUER` / `SECURITY_USER_ACCESS_TOKEN_*` 等 env 阶段 1 已就位，本阶段无新增 env。
+
+- 验收：用标准 OIDC 调试器/手工请求可完成 discovery → authorize（带 nonce）→ token → 用 JWKS 验签 id_token → userinfo 全链路。
 
 ### 阶段 4：OAuth 会话默认拒绝 + scope + `aud`
 
@@ -86,7 +115,7 @@
 
 ## nw 前端影响：零代码改动的验证清单
 
-nw 前端把 access token 当作不透明字符串：只在内存持有、只读 `expiresIn`（`src/lib/api-client/session-store.ts:29-105`），从不解析 JWT，refresh 走 httpOnly cookie（devbie ADR-040）。因此阶段 1、2、4 都不要求前端改代码。上线前按以下清单验证：
+nw 前端把 access token 当作不透明字符串：只在内存持有、只读 `expiresIn`（`src/lib/api-client/session-store.ts:29-105`），从不解析 JWT，refresh 走 httpOnly cookie（devbie ADR-040）。因此阶段 1、4 不要求前端改代码；阶段 2 仅有 consent 页一处 nonce 透传改动（见阶段 2「偏差」），不触及登录/会话主链路。上线前按以下清单验证：
 
 1. 登录、刷新、登出全流程正常（access token 仍是 Bearer 字符串）。
 2. 任意带 `aud=nw-web` 的请求全部 200；若出现 401，说明 `aud` 校验先于签发落地，回退阶段 4。
