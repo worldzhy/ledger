@@ -25,10 +25,19 @@ struct FinalizeTaskInput {
     dag: TaskGraph,
 }
 
-/// Extracts the single load node's delivery plan and input dataset from a
-/// graph, for prepare-time validation and summary. Mirrors
-/// `ledger_workspace::dag::load_node_delivery`.
-fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DatasetRef), ToolError> {
+/// What the load node delivers. A fresh graph has not run yet, so an
+/// `Upstream` input has no bound dataset hash at freeze time; the executor
+/// binds the real `TransformResult` when the node runs.
+enum DeliverySource {
+    Dataset(DatasetRef),
+    Node(String),
+}
+
+/// Extracts the single load node's delivery plan and display source from a
+/// graph. Acceptance rules live in
+/// [`ledger_workspace::dag::validate_load_nodes_for_finalize`]; this helper is
+/// summary-only and therefore tolerates an unbound upstream node.
+fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DeliverySource), ToolError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         ledger_types::GraphNode::Load(c) => Some(c),
         _ => None,
@@ -42,8 +51,8 @@ fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DatasetRef), ToolE
                 .to_string(),
         ));
     }
-    let dataset = match &load.input {
-        InputPort::Dataset { dataset } => dataset.clone(),
+    let source = match &load.input {
+        InputPort::Dataset { dataset } => DeliverySource::Dataset(dataset.clone()),
         InputPort::Upstream { from_node } => {
             let upstream = graph
                 .nodes
@@ -59,14 +68,13 @@ fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DatasetRef), ToolE
                 ledger_types::GraphNode::Transform(c) => c.output.dataset_ref.clone(),
                 ledger_types::GraphNode::Load(_) => None,
             };
-            dataset_ref.ok_or_else(|| {
-                ToolError::InvalidRequest(format!(
-                    "load node's Upstream input `{from_node}` has no bound dataset_ref"
-                ))
-            })?
+            match dataset_ref {
+                Some(dataset) => DeliverySource::Dataset(dataset),
+                None => DeliverySource::Node(from_node.clone()),
+            }
         }
     };
-    Ok((&load.delivery, dataset))
+    Ok((&load.delivery, source))
 }
 
 pub struct TaskFinalizeTool;
@@ -118,19 +126,15 @@ impl Tool for TaskFinalizeTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let (plan, dataset) = graph_delivery(&input.dag)?;
+        let (plan, source) = graph_delivery(&input.dag)?;
         // The frozen target must resolve to a configured connection so the
         // prepare-time approval card can show where the delivery lands.
         ctx.connection(&plan.connection_id)?;
-        // The frozen dataset must be a deliver-capable dataset.
-        match &dataset {
-            DatasetRef::ExtractionBatch { .. } | DatasetRef::Backup { .. } => {}
-            _ => {
-                return Err(ToolError::InvalidRequest(
-                    "only an extraction batch or a backup can be the deliver dataset".to_string(),
-                ));
-            }
-        }
+        // Freeze-time acceptance is defined once, in the workspace: a direct
+        // dataset must be deliver-capable (extraction batch, transform result
+        // or backup), while an `Upstream` input only needs a producing node.
+        ledger_workspace::dag::validate_load_nodes_for_finalize(&input.dag)
+            .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
         Ok(PreparedCall {
             tool: String::from("task.finalize"),
             target: format!(
@@ -141,7 +145,7 @@ impl Tool for TaskFinalizeTool {
             summary: format!(
                 "定稿任务「{}」的交付定义：{} → {}.{}",
                 input.task_id,
-                describe_dataset(&dataset),
+                describe_source(&source),
                 plan.connection_id,
                 plan.target_table
             ),
@@ -151,7 +155,7 @@ impl Tool for TaskFinalizeTool {
             reversible: true,
             fields: vec![
                 format!("任务：{}", input.task_id),
-                format!("数据集：{}", describe_dataset(&dataset)),
+                format!("数据集：{}", describe_source(&source)),
                 format!("目标连接：{}", plan.connection_id),
                 format!("目标表：{}", plan.target_table),
                 format!("策略：{:?}", plan.strategy),
@@ -169,7 +173,7 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let (plan, dataset) = graph_delivery(&input.dag)?;
+        let (plan, source) = graph_delivery(&input.dag)?;
         ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
         Ok(ToolResult {
@@ -188,13 +192,22 @@ impl Tool for TaskFinalizeTool {
             text: Some(format!(
                 "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
                 input.task_id,
-                describe_dataset(&dataset),
+                describe_source(&source),
                 plan.connection_id,
                 plan.target_table
             )),
             run: None,
             duration_ms: 0,
         })
+    }
+}
+
+fn describe_source(source: &DeliverySource) -> String {
+    match source {
+        DeliverySource::Dataset(dataset) => describe_dataset(dataset),
+        DeliverySource::Node(node_id) => {
+            format!("节点 {node_id} 的产物（执行时绑定）")
+        }
     }
 }
 
@@ -406,8 +419,8 @@ mod tests {
             .await;
         assert_eq!(result.status, ToolStatus::Failed);
 
-        // Non-deliver dataset fails at prepare time (load node's InputPort
-        // must reference an extraction batch or backup).
+        // A non-deliverable direct dataset fails at prepare time (a project
+        // file is not an extraction batch, transform result or backup).
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
             c.input = InputPort::Dataset {
@@ -421,6 +434,107 @@ mod tests {
         assert!(registry
             .plan("task.finalize", &arguments("task-1", &bad), &ctx)
             .is_err());
+    }
+
+    /// extract → transform → load. The transform's product is bound only when
+    /// the node runs, so freeze time must accept an unbound upstream input.
+    fn transform_graph() -> TaskGraph {
+        TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("extract-1"),
+                    connector: ConnectorSource::Connector {
+                        connection_id: String::from("conn"),
+                        resource: String::from("public.customers"),
+                    },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: Some(sample_dataset()),
+                    },
+                }),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("extract-1"),
+                    },
+                    transform: TransformSpec::Sql {
+                        query: String::from("SELECT 1"),
+                    },
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("transform-1"),
+                    },
+                    delivery: sample_plan(),
+                }),
+            ],
+            edges: vec![
+                GraphEdge {
+                    from_node: String::from("extract-1"),
+                    to_node: String::from("transform-1"),
+                },
+                GraphEdge {
+                    from_node: String::from("transform-1"),
+                    to_node: String::from("load-1"),
+                },
+            ],
+        }
+    }
+
+    #[tokio::test]
+    async fn finalize_accepts_unbound_transform_upstream() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-1");
+        let ctx = context(project_dir);
+        let registry = crate::tools::Registry::builtin();
+        let graph = transform_graph();
+
+        let plan = registry
+            .plan("task.finalize", &arguments("task-1", &graph), &ctx)
+            .expect("prepare accepts a transform upstream");
+        assert!(plan.prepared().summary.contains("transform-1"));
+
+        let result = plan.execute(&ctx, "call-finalize").await;
+        assert_eq!(result.status, ToolStatus::Succeeded);
+
+        let loaded = ledger_workspace::dag::load_finalized(project_dir, "task-1")
+            .expect("load")
+            .expect("dag present");
+        assert_eq!(loaded, graph);
+    }
+
+    /// A frozen prior transform product is deliver-capable on its own.
+    #[tokio::test]
+    async fn finalize_accepts_frozen_transform_result() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-1");
+        let ctx = context(project_dir);
+        let registry = crate::tools::Registry::builtin();
+
+        let mut graph = sample_graph();
+        if let GraphNode::Load(c) = &mut graph.nodes[1] {
+            c.input = InputPort::Dataset {
+                dataset: DatasetRef::TransformResult {
+                    transform_id: String::from("t-1"),
+                    semantic_hash: String::from("00"),
+                },
+            };
+            graph.edges.clear();
+        }
+
+        let plan = registry
+            .plan("task.finalize", &arguments("task-1", &graph), &ctx)
+            .expect("prepare accepts a transform result");
+        let result = plan.execute(&ctx, "call-finalize").await;
+        assert_eq!(result.status, ToolStatus::Succeeded);
     }
 
     /// Guard: a transform construct is still importable for future use.

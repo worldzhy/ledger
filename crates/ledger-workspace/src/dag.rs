@@ -109,6 +109,9 @@ fn validate_delivery_dataset(dataset: &DatasetRef) -> Result<(), WorkspaceError>
 
 /// Freeze-time structural check for the load nodes.
 ///
+/// The agent-facing `task.finalize` tool calls this too, so freeze-time
+/// acceptance has exactly one definition.
+///
 /// Two sinks may not write the same `(connection_id, target_table)`: their
 /// plans would describe the same rows, so the second write would silently undo
 /// the first and no reconciliation could attribute the result. This mirrors
@@ -118,7 +121,7 @@ fn validate_delivery_dataset(dataset: &DatasetRef) -> Result<(), WorkspaceError>
 /// `dataset_ref` to be bound — that happens during execution. It only checks
 /// that the input is well formed: an `Upstream` input must point at an
 /// extract/transform node, a `Dataset` input must already be deliver-capable.
-fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), WorkspaceError> {
+pub fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), WorkspaceError> {
     let loads: Vec<&LoadNodeConfig> = graph
         .nodes
         .iter()
