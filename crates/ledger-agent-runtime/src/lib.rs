@@ -3,7 +3,8 @@
 //!
 //! - `agent` is the model loop: approval gating, per-session serialization.
 //! - `execute`/`image`/`detect`/`snapshot`/`project_dir_summary`/`checks`/
-//!   `command`/`container`/`deps`/`selfcheck` are the container execution plane.
+//!   `command`/`container`/`deps`/`selfcheck`/`reclaim` are the container
+//!   execution plane.
 //! - `run_gate` orchestrates container execution with the gate (engine check,
 //!   image readiness, self-check coverage) and the Execution trait for test
 //!   injection.
@@ -21,6 +22,7 @@ pub mod error;
 pub mod execute;
 pub mod image;
 pub mod project_dir_summary;
+pub mod reclaim;
 pub mod run_gate;
 pub mod selfcheck;
 pub mod snapshot;

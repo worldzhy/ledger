@@ -365,6 +365,8 @@ fn assembly_args(
         String::from("--rm"),
         String::from("--name"),
         name.to_string(),
+        String::from("--label"),
+        crate::reclaim::owner_label(),
         String::from("--cap-drop"),
         String::from("ALL"),
         String::from("--memory"),

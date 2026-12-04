@@ -105,6 +105,21 @@ fn entry_names(directory: &Path) -> Vec<String> {
 }
 
 #[test]
+fn every_assembly_container_is_labeled_for_reclaim() {
+    let args = assembly_args(
+        "ledger-deps-lock-x",
+        "img:tag",
+        ResourceLimits::default(),
+        &[],
+        &[],
+        "true",
+    );
+    assert!(args
+        .join(" ")
+        .contains(&format!("--label {}", crate::reclaim::owner_label())));
+}
+
+#[test]
 fn cache_key_reacts_to_every_field() {
     let base = cache_key(
         "v1",

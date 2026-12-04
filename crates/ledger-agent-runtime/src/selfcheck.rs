@@ -211,6 +211,8 @@ fn run_step(
         String::from("--rm"),
         String::from("--name"),
         format!("ledger-selfcheck-{}-{step}", short_id()),
+        String::from("--label"),
+        crate::reclaim::owner_label(),
         String::from("--cap-drop"),
         String::from("ALL"),
     ];

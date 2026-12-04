@@ -51,6 +51,8 @@ fn build_run_args(
         String::from("--rm"),
         String::from("--name"),
         container_name.to_string(),
+        String::from("--label"),
+        crate::reclaim::owner_label(),
         String::from("--cap-drop"),
         String::from("ALL"),
     ];
@@ -516,6 +518,7 @@ mod tests {
         );
         let joined = args.join(" ");
         assert!(joined.contains("--cap-drop ALL"));
+        assert!(joined.contains("--label com.worldzhy.ledger.owner=com.worldzhy.ledger"));
         assert!(joined.contains("--read-only"));
         assert!(joined.contains("--tmpfs /tmp:rw,nosuid"));
         assert!(joined.contains("--network none"));

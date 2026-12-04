@@ -91,3 +91,74 @@ fn docker_end_to_end() {
         .join("run.json")
         .is_file());
 }
+
+/// Orphan reclaim: a container whose process was killed must be removable
+/// knowing only its owner label.
+///
+/// Run with:
+/// `cargo test -p ledger-agent-runtime --test docker -- --ignored --exact docker_reclaim_removes_labeled_containers`
+#[test]
+#[ignore]
+fn docker_reclaim_removes_labeled_containers() {
+    use std::process::Command;
+
+    use ledger_agent_runtime::reclaim::{owner_label, reclaim_orphans};
+    use ledger_types::EngineKind;
+
+    let candidate = probe(EngineKind::Docker);
+    assert!(
+        candidate.available,
+        "docker is not available: {}",
+        candidate.detail
+    );
+    let _image = ensure_image(EngineKind::Docker).expect("image");
+
+    // Stand-in for the container a killed process leaves behind: detached, so
+    // it survives the command that started it and `--rm` cannot fire.
+    let name = format!(
+        "ledger-reclaim-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_millis()
+    );
+    let started = Command::new(EngineKind::Docker.binary())
+        .args([
+            "run",
+            "--detach",
+            "--rm",
+            "--name",
+            &name,
+            "--label",
+            &owner_label(),
+            ledger_agent_runtime::image::BASE_IMAGE,
+            "sleep",
+            "60",
+        ])
+        .output()
+        .expect("start container");
+    assert!(
+        started.status.success(),
+        "could not start container: {}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+
+    let removed = reclaim_orphans(EngineKind::Docker).expect("reclaim");
+    assert!(!removed.is_empty(), "reclaim removed nothing");
+
+    let remaining = Command::new(EngineKind::Docker.binary())
+        .args([
+            "ps",
+            "--all",
+            "--quiet",
+            "--filter",
+            &format!("name={name}"),
+        ])
+        .output()
+        .expect("list containers");
+    assert!(
+        String::from_utf8_lossy(&remaining.stdout).trim().is_empty(),
+        "container {name} survived reclaim"
+    );
+}

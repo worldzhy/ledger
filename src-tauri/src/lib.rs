@@ -122,6 +122,16 @@ pub fn run() {
                     eprintln!("interrupted-run recovery failed: {error}");
                 }
             }
+            // The same death leaves `--rm` with nothing to remove, so the
+            // container of that run keeps going. Every container we start
+            // carries an owner label; reclaim them before a new run can start.
+            if let Some(engine) = config.engine {
+                match ledger_agent_runtime::reclaim::reclaim_orphans(engine) {
+                    Ok(ids) if ids.is_empty() => {}
+                    Ok(ids) => eprintln!("reclaimed {} orphaned container(s)", ids.len()),
+                    Err(error) => eprintln!("container reclaim failed: {error}"),
+                }
+            }
             // Staging directories older than 24 hours without a manifest are
             // invisible leftovers; clean them off the startup path.
             if let Some(project_dir) = config.project_dir.clone() {
