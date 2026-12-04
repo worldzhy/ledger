@@ -23,7 +23,7 @@
 |---|---:|---|
 | Tauri IPC | 72 | `src-tauri/src/lib.rs:201-274` 注册表，逐项与 `src/lib/bindings.ts:7-222` 对照 |
 | 模型工具 | 13（12 个 chat-exposed + 隐藏 `model.infer`） | `crates/ledger-agent-tools/src/tools/mod.rs:163-206`；`capability_tools()` 12 个（含 `TaskFinalizeTool` 与隐藏的 `ModelInferTool`）+ 条件注册的 `ComputeRunTool` |
-| Rust→前端事件 | 3 | `agent://event`、`oauth://deep-link`、`oauth://auth-expired` |
+| Rust→前端事件 | 3 | `conversation://event`、`oauth://deep-link`、`oauth://auth-expired` |
 | connector-host 命令 | 7 | `crates/ledger-connector-protocol/src/protocol.rs:64-80` |
 | tabular-engine 命令 | 3 | `crates/ledger-tabular-protocol/src/lib.rs:13-17` |
 | SQLite 表 | 10 | `crates/ledger-db/src/schema.sql:11-229` |
@@ -54,7 +54,7 @@
 | resource / dataset | Diff 结果与哈希契约 | `DiffStatus`、`SchemaDeltaEntry`、`SchemaDelta`、`DiffCounts`、`DiffRecord`、`DiffRunRow`、`DiffAttempt`、`DiffParams`、`DiffOutcome`（后两者为 `ledger_workspace::diff` API）、`ChangeKind`、`DiffHashHeader`、`DiffHasher`、`DatasetHasher`、`EncodingError` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | 读取 Dataset/Query/Backup；写 Parquet；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `dataset.diff`、IPC `dataset_diff` / `dataset_list_diffs` / `dataset_preview_diff` / `dataset_delete_diff`、worker `diff` |
 | resource / backup | 写回前镜像与恢复输入 | `BackupRow`、`BackupRowDto` | IPC DTO、SQLite `backup`、Parquet / command+query | 由 task_run dry-run 产生；restore 模板读取后创建 Task | `backup_list`、`task_create_restore` |
 | resource / connection | 外部连接配置与凭证引用 | `Connection`、`ConnectionKind`、`ConnectionTransport`、`ConnectionRow`、`ConnectionsFile` | IPC/companion DTO、`.ledger/connections.json`、SQLite `connection` / command+query | Keychain 写入/删除；discover/extract/query/deliver 读取 | `connection_*`、connector-host、credential store |
-| resource / conversation | 会话、消息与上下文审计 | `ChatRole`、`ModelToolCall`、`ChatMessage`、`ConversationSession`、`ConversationSummary`、`DocumentSummary`、`ContextFileDetail`、`ContextRecord` | IPC DTO、`.ledger/sessions`、public API / command+query+event | model/tool calls、run/transform 记录由各自 owner 写入 | `conversation_*`、`send_message` |
+| resource / conversation | 会话、消息与上下文审计 | `ChatRole`、`ModelToolCall`、`ChatMessage`、`ConversationSession`、`ConversationSummary`、`DocumentSummary`、`ContextFileDetail`、`ContextRecord` | IPC DTO、`.ledger/sessions`、public API / command+query+event | model/tool calls、run/transform 记录由各自 owner 写入 | `conversation_*` |
 | resource / conversation | AgentEvent envelope 与审批/工具审计 | `AgentEvent`、`AgentEventKind`、`ApprovalRequest`、`ApprovalDecision`、`ApprovalAction`、`AuthorizationSource`、`ToolCategory`、`ToolStatus`、`ToolResult`、`ToolCallRecord`、`ColumnInfo` | event、IPC/tool DTO、JSONL / command+query+event | 永久授权写 Policy；工具执行可写任何登记的 secondary resource | `conversation://event` 目标、approval card、context/tool audit |
 | resource / model | 模型端点与设置 | `ModelEndpoint`、`ModelEndpointView`、`ModelSettings` | IPC/tool DTO、应用级 `model.json` / command+query | Keychain credential；infer 写 ConversationSession/ContextRecord/ToolCallRecord | `model_*`、`model.infer` |
 | resource / oauth | 登录流、AuthSession 与 TokenSet | `PendingAuth`、`Session`、`AuthSnapshot`、`StartLoginResult`、`AuthConfig`、`TokenSet`、`PkcePair`、`OAuthError`、`OAuthResult` | IPC/event/deep link/keychain、public API / command+query+event | 系统浏览器、provider token exchange/refresh/revoke | `oauth_*`、`ledger://oauth/callback` |
@@ -95,92 +95,92 @@
 
 ### 2.1 app / project / transform / snapshot（18）
 
-| 当前名 → 目标名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
+| 当前名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
 |---|---|---|---|---|---|
-| `app_snapshot` → `app_get_snapshot` | query | `()` → `AppSnapshot` | system / app / AppConfig 组合投影 | — | `api.snapshot` |
-| `select_engine` → `app_select_engine` | command | `kind` → `AppSnapshot` | system / app / AppConfig.engine | 清 self-check；探测 agent-runtime | `api.selectEngine` |
-| `prepare_environment` → `app_prepare_environment` | command | `()` → `AppSnapshot` | system / app / 环境准备投影 | 写 self-check、image/cache | `api.prepareEnvironment` |
-| `open_project` → `app_open_project` | command | `projectDir` → `AppSnapshot` | system / app / 当前项目与最近项目 | 清 stale staging；读 self-check | `api.openProject` |
-| `create_project` → `project_create` | command | `projectDir, example` → `AppSnapshot` | resource / project / Project | 写 AppConfig 当前/最近项目与 `.ledger/policy.json` | `api.createProject` |
-| `clear_project` → `app_clear_project` | command | `()` → `AppSnapshot` | system / app / 当前项目选择 | — | `api.clearProject` |
-| `remove_project` → `app_remove_project` | command | `path` → `AppSnapshot` | system / app / 最近项目列表 | 可同时清当前项目选择 | `api.removeProject` |
-| `import_project_file` → `project_import_file` | command | `source` → `String` | resource / project / ProjectFile | 写 `imports/` | `api.importProjectFile` |
-| `list_project_files` → `project_list_files` | query | `()` → `ProjectFile[]` | resource / project / ProjectFile 投影 | — | `api.listProjectFiles` |
-| `read_artifact` → `project_read_artifact` | query | `path` → `ArtifactPreview` | resource / project / 项目内 artifact 预览 | — | `api.readArtifact` |
-| `trace_graph` → `app_get_trace_graph` | query | `()` → `TraceGraph` | system / app / TraceGraph | — | `api.traceGraph` |
+| `app_get_snapshot` | query | `()` → `AppSnapshot` | system / app / AppConfig 组合投影 | — | `api.snapshot` |
+| `app_select_engine` | command | `kind` → `AppSnapshot` | system / app / AppConfig.engine | 清 self-check；探测 agent-runtime | `api.selectEngine` |
+| `app_prepare_environment` | command | `()` → `AppSnapshot` | system / app / 环境准备投影 | 写 self-check、image/cache | `api.prepareEnvironment` |
+| `app_open_project` | command | `projectDir` → `AppSnapshot` | system / app / 当前项目与最近项目 | 清 stale staging；读 self-check | `api.openProject` |
+| `project_create` | command | `projectDir, example` → `AppSnapshot` | resource / project / Project | 写 AppConfig 当前/最近项目与 `.ledger/policy.json` | `api.createProject` |
+| `app_clear_project` | command | `()` → `AppSnapshot` | system / app / 当前项目选择 | — | `api.clearProject` |
+| `app_remove_project` | command | `path` → `AppSnapshot` | system / app / 最近项目列表 | 可同时清当前项目选择 | `api.removeProject` |
+| `project_import_file` | command | `source` → `String` | resource / project / ProjectFile | 写 `imports/` | `api.importProjectFile` |
+| `project_list_files` | query | `()` → `ProjectFile[]` | resource / project / ProjectFile 投影 | — | `api.listProjectFiles` |
+| `project_read_artifact` | query | `path` → `ArtifactPreview` | resource / project / 项目内 artifact 预览 | — | `api.readArtifact` |
+| `app_get_trace_graph` | query | `()` → `TraceGraph` | system / app / TraceGraph | — | `api.traceGraph` |
 | `transform_list` | query | `()` → `TransformRecord[]` | resource / transform / TransformRecord | — | `api.listTransforms` |
 | `transform_preview` | query | `transformId,status,limit` → `ArtifactPreview` | resource / transform / TransformRecord 结果预览 | — | `api.previewTransform` |
 | `transform_review_rows` | command | `transformId,rowIds,action,note` → `TransformRecord` | resource / transform / ReviewEntry + 结果行状态 | 原地重写 `result.parquet` 的 `_review_status` 与 `review_counts` | `api.reviewTransformRows` |
 | `transform_list_review_entries` | query | `transformId` → `ReviewEntry[]` | resource / transform / ReviewEntry | — | `api.listReviewEntries` |
-| `restore_snapshot` → `snapshot_restore` | command | `runId` → `AppSnapshot` | resource / snapshot / SnapshotInfo | 写 Project 工作区；读 RunRecord | `api.restoreSnapshot` |
-| `snapshot_usage` → `snapshot_get_usage` | query | `()` → `SnapshotUsage` | resource / snapshot / SnapshotUsage | — | `api.snapshotUsage` |
-| `set_language` → `app_set_language` | command | `preference` → `AppSnapshot` | system / app / LanguagePreference/Locale | 写应用配置与运行时 locale | `api.setLanguage` |
+| `snapshot_restore` | command | `runId` → `AppSnapshot` | resource / snapshot / SnapshotInfo | 写 Project 工作区；读 RunRecord | `api.restoreSnapshot` |
+| `snapshot_get_usage` | query | `()` → `SnapshotUsage` | resource / snapshot / SnapshotUsage | — | `api.snapshotUsage` |
+| `app_set_language` | command | `preference` → `AppSnapshot` | system / app / LanguagePreference/Locale | 写应用配置与运行时 locale | `api.setLanguage` |
 
 ### 2.2 conversation / model / connection / policy（24）
 
-| 当前名 → 目标名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
+| 当前名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
 |---|---|---|---|---|---|
-| `create_session` → `conversation_create` | command | `()` → `ConversationSession` | resource / conversation / ConversationSession | 写 session.json | `api.createSession` |
-| `load_session` → `conversation_load` | query | `sessionId` → `ConversationSession` | resource / conversation / ConversationSession | — | `api.loadSession` |
-| `context_records` → `conversation_list_context_records` | query | `sessionId` → `ContextRecord[]` | resource / conversation / ContextRecord | — | `api.contextRecords` |
-| `prompt_capabilities` → `policy_list_prompt_capabilities` | query | `source` → `PromptCapabilities` | resource / policy / PromptCapabilities | — | `api.promptCapabilities` |
-| `save_prompt_capability` → `policy_save_prompt_capability` | command | `input` → `PromptCapabilities` | resource / policy / PromptCapability | `previousSlug` 改名先写新定义再删旧定义；kind=skill 删除旧技能目录；与 Skill 共享文件 | `api.savePromptCapability` |
-| `delete_prompt_capability` → `policy_delete_prompt_capability` | command | `kind,source,slug` → `PromptCapabilities` | resource / policy / PromptCapability | kind=skill 时删除整个技能目录；与 Skill 共享文件 | `api.deletePromptCapability` |
-| `send_message` → `conversation_send_message` | command | `sessionId,text,skillIds` → `ConversationSession` | resource / conversation / Message/Turn | model/tool calls、Approval、Run/Data/Task 等按工具登记 | `api.sendMessage` |
-| `resolve_approval` → `conversation_resolve_approval` | command | `sessionId,callId,action` → `null` | resource / conversation / ApprovalDecision | 继续工具调用；可写 PolicyGrant/ConnectionGrant | `api.resolveApproval` |
-| `pending_approvals` → `conversation_list_pending_approvals` | query | `sessionId` → `ApprovalRequest[]` | resource / conversation / ApprovalRequest | — | `api.pendingApprovals` |
-| `run_model_infer` → `model_infer` | command | `sessionId,endpointId,inputPath,instruction` → `ConversationSession` | resource / model / ModelEndpoint 推理 | 写 Conversation/Context/ToolCall/session artifact | `api.runModelInfer` |
-| `model_settings` → `model_get_settings` | query | `()` → `ModelSettings` | resource / model / ModelSettings | — | `api.modelSettings` |
-| `model_endpoint_views` → `model_list_endpoint_views` | query | `()` → `ModelEndpointView[]` | resource / model / ModelEndpointView | — | `api.modelEndpointViews` |
-| `save_model_settings` → `model_save_settings` | command | `settings` → `ModelSettings` | resource / model / ModelSettings | 分配 credentialRef；不直接写 secret | `api.saveModelSettings` |
-| `save_model_credential` → `model_save_credential` | command | `endpointId,apiKey` → `null` | resource / model / ModelCredentialRef | 写/删 Keychain | `api.saveModelCredential` |
-| `model_key_hints` → `model_list_key_hints` | query | `()` → `Map<String,String>` | resource / model / credential hint 投影 | 读 Keychain，不返回原文 | `api.modelKeyHints` |
-| `test_model` → `model_test` | command | `endpointId` → `TestOutcome` | resource / model / ModelEndpoint 探测 | 外部 HTTP 调用 | `api.testModel` |
-| `connections` → `connection_list` | query | `()` → `Connection[]` | resource / connection / Connection | — | `api.connections` |
-| `save_connection` → `connection_save` | command | `connection,credential` → `Connection[]` | resource / connection / Connection | 写 Keychain；校验 connector endpoint | `api.saveConnection` |
-| `delete_connection` → `connection_delete` | command | `id` → `Connection[]` | resource / connection / Connection | 删 Keychain；保留 Backup 软引用 | `api.deleteConnection` |
-| `test_connection` → `connection_test` | command | `id` → `TestOutcome` | resource / connection / Connection 探测 | SQL 连接执行 `SELECT 1`；S3/HTTP/Snowflake/MCP 调 `connector.discover` | `api.testConnection` |
-| `project_policy` → `policy_get` | query | `()` → `ProjectPolicy` | resource / policy / ProjectPolicy | — | `api.projectPolicy` |
-| `save_context_policy` → `policy_save_context` | command | `context` → `ProjectPolicy` | resource / policy / ContextPolicy | 保留既有 grants | `api.saveContextPolicy` |
-| `revoke_grant` → `policy_revoke_grant` | command | `tool,target,category` → `ProjectPolicy` | resource / policy / PolicyGrant | — | `api.revokeGrant` |
-| `revoke_connection_grant` → `policy_revoke_connection_grant` | command | `connectionId,resource,action` → `ProjectPolicy` | resource / policy / ConnectionGrant | 使 Connection fingerprint 授权失效 | `api.revokeConnectionGrant` |
+| `conversation_create` | command | `()` → `ConversationSession` | resource / conversation / ConversationSession | 写 session.json | `api.createSession` |
+| `conversation_load` | query | `sessionId` → `ConversationSession` | resource / conversation / ConversationSession | — | `api.loadSession` |
+| `conversation_list_context_records` | query | `sessionId` → `ContextRecord[]` | resource / conversation / ContextRecord | — | `api.contextRecords` |
+| `policy_list_prompt_capabilities` | query | `source` → `PromptCapabilities` | resource / policy / PromptCapabilities | — | `api.promptCapabilities` |
+| `policy_save_prompt_capability` | command | `input` → `PromptCapabilities` | resource / policy / PromptCapability | `previousSlug` 改名先写新定义再删旧定义；kind=skill 删除旧技能目录；与 Skill 共享文件 | `api.savePromptCapability` |
+| `policy_delete_prompt_capability` | command | `kind,source,slug` → `PromptCapabilities` | resource / policy / PromptCapability | kind=skill 时删除整个技能目录；与 Skill 共享文件 | `api.deletePromptCapability` |
+| `conversation_send_message` | command | `sessionId,text,skillIds` → `ConversationSession` | resource / conversation / Message/Turn | model/tool calls、Approval、Run/Data/Task 等按工具登记 | `api.sendMessage` |
+| `conversation_resolve_approval` | command | `sessionId,callId,action` → `null` | resource / conversation / ApprovalDecision | 继续工具调用；可写 PolicyGrant/ConnectionGrant | `api.resolveApproval` |
+| `conversation_list_pending_approvals` | query | `sessionId` → `ApprovalRequest[]` | resource / conversation / ApprovalRequest | — | `api.pendingApprovals` |
+| `model_infer` | command | `sessionId,endpointId,inputPath,instruction` → `ConversationSession` | resource / model / ModelEndpoint 推理 | 写 Conversation/Context/ToolCall/session artifact | `api.runModelInfer` |
+| `model_get_settings` | query | `()` → `ModelSettings` | resource / model / ModelSettings | — | `api.modelSettings` |
+| `model_list_endpoint_views` | query | `()` → `ModelEndpointView[]` | resource / model / ModelEndpointView | — | `api.modelEndpointViews` |
+| `model_save_settings` | command | `settings` → `ModelSettings` | resource / model / ModelSettings | 分配 credentialRef；不直接写 secret | `api.saveModelSettings` |
+| `model_save_credential` | command | `endpointId,apiKey` → `null` | resource / model / ModelCredentialRef | 写/删 Keychain | `api.saveModelCredential` |
+| `model_list_key_hints` | query | `()` → `Map<String,String>` | resource / model / credential hint 投影 | 读 Keychain，不返回原文 | `api.modelKeyHints` |
+| `model_test` | command | `endpointId` → `TestOutcome` | resource / model / ModelEndpoint 探测 | 外部 HTTP 调用 | `api.testModel` |
+| `connection_list` | query | `()` → `Connection[]` | resource / connection / Connection | — | `api.connections` |
+| `connection_save` | command | `connection,credential` → `Connection[]` | resource / connection / Connection | 写 Keychain；校验 connector endpoint | `api.saveConnection` |
+| `connection_delete` | command | `id` → `Connection[]` | resource / connection / Connection | 删 Keychain；保留 Backup 软引用 | `api.deleteConnection` |
+| `connection_test` | command | `id` → `TestOutcome` | resource / connection / Connection 探测 | SQL 连接执行 `SELECT 1`；S3/HTTP/Snowflake/MCP 调 `connector.discover` | `api.testConnection` |
+| `policy_get` | query | `()` → `ProjectPolicy` | resource / policy / ProjectPolicy | — | `api.projectPolicy` |
+| `policy_save_context` | command | `context` → `ProjectPolicy` | resource / policy / ContextPolicy | 保留既有 grants | `api.saveContextPolicy` |
+| `policy_revoke_grant` | command | `tool,target,category` → `ProjectPolicy` | resource / policy / PolicyGrant | — | `api.revokeGrant` |
+| `policy_revoke_connection_grant` | command | `connectionId,resource,action` → `ProjectPolicy` | resource / policy / ConnectionGrant | 使 Connection fingerprint 授权失效 | `api.revokeConnectionGrant` |
 
 ### 2.3 connection / dataset / task_run / backup / task / oauth（30）
 
 左列为当前名（`data_*` 11 项仍为现名）；目标列按 ADR-036 补记拆分到 `connection_*` / `dataset_*`。
 
-| 当前名 → 目标名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
+| 当前名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
 |---|---|---|---|---|---|
-| `data_catalog` → `connection_get_catalog` | query | `connectionId` → `Catalog?` | resource / connection / Catalog | — | `api.dataCatalog` |
-| `data_discover` → `connection_discover` | command | `connectionId` → `Catalog` | resource / connection / Catalog | 外部元数据读取；写 catalog.json | `api.dataDiscover` |
-| `data_extract` → `connection_extract` | command | `connectionId,resource` → `ExtractionBatchSummary` | resource / connection / ExtractionRecord | Watermark/Parquet 写入、Connection 读取；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `api.dataExtract` |
-| `data_batches` → `connection_list_batches` | query | `connectionId,resource` → `ExtractionBatchSummary[]` | resource / connection / Extraction 投影 | — | `api.dataBatches` |
-| `data_query` → `dataset_transform` | command | `sql,inputs,maxRows` → `TransformAttempt` | resource / transform / AdHoc TransformRecord | 写 `transform_run` 与 Parquet | `api.datasetTransform` |
-| `data_diff` → `dataset_diff` | command | `left,right,keyColumns` → `DiffAttempt` | resource / dataset / DiffRecord | 写 diff_run、Parquet；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `api.dataDiff` |
-| `data_diffs` → `dataset_list_diffs` | query | `()` → `DiffRecord[]` | resource / dataset / DiffRecord | — | `api.dataDiffs` |
-| `data_preview` → `dataset_preview` | query | `table` → `ArtifactPreview` | resource / dataset / Dataset 预览 | — | `api.dataPreview` |
-| `data_preview_diff` → `dataset_preview_diff` | query | `diffId` → `ArtifactPreview` | resource / dataset / Diff 预览 | — | `api.dataPreviewDiff` |
-| `data_delete_batch` → `connection_delete_batch` | command | `connectionId,resource,extractionId` → `ExtractionBatchSummary[]` | resource / connection / ExtractionRecord | 仅无共享引用（diff / 变换输入 / 冻结任务 DAG）时删物理 blob；不删 extraction DB 行；返回保留记录投影 | `api.dataDeleteBatch` |
-| `data_delete_diff` → `dataset_delete_diff` | command | `diffId` → `DiffRecord[]` | resource / dataset / DiffRecord | 删结果 blob；保留 diff_run；返回保留记录投影 | `api.dataDeleteDiff` |
-| `task_run_list_pending` → `task_run_list_pending` | query | `()` → `TaskRunDto[]` | resource / task_run / awaiting_confirmation 投影 | — | `api.taskRunListPending` |
-| `task_graph` → `task_get_graph` | query | `taskId` → `DagGraphDto?` | resource / task / TaskGraph | — | `api.taskGraph` |
-| `task_run_start` → `task_run_start` | command | `taskId,mode` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | Extraction/Parquet/Backup/Connection 写入 | `api.taskRunStart` |
-| `task_run_next` → `task_run_next` | command | `taskRunId` → `TaskRunDto` | resource / task_run / DagState | 同 DAG 节点副作用 | `api.taskRunNext` |
-| `task_run_abort` → `task_run_abort` | command | `taskRunId` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | 取消 deliverables | `api.taskRunAbort` |
-| `task_run_preview` → `task_run_preview` | command | `taskId` → `TaskRunDto` | resource / task_run / dry-run + RowImpact | Extraction/Backup/Parquet；不写目标表 | `api.taskRunPreview` |
-| `task_run_approve` → `task_run_approve` | command | `taskRunId,nodeId,plan,approvedRowImpact` → `TaskRunDto` | resource / task_run / Deliverable 审批 | 冻结 DeliverPlan/RowImpact | `api.taskRunApprove` |
-| `task_run_cancel` → `task_run_cancel` | command | `taskRunId` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | 取消 deliverables | `api.taskRunCancel` |
-| `list_task_runs_by_task` → `task_run_list_by_task` | query | `taskId` → `TaskRunDto[]` | resource / task_run / TaskRun 历史投影 | — | `api.listTaskRunsByTask` |
-| `restore_create_task` → `task_create_restore` | command | `backupId,connectionId` → `RestoreTaskDto` | resource / task / Task + TaskGraph | 读 Backup；任务直接 finalize 为 deliverable | `api.restoreCreateTask` |
-| `backup_list` → `backup_list` | query | `()` → `BackupRowDto[]` | resource / backup / BackupRecord | — | `api.backupList` |
-| `create_task` → `task_create` | command | `name,sessionId,template` → `TaskDto` | resource / task / Task | 记录 Conversation 来源；不是模型工具 | `api.createTask` |
-| `list_tasks` → `task_list` | query | `()` → `TaskDto[]` | resource / task / Task | — | `api.listTasks` |
-| `update_task_status` → `task_update_status` | command | `taskId,target` → `TaskDto` | resource / task / Task 状态机 | — | `api.updateTaskStatus` |
-| `delete_task` → `task_delete` | command | `taskId` → `null` | resource / task / Task | DB 约束处理关联记录 | `api.deleteTask` |
-| `oauth_start_login` → `oauth_start_login` | command | `()` → `StartLoginResult` | resource / oauth / PendingAuth | 写内存 PKCE/state；前端打开系统浏览器 | `api.oauthStartLogin` |
-| `oauth_handle_callback` → `oauth_handle_callback` | command | `deepLinkUrl` → `AuthSnapshot` | resource / oauth / AuthSession/TokenSet | provider exchange；写 Keychain 与 Session；当前另发 `oauth://deep-link` payload=`done`，见 NRM-09 | `api.oauthHandleCallback` |
-| `oauth_status` → `oauth_get_status` | query | `()` → `AuthSnapshot` | resource / oauth / AuthSnapshot | 读 Keychain；可触发状态镜像同步 | `api.oauthStatus` |
-| `oauth_logout` → `oauth_logout` | command | `()` → `null` | resource / oauth / TokenSet/AuthSession | provider revoke；清 Keychain/Session | `api.oauthLogout` |
+| `connection_get_catalog` | query | `connectionId` → `Catalog?` | resource / connection / Catalog | — | `api.dataCatalog` |
+| `connection_discover` | command | `connectionId` → `Catalog` | resource / connection / Catalog | 外部元数据读取；写 catalog.json | `api.dataDiscover` |
+| `connection_extract` | command | `connectionId,resource` → `ExtractionBatchSummary` | resource / connection / ExtractionRecord | Watermark/Parquet 写入、Connection 读取；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `api.dataExtract` |
+| `connection_list_batches` | query | `connectionId,resource` → `ExtractionBatchSummary[]` | resource / connection / Extraction 投影 | — | `api.dataBatches` |
+| `dataset_transform` | command | `sql,inputs,maxRows` → `TransformAttempt` | resource / transform / AdHoc TransformRecord | 写 `transform_run` 与 Parquet | `api.datasetTransform` |
+| `dataset_diff` | command | `left,right,keyColumns` → `DiffAttempt` | resource / dataset / DiffRecord | 写 diff_run、Parquet；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `api.dataDiff` |
+| `dataset_list_diffs` | query | `()` → `DiffRecord[]` | resource / dataset / DiffRecord | — | `api.dataDiffs` |
+| `dataset_preview` | query | `table` → `ArtifactPreview` | resource / dataset / Dataset 预览 | — | `api.dataPreview` |
+| `dataset_preview_diff` | query | `diffId` → `ArtifactPreview` | resource / dataset / Diff 预览 | — | `api.dataPreviewDiff` |
+| `connection_delete_batch` | command | `connectionId,resource,extractionId` → `ExtractionBatchSummary[]` | resource / connection / ExtractionRecord | 仅无共享引用（diff / 变换输入 / 冻结任务 DAG）时删物理 blob；不删 extraction DB 行；返回保留记录投影 | `api.dataDeleteBatch` |
+| `dataset_delete_diff` | command | `diffId` → `DiffRecord[]` | resource / dataset / DiffRecord | 删结果 blob；保留 diff_run；返回保留记录投影 | `api.dataDeleteDiff` |
+| `task_run_list_pending` | query | `()` → `TaskRunDto[]` | resource / task_run / awaiting_confirmation 投影 | — | `api.taskRunListPending` |
+| `task_get_graph` | query | `taskId` → `DagGraphDto?` | resource / task / TaskGraph | — | `api.taskGraph` |
+| `task_run_start` | command | `taskId,mode` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | Extraction/Parquet/Backup/Connection 写入 | `api.taskRunStart` |
+| `task_run_next` | command | `taskRunId` → `TaskRunDto` | resource / task_run / DagState | 同 DAG 节点副作用 | `api.taskRunNext` |
+| `task_run_abort` | command | `taskRunId` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | 取消 deliverables | `api.taskRunAbort` |
+| `task_run_preview` | command | `taskId` → `TaskRunDto` | resource / task_run / dry-run + RowImpact | Extraction/Backup/Parquet；不写目标表 | `api.taskRunPreview` |
+| `task_run_approve` | command | `taskRunId,nodeId,plan,approvedRowImpact` → `TaskRunDto` | resource / task_run / Deliverable 审批 | 冻结 DeliverPlan/RowImpact | `api.taskRunApprove` |
+| `task_run_cancel` | command | `taskRunId` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | 取消 deliverables | `api.taskRunCancel` |
+| `task_run_list_by_task` | query | `taskId` → `TaskRunDto[]` | resource / task_run / TaskRun 历史投影 | — | `api.listTaskRunsByTask` |
+| `task_create_restore` | command | `backupId,connectionId` → `RestoreTaskDto` | resource / task / Task + TaskGraph | 读 Backup；任务直接 finalize 为 deliverable | `api.restoreCreateTask` |
+| `backup_list` | query | `()` → `BackupRowDto[]` | resource / backup / BackupRecord | — | `api.backupList` |
+| `task_create` | command | `name,sessionId,template` → `TaskDto` | resource / task / Task | 记录 Conversation 来源；不是模型工具 | `api.createTask` |
+| `task_list` | query | `()` → `TaskDto[]` | resource / task / Task | — | `api.listTasks` |
+| `task_update_status` | command | `taskId,target` → `TaskDto` | resource / task / Task 状态机 | — | `api.updateTaskStatus` |
+| `task_delete` | command | `taskId` → `null` | resource / task / Task | DB 约束处理关联记录 | `api.deleteTask` |
+| `oauth_start_login` | command | `()` → `StartLoginResult` | resource / oauth / PendingAuth | 写内存 PKCE/state；前端打开系统浏览器 | `api.oauthStartLogin` |
+| `oauth_handle_callback` | command | `deepLinkUrl` → `AuthSnapshot` | resource / oauth / AuthSession/TokenSet | provider exchange；写 Keychain 与 Session；当前另发 `oauth://deep-link` payload=`done`，见 NRM-09 | `api.oauthHandleCallback` |
+| `oauth_get_status` | query | `()` → `AuthSnapshot` | resource / oauth / AuthSnapshot | 读 Keychain；可触发状态镜像同步 | `api.oauthStatus` |
+| `oauth_logout` | command | `()` → `null` | resource / oauth / TokenSet/AuthSession | provider revoke；清 Keychain/Session | `api.oauthLogout` |
 
 计数复核：18 + 24 + 30 = 72。`task_create` 是 IPC command，不是 Registry 中的 `task.create` 模型工具；两者不得因词形相近而虚构跨面等价关系。
 
@@ -206,13 +206,13 @@
 
 工具纯改名还必须同步前端展示查表：`src/i18n/en.ts:796-805`、`src/i18n/zh.ts:772-781` 以 canonical 名为字典键，`src/lib/labels.ts:99-101` 的 `toolLabel` 直接用 `dict.tools[tool]` 查询；它们不是可忽略的文案。
 
-当前 13 个 canonical（12 chat-exposed + 隐藏的 `model.infer`）与 13 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / dataset_transform / dataset_diff / http_fetch / compute_run / skill_create / task_finalize / model_infer`。`data_query` 是 IPC 命令（§2），不是工具 wire。
+当前 13 个 canonical（12 chat-exposed + 隐藏的 `model.infer`）与 13 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / dataset_transform / dataset_diff / http_fetch / compute_run / skill_create / task_finalize / model_infer`。`dataset_transform` 是 IPC 命令（§2），不是工具 wire。
 
 ## 4. 事件与 deep link
 
 | 当前名 → 目标名 | surface / kind | axis / namespace / owner | payload | secondary_effects | consumers |
 |---|---|---|---|---|---|
-| `agent://event` → `conversation://event` | event / event | resource / conversation / AgentEvent envelope | `AgentEvent{kind,sessionId,...}` | 前端 transcript/approval/tool views | `src-tauri/src/agent.rs:15-32` → `use-conversation.ts:20,113-127` |
+| `conversation://event` | event / event | resource / conversation / AgentEvent envelope | `AgentEvent{kind,sessionId,...}` | 前端 transcript/approval/tool views | `src-tauri/src/agent.rs:15-32` → `use-conversation.ts:20,113-127` |
 | `oauth://deep-link` → **先关闭 NRM-09** | event / event | resource / oauth / PendingAuth+AuthSession | 两个生产者分别发送 deep-link URL string 与完成标记 `done` | URL 触发 `oauth_handle_callback`；callback 又发 `done`，前端会把 `done` 当 URL 再次调用 callback | `lib.rs:171-179`、`oauth.rs:203-205` → `login-page.tsx:112-120` |
 | `oauth://auth-expired` → 不变 | event / event | resource / oauth / AuthSession | reason string | 前端退出登录态 | `oauth.rs:38` → `App.tsx:52-71` |
 | `ledger://oauth/callback` → 不变 | OS deep link / command | `scheme=ledger` + resource / oauth / callback | `code,state` query | 换 token、写 Keychain | `tauri.conf.json:36-41`、`oauth.rs:26-38,123-129` |
@@ -341,8 +341,8 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 |---|---|---|
 | NRM-01 | 已关闭 | ADR-035 定 `db.query → connection.query`；ADR-036 再改 `connection.query → connection.preview`、`data.query → dataset.transform`；IPC 侧由 NRM-12 定 `data_query → dataset_transform` |
 | NRM-11 | 已关闭 | ADR-036 + 本批次纯改名提交：`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`；`data` 域解散为 `dataset`；`POLICY_VERSION` 5→6；全量 `cargo test` + `tsc --noEmit` + `types:check` 通过 |
-| NRM-12 | 已关闭 | ADR-036 补记 + `c74c037`（IPC 拆分）+ `9ee749c`（类型/目录下沉）：IPC `data_*` 11 项拆为 `connection_*`(5) / `dataset_*`(6)；8 个实现类型改名；`primitive/data/` 解散为 `connection/` `dataset/` `http/` `project/` + `shared.rs`；全量验证通过 |
-| NRM-13 | 已关闭 | ADR-037：`analysis` 归入 `transform`。`894e1d6` 接通 Declared 生产者（DAG executor 调用 `register_transform`），`5259858` 修保留引用，`81106d4` 词汇改名（`Analysis* → Transform*`、`.ledger/analyses → .ledger/transforms`、IPC `analysis_* → transform_*`），`765ad10` 合并形态落定为单表 `transform_run` + `kind`（AdHoc／Declared 共用登记与解析），`63e6760` 删除 `DatasetRef::QueryResult` 并把 `TransformInput` 收敛为 `{table, alias}`，`7a66d94` 前端文案收尾。`Review*` 名义保留（ADR-037 决策三）。 **仍待办**：§2.1 四个 `transform_*` IPC 目标名与 `TaskTransformSpec` 命名轴复核（无行为变化，属批次 B 剩余项） |
+| NRM-12 | 已关闭 | ADR-036 补记 + `c74c037`（IPC 拆分）+ `9ee749c`（类型/目录下沉）：IPC `data_*` 11 项拆为 `connection_*`(5) / `dataset_*`(6)；8 个实现类型改名；`primitive/data/` 解散为 `connection/` `dataset/` `http/` `project/` + `shared.rs`；全量验证通过。批次 B 第 5 步（2026-12-04）：§2 剩余 57 项 IPC 目标名一次落地（`src-tauri` 9 文件、再生 `bindings.ts`、`api.ts` 46 处、事件 `conversation://event`），未上线不留旧别名 |
+| NRM-13 | 已关闭 | ADR-037：`analysis` 归入 `transform`。`894e1d6` 接通 Declared 生产者（DAG executor 调用 `register_transform`），`5259858` 修保留引用，`81106d4` 词汇改名（`Analysis* → Transform*`、`.ledger/analyses → .ledger/transforms`、IPC `analysis_* → transform_*`），`765ad10` 合并形态落定为单表 `transform_run` + `kind`（AdHoc／Declared 共用登记与解析），`63e6760` 删除 `DatasetRef::QueryResult` 并把 `TransformInput` 收敛为 `{table, alias}`，`7a66d94` 前端文案收尾。`Review*` 名义保留（ADR-037 决策三）。§2.1 四个 `transform_*` IPC 目标名已由 `571a3bc` 落地，产品文案（任务模板 / 推理表单 / 工具标签 / 审批摘要）由 `8563c56` 收尾 |
 | NRM-02 | 已关闭 | 删除死类型 `TaskRunOutcome`；注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合 |
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |
