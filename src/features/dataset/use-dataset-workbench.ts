@@ -8,9 +8,9 @@ import type {
   Connection,
   DiffRecord,
   ExtractionBatchSummary,
-  QueryAttempt,
-  QueryInput,
   DatasetRef,
+  TransformAttempt,
+  TransformInput,
   TestOutcome,
 } from "@/lib/generated";
 
@@ -40,7 +40,7 @@ export function useDatasetWorkbench() {
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
-  const [queryAttempt, setQueryAttempt] = useState<QueryAttempt | null>(null);
+  const [queryAttempt, setQueryAttempt] = useState<TransformAttempt | null>(null);
   const [preview, setPreview] = useState<DataPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +159,7 @@ export function useDatasetWorkbench() {
   );
 
   const runQuery = useCallback(
-    async (sql: string, inputs: QueryInput[]) => {
+    async (sql: string, inputs: TransformInput[]) => {
       await run(dict.busyRunQuery, async () => {
         const attempt = await api.datasetTransform(sql, inputs);
         setQueryAttempt(attempt);
@@ -168,19 +168,19 @@ export function useDatasetWorkbench() {
           setError(attempt.message ?? dict.queryFailed.replace("{code}", attempt.record.errorCode ?? "UNKNOWN"));
           return;
         }
-        const resultHash = attempt.record.resultHash;
-        if (!resultHash) {
+        const semanticHash = attempt.record.semanticHash;
+        if (!semanticHash) {
           setPreview(null);
           setError(dict.queryMissingHash);
           return;
         }
         const table: DatasetRef = {
-          kind: "queryResult",
-          queryId: attempt.record.queryId,
-          sha256: resultHash,
+          kind: "transformResult",
+          transformId: attempt.record.transformId,
+          semanticHash,
         };
         setPreview({
-          key: `query:${attempt.record.queryId}`,
+          key: `query:${attempt.record.transformId}`,
           value: await api.datasetPreview(table),
         });
       });

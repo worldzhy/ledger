@@ -75,7 +75,7 @@ pub fn resolve_dataset_ref(
             let path = parquet_file(project_dir, file_hash)?;
             if !path.is_file() {
                 // R10-06: blob missing on disk — return NotFound instead of a
-                // generic Io from hash_file, matching the QueryResult branch.
+                // generic Io from hash_file.
                 return Err(CatalogError::NotFound);
             }
             if hash_file(&path)? != file_hash {
@@ -109,34 +109,33 @@ pub fn resolve_dataset_ref(
             path
         }
         DatasetRef::QueryResult { query_id, sha256 } => {
-            // ADR-032: artifact lives at `.ledger/parquet/<hash>.parquet`.
-            let query_id_owned = query_id.clone();
-            let row = ledger_db::run_sync(project_dir, move |pool| {
-                let query_id = query_id_owned.clone();
-                Box::pin(async move {
-                    ledger_db::get_query_run(&pool, &query_id)
-                        .await
-                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
-                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
-                })
-            })
-            .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
-            if row.status != "succeeded" {
+            // An ad-hoc transform result: the record is a `transform_run` row of
+            // kind `adhoc` and its artifact lives in the transform directory.
+            let record = super::transform::load_transform(project_dir, query_id)?;
+            if record.status != ledger_types::TransformStatus::Succeeded {
                 return Err(CatalogError::Conflict(
                     "query did not produce a result".to_string(),
                 ));
             }
-            let result_hash = row.result_hash.as_deref().ok_or_else(|| {
+            let result_hash = record.result_hash.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("query record has no result hash".to_string())
             })?;
-            let path = parquet_file(project_dir, result_hash)?;
+            if result_hash != sha256 {
+                return Err(CatalogError::InputChanged(
+                    "query result no longer matches its reference".to_string(),
+                ));
+            }
+            let result_ref = record
+                .result_ref
+                .as_deref()
+                .ok_or_else(|| CatalogError::Conflict("query record has no result".to_string()))?;
+            let path = super::transform::transform_dir(project_dir, query_id).join(result_ref);
             if !path.is_file() {
                 return Err(CatalogError::NotFound);
             }
-            let actual_hash = hash_file(&path)?;
-            if actual_hash != result_hash || actual_hash != *sha256 {
+            if hash_file(&path)? != result_hash {
                 return Err(CatalogError::InputChanged(
-                    "query result no longer matches its manifest or reference".to_string(),
+                    "query result no longer matches its manifest".to_string(),
                 ));
             }
             path
@@ -229,43 +228,11 @@ pub fn referenced_by_diff(project_dir: &Path, target: &DatasetRef) -> Result<boo
     Ok(result)
 }
 
-/// Whether a query record still uses the table as an input.
-pub fn referenced_by_query(project_dir: &Path, target: &DatasetRef) -> Result<bool, CatalogError> {
-    // ADR-029: read query records from ledger.db.
-    let target_json = serde_json::to_value(target)
-        .map_err(|e| CatalogError::Conflict(format!("serialize target: {e}")))?;
-    let result = ledger_db::run_sync(project_dir, move |pool| {
-        let target_json = target_json.clone();
-        Box::pin(async move {
-            let rows = ledger_db::list_query_runs(&pool, 1000)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            for row in rows {
-                let inputs: Vec<ledger_types::QueryInput> = serde_json::from_value(row.inputs)
-                    .map_err(|e| ledger_db::DbError::Other(format!("decode inputs: {e}")))?;
-                if inputs.iter().any(|input| {
-                    serde_json::to_value(&input.table).ok() == Some(target_json.clone())
-                }) {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })
-    })
-    .map_err(|e| CatalogError::Conflict(format!("ledger.db: {e}")))?;
-    Ok(result)
-}
-
-/// Refuses to clean an input that a diff, query or transform still references.
+/// Refuses to clean an input that a diff or transform still references.
 pub fn ensure_not_referenced(project_dir: &Path, target: &DatasetRef) -> Result<(), CatalogError> {
     if referenced_by_diff(project_dir, target)? {
         return Err(CatalogError::Conflict(
             "input is referenced by a diff record and cannot be cleaned".to_string(),
-        ));
-    }
-    if referenced_by_query(project_dir, target)? {
-        return Err(CatalogError::Conflict(
-            "input is referenced by a query record and cannot be cleaned".to_string(),
         ));
     }
     if super::transform::referenced_by_transform(project_dir, target)? {

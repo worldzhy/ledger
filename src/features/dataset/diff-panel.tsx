@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
-import type { DiffRecord, ExtractionBatchSummary, QueryRecord, DatasetRef } from "@/lib/generated";
+import type { DiffRecord, ExtractionBatchSummary, DatasetRef, TransformRecord } from "@/lib/generated";
 import { diffStatusLabel, tableRefLabel } from "@/lib/labels";
 
 type DiffSource = { id: string; label: string; table: DatasetRef };
@@ -14,7 +14,7 @@ type DiffSource = { id: string; label: string; table: DatasetRef };
 type Props = {
   batches: ExtractionBatchSummary[];
   diffs: DiffRecord[];
-  query: QueryRecord | null;
+  query: TransformRecord | null;
   locked: boolean;
   disabled: boolean;
   onRun: (left: DatasetRef, right: DatasetRef, keyColumns: string[]) => void;
@@ -43,11 +43,15 @@ export function DiffPanel({ batches, diffs, query, locked, disabled, onRun, onPr
       label: batch.extractionId,
       table: batch.table,
     }));
-    if (query?.status === "succeeded" && query.resultHash) {
+    if (query?.status === "succeeded" && query.semanticHash) {
       next.push({
-        id: `query:${query.queryId}`,
-        label: `${dict.queryLabel} ${query.queryId}`,
-        table: { kind: "queryResult", queryId: query.queryId, sha256: query.resultHash },
+        id: `query:${query.transformId}`,
+        label: `${dict.queryLabel} ${query.transformId}`,
+        table: {
+          kind: "transformResult",
+          transformId: query.transformId,
+          semanticHash: query.semanticHash,
+        },
       });
     }
     return next;

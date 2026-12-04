@@ -1,7 +1,10 @@
-//! Control-plane orchestration of read-only local SQL queries.
+//! Control-plane orchestration of ad-hoc read-only local SQL.
 //!
-//! Inputs are resolved and verified before the query worker starts. Results are
-//! staged, read back and committed together with their authoritative manifest.
+//! An ad-hoc SQL pass is the T stage without a declared DAG node, so its
+//! authority record is a [`TransformRecord`] of kind
+//! [`TransformKind::Adhoc`]. Inputs are resolved and verified before the query
+//! worker starts; the result is staged, read back and registered together with
+//! its authoritative record.
 
 use std::collections::HashSet;
 use std::fs;
@@ -9,7 +12,10 @@ use std::path::Path;
 
 use ledger_parquet_io::read_table;
 use ledger_tabular_protocol::{WorkerQueryInput, WorkerQueryRequest, WorkerQueryResponse};
-use ledger_types::{schema_hash, Initiator, QueryInput, QueryRecord, QueryStatus};
+use ledger_types::{
+    schema_hash, Initiator, TransformInput, TransformKind, TransformRecord, TransformStatus,
+    ADHOC_TRANSFORM_NAME,
+};
 
 use super::failure::AttemptFailure as AttemptError;
 use crate::dataset;
@@ -21,80 +27,99 @@ const HARD_MAX_ROWS: u64 = 50_000;
 
 pub struct QueryParams {
     pub sql: String,
-    pub inputs: Vec<QueryInput>,
+    pub inputs: Vec<TransformInput>,
     pub max_rows: u64,
     pub initiator: Initiator,
 }
 
-/// One query attempt: the record is authoritative, the message is for the
-/// caller and is never persisted.
+/// One ad-hoc transform attempt: the record is authoritative, the message is
+/// for the caller and is never persisted.
 pub struct QueryOutcome {
-    pub record: QueryRecord,
+    pub record: TransformRecord,
     pub message: Option<String>,
 }
 
-/// Runs one local query and always leaves a `QueryRecord`, succeeded or failed.
+/// Runs one ad-hoc SQL transform and always leaves a record, succeeded or
+/// failed.
 pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, WorkspaceError> {
-    let query_id = dataset::new_record_id();
+    let transform_id = dataset::new_record_id();
     let started_at = store::now();
     let max_rows = params.max_rows.clamp(1, HARD_MAX_ROWS);
-    let staging = dataset::query_staging_dir(project_dir, &query_id)?;
+    let staging = dataset::query_staging_dir(project_dir, &transform_id)?;
     store::ensure_dir(&staging)?;
 
-    match attempt(
+    let (record, result_source) = match attempt(
         project_dir,
         &params,
-        &query_id,
+        &transform_id,
         &staging,
         &started_at,
         max_rows,
     ) {
-        Ok(record) => Ok(QueryOutcome {
-            record,
-            message: None,
-        }),
+        Ok(record) => {
+            let result_path = staging.join(dataset::RESULT_FILE);
+            (record, Some(result_path))
+        }
         Err(error) => {
             // A failed attempt never exposes a result or any worker scratch
-            // files. Recreate staging so its committed manifest stands alone.
+            // files.
             if staging.exists() {
                 fs::remove_dir_all(&staging)?;
             }
             store::ensure_dir(&staging)?;
-            let record = QueryRecord {
-                query_id: query_id.clone(),
-                sql: params.sql.clone(),
+            let record = TransformRecord {
+                transform_id: transform_id.clone(),
+                kind: TransformKind::Adhoc,
+                node_id: None,
+                parent_run_id: None,
+                name: ADHOC_TRANSFORM_NAME.to_string(),
+                implementation: params.sql.clone(),
+                script_hash: store::sha256_hex(params.sql.as_bytes()),
+                requires_review: false,
                 inputs: params.inputs.clone(),
-                max_rows,
-                status: QueryStatus::Failed,
                 schema: None,
                 row_count: None,
                 bytes: None,
                 result_ref: None,
                 result_hash: None,
+                semantic_hash: None,
+                evidence_ref: None,
+                review_counts: None,
+                status: TransformStatus::Failed,
                 error_code: Some(error.code),
                 initiated_by: params.initiator.clone(),
+                retry_of: None,
+                max_rows: Some(max_rows),
                 started_at,
                 finished_at: store::now(),
             };
-            // ADR-029: no manifest.json — the record lives in ledger.db.
-            mirror_to_db(project_dir, &record, &staging)?;
-            // Failed branch: no result_hash, skip commit.
-            Ok(QueryOutcome {
-                record,
-                message: Some(error.message),
-            })
+            let message = error.message;
+            let attempt = crate::transform::register_adhoc(project_dir, record, None)?;
+            return Ok(QueryOutcome {
+                record: attempt.record,
+                message: Some(message),
+            });
         }
-    }
+    };
+
+    let attempt = crate::transform::register_adhoc(project_dir, record, result_source.as_deref())?;
+    // The worker's scratch directory is no longer needed once the result lives
+    // in the transform directory.
+    let _ = fs::remove_dir_all(&staging);
+    Ok(QueryOutcome {
+        record: attempt.record,
+        message: attempt.message,
+    })
 }
 
 fn attempt(
     project_dir: &Path,
     params: &QueryParams,
-    query_id: &str,
+    transform_id: &str,
     staging: &Path,
     started_at: &str,
     max_rows: u64,
-) -> Result<QueryRecord, AttemptError> {
+) -> Result<TransformRecord, AttemptError> {
     let inputs = resolve_inputs(project_dir, &params.inputs)?;
     let result_path = staging.join(dataset::RESULT_FILE);
     let request = WorkerQueryRequest {
@@ -106,51 +131,70 @@ fn attempt(
     let response = ledger_tabular_client::query(&request).map_err(AttemptError::from_worker)?;
     verify_result(staging, &result_path, &response).map_err(AttemptError::from_error)?;
 
-    let record = QueryRecord {
-        query_id: query_id.to_string(),
-        sql: params.sql.clone(),
+    Ok(TransformRecord {
+        transform_id: transform_id.to_string(),
+        kind: TransformKind::Adhoc,
+        node_id: None,
+        parent_run_id: None,
+        name: ADHOC_TRANSFORM_NAME.to_string(),
+        implementation: params.sql.clone(),
+        script_hash: store::sha256_hex(params.sql.as_bytes()),
+        requires_review: false,
         inputs: params.inputs.clone(),
-        max_rows,
-        status: QueryStatus::Succeeded,
         schema: Some(response.schema),
         row_count: Some(response.row_count),
         bytes: Some(response.bytes),
-        result_ref: Some(dataset::RESULT_FILE.to_string()),
+        result_ref: None,
         result_hash: Some(response.result_hash),
+        semantic_hash: None,
+        evidence_ref: None,
+        review_counts: None,
+        status: TransformStatus::Succeeded,
         error_code: None,
         initiated_by: params.initiator.clone(),
+        retry_of: None,
+        max_rows: Some(max_rows),
         started_at: started_at.to_string(),
         finished_at: store::now(),
-    };
-    // ADR-029: no manifest.json — the record lives in ledger.db.
-    mirror_to_db(project_dir, &record, staging).map_err(AttemptError::from_error)?;
-    // ADR-032: staging parquet moves into content-addressed blob store.
-    let result_hash = record.result_hash.clone().unwrap_or_default();
-    dataset::commit_staging(project_dir, staging, &result_hash)?;
-    // Retention is best effort and must not fail a query that already
-    // committed. The catalog itself checks diff/query/transform references.
-    let _ = dataset::prune_queries(project_dir);
-    Ok(record)
+    })
 }
 
 fn resolve_inputs(
     project_dir: &Path,
-    inputs: &[QueryInput],
+    inputs: &[TransformInput],
 ) -> Result<Vec<WorkerQueryInput>, AttemptError> {
     let mut aliases = HashSet::new();
     inputs
         .iter()
         .map(|input| {
-            validate_alias(&input.alias)?;
-            if !aliases.insert(input.alias.to_ascii_lowercase()) {
+            let (alias, table) = match input {
+                TransformInput::Table {
+                    table,
+                    alias: Some(alias),
+                } => (alias, table),
+                TransformInput::Table { alias: None, .. } => {
+                    return Err(AttemptError::new(
+                        ErrorCode::InvalidRequest,
+                        String::from("ad-hoc inputs require an alias"),
+                    ));
+                }
+                TransformInput::TransformResult { .. } => {
+                    return Err(AttemptError::new(
+                        ErrorCode::InvalidRequest,
+                        String::from("ad-hoc inputs must be tables"),
+                    ));
+                }
+            };
+            validate_alias(alias)?;
+            if !aliases.insert(alias.to_ascii_lowercase()) {
                 return Err(AttemptError::new(
                     ErrorCode::InvalidRequest,
-                    format!("duplicate input alias `{}`", input.alias),
+                    format!("duplicate input alias `{alias}`"),
                 ));
             }
-            let path = dataset::resolve_dataset_ref(project_dir, &input.table)?;
+            let path = dataset::resolve_dataset_ref(project_dir, table)?;
             Ok(WorkerQueryInput {
-                alias: input.alias.clone(),
+                alias: alias.clone(),
                 path: path.display().to_string(),
             })
         })
@@ -171,68 +215,6 @@ fn validate_alias(alias: &str) -> Result<(), AttemptError> {
         ));
     }
     Ok(())
-}
-
-/// ADR-029: mirrors the query record into ledger.db. Source of truth.
-/// Failure here is fatal — the registration does not commit without it.
-/// `result_dir` is the directory containing `result.parquet` (staging pre-commit).
-fn mirror_to_db(
-    project_dir: &Path,
-    record: &QueryRecord,
-    result_dir: &Path,
-) -> Result<(), WorkspaceError> {
-    let record = record.clone();
-    let result_dir = result_dir.to_path_buf();
-    let project_dir_owned = project_dir.to_path_buf();
-    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
-        let record = record.clone();
-        let project_dir_owned = project_dir_owned.clone();
-        let result_dir = result_dir.clone();
-        Box::pin(async move {
-            // Touch result.parquet index row before inserting (FK on result_hash).
-            if let (Some(hash), Some(result_ref)) = (&record.result_hash, &record.result_ref) {
-                let size = std::fs::metadata(result_dir.join(result_ref))
-                    .map(|m| m.len() as i64)
-                    .unwrap_or(0);
-                let store = ledger_db::ParquetStore::new(&project_dir_owned, pool.clone())
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
-                let row_count = ledger_parquet_io::num_rows(&result_dir.join(result_ref))
-                    .ok()
-                    .map(|n| n as i64);
-                store
-                    .touch_index(hash, size, row_count)
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
-            }
-            let row = ledger_db::QueryRunRow {
-                query_id: record.query_id.clone(),
-                sql: record.sql.clone(),
-                inputs: serde_json::to_value(&record.inputs)
-                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                max_rows: record.max_rows as i64,
-                status: format!("{:?}", record.status).to_lowercase(),
-                schema: record
-                    .schema
-                    .as_ref()
-                    .and_then(|v| serde_json::to_value(v).ok()),
-                row_count: record.row_count.map(|n| n as i64),
-                bytes: record.bytes.map(|n| n as i64),
-                result_ref: record.result_ref.clone(),
-                result_hash: record.result_hash.clone(),
-                error_code: record.error_code.map(|c| c.as_str().to_string()),
-                initiated_by: serde_json::to_value(&record.initiated_by)
-                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                started_at: record.started_at.clone(),
-                finished_at: record.finished_at.clone(),
-            };
-            ledger_db::insert_query_run(&pool, &row)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            Ok(())
-        })
-    })
-    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
 fn verify_result(
@@ -299,18 +281,18 @@ mod tests {
     use ledger_types::DatasetRef;
 
     #[test]
-    fn an_invalid_input_commits_a_failed_record_without_a_result() {
+    fn an_invalid_alias_commits_a_failed_record_without_a_result() {
         let directory = tempfile::tempdir().expect("temp");
         let outcome = query(
             directory.path(),
             QueryParams {
                 sql: String::from("SELECT * FROM input"),
-                inputs: vec![QueryInput {
-                    alias: String::from("not valid"),
+                inputs: vec![TransformInput::Table {
                     table: DatasetRef::ProjectFile {
                         path: String::from("missing.csv"),
                         sha256: String::from("00"),
                     },
+                    alias: Some(String::from("not valid")),
                 }],
                 max_rows: 0,
                 initiator: Initiator::Manual,
@@ -318,29 +300,27 @@ mod tests {
         )
         .expect("failed attempt");
 
-        assert_eq!(outcome.record.status, QueryStatus::Failed);
-        assert_eq!(outcome.record.max_rows, 1);
+        assert_eq!(outcome.record.kind, TransformKind::Adhoc);
+        assert_eq!(outcome.record.status, TransformStatus::Failed);
+        assert_eq!(outcome.record.max_rows, Some(1));
         assert_eq!(outcome.record.error_code, Some(ErrorCode::InvalidRequest));
         assert!(outcome.message.is_some());
         assert!(outcome.record.result_hash.is_none());
-        // ADR-032: failed query has no content-addressed blob.
-        // No result_hash -> no parquet/<hash>.parquet exists.
-        // The staging dir is cleaned up by cleanup_stale_staging; just assert
-        // no blob was written.
 
-        // Read back from DB.
-        let query_id = outcome.record.query_id.clone();
+        // The failure is still an authority record: read it back from the DB.
+        let transform_id = outcome.record.transform_id.clone();
         let stored = ledger_db::run_sync(directory.path(), move |pool| {
-            let query_id = query_id.clone();
+            let transform_id = transform_id.clone();
             Box::pin(async move {
-                let row = ledger_db::get_query_run(&pool, &query_id)
+                let row = ledger_db::get_transform_run(&pool, &transform_id)
                     .await
-                    .expect("get query run")
-                    .expect("query run row exists");
+                    .expect("get transform run")
+                    .expect("transform run row exists");
                 Ok(row)
             })
         })
         .expect("db query");
+        assert_eq!(stored.kind, "adhoc");
         assert_eq!(stored.status, "failed");
         assert!(stored.schema.is_none());
         assert!(stored.result_ref.is_none());

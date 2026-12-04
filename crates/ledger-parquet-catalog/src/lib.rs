@@ -1,12 +1,12 @@
 //! Index layer for the four kinds of parquet artifacts under `.ledger/`
-//! (ADR-024 decision eleven): extraction batches, diff results, query
-//! results and transform outputs.
+//! (ADR-024 decision eleven): extraction batches, diff results, backups and
+//! transform outputs.
 //!
 //! The catalog owns:
 //! - canonical paths for each artifact kind
 //! - manifest read/write (immutable records committed at write time)
 //! - listing (which batches/results exist)
-//! - reference tracking (prune is blocked while a diff/query/transform
+//! - reference tracking (prune is blocked while a diff/transform
 //!   references an extraction batch)
 //!
 //! Connection metadata (connection_dir, catalog_file) and watermarks are
@@ -22,8 +22,8 @@ pub mod resolve;
 pub mod transform;
 
 pub use listing::{
-    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_queries,
-    prune_extractions, prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
+    cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, prune_extractions,
+    RETAINED_BATCHES_PER_RESOURCE,
 };
 pub use paths::{
     diff_staging_dir, extraction_staging_dir, new_record_id, parquet_file, parquet_root,
@@ -31,12 +31,11 @@ pub use paths::{
 };
 pub use records::commit_staging;
 pub use resolve::{
-    ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_dataset_ref,
-    resolve_diff_result,
+    ensure_not_referenced, referenced_by_diff, resolve_dataset_ref, resolve_diff_result,
 };
 pub use transform::{
-    list_transforms, load_transform, prune_transforms, referenced_by_transform, transform_dir,
-    EVIDENCE_FILE, RETAINED_TRANSFORMS_PER_PROJECT,
+    list_transforms, list_transforms_by_kind, load_transform, prune_transforms,
+    referenced_by_transform, transform_dir, EVIDENCE_FILE, RETAINED_TRANSFORMS_PER_PROJECT,
 };
 
 pub const RESULT_FILE: &str = "result.parquet";

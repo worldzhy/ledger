@@ -427,8 +427,14 @@
       "description": "One content-fixed input of a transform run. Broader than [`DatasetRef`]: a\ntransform can also consume a prior transform result (ADR-016 decision six).",
       "oneOf": [
         {
-          "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.",
+          "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.\n`alias` names it in the SQL of an ad-hoc transform; a declared node\nbinds its single input positionally instead.",
           "properties": {
+            "alias": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "kind": {
               "const": "table",
               "type": "string"
@@ -466,9 +472,33 @@
         }
       ]
     },
+    "TransformKind": {
+      "description": "How a transform run came to exist: a one-off SQL pass the agent or the user\nissued, or a node declared in a task DAG. Both persist the same authority\nrecord so downstream stages treat them identically.",
+      "oneOf": [
+        {
+          "const": "adhoc",
+          "description": "One-off SQL over named inputs; `max_rows` caps the result.",
+          "type": "string"
+        },
+        {
+          "const": "declared",
+          "description": "A node of a finalized task DAG, executed for one task run.",
+          "type": "string"
+        }
+      ]
+    },
     "TransformRecord": {
-      "description": "Authority record of one project-defined transform run (ledger.db `task_run`\nrow). A sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016\ndecision one).",
+      "description": "Authority record of one transform run (ledger.db `transform_run` row). A\nsibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016\ndecision one).",
       "properties": {
+        "bytes": {
+          "description": "Size of `result.parquet` in bytes; success only.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "errorCode": {
           "anyOf": [
             {
@@ -489,6 +519,10 @@
         "finishedAt": {
           "type": "string"
         },
+        "implementation": {
+          "description": "Implementation source: the SQL or Python body that produced the result.",
+          "type": "string"
+        },
         "initiatedBy": {
           "$ref": "#/$defs/Initiator"
         },
@@ -499,9 +533,35 @@
           },
           "type": "array"
         },
+        "kind": {
+          "$ref": "#/$defs/TransformKind"
+        },
+        "maxRows": {
+          "description": "Row cap of an ad-hoc transform; declared transforms are uncapped.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "name": {
-          "description": "Transform node id inside the DAG; the name its result is listed under.",
+          "description": "Display name: the DAG node id for a declared transform, `adhoc` for a\none-off SQL pass.",
           "type": "string"
+        },
+        "nodeId": {
+          "description": "DAG node id; declared transforms only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parentRunId": {
+          "description": "Task run that executed the node; declared transforms only.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "requiresReview": {
           "description": "Whether result rows require human review (ADR-016 decision three).",
@@ -549,12 +609,6 @@
             "null"
           ]
         },
-        "runId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "schema": {
           "items": {
             "$ref": "#/$defs/ColumnSchema"
@@ -587,7 +641,9 @@
       },
       "required": [
         "transformId",
+        "kind",
         "name",
+        "implementation",
         "scriptHash",
         "requiresReview",
         "inputs",

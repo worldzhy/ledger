@@ -13,7 +13,7 @@ pub use ledger_agent_context::{profile, ProfileOptions, TableProfile};
 use std::path::Path;
 
 use ledger_types::{
-    ArtifactPreview, Catalog, DatasetRef, ExtractionBatchSummary, Initiator, QueryInput,
+    ArtifactPreview, Catalog, DatasetRef, ExtractionBatchSummary, Initiator, TransformInput,
 };
 
 use crate::credentials::CredentialStore;
@@ -137,11 +137,12 @@ async fn extract_inner(
     Ok(ExtractionBatchSummary::from_record(&record))
 }
 
-/// Runs one local SQL query and always returns a record, succeeded or failed.
+/// Runs one ad-hoc SQL transform and always returns a record, succeeded or
+/// failed.
 pub fn query(
     project_dir: &Path,
     sql: String,
-    inputs: Vec<QueryInput>,
+    inputs: Vec<TransformInput>,
     max_rows: Option<u64>,
 ) -> Result<QueryOutcome, WorkspaceError> {
     query::query(

@@ -6,15 +6,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
-import type { ExtractionBatchSummary, QueryAttempt, QueryInput } from "@/lib/generated";
+import type { ExtractionBatchSummary, TransformAttempt, TransformInput } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
 type Props = {
   batches: ExtractionBatchSummary[];
-  attempt: QueryAttempt | null;
+  attempt: TransformAttempt | null;
   locked: boolean;
   disabled: boolean;
-  onRun: (sql: string, inputs: QueryInput[]) => void;
+  onRun: (sql: string, inputs: TransformInput[]) => void;
 };
 
 export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props) {
@@ -41,7 +41,7 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
 
   const inputs = batches.flatMap((batch) => {
     const alias = aliases[batch.extractionId]?.trim();
-    return batch.status === "committed" && alias ? [{ alias, table: batch.table }] : [];
+    return batch.status === "committed" && alias ? [{ kind: "table" as const, alias, table: batch.table }] : [];
   });
 
   const toggleInput = (extractionId: string, checked: boolean) => {
@@ -132,7 +132,7 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
               <Badge variant={attempt.record.status === "succeeded" ? "success" : "destructive"}>
                 {attempt.record.status === "succeeded" ? dict.succeeded : dict.failed}
               </Badge>
-              <span className="font-mono break-all">{attempt.record.queryId}</span>
+              <span className="font-mono break-all">{attempt.record.transformId}</span>
               <span className="text-muted-foreground">{formatTime(attempt.record.startedAt)}</span>
             </div>
             {attempt.record.status === "succeeded" ? (

@@ -14,6 +14,7 @@ fn registers_and_validates_workspace_file_input() {
             path: String::from("inputs/contacts.parquet"),
             sha256: input_hash,
         },
+        alias: None,
     };
 
     let record = register_output(project_dir, None, None, vec![input.clone()], false).record;
@@ -42,6 +43,7 @@ fn different_inputs_change_semantic_hash() {
                 path: file.to_string(),
                 sha256,
             },
+            alias: None,
         }
     };
     let input_a = make_input("inputs/a.bin", b"alpha");
@@ -63,6 +65,7 @@ fn tampered_input_hash_marks_record_failed() {
             path: String::from("inputs/contacts.parquet"),
             sha256: "0".repeat(64),
         },
+        alias: None,
     };
 
     let record = register_output(project_dir, None, None, vec![input], false).record;
@@ -84,6 +87,7 @@ fn missing_referenced_workspace_file_marks_failed() {
             path: String::from("inputs/missing.parquet"),
             sha256: "0".repeat(64),
         },
+        alias: None,
     };
 
     let record = register_output(project_dir, None, None, vec![input], false).record;
@@ -139,6 +143,7 @@ fn validates_transform_result_table_input() {
             transform_id: first.transform_id.clone(),
             semantic_hash: first.semantic_hash.clone().expect("semantic hash"),
         },
+        alias: None,
     };
     let second = register_output(project_dir, None, None, vec![valid], false).record;
     assert_eq!(second.status, TransformStatus::Succeeded);
@@ -149,6 +154,7 @@ fn validates_transform_result_table_input() {
             transform_id: first.transform_id.clone(),
             semantic_hash: "0".repeat(64),
         },
+        alias: None,
     };
     let third = register_output(project_dir, None, None, vec![stale], false).record;
     assert_eq!(third.status, TransformStatus::Failed);

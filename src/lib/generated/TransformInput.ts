@@ -5,4 +5,4 @@ import type { DatasetRef } from "./DatasetRef";
  * One content-fixed input of a transform run. Broader than [`DatasetRef`]: a
  * transform can also consume a prior transform result (ADR-016 decision six).
  */
-export type TransformInput = { "kind": "table", table: DatasetRef, } | { "kind": "transformResult", transformId: string, semanticHash: string, };
+export type TransformInput = { "kind": "table", table: DatasetRef, alias?: string | null, } | { "kind": "transformResult", transformId: string, semanticHash: string, };

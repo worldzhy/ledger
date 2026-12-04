@@ -82,22 +82,36 @@ CREATE TABLE IF NOT EXISTS diff_run (
     FOREIGN KEY (result_hash) REFERENCES parquet(sha256)
 );
 
--- query_run: one local SQL query execution.
-CREATE TABLE IF NOT EXISTS query_run (
-    query_id      TEXT PRIMARY KEY,
-    sql           TEXT NOT NULL,
-    inputs        TEXT NOT NULL,          -- JSON array of QueryInput
-    max_rows      INTEGER NOT NULL,
-    status        TEXT NOT NULL,          -- succeeded / failed
-    schema        TEXT,                   -- JSON array of ColumnSchema
-    row_count     INTEGER,
-    bytes         INTEGER,
-    result_ref    TEXT,                   -- relative path of result.parquet
-    result_hash   TEXT,                   -- FK -> parquet(sha256)
-    error_code    TEXT,
-    initiated_by  TEXT NOT NULL,          -- JSON
-    started_at    TEXT NOT NULL,
-    finished_at   TEXT NOT NULL,
+-- transform_run: one transform execution — the T stage of every ETL path.
+--
+-- Ad-hoc SQL (`kind = 'adhoc'`) and declared DAG nodes (`kind = 'declared'`)
+-- share one table so a transform product is always resolvable the same way:
+-- `.ledger/transforms/<transform_id>/result.parquet`, pinned by semantic hash.
+CREATE TABLE IF NOT EXISTS transform_run (
+    transform_id    TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL,        -- 'adhoc' | 'declared'
+    node_id         TEXT,                 -- DAG node id; declared only
+    parent_run_id   TEXT,                 -- task_run that executed the node; declared only
+    name            TEXT NOT NULL,        -- node id, or 'adhoc'
+    implementation  TEXT NOT NULL,        -- SQL or Python body
+    script_hash     TEXT NOT NULL,        -- hash of the implementation
+    inputs          TEXT NOT NULL,        -- JSON array of TransformInput
+    requires_review INTEGER NOT NULL,     -- bool
+    status          TEXT NOT NULL,        -- succeeded / failed
+    error_code      TEXT,
+    initiated_by    TEXT NOT NULL,        -- JSON
+    retry_of        TEXT,                 -- JSON
+    schema          TEXT,                 -- JSON array of ColumnSchema
+    row_count       INTEGER,
+    bytes           INTEGER,              -- size of result.parquet
+    result_ref      TEXT,                 -- relative path of result.parquet
+    result_hash     TEXT,                 -- FK -> parquet(sha256)
+    semantic_hash   TEXT,
+    evidence_ref    TEXT,                 -- relative path of evidence.parquet
+    review_counts   TEXT,                 -- JSON
+    max_rows        INTEGER,              -- ad-hoc row cap
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT NOT NULL,
     FOREIGN KEY (result_hash) REFERENCES parquet(sha256)
 );
 
@@ -138,10 +152,11 @@ CREATE TABLE IF NOT EXISTS task_run (
     started_at            TEXT NOT NULL,
     finished_at           TEXT,
     error_code            TEXT,
-    -- Exploring-phase artifacts (NULL on deliverable runs).
-    flow_name             TEXT,                  -- e.g. "clean-contacts" (TransformRecord.name)
-    script_hash           TEXT,                  -- hash of the transform implementation
-    requires_review       INTEGER,               -- bool: whether result rows require human review
+    -- Exploring-phase artifacts (NULL on deliverable runs). Transform products
+    -- are no longer stored here: they live in `transform_run`.
+    flow_name             TEXT,                  -- reserved
+    script_hash           TEXT,                  -- reserved
+    requires_review       INTEGER,               -- reserved
     result_ref            TEXT,                  -- relative parquet path, e.g. "result.parquet"
     result_hash           TEXT,                  -- FK -> parquet(sha256)
     schema                TEXT,                  -- JSON array of ColumnSchema

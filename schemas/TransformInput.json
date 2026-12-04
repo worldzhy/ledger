@@ -117,8 +117,14 @@
   "description": "One content-fixed input of a transform run. Broader than [`DatasetRef`]: a\ntransform can also consume a prior transform result (ADR-016 decision six).",
   "oneOf": [
     {
-      "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.",
+      "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.\n`alias` names it in the SQL of an ad-hoc transform; a declared node\nbinds its single input positionally instead.",
       "properties": {
+        "alias": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "const": "table",
           "type": "string"

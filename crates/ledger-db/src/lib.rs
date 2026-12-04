@@ -12,9 +12,9 @@ mod error;
 mod extraction;
 mod extraction_watermark;
 mod parquet_store;
-mod query_run;
 mod task;
 mod task_run;
+mod transform_run;
 
 pub use backup::{
     attach_run, delete as delete_backup, get as get_backup, insert as insert_backup,
@@ -45,10 +45,6 @@ pub use extraction_watermark::{
     ExtractionWatermarkRow,
 };
 pub use parquet_store::ParquetStore;
-pub use query_run::{
-    delete as delete_query_run, get as get_query_run, insert as insert_query_run,
-    list as list_query_runs, QueryRunRow,
-};
 pub use task::{
     can_transition as task_can_transition, delete as delete_task, finalize as finalize_task,
     get as get_task, insert as insert_task, list as list_tasks, update_dag as update_task_dag,
@@ -60,6 +56,11 @@ pub use task_run::{
     update_approval as update_task_run_approval, update_dag_state as update_task_run_dag_state,
     update_review as update_task_run_review, update_status as update_task_run_status, TaskRunPhase,
     TaskRunRow,
+};
+pub use transform_run::{
+    delete as delete_transform_run, get as get_transform_run, insert as insert_transform_run,
+    list as list_transform_runs, list_by_kind as list_transform_runs_by_kind,
+    update_review as update_transform_review, TransformRunRow,
 };
 
 use std::path::{Path, PathBuf};
@@ -95,7 +96,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

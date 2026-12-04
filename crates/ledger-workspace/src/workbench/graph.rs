@@ -135,7 +135,7 @@ pub fn build(
         });
 
         if let Some(run_id) = transform
-            .run_id
+            .parent_run_id
             .as_deref()
             .filter(|id| known_runs.contains(id))
         {
@@ -152,6 +152,7 @@ pub fn build(
             match input {
                 TransformInput::Table {
                     table: DatasetRef::ProjectFile { path, .. },
+                    ..
                 } => {
                     let file = file_node(&mut nodes, path, "工作区文件");
                     push(
@@ -410,12 +411,17 @@ mod tests {
     ) -> TransformRecord {
         TransformRecord {
             transform_id: id.to_string(),
+            kind: ledger_types::TransformKind::Declared,
+            node_id: Some(String::from("phone-normalize")),
+            parent_run_id: run_id.map(str::to_string),
             name: String::from("phone normalize"),
+            implementation: String::from("SELECT 1"),
             script_hash: String::from("s"),
             requires_review,
             inputs,
             schema: None,
             row_count: Some(12),
+            bytes: None,
             result_ref: Some(String::from("result.parquet")),
             result_hash: Some(String::from("r")),
             semantic_hash: Some(String::from("l")),
@@ -425,7 +431,7 @@ mod tests {
             error_code: None,
             initiated_by: Initiator::Manual,
             retry_of: None,
-            run_id: run_id.map(str::to_string),
+            max_rows: None,
             started_at: String::from("2026-11-23T00:00:00Z"),
             finished_at: String::from("2026-11-23T00:00:05Z"),
         }
@@ -442,6 +448,7 @@ mod tests {
                     path: String::from("data/in.csv"),
                     sha256: String::from("x"),
                 },
+                alias: None,
             }],
             true,
         );

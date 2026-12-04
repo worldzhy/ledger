@@ -300,7 +300,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         let calls =
             ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
         let transforms =
-            ledger_workspace::transform::list_blocking(root).map_err(|error| error.to_string())?;
+            ledger_workspace::transform::list(root).map_err(|error| error.to_string())?;
         Ok::<_, AppError>(ledger_workspace::workbench::graph::build(
             &calls,
             &runs,
@@ -316,7 +316,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 pub async fn list_transforms(state: State<'_, AppState>) -> CommandResult<Vec<TransformRecord>> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::transform::list_blocking(Path::new(&project_dir))
+        ledger_workspace::transform::list(Path::new(&project_dir))
             .map_err(|error| error.to_string())
     })
     .await?

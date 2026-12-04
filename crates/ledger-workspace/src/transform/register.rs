@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ledger_types::{
     cell_text, ColumnSchema, Initiator, LogicalType, RecordRef, ReviewCounts, ReviewStatus,
-    ScalarValue, TransformAttempt, TransformInput, TransformRecord, TransformStatus,
+    ScalarValue, TransformAttempt, TransformInput, TransformKind, TransformRecord, TransformStatus,
     REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
@@ -68,6 +68,7 @@ fn register(
         let path = target.join(result_ref);
         record.schema = ledger_parquet_io::read_schema(&path).ok();
         record.row_count = ledger_parquet_io::num_rows(&path).ok();
+        record.bytes = std::fs::metadata(&path).ok().map(|m| m.len());
         record.result_hash = Some(store::hash_file(&path)?);
     }
 
@@ -104,68 +105,55 @@ fn mirror_to_db(
                     .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
             }
             // Compute evidence.parquet hash + touch its index row if present.
-            let evidence_blob = record.evidence_ref.as_ref().and_then(|rel| {
+            if let Some(rel) = &record.evidence_ref {
                 let path = target.join(rel);
-                let bytes = std::fs::read(&path).ok()?;
-                let hash = store::sha256_hex(&bytes);
-                Some((hash, bytes.len() as i64, path))
-            });
-            let evidence_hash_value = match &evidence_blob {
-                Some((hash, size, path)) => {
-                    let row_count = ledger_parquet_io::num_rows(path).ok().map(|n| n as i64);
+                if let Ok(bytes) = std::fs::read(&path) {
+                    let hash = store::sha256_hex(&bytes);
+                    let row_count = ledger_parquet_io::num_rows(&path).ok().map(|n| n as i64);
                     store
-                        .touch_index(hash, *size, row_count)
+                        .touch_index(&hash, bytes.len() as i64, row_count)
                         .await
                         .map_err(|e| ledger_db::DbError::Other(format!("touch evidence: {e}")))?;
-                    Some(hash.clone())
                 }
-                None => None,
-            };
-            let row = ledger_db::TaskRunRow {
-                task_run_id: record.transform_id.clone(),
-                task_id: None,
-                phase: "exploring".to_string(),
-                status: format!("{:?}", record.status).to_lowercase(),
-                inputs: Some(
-                    serde_json::to_value(&record.inputs)
-                        .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                ),
+            }
+            let row = ledger_db::TransformRunRow {
+                transform_id: record.transform_id.clone(),
+                kind: record.kind.as_str().to_string(),
+                node_id: record.node_id.clone(),
+                parent_run_id: record.parent_run_id.clone(),
+                name: record.name.clone(),
+                implementation: record.implementation.clone(),
+                script_hash: record.script_hash.clone(),
+                inputs: serde_json::to_value(&record.inputs)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                requires_review: record.requires_review,
+                status: record.status.as_str().to_string(),
+                error_code: record.error_code.map(|c| c.as_str().to_string()),
                 initiated_by: serde_json::to_value(&record.initiated_by)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 retry_of: record
                     .retry_of
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r).ok()),
-                started_at: record.started_at.clone(),
-                finished_at: Some(record.finished_at.clone()),
-                error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),
-                flow_name: Some(record.name.clone()),
-                script_hash: Some(record.script_hash.clone()),
-                requires_review: Some(record.requires_review),
                 schema: record
                     .schema
                     .as_ref()
                     .and_then(|s| serde_json::to_value(s).ok()),
                 row_count: record.row_count.map(|n| n as i64),
+                bytes: record.bytes.map(|n| n as i64),
+                result_ref: record.result_ref.clone(),
                 result_hash: record.result_hash.clone(),
                 semantic_hash: record.semantic_hash.clone(),
-                evidence_hash: evidence_hash_value,
-                result_ref: record.result_ref.clone(),
                 evidence_ref: record.evidence_ref.clone(),
                 review_counts: record
                     .review_counts
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r).ok()),
-                plan: None,
-                approved_row_impact: None,
-                rerun_row_impact: None,
-                second_gate_passed: None,
-                written_rows: None,
-                reconciliation: None,
-                dag_state: None,
-                source_ref: None,
+                max_rows: record.max_rows.map(|n| n as i64),
+                started_at: record.started_at.clone(),
+                finished_at: record.finished_at.clone(),
             };
-            ledger_db::insert_task_run(&pool, &row)
+            ledger_db::insert_transform_run(&pool, &row)
                 .await
                 .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
             Ok(())
@@ -370,7 +358,7 @@ pub(super) fn row_id_of(row: &[Option<ScalarValue>], index: usize) -> Option<&st
 /// Facts the DAG executor hands to [`register_transform`] after a transform
 /// node has produced its output on the host.
 pub struct RegisterTransform<'a> {
-    /// The DAG node id; recorded as the flow name.
+    /// The DAG node id; also the record's display name.
     pub node_id: &'a str,
     /// The task run that produced the output.
     pub task_run_id: &'a str,
@@ -434,12 +422,17 @@ pub fn register_transform(
 
     let mut record = TransformRecord {
         transform_id: store::new_id(),
+        kind: TransformKind::Declared,
+        node_id: Some(params.node_id.to_string()),
+        parent_run_id: Some(params.task_run_id.to_string()),
         name: params.node_id.to_string(),
+        implementation: params.implementation.to_string(),
         script_hash,
         requires_review: params.requires_review,
         inputs: inputs.clone(),
         schema: None,
         row_count: None,
+        bytes: None,
         result_ref: None,
         result_hash: None,
         semantic_hash: None,
@@ -449,7 +442,7 @@ pub fn register_transform(
         error_code: failure.as_ref().map(|failure| failure.code),
         initiated_by: Initiator::Manual,
         retry_of: params.retry_of,
-        run_id: Some(params.task_run_id.to_string()),
+        max_rows: None,
         started_at: params.started_at.to_string(),
         finished_at: params.finished_at.to_string(),
     };
@@ -474,6 +467,37 @@ pub fn register_transform(
             .or_else(|| failure.map(|failure| failure.message)),
         record: attempt.record,
     })
+}
+
+/// Registers one ad-hoc SQL pass as a transform record.
+///
+/// The result, if any, is copied into the transform directory exactly like a
+/// declared node's product, so the catalog resolves both kinds identically.
+pub fn register_adhoc(
+    project_dir: &Path,
+    mut record: TransformRecord,
+    result_source: Option<&Path>,
+) -> Result<TransformAttempt, WorkspaceError> {
+    if record.status == TransformStatus::Succeeded && record.semantic_hash.is_none() {
+        match semantic_hash(&record.script_hash, &record.inputs) {
+            Ok(hash) => record.semantic_hash = Some(hash),
+            Err(error) => {
+                record.status = TransformStatus::Failed;
+                record.error_code = Some(error.code);
+                let attempt = register(project_dir, record, None, None)?;
+                // Retention must never fail the query that just registered.
+                let _ = prune_transforms(project_dir);
+                return Ok(TransformAttempt {
+                    record: attempt.record,
+                    message: Some(error.message),
+                });
+            }
+        }
+    }
+    let attempt = register(project_dir, record, result_source, None)?;
+    // Retention must never fail the query that just registered.
+    let _ = prune_transforms(project_dir);
+    Ok(attempt)
 }
 
 /// Semantic identity of a result: the implementation hash plus the exact

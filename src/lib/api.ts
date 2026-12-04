@@ -35,8 +35,6 @@ import type {
   PromptCapabilityInput,
   PromptCapabilityKind,
   PromptCapabilitySource,
-  QueryAttempt,
-  QueryInput,
   ReviewEntry,
   ReviewStatus,
   SnapshotUsage,
@@ -44,6 +42,8 @@ import type {
   TestOutcome,
   ToolCategory,
   TraceGraph,
+  TransformAttempt,
+  TransformInput,
   TransformRecord,
   ProjectFile,
 } from "@/lib/generated";
@@ -157,8 +157,8 @@ export const api = {
     same<ExtractionBatchSummary>(commands.connectionExtract(connectionId, resource)),
   connectionListBatches: (connectionId?: string, resource?: string) =>
     same<ExtractionBatchSummary[]>(commands.connectionListBatches(connectionId ?? null, resource ?? null)),
-  datasetTransform: (sql: string, inputs: QueryInput[], maxRows?: number) =>
-    same<QueryAttempt>(commands.datasetTransform(sql, inputs, maxRows ?? null)),
+  datasetTransform: (sql: string, inputs: TransformInput[], maxRows?: number) =>
+    same<TransformAttempt>(commands.datasetTransform(sql, inputs, maxRows ?? null)),
   datasetDiff: (left: DatasetRef, right: DatasetRef, keyColumns?: string[]) =>
     same<DiffAttempt>(commands.datasetDiff(left, right, keyColumns ?? null)),
   datasetListDiffs: () => same<DiffRecord[]>(commands.datasetListDiffs()),

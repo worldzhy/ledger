@@ -33,13 +33,21 @@ pub(crate) fn table_ref_schema() -> Value {
         "properties": {
             "kind": {
                 "type": "string",
-                "enum": ["extractionBatch", "projectFile", "queryResult"]
+                "enum": ["extractionBatch", "projectFile", "queryResult", "transformResult"]
             },
             "connectionId": { "type": "string" },
             "resource": { "type": "string" },
             "extractionId": { "type": "string" },
             "path": { "type": "string", "description": "Workspace-relative file." },
             "queryId": { "type": "string" },
+            "transformId": {
+                "type": "string",
+                "description": "Transform record id listed under available local data."
+            },
+            "semanticHash": {
+                "type": "string",
+                "description": "The semantic hash listed next to that transform record."
+            },
             "sha256": {
                 "type": "string",
                 "description": "Lowercase hex digest of the exact input bytes."

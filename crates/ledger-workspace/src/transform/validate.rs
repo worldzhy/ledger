@@ -38,7 +38,7 @@ pub(super) fn validate_inputs(
 
 fn validate_input(project_dir: &Path, input: &TransformInput) -> Result<(), TransformFailure> {
     match input {
-        TransformInput::Table { table } => validate_table(project_dir, table),
+        TransformInput::Table { table, .. } => validate_table(project_dir, table),
         TransformInput::TransformResult {
             transform_id,
             semantic_hash,
@@ -103,19 +103,24 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Transfor
             Ok(())
         }
         DatasetRef::QueryResult { query_id, sha256 } => {
-            // ADR-029: read query record from ledger.db.
-            let query_id_owned = query_id.to_string();
-            let row = ledger_db::run_sync(project_dir, move |pool| {
-                let query_id = query_id_owned.clone();
-                Box::pin(async move {
-                    ledger_db::get_query_run(&pool, &query_id)
-                        .await
-                        .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
-                        .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
-                })
-            })
-            .map_err(|e| TransformFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-            if row.result_hash.as_deref() != Some(sha256) {
+            // An ad-hoc transform result: fixed by the hash it published.
+            let record = match super::load_blocking(project_dir, query_id) {
+                Ok(record) => record,
+                Err(error) => {
+                    let message = error.to_string();
+                    if message.contains("not found") {
+                        return Err(TransformFailure::new(
+                            ErrorCode::ResourceNotFound,
+                            format!("query result not found: {query_id}"),
+                        ));
+                    }
+                    return Err(TransformFailure::new(
+                        ErrorCode::Internal,
+                        format!("query result {query_id}: {error}"),
+                    ));
+                }
+            };
+            if record.result_hash.as_deref() != Some(sha256) {
                 return Err(TransformFailure::new(
                     ErrorCode::InputChanged,
                     format!("query result hash mismatch: {query_id}"),

@@ -8,7 +8,7 @@ use ledger_db::TaskRunRow;
 use ledger_types::{
     ArtifactPreview, Catalog, ConnectorSource, DagState, DatasetRef, DeliverPlan, DiffAttempt,
     DiffRecord, ExecutionMode, ExtractionBatchSummary, GraphNode, InputPort, LoadNodeConfig,
-    QueryAttempt, QueryInput, RowImpact, TaskGraph, TransformSpec,
+    RowImpact, TaskGraph, TransformAttempt, TransformInput, TransformSpec,
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
@@ -339,13 +339,13 @@ pub async fn connection_list_batches(
 pub async fn dataset_transform(
     state: State<'_, AppState>,
     sql: String,
-    inputs: Vec<QueryInput>,
+    inputs: Vec<TransformInput>,
     max_rows: Option<u64>,
-) -> CommandResult<QueryAttempt> {
+) -> CommandResult<TransformAttempt> {
     let project_dir = project(&state)?;
     crate::commands::blocking(move || {
         workbench::query(&project_dir, sql, inputs, max_rows)
-            .map(|outcome| QueryAttempt {
+            .map(|outcome| TransformAttempt {
                 record: outcome.record,
                 message: outcome.message,
             })

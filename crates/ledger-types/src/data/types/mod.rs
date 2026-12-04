@@ -14,7 +14,6 @@ mod deliver;
 mod diff;
 mod extraction;
 mod logical;
-mod query;
 mod refs;
 mod transform;
 
@@ -40,11 +39,11 @@ pub use extraction::{
     ExtractionWatermark,
 };
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
-pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
 pub use transform::{
-    ReviewCounts, ReviewEntry, ReviewStatus, TransformAttempt, TransformInput, TransformRecord,
-    TransformStatus, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    ReviewCounts, ReviewEntry, ReviewStatus, TransformAttempt, TransformInput, TransformKind,
+    TransformRecord, TransformStatus, ADHOC_TRANSFORM_NAME, REVIEW_ROW_ID_COLUMN,
+    REVIEW_STATUS_COLUMN,
 };
 
 #[cfg(test)]

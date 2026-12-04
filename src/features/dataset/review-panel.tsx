@@ -220,13 +220,13 @@ export function ReviewPanel({
             <span className="font-mono">
               {dict.nameLabel} {active.name} · {dict.scriptLabel} {active.scriptHash.slice(0, 8)}
             </span>
-            {active.runId ? (
+            {active.parentRunId ? (
               <Button
                 size="sm"
                 variant="ghost"
                 className="h-6 text-xs"
                 disabled={disabled || busy}
-                onClick={() => onOpenRun(active.runId!)}
+                onClick={() => onOpenRun(active.parentRunId!)}
               >
                 {dict.openRun}
               </Button>

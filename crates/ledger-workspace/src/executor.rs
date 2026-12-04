@@ -851,6 +851,7 @@ async fn execute_transform(
             implementation,
             inputs: vec![TransformInput::Table {
                 table: input_dataset,
+                alias: None,
             }],
             requires_review: config.requires_review,
             retry_of: None,

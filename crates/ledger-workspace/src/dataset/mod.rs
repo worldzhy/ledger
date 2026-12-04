@@ -16,10 +16,9 @@ use crate::workbench::{locks, watermarks};
 
 pub use catalog::{
     cleanup_stale_staging, commit_staging, delete_diff, delete_extraction, diff_staging_dir,
-    extraction_staging_dir, list_diffs, list_queries, new_record_id, parquet_file, parquet_root,
-    prune_extractions, prune_queries, query_staging_dir, referenced_by_diff, referenced_by_query,
-    resolve_dataset_ref, resolve_diff_result, tmp_root, RETAINED_BATCHES_PER_RESOURCE,
-    RETAINED_QUERIES_PER_PROJECT,
+    extraction_staging_dir, list_diffs, new_record_id, parquet_file, parquet_root,
+    prune_extractions, query_staging_dir, referenced_by_diff, resolve_dataset_ref,
+    resolve_diff_result, tmp_root, RETAINED_BATCHES_PER_RESOURCE,
 };
 pub use ledger_connector_client::{catalog_file, connection_dir, connections_root, read_catalog};
 pub use locks::ResourceLocks;

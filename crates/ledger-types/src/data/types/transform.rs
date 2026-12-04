@@ -23,6 +23,41 @@ pub const REVIEW_STATUS_COLUMN: &str = "_review_status";
 /// decision four: row order is not a reference).
 pub const REVIEW_ROW_ID_COLUMN: &str = "_row_id";
 
+/// Display name recorded for an ad-hoc transform, which has no DAG node id.
+pub const ADHOC_TRANSFORM_NAME: &str = "adhoc";
+
+/// How a transform run came to exist: a one-off SQL pass the agent or the user
+/// issued, or a node declared in a task DAG. Both persist the same authority
+/// record so downstream stages treat them identically.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum TransformKind {
+    /// One-off SQL over named inputs; `max_rows` caps the result.
+    Adhoc,
+    /// A node of a finalized task DAG, executed for one task run.
+    Declared,
+}
+
+impl TransformKind {
+    /// Value stored in `transform_run.kind`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TransformKind::Adhoc => "adhoc",
+            TransformKind::Declared => "declared",
+        }
+    }
+
+    /// Decodes the stored column value.
+    pub fn from_stored(value: &str) -> Self {
+        match value {
+            "declared" => TransformKind::Declared,
+            _ => TransformKind::Adhoc,
+        }
+    }
+}
+
 /// Lifecycle state of one project-defined transform run.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
@@ -31,6 +66,24 @@ pub const REVIEW_ROW_ID_COLUMN: &str = "_row_id";
 pub enum TransformStatus {
     Succeeded,
     Failed,
+}
+
+impl TransformStatus {
+    /// Value stored in `transform_run.status`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TransformStatus::Succeeded => "succeeded",
+            TransformStatus::Failed => "failed",
+        }
+    }
+
+    /// Decodes the stored column value.
+    pub fn from_stored(value: &str) -> Self {
+        match value {
+            "failed" => TransformStatus::Failed,
+            _ => TransformStatus::Succeeded,
+        }
+    }
 }
 
 /// Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).
@@ -94,7 +147,13 @@ pub struct ReviewEntry {
 )]
 pub enum TransformInput {
     /// A tabular artifact referenced through the shared [`DatasetRef`] contract.
-    Table { table: DatasetRef },
+    /// `alias` names it in the SQL of an ad-hoc transform; a declared node
+    /// binds its single input positionally instead.
+    Table {
+        table: DatasetRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alias: Option<String>,
+    },
     /// A prior successful transform, fixed by the semantic hash it published.
     TransformResult {
         transform_id: String,
@@ -102,15 +161,25 @@ pub enum TransformInput {
     },
 }
 
-/// Authority record of one project-defined transform run (ledger.db `task_run`
-/// row). A sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
+/// Authority record of one transform run (ledger.db `transform_run` row). A
+/// sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
 /// decision one).
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformRecord {
     pub transform_id: String,
-    /// Transform node id inside the DAG; the name its result is listed under.
+    pub kind: TransformKind,
+    /// DAG node id; declared transforms only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+    /// Task run that executed the node; declared transforms only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run_id: Option<String>,
+    /// Display name: the DAG node id for a declared transform, `adhoc` for a
+    /// one-off SQL pass.
     pub name: String,
+    /// Implementation source: the SQL or Python body that produced the result.
+    pub implementation: String,
     /// Hash of the transform implementation (SQL or Python body).
     pub script_hash: String,
     /// Whether result rows require human review (ADR-016 decision three).
@@ -121,6 +190,9 @@ pub struct TransformRecord {
     pub schema: Option<Vec<ColumnSchema>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_count: Option<u64>,
+    /// Size of `result.parquet` in bytes; success only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     /// Relative path of `result.parquet`; success only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_ref: Option<String>,
@@ -142,8 +214,9 @@ pub struct TransformRecord {
     pub initiated_by: Initiator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<RecordRef>,
+    /// Row cap of an ad-hoc transform; declared transforms are uncapped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub max_rows: Option<u64>,
     pub started_at: String,
     pub finished_at: String,
 }

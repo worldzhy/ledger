@@ -5,18 +5,32 @@ import type { Initiator } from "./Initiator";
 import type { RecordRef } from "./RecordRef";
 import type { ReviewCounts } from "./ReviewCounts";
 import type { TransformInput } from "./TransformInput";
+import type { TransformKind } from "./TransformKind";
 import type { TransformStatus } from "./TransformStatus";
 
 /**
- * Authority record of one project-defined transform run (ledger.db `task_run`
- * row). A sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
+ * Authority record of one transform run (ledger.db `transform_run` row). A
+ * sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
  * decision one).
  */
-export type TransformRecord = { transformId: string, 
+export type TransformRecord = { transformId: string, kind: TransformKind, 
 /**
- * Transform node id inside the DAG; the name its result is listed under.
+ * DAG node id; declared transforms only.
+ */
+nodeId?: string | null, 
+/**
+ * Task run that executed the node; declared transforms only.
+ */
+parentRunId?: string | null, 
+/**
+ * Display name: the DAG node id for a declared transform, `adhoc` for a
+ * one-off SQL pass.
  */
 name: string, 
+/**
+ * Implementation source: the SQL or Python body that produced the result.
+ */
+implementation: string, 
 /**
  * Hash of the transform implementation (SQL or Python body).
  */
@@ -29,6 +43,10 @@ requiresReview: boolean,
  * Content-fixed inputs in declaration order.
  */
 inputs: Array<TransformInput>, schema?: Array<ColumnSchema> | null, rowCount?: number | null, 
+/**
+ * Size of `result.parquet` in bytes; success only.
+ */
+bytes?: number | null, 
 /**
  * Relative path of `result.parquet`; success only.
  */
@@ -45,4 +63,8 @@ evidenceRef?: string | null,
 /**
  * Present only when `requires_review` is true.
  */
-reviewCounts?: ReviewCounts | null, status: TransformStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, runId?: string | null, startedAt: string, finishedAt: string, };
+reviewCounts?: ReviewCounts | null, status: TransformStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, 
+/**
+ * Row cap of an ad-hoc transform; declared transforms are uncapped.
+ */
+maxRows?: number | null, startedAt: string, finishedAt: string, };

@@ -1,16 +1,16 @@
-//! Local-DuckDB SQL query over already-extracted data.
+//! Local-DuckDB SQL over already-extracted data.
 //!
 //! Unlike `connection.preview`, this tool targets `DatasetRef` inputs
-//! (extraction batches, query results, project files) and always creates
-//! a `QueryRecord` + `query_run` row in ledger.db. The result is staged
-//! through `ledger_workspace::query`, committed with its content-addressed
-//! Parquet blob, and a CSV mirror is written to the session artifact
-//! directory so the caller can open the data locally.
+//! (extraction batches, transform results, project files) and always creates
+//! a `TransformRecord` of kind `adhoc` in ledger.db. The result is staged
+//! through `ledger_workspace::query`, committed into the transform directory,
+//! and a CSV mirror is written to the session artifact directory so the
+//! caller can open the data locally.
 
 use async_trait::async_trait;
 use ledger_types::{
-    cell_text, ColumnInfo, ColumnSchema, LogicalType, QueryInput, QueryRecord, ToolCategory,
-    ToolResult, ToolStatus,
+    cell_text, ColumnInfo, ColumnSchema, LogicalType, ToolCategory, ToolResult, ToolStatus,
+    TransformInput, TransformRecord,
 };
 use ledger_workspace::query::{query as run_query, QueryParams};
 use serde::Deserialize;
@@ -30,7 +30,7 @@ const HARD_MAX_ROWS: u64 = 50_000;
 #[serde(rename_all = "camelCase")]
 pub struct DataQueryInput {
     pub sql: String,
-    pub inputs: Vec<QueryInput>,
+    pub inputs: Vec<TransformInput>,
     #[serde(default)]
     pub max_rows: Option<u64>,
 }
@@ -54,7 +54,7 @@ impl DataQueryInput {
             category: ToolCategory::LocalRead,
             summary: format!("对本地 {} 个输入执行只读查询", self.inputs.len()),
             impact: format!(
-                "最多返回 {max_rows} 行，结果写入会话产物目录；同时生成 QueryRecord 供后续 DAG 使用"
+                "最多返回 {max_rows} 行，结果写入会话产物目录；同时生成 TransformRecord 供后续 DAG 使用"
             ),
             reversible: true,
             fields: vec![
@@ -62,7 +62,10 @@ impl DataQueryInput {
                     "输入别名：{}",
                     self.inputs
                         .iter()
-                        .map(|i| i.alias.as_str())
+                        .map(|input| match input {
+                            TransformInput::Table { alias: Some(alias), .. } => alias.as_str(),
+                            _ => "-",
+                        })
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
@@ -95,7 +98,7 @@ impl Tool for DatasetTransformTool {
             "type": "function",
             "function": {
                 "name": "dataset.transform",
-                "description": "Run a read-only DuckDB SQL query over locally extracted data (extraction batches, prior query results, or workspace files). Creates a QueryRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and the CSV artifact path, never the data rows.",
+                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or workspace files). Creates an ad-hoc TransformRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and the CSV artifact path, never the data rows.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -163,7 +166,7 @@ impl Tool for DatasetTransformTool {
         )
         .map_err(|e| ToolError::Database(format!("query worker failure: {e}")))?;
 
-        if outcome.record.status == ledger_types::QueryStatus::Failed {
+        if outcome.record.status == ledger_types::TransformStatus::Failed {
             let message = outcome
                 .message
                 .clone()
@@ -213,7 +216,7 @@ impl Tool for DatasetTransformTool {
 
 fn read_result(
     project_dir: &std::path::Path,
-    record: &QueryRecord,
+    record: &TransformRecord,
 ) -> Result<
     (
         Vec<ColumnSchema>,
@@ -221,16 +224,13 @@ fn read_result(
     ),
     ToolError,
 > {
-    let hash = record
-        .result_hash
+    let result_ref = record
+        .result_ref
         .as_deref()
-        .ok_or_else(|| ToolError::Protocol(String::from("query record has no committed result")))?;
-    ledger_workspace::dataset::parquet_file(project_dir, hash)
-        .map_err(|e| ToolError::Protocol(format!("resolve query parquet: {e}")))
-        .and_then(|path| {
-            ledger_parquet_io::read_table(&path)
-                .map_err(|e| ToolError::Protocol(format!("cannot read query result: {e}")))
-        })
+        .ok_or_else(|| ToolError::Protocol(String::from("record has no registered result")))?;
+    let path = ledger_workspace::transform::dir(project_dir, &record.transform_id).join(result_ref);
+    ledger_parquet_io::read_table(&path)
+        .map_err(|e| ToolError::Protocol(format!("cannot read transform result: {e}")))
 }
 
 fn write_csv(

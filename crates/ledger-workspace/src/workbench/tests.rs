@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_types::{
     Catalog, ColumnSchema, Connection, ConnectionKind, DiffStatus, ExtractionStatus, LogicalType,
-    PreviewKind, QueryStatus, Resource, ResourceKind, ScalarValue, WriteMode,
+    PreviewKind, Resource, ResourceKind, ScalarValue, TransformInput, TransformStatus, WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -363,12 +363,12 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
              JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
         ),
         vec![
-            QueryInput {
-                alias: String::from("orders"),
+            TransformInput::Table {
+                alias: Some(String::from("orders")),
                 table: batch.table,
             },
-            QueryInput {
-                alias: String::from("categories"),
+            TransformInput::Table {
+                alias: Some(String::from("categories")),
                 table: categories,
             },
         ],
@@ -377,17 +377,17 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     .expect("query");
     assert_eq!(
         outcome.record.status,
-        QueryStatus::Succeeded,
+        TransformStatus::Succeeded,
         "{:?}",
         outcome.message
     );
     assert_eq!(outcome.record.row_count, Some(2));
-    assert_eq!(outcome.record.max_rows, 10_000);
+    assert_eq!(outcome.record.max_rows, Some(10_000));
     assert_eq!(outcome.record.inputs.len(), 2);
 
-    let query_ref = DatasetRef::QueryResult {
-        query_id: outcome.record.query_id.clone(),
-        sha256: outcome.record.result_hash.clone().expect("result hash"),
+    let query_ref = DatasetRef::TransformResult {
+        transform_id: outcome.record.transform_id.clone(),
+        semantic_hash: outcome.record.semantic_hash.clone().expect("semantic hash"),
     };
     let preview = preview_table(project_dir, &query_ref).expect("query preview");
     assert_eq!(preview.headers, vec!["id", "label"]);
@@ -408,10 +408,11 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     );
     assert_eq!(diff.record.counts.expect("counts").unchanged, 2);
 
-    // ADR-032: tamper the content-addressed blob.
-    let result = dataset::resolve_dataset_ref(project_dir, &query_ref).expect("query blob");
+    // Tamper the registered result file.
+    let result =
+        dataset::resolve_dataset_ref(project_dir, &query_ref).expect("transform result file");
     std::fs::write(&result, b"tampered").expect("tamper");
-    let error = preview_table(project_dir, &query_ref).expect_err("tampered query");
+    let error = preview_table(project_dir, &query_ref).expect_err("tampered result");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
     let failed = query(
@@ -421,8 +422,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         None,
     )
     .expect("failed query record");
-    assert_eq!(failed.record.status, QueryStatus::Failed);
+    assert_eq!(failed.record.status, TransformStatus::Failed);
     assert!(failed.message.is_some());
     assert!(failed.record.result_hash.is_none());
-    // ADR-032: failed query has no content-addressed blob.
 }

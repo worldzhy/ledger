@@ -78,7 +78,7 @@ export const commands = {
 	connectionDiscover: (connectionId: string, options?: InvokeOptions) => __TAURI_INVOKE<Catalog>("connection_discover", { connectionId }, options),
 	connectionExtract: (connectionId: string, resource: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary>("connection_extract", { connectionId, resource }, options),
 	connectionListBatches: (connectionId: string | null, resource: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("connection_list_batches", { connectionId, resource }, options),
-	datasetTransform: (sql: string, inputs: QueryInput[], maxRows: number | null, options?: InvokeOptions) => __TAURI_INVOKE<QueryAttempt>("dataset_transform", { sql, inputs, maxRows }, options),
+	datasetTransform: (sql: string, inputs: TransformInput[], maxRows: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformAttempt>("dataset_transform", { sql, inputs, maxRows }, options),
 	datasetDiff: (left: DatasetRef, right: DatasetRef, keyColumns: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffAttempt>("dataset_diff", { left, right, keyColumns }, options),
 	datasetListDiffs: (options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("dataset_list_diffs", undefined, options),
 	datasetPreview: (table: DatasetRef, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("dataset_preview", { table }, options),
@@ -987,42 +987,6 @@ export type PromptCapabilityKind = "command" | "skill";
 
 export type PromptCapabilitySource = "global" | "project";
 
-/**
- *  One query attempt as the workbench sees it: the persisted record plus the
- *  human-readable failure detail that manifests do not store.
- */
-export type QueryAttempt = {
-	record: QueryRecord,
-	message?: string | null,
-};
-
-/**  One named input of a local SQL query. */
-export type QueryInput = {
-	alias: string,
-	table: DatasetRef,
-};
-
-/**  Authority record of one local SQL query (ledger.db `query_run` row). */
-export type QueryRecord = {
-	queryId: string,
-	sql: string,
-	inputs: QueryInput[],
-	maxRows: number,
-	status: QueryStatus,
-	schema?: ColumnSchema[] | null,
-	rowCount?: number | null,
-	bytes?: number | null,
-	/**  Relative path of `result.parquet`; success only. */
-	resultRef?: string | null,
-	resultHash?: string | null,
-	errorCode?: ErrorCode | null,
-	initiatedBy: Initiator,
-	startedAt: string,
-	finishedAt: string,
-};
-
-export type QueryStatus = "succeeded" | "failed";
-
 /**  Kind of a persisted record that can be referenced from another record. */
 export type RecordKind = "extraction" | "diff" | "transform";
 
@@ -1412,24 +1376,58 @@ export type TraceNodeKind =
 "transform";
 
 /**
+ *  One transform attempt as the workbench sees it: the persisted record plus the
+ *  human-readable failure detail that manifests do not store.
+ */
+export type TransformAttempt = {
+	record: TransformRecord,
+	message?: string | null,
+};
+
+/**
  *  One content-fixed input of a transform run. Broader than [`DatasetRef`]: a
  *  transform can also consume a prior transform result (ADR-016 decision six).
  */
 export type TransformInput = 
-/**  A tabular artifact referenced through the shared [`DatasetRef`] contract. */
-{ kind: "table"; table: DatasetRef } | 
+/**
+ *  A tabular artifact referenced through the shared [`DatasetRef`] contract.
+ *  `alias` names it in the SQL of an ad-hoc transform; a declared node
+ *  binds its single input positionally instead.
+ */
+{ kind: "table"; table: DatasetRef; alias?: string | null } | 
 /**  A prior successful transform, fixed by the semantic hash it published. */
 { kind: "transformResult"; transformId: string; semanticHash: string };
 
 /**
- *  Authority record of one project-defined transform run (ledger.db `task_run`
- *  row). A sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
+ *  How a transform run came to exist: a one-off SQL pass the agent or the user
+ *  issued, or a node declared in a task DAG. Both persist the same authority
+ *  record so downstream stages treat them identically.
+ */
+export type TransformKind = 
+/**  One-off SQL over named inputs; `max_rows` caps the result. */
+"adhoc" | 
+/**  A node of a finalized task DAG, executed for one task run. */
+"declared";
+
+/**
+ *  Authority record of one transform run (ledger.db `transform_run` row). A
+ *  sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
  *  decision one).
  */
 export type TransformRecord = {
 	transformId: string,
-	/**  Transform node id inside the DAG; the name its result is listed under. */
+	kind: TransformKind,
+	/**  DAG node id; declared transforms only. */
+	nodeId?: string | null,
+	/**  Task run that executed the node; declared transforms only. */
+	parentRunId?: string | null,
+	/**
+	 *  Display name: the DAG node id for a declared transform, `adhoc` for a
+	 *  one-off SQL pass.
+	 */
 	name: string,
+	/**  Implementation source: the SQL or Python body that produced the result. */
+	implementation: string,
 	/**  Hash of the transform implementation (SQL or Python body). */
 	scriptHash: string,
 	/**  Whether result rows require human review (ADR-016 decision three). */
@@ -1438,6 +1436,8 @@ export type TransformRecord = {
 	inputs: TransformInput[],
 	schema?: ColumnSchema[] | null,
 	rowCount?: number | null,
+	/**  Size of `result.parquet` in bytes; success only. */
+	bytes?: number | null,
 	/**  Relative path of `result.parquet`; success only. */
 	resultRef?: string | null,
 	resultHash?: string | null,
@@ -1454,7 +1454,8 @@ export type TransformRecord = {
 	errorCode?: ErrorCode | null,
 	initiatedBy: Initiator,
 	retryOf?: RecordRef | null,
-	runId?: string | null,
+	/**  Row cap of an ad-hoc transform; declared transforms are uncapped. */
+	maxRows?: number | null,
 	startedAt: string,
 	finishedAt: string,
 };

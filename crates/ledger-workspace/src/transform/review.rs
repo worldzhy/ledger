@@ -162,7 +162,7 @@ fn mirror_review_to_db(
         let project_dir_owned = project_dir_owned.clone();
         Box::pin(async move {
             // Review rewrites the result parquet, so the blob index row must
-            // exist before task_run.result_hash can reference it.
+            // exist before transform_run.result_hash can reference it.
             if let (Some(hash), Some(rows)) = (&result_hash, row_count) {
                 let size = std::fs::metadata(target.join("result.parquet"))
                     .map(|m| m.len() as i64)
@@ -175,7 +175,7 @@ fn mirror_review_to_db(
                     .await
                     .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
             }
-            ledger_db::update_task_run_review(
+            ledger_db::update_transform_review(
                 &pool,
                 &transform_id,
                 review_counts_json.as_ref(),

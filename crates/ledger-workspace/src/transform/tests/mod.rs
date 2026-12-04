@@ -225,12 +225,17 @@ pub(super) fn stored_record(
 ) -> TransformRecord {
     TransformRecord {
         transform_id: id.to_string(),
+        kind: ledger_types::TransformKind::Declared,
+        node_id: Some(String::from("transform")),
+        parent_run_id: Some(String::from("run-1")),
         name: String::from("transform"),
+        implementation: String::from("SELECT 1"),
         script_hash: String::from("s"),
         requires_review: false,
         inputs,
         schema: None,
         row_count: None,
+        bytes: None,
         result_ref: None,
         result_hash: None,
         semantic_hash: None,
@@ -240,7 +245,7 @@ pub(super) fn stored_record(
         error_code: Some(ErrorCode::Internal),
         initiated_by: Initiator::Manual,
         retry_of: None,
-        run_id: None,
+        max_rows: None,
         started_at: started_at.to_string(),
         finished_at: started_at.to_string(),
     }

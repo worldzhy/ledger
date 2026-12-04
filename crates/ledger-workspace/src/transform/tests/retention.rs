@@ -1,8 +1,8 @@
 use super::*;
 
 /// ADR-029: retention reads records from ledger.db. The tests seed rows
-/// directly into the DB as exploring-phase task_run rows instead of writing
-/// manifest.json shards.
+/// directly into the DB as `transform_run` rows instead of running the
+/// registration path.
 fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<TransformInput>) {
     let record = stored_record(id, started_at, inputs);
     let project_dir_owned = project_dir.to_path_buf();
@@ -10,42 +10,35 @@ fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<Trans
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let record = record.clone();
         Box::pin(async move {
-            let row = ledger_db::TaskRunRow {
-                task_run_id: record.transform_id.clone(),
-                task_id: None,
-                phase: "exploring".to_string(),
-                status: "failed".to_string(),
-                inputs: Some(
-                    serde_json::to_value(&record.inputs)
-                        .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
-                ),
+            let row = ledger_db::TransformRunRow {
+                transform_id: record.transform_id.clone(),
+                kind: record.kind.as_str().to_string(),
+                node_id: record.node_id.clone(),
+                parent_run_id: record.parent_run_id.clone(),
+                name: record.name.clone(),
+                implementation: record.implementation.clone(),
+                script_hash: record.script_hash.clone(),
+                inputs: serde_json::to_value(&record.inputs)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
+                requires_review: record.requires_review,
+                status: record.status.as_str().to_string(),
+                error_code: Some("internal".to_string()),
                 initiated_by: serde_json::to_value(&record.initiated_by)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 retry_of: None,
-                started_at: record.started_at.clone(),
-                finished_at: Some(record.finished_at.clone()),
-                error_code: Some("internal".to_string()),
-                flow_name: Some(record.name.clone()),
-                script_hash: Some(record.script_hash.clone()),
-                requires_review: Some(record.requires_review),
                 schema: None,
                 row_count: None,
+                bytes: None,
+                result_ref: None,
                 result_hash: None,
                 semantic_hash: record.semantic_hash.clone(),
-                evidence_hash: None,
-                result_ref: None,
                 evidence_ref: None,
                 review_counts: None,
-                plan: None,
-                approved_row_impact: None,
-                rerun_row_impact: None,
-                second_gate_passed: None,
-                written_rows: None,
-                reconciliation: None,
-                dag_state: None,
-                source_ref: None,
+                max_rows: None,
+                started_at: record.started_at.clone(),
+                finished_at: record.finished_at.clone(),
             };
-            ledger_db::insert_task_run(&pool, &row)
+            ledger_db::insert_transform_run(&pool, &row)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             Ok(())
@@ -61,7 +54,7 @@ fn delete_record(project_dir: &Path, id: &str) {
     ledger_db::run_sync(&project_dir, move |pool| {
         let id = id.clone();
         Box::pin(async move {
-            let _ = ledger_db::delete_task_run(&pool, &id).await;
+            let _ = ledger_db::delete_transform_run(&pool, &id).await;
             Ok(())
         })
     })
@@ -74,7 +67,7 @@ fn record_exists(project_dir: &Path, id: &str) -> bool {
     ledger_db::run_sync(&project_dir, move |pool| {
         let id = id.clone();
         Box::pin(async move {
-            let row = ledger_db::get_task_run(&pool, &id).await.expect("get");
+            let row = ledger_db::get_transform_run(&pool, &id).await.expect("get");
             Ok(row.is_some())
         })
     })
@@ -151,6 +144,7 @@ fn retention_keeps_transforms_referenced_as_downstream_inputs() {
                 transform_id: String::from("a00"),
                 semantic_hash: String::from("h"),
             },
+            alias: None,
         }],
     );
     assert_retention_outcome(&project_dir, &oldest);

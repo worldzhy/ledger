@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::refs::{Initiator, RecordKind};
 use super::transform::{
-    ReviewCounts, ReviewStatus, TransformInput, TransformRecord, TransformStatus,
+    ReviewCounts, ReviewStatus, TransformInput, TransformKind, TransformRecord, TransformStatus,
 };
 
 #[test]
@@ -40,7 +40,11 @@ fn record_kind_includes_transform() {
 fn transform_record_uses_camel_case_keys_and_round_trips() {
     let record = TransformRecord {
         transform_id: "a1".into(),
+        kind: TransformKind::Declared,
+        node_id: Some("phone-dedupe".into()),
+        parent_run_id: Some("run1".into()),
         name: "phone-dedupe".into(),
+        implementation: "SELECT 1".into(),
         script_hash: "sha".into(),
         requires_review: true,
         inputs: vec![TransformInput::TransformResult {
@@ -49,6 +53,7 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
         }],
         schema: None,
         row_count: Some(2),
+        bytes: Some(1024),
         result_ref: Some("result.parquet".into()),
         result_hash: Some("rh".into()),
         semantic_hash: Some("lh".into()),
@@ -66,13 +71,15 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
             tool_call_id: "tc1".into(),
         },
         retry_of: None,
-        run_id: Some("run1".into()),
+        max_rows: None,
         started_at: "t0".into(),
         finished_at: "t1".into(),
     };
 
     let value = serde_json::to_value(&record).unwrap();
     assert_eq!(value["transformId"], "a1");
+    assert_eq!(value["kind"], "declared");
+    assert_eq!(value["parentRunId"], "run1");
     assert_eq!(value["requiresReview"], true);
     assert_eq!(value["inputs"][0]["kind"], "transformResult");
     assert_eq!(value["reviewCounts"]["pending"], 2);
