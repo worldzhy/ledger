@@ -152,19 +152,6 @@ CREATE TABLE IF NOT EXISTS task_run (
     started_at            TEXT NOT NULL,
     finished_at           TEXT,
     error_code            TEXT,
-    -- Exploring-phase artifacts (NULL on deliverable runs). Transform products
-    -- are no longer stored here: they live in `transform_run`.
-    flow_name             TEXT,                  -- reserved
-    script_hash           TEXT,                  -- reserved
-    requires_review       INTEGER,               -- reserved
-    result_ref            TEXT,                  -- relative parquet path, e.g. "result.parquet"
-    result_hash           TEXT,                  -- FK -> parquet(sha256)
-    schema                TEXT,                  -- JSON array of ColumnSchema
-    row_count             INTEGER,
-    semantic_hash         TEXT,
-    evidence_ref          TEXT,
-    evidence_hash         TEXT,                  -- FK -> parquet(sha256)
-    review_counts         TEXT,                  -- JSON
     -- Deliverable-phase artifacts (NULL on exploring runs).
     plan                  TEXT,                  -- JSON: DeliverPlan
     approved_row_impact   TEXT,                  -- JSON: RowImpact (first gate / N)
@@ -173,13 +160,11 @@ CREATE TABLE IF NOT EXISTS task_run (
     written_rows          INTEGER,
     reconciliation        TEXT,                  -- JSON: DeliverReconciliation
     dag_state             TEXT,                  -- JSON: stepwise pause state (current node index + completed nodes + pause reason); NULL until a stepwise run pauses
-    -- The source batch this deliver writes from (frozen at approval time).
-    -- Stored as a JSON DataSetRef so deliver can accept either an
-    -- ExtractionBatch or a Backup (restore flow, ADR-032).
+    -- The source dataset this deliver writes from (frozen at approval time).
+    -- Stored as a JSON DatasetRef so deliver can accept an extraction batch,
+    -- a transform result (ADR-038) or a backup (restore flow, ADR-032).
     source_ref            TEXT,                  -- JSON: DataSetRef
-    FOREIGN KEY (task_id) REFERENCES task(task_id),
-    FOREIGN KEY (result_hash) REFERENCES parquet(sha256),
-    FOREIGN KEY (evidence_hash) REFERENCES parquet(sha256)
+    FOREIGN KEY (task_id) REFERENCES task(task_id)
 );
 
 -- task_run_deliverable: one row per load node of a deliverable DAG run.

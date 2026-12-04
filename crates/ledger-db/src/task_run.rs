@@ -12,9 +12,9 @@
 //!   Statuses: `running` | `awaiting_confirmation` | `completed` | `failed`
 //!   | `cancelled`.
 //!
-//! Deliverable-only columns (`plan`, `approved_row_impact`, …) are NULL on
-//! exploring rows; exploring-only columns (`result_ref`, `evidence_ref`, …)
-//! are NULL on deliverable rows.
+//! Transform products are NOT stored here: they live in `transform_run`, so a
+//! run row only carries the generic audit fields plus the deliverable plan
+//! columns (`plan`, `approved_row_impact`, …).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,18 +56,6 @@ pub struct TaskRunRow {
     pub started_at: String,
     pub finished_at: Option<String>,
     pub error_code: Option<String>,
-    // Exploring artifacts.
-    pub flow_name: Option<String>,
-    pub script_hash: Option<String>,
-    pub requires_review: Option<bool>,
-    pub result_ref: Option<String>,
-    pub result_hash: Option<String>,
-    pub schema: Option<Value>,
-    pub row_count: Option<i64>,
-    pub semantic_hash: Option<String>,
-    pub evidence_ref: Option<String>,
-    pub evidence_hash: Option<String>,
-    pub review_counts: Option<Value>,
     // Deliverable artifacts.
     pub plan: Option<Value>,
     pub approved_row_impact: Option<Value>,
@@ -85,7 +73,6 @@ pub struct TaskRunRow {
 const SELECT_COLS: &str = concat!(
     "task_run_id, task_id, phase, status, ",
     "inputs, initiated_by, retry_of, started_at, finished_at, error_code, ",
-    "flow_name, script_hash, requires_review, result_ref, result_hash, schema, row_count, semantic_hash, evidence_ref, evidence_hash, review_counts, ",
     "plan, approved_row_impact, rerun_row_impact, second_gate_passed, written_rows, reconciliation, dag_state, source_ref"
 );
 
@@ -101,17 +88,6 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
         started_at: r.try_get("started_at")?,
         finished_at: r.try_get("finished_at")?,
         error_code: r.try_get("error_code")?,
-        flow_name: r.try_get("flow_name")?,
-        script_hash: r.try_get("script_hash")?,
-        requires_review: r.try_get("requires_review")?,
-        result_ref: r.try_get("result_ref")?,
-        result_hash: r.try_get("result_hash")?,
-        schema: r.try_get("schema")?,
-        row_count: r.try_get("row_count")?,
-        semantic_hash: r.try_get("semantic_hash")?,
-        evidence_ref: r.try_get("evidence_ref")?,
-        evidence_hash: r.try_get("evidence_hash")?,
-        review_counts: r.try_get("review_counts")?,
         plan: r.try_get("plan")?,
         approved_row_impact: r.try_get("approved_row_impact")?,
         rerun_row_impact: r.try_get("rerun_row_impact")?,
@@ -127,7 +103,7 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
 /// registered any parquet blobs via `ParquetStore::put`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     sqlx::query(&format!(
-        "INSERT INTO task_run ({SELECT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO task_run ({SELECT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ))
     .bind(&row.task_run_id)
     .bind(&row.task_id)
@@ -139,17 +115,6 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     .bind(&row.started_at)
     .bind(&row.finished_at)
     .bind(&row.error_code)
-    .bind(&row.flow_name)
-    .bind(&row.script_hash)
-    .bind(row.requires_review)
-    .bind(&row.result_ref)
-    .bind(&row.result_hash)
-    .bind(&row.schema)
-    .bind(row.row_count)
-    .bind(&row.semantic_hash)
-    .bind(&row.evidence_ref)
-    .bind(&row.evidence_hash)
-    .bind(&row.review_counts)
     .bind(&row.plan)
     .bind(&row.approved_row_impact)
     .bind(&row.rerun_row_impact)
@@ -302,30 +267,6 @@ pub async fn update_dag_state(
     Ok(())
 }
 
-/// Updates review-related fields on an existing exploring-phase task_run.
-/// Mirrors the review-update behaviour of the former separate run table after
-/// the merge.
-pub async fn update_review(
-    pool: &SqlitePool,
-    task_run_id: &str,
-    review_counts: Option<&Value>,
-    row_count: Option<u64>,
-    result_hash: Option<&str>,
-) -> Result<()> {
-    sqlx::query(
-        "UPDATE task_run
-         SET review_counts = ?, row_count = ?, result_hash = ?
-         WHERE task_run_id = ?",
-    )
-    .bind(review_counts)
-    .bind(row_count.map(|n| n as i64))
-    .bind(result_hash)
-    .bind(task_run_id)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,17 +301,6 @@ mod tests {
             started_at: "2026-12-01T00:00:00Z".to_string(),
             finished_at: Some("2026-12-01T00:05:00Z".to_string()),
             error_code: None,
-            flow_name: Some("sales-daily".to_string()),
-            script_hash: Some("b".repeat(64)),
-            requires_review: Some(false),
-            result_ref: Some("result.parquet".to_string()),
-            result_hash: None,
-            schema: None,
-            row_count: Some(50),
-            semantic_hash: None,
-            evidence_ref: None,
-            evidence_hash: None,
-            review_counts: None,
             plan: None,
             approved_row_impact: None,
             rerun_row_impact: None,
@@ -384,7 +314,7 @@ mod tests {
         let fetched = get(&pool, "tr-1").await.expect("get").expect("present");
         assert_eq!(fetched.phase, "exploring");
         assert_eq!(fetched.status, "ready");
-        assert_eq!(fetched.row_count, Some(50));
+        assert_eq!(fetched.inputs, Some(serde_json::json!([])));
 
         let list = list_by_phase(&pool, "exploring", 10).await.expect("list");
         assert_eq!(list.len(), 1);
@@ -419,17 +349,6 @@ mod tests {
             started_at: "2026-12-01T00:10:00Z".to_string(),
             finished_at: Some("2026-12-01T00:15:00Z".to_string()),
             error_code: None,
-            flow_name: None,
-            script_hash: None,
-            requires_review: None,
-            result_ref: None,
-            result_hash: None,
-            schema: None,
-            row_count: None,
-            semantic_hash: None,
-            evidence_ref: None,
-            evidence_hash: None,
-            review_counts: None,
             plan: Some(serde_json::json!({"strategy": "updateListed"})),
             approved_row_impact: Some(serde_json::json!({"affectedRows": 100})),
             rerun_row_impact: Some(serde_json::json!({"affectedRows": 100})),

@@ -108,7 +108,7 @@ TransformRecord {
 
 1. **`QueryRecord` 家族整体删除**（决策二原文只要求"保留现 `dataset.transform`"）。`query_run` 与 `transform_run` 的列几乎同构（`sql` 即 `implementation`），留两套记录等于把 `AdHoc` 和 `Declared` 又拆成两个域。即时 SQL 现在登记为 `TransformRecord{kind: AdHoc, implementation: sql, max_rows, inputs[alias]}`，`query_run` 表删除。
 2. **`TransformInput` 收敛为结构体** `{ table: DatasetRef, alias?: String }`。原 `TransformResult` 变体与 `DatasetRef::TransformResult` 表达同一事实（ADR-038 已把变换产物定为一等 DatasetRef），保留双表示会让 `validate`/`retention`/`resolve` 各写两套分支。`DatasetRef::QueryResult` 随之删除。
-3. **`task_run` 的探索期变换列保留但不再写入**。`flow_name` / `script_hash` / `requires_review` / `semantic_hash` / `evidence_ref` / `evidence_hash` / `review_counts` 在 `task_run` 中已无 writer；因不承载行为、且删列要动 deliver 的行映射，留待下一次 schema 清理，注释已标 reserved。
+3. **`task_run` 的探索期变换列已删除**。`flow_name` / `script_hash` / `requires_review` / `result_ref` / `result_hash` / `schema` / `row_count` / `semantic_hash` / `evidence_ref` / `evidence_hash` / `review_counts` 在 `task_run` 中已无 writer（`TaskRunDto` 也从未暴露它们），保留只会让表继续声称一个不存在的职责。删除后 `SCHEMA_VERSION=7`，`TaskRunRow` 只剩运行审计与交付列，`update_task_run_review` 一并删除。
 4. **复核仍是 Declared 专属**：`requires_review` 在 AdHoc 上恒为 false，所以复核面板不需要按 `kind` 分组——AdHoc 记录不会出现。前端只把 AdHoc 的 trace 节点标签改为 SQL 首行（记录 `name` 对 AdHoc 固定为 `adhoc`）。
 5. **`TaskAnalysisSpec` 不再改名成 `TaskTransformSpec`**：它在本 ADR 执行前已退化为 `task.provenance`（任务血缘声明），没有独立的变换声明类型可改名。
 

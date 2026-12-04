@@ -265,11 +265,11 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `diff_run` | data | `diff_id,left,right,key_columns,schema_delta,counts,result_ref,result_hash,output_hash,status,error_code,initiated_by,retry_of,started_at,finished_at` | parquet、dataset.diff；`reference` 表当前未接线 |
 | `transform_run` | transform | `transform_id,kind,node_id,parent_run_id,name,implementation,script_hash,inputs,requires_review,status,error_code,initiated_by,retry_of,schema,row_count,bytes,result_ref,result_hash,semantic_hash,evidence_ref,review_counts,max_rows,started_at,finished_at` | parquet、`dataset.transform`（AdHoc）、DAG executor（Declared）、复核 |
 | `task` | task | `task_id,name,command,network,origin_run_id,provenance,dag,status,created_at` | run/conversation 血缘声明引用（`provenance`） |
-| `task_run` | task_run | `task_run_id,task_id,phase,status,inputs,initiated_by,retry_of,started_at,finished_at,error_code,flow_name,script_hash,requires_review,result_ref,result_hash,schema,row_count,semantic_hash,evidence_ref,evidence_hash,review_counts,plan,approved_row_impact,rerun_row_impact,second_gate_passed,written_rows,reconciliation,dag_state,source_ref` | deliverable 时关联 Backup/Parquet/Connection；探索期变换产物列已让位给 `transform_run`（保留但不再写入） |
+| `task_run` | task_run | `task_run_id,task_id,phase,status,inputs,initiated_by,retry_of,started_at,finished_at,error_code,plan,approved_row_impact,rerun_row_impact,second_gate_passed,written_rows,reconciliation,dag_state,source_ref` | deliverable 时关联 Backup/Parquet/Connection；变换产物归 `transform_run`，本表只留运行审计与交付列 |
 | `task_run_deliverable` | task_run | `task_run_id,node_id,status,plan,rows_path,approved_row_impact,rerun_row_impact,second_gate_passed,written_rows,reconciliation,error_code,started_at,finished_at` | task_run FK、sink approval/execution |
 | `backup` | backup | `backup_id,file_hash,rows_hash,task_run_id,target_table,connection_id,started_at,finished_at` | parquet/task_run FK；connection 软引用 |
 
- schema 当前 `SCHEMA_VERSION=6`；未上线阶段版本不匹配会删库重建，不为 wire/表名改名增加兼容层。
+ schema 当前 `SCHEMA_VERSION=7`；未上线阶段版本不匹配会删库重建，不为 wire/表名改名增加兼容层。
 
 ### 6.2 文件、目录与保留列
 

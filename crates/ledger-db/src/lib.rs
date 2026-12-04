@@ -54,8 +54,7 @@ pub use task_run::{
     delete as delete_task_run, get as get_task_run, insert as insert_task_run,
     list_by_phase as list_task_runs_by_phase, list_by_task_id as list_task_runs_by_task,
     update_approval as update_task_run_approval, update_dag_state as update_task_run_dag_state,
-    update_review as update_task_run_review, update_status as update_task_run_status, TaskRunPhase,
-    TaskRunRow,
+    update_status as update_task_run_status, TaskRunPhase, TaskRunRow,
 };
 pub use transform_run::{
     delete as delete_transform_run, get as get_transform_run, insert as insert_transform_run,
@@ -96,7 +95,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///
