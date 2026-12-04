@@ -426,3 +426,64 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     assert!(failed.message.is_some());
     assert!(failed.record.result_hash.is_none());
 }
+
+/// A run executes inline in its IPC command, so a host that dies mid-run
+/// leaves a row claiming `running` that no command can settle
+/// (`task_run_cancel` only accepts `awaiting_confirmation`).
+#[test]
+fn settle_interrupted_runs_cancels_a_stale_running_row() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path().to_path_buf();
+    let run = ledger_db::TaskRunRow {
+        task_run_id: String::from("run-1"),
+        task_id: None,
+        phase: String::from("deliverable"),
+        status: String::from("running"),
+        inputs: Some(json!([])),
+        initiated_by: json!({ "kind": "manual" }),
+        retry_of: None,
+        started_at: String::from("2026-01-01T00:00:00Z"),
+        finished_at: None,
+        error_code: None,
+        plan: None,
+        approved_row_impact: None,
+        rerun_row_impact: None,
+        second_gate_passed: None,
+        written_rows: None,
+        reconciliation: None,
+        dag_state: None,
+        source_ref: None,
+    };
+    ledger_db::run_sync(&project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::insert_task_run(&pool, &run)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .expect("seed run");
+
+    assert_eq!(
+        super::settle_interrupted_runs(&project_dir).expect("settle"),
+        vec![String::from("run-1")]
+    );
+
+    let settled = ledger_db::run_sync(&project_dir, |pool| {
+        Box::pin(async move {
+            ledger_db::get_task_run(&pool, "run-1")
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .expect("read back")
+    .expect("row");
+    assert_eq!(settled.status, "cancelled");
+    assert!(settled.finished_at.is_some());
+
+    assert!(
+        super::settle_interrupted_runs(&project_dir)
+            .expect("second pass")
+            .is_empty(),
+        "recovery must be idempotent"
+    );
+}

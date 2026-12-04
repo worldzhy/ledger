@@ -112,6 +112,16 @@ pub fn run() {
                 ledger_connector_client::StdioConnectorClient::spawn(),
             )
             .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
+            // A run executes inline in its IPC command, so the previous process
+            // can die mid-run and leave a row claiming `running` that no
+            // command can settle. Repair it before the first snapshot renders.
+            if let Some(project_dir) = config.project_dir.as_deref() {
+                if let Err(error) = ledger_workspace::workbench::settle_interrupted_runs(
+                    std::path::Path::new(project_dir),
+                ) {
+                    eprintln!("interrupted-run recovery failed: {error}");
+                }
+            }
             // Staging directories older than 24 hours without a manifest are
             // invisible leftovers; clean them off the startup path.
             if let Some(project_dir) = config.project_dir.clone() {

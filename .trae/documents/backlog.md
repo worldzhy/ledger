@@ -19,6 +19,10 @@ ADR-004 要求单次运行时长、命令数、磁盘写入量、网络请求数
 
 当前工具调用串行、不可取消、无自动重试；失败由模型按结构化错误自行修正。需先有编排层的生命周期概念。
 
+已闭环的一半：交付运行在 IPC 命令内同步执行，`task_run_cancel` 只接受 `awaiting_confirmation`，所以进程中途死亡会把行永久留在 `running`——启动与打开项目时 `ledger_workspace::workbench::settle_interrupted_runs` 会把它结算为 `cancelled` 并取消其待审批 sink。
+
+仍未闭环：用户无法终止正在执行的运行（需先有节点级中断边界）；进程被强杀后容器可能残留（`--rm` 只在容器退出时生效，没有按前缀回收）。
+
 ## 4. task_run 合并遗留尾巴（2026-12-02 结案）
 
 task_run 单表合并（commit `1cfbbe4`）已落地，2026-12-01 task state machine + DAG executor 重构后前两条已闭环，第三条于 2026-12-02 随 round16 R16-07 闭环：

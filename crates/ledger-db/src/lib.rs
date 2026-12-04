@@ -52,9 +52,10 @@ pub use task::{
 };
 pub use task_run::{
     delete as delete_task_run, get as get_task_run, insert as insert_task_run,
-    list_by_phase as list_task_runs_by_phase, list_by_task_id as list_task_runs_by_task,
-    update_approval as update_task_run_approval, update_dag_state as update_task_run_dag_state,
-    update_status as update_task_run_status, TaskRunPhase, TaskRunRow,
+    list_by_phase as list_task_runs_by_phase, list_by_status as list_task_runs_by_status,
+    list_by_task_id as list_task_runs_by_task, update_approval as update_task_run_approval,
+    update_dag_state as update_task_run_dag_state, update_status as update_task_run_status,
+    TaskRunPhase, TaskRunRow,
 };
 pub use transform_run::{
     delete as delete_transform_run, get as get_transform_run, insert as insert_transform_run,

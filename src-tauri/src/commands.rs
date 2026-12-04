@@ -100,6 +100,7 @@ pub async fn open_project(
     }
     ensure_no_active_turn(&state)?;
     let cleanup_root = root.to_path_buf();
+    let settle_root = root.to_path_buf();
 
     let config = update_config(&state, |config| {
         config.projects.retain(|path| path != &project_dir);
@@ -108,6 +109,10 @@ pub async fn open_project(
     })?;
     storage::save(&app, &config)?;
     let _ = cleanup_stale(cleanup_root).await;
+    // Opening a project is the first moment its runs become visible, so settle
+    // any row a dead process left `running` before the snapshot is built.
+    let _ =
+        blocking(move || ledger_workspace::workbench::settle_interrupted_runs(&settle_root)).await;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
 }

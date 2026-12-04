@@ -160,6 +160,23 @@ pub async fn list_by_phase(
     Ok(out)
 }
 
+/// Lists task_run rows in one lifecycle state, newest first.
+///
+/// Startup recovery uses this to find runs a dead process left `running`.
+pub async fn list_by_status(pool: &SqlitePool, status: &str) -> Result<Vec<TaskRunRow>> {
+    let rows = sqlx::query(&format!(
+        "SELECT {SELECT_COLS} FROM task_run WHERE status = ? ORDER BY started_at DESC"
+    ))
+    .bind(status)
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows.iter() {
+        out.push(row_from(r)?);
+    }
+    Ok(out)
+}
+
 /// Lists task_run rows for one task, newest first. Powers the task detail
 /// view's run history.
 pub async fn list_by_task_id(pool: &SqlitePool, task_id: &str) -> Result<Vec<TaskRunRow>> {

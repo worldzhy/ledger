@@ -156,6 +156,64 @@ pub fn query(
     )
 }
 
+/// Settles deliverable runs that a dead host process left `running`.
+///
+/// A run executes inline in its IPC command, so a crash or a quit mid-run
+/// leaves a row claiming `running` forever: `task_run_cancel` only accepts
+/// `awaiting_confirmation`, so no command can ever clean it up. Recovery marks
+/// the run `cancelled` and cancels its pending sinks — otherwise a later start
+/// would wait for an approval that can never arrive. Idempotent.
+pub fn settle_interrupted_runs(project_dir: &Path) -> Result<Vec<String>, WorkspaceError> {
+    let running = ledger_db::run_sync(project_dir, |pool| {
+        Box::pin(async move {
+            ledger_db::list_task_runs_by_status(&pool, "running")
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+        })
+    })
+    .map_err(|e| {
+        crate::error::workspace_error(crate::error::ErrorCode::Internal, format!("ledger.db: {e}"))
+    })?;
+
+    let mut settled = Vec::new();
+    for row in running {
+        let finished_at = store::now();
+        let run_id = row.task_run_id;
+        let id = run_id.clone();
+        let finished = finished_at.clone();
+        ledger_db::run_sync(project_dir, move |pool| {
+            Box::pin(async move {
+                ledger_db::cancel_pending_deliverables(&pool, &run_id, &finished)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+                ledger_db::update_task_run_status(
+                    &pool,
+                    &run_id,
+                    "cancelled",
+                    Some(&finished),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+                Ok(())
+            })
+        })
+        .map_err(|e| {
+            crate::error::workspace_error(
+                crate::error::ErrorCode::Internal,
+                format!("ledger.db: {e}"),
+            )
+        })?;
+        settled.push(id);
+    }
+    Ok(settled)
+}
+
 /// Runs one diff and always returns a record, succeeded or failed.
 pub fn diff(
     project_dir: &Path,
