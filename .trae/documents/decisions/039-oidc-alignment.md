@@ -103,7 +103,7 @@
 
 阶段 4 在阶段 3 之后执行：ledger 先完成 id_token 切换，再收紧。`/account/me` 提前标 `@RequireScope("account.read")` 不会影响 ledger（其 scope 已含 `account.read`），可作为阶段 4 的先行项。
 
-## ledger 侧改动
+## ledger 侧改动（阶段 3，已落地）
 
 - `NW_SCOPE`：`account.read` → `openid account.read`。
 - `oauth::PendingAuth` 增加 `nonce`；`build_authorize_url` 增加 `nonce` 参数；回调时比对 id_token 的 `nonce`。
@@ -112,6 +112,36 @@
 - 引入验签实现：RS256 验签 + `iss`/`aud`/`exp`/`nonce` 校验。依赖选择在实施时定（`jsonwebtoken` 或 `ring` 自实现），原则是不引入与现有体积不成比例的重型依赖。
 - 删除：`verify_access_token`、`NW_ACCOUNT_PATH`、`account_url`、`account_id_from_me` 及其对应的 4 个测试；账号 id 改为写入 id_token 的 `sub`。
 - 刷新链路：同样验签新 id_token 的 `sub` 并更新 keychain；验签失败只告警不登出（token 本身由 nw 签发）。
+
+### 阶段 3 实施记录（已落地）
+
+**实现**
+
+- 验签落在 provider-agnostic 的 `crates/ledger-oauth` 新模块 `oidc.rs`：`OidcVerifier` 经 `{base}/.well-known/openid-configuration` 发现 `issuer`/`jwks_uri`，按 `kid` 选 RSA 公钥并缓存、`kid` 未命中重取一次；RS256 验签 + `iss`/`aud`/`exp` 校验，首次回调额外比对 `nonce`，返回 `sub`。`iss` 期望值直接取 discovery 返回的 `issuer`——nw 签 id_token 的 `iss` 与 discovery 的 `issuer` 同源（同一 config），因此天然对齐，ledger 无需硬编码 issuer。
+- 依赖选 `jsonwebtoken`（9.x，底层 ring）：用 `DecodingKey::from_rsa_components(n, e)` 直接从 JWKS 构造验签密钥，避免手写 RSA/JWT。
+- `TokenSet` 增加 `id_token: Option<String>`；transport 解析 `data.idToken`；`build_authorize_url` 增加 `nonce` 参数 + `generate_nonce()`。
+- `src-tauri/oauth.rs`：`NW_SCOPE` 改为 `openid account.read`；`PendingAuth` 增加 `nonce`；登录回调与后台刷新都改为验签 id_token 的 `sub` 作为账号 id；`OidcVerifier` 以 `OnceLock` 进程内单例共享缓存。刷新验签失败只告警不登出。
+- 删除 `verify_access_token` / `account_url` / `account_id_from_me` / `NW_ACCOUNT_PATH` 及 4 个测试，无兼容层、无双读。
+
+**关键发现与回补（nw 侧缺口）**
+
+- 阶段 3 暴露：nw 的 `/oauth/token` 此前只实现 `authorization_code`，`refresh_token` grant 直接 `unsupported_grant_type`，而 discovery 却宣称支持 `refresh_token`——ledger 的 OAuth 刷新打该端点本就无法成功。已回补：新增 `refreshTokenGrant`，复用 `SessionService.refresh` 的 CAS 旋转/幂等重放/重用即吊销，要求 refresh token 属于该 client 的 OAuth 会话（web 会话拒绝），scope 含 `openid` 时返回 id_token（按 OIDC Core §12.2 刷新 id_token 不带 nonce）。
+- 回灌 registry 并推送：newbie-modules `dda3e73`、nightwatch-backend `5605d171`。
+
+**验证证据**
+
+- `cargo check -p ledger` / `cargo clippy -p ledger-oauth -p ledger`（无 warning）/ `cargo fmt --all --check` 全绿。
+- `cargo test -p ledger-oauth`：16 项全过，其中 OIDC 验签 7 项端到端用真实 RSA 密钥 + mock discovery/JWKS 覆盖：正确验签返回 sub、nonce 不匹配、过期、错 aud、错 iss、HS256 算法混淆、kid 不在 JWKS。
+
+**落地 commit**
+
+- ledger `dev` @ `727ac28`（本阶段全部改动）。
+- 前置回补：newbie-modules `dda3e73`、nightwatch-backend `5605d171`。
+
+**部署注意**
+
+- ledger 客户端的 `scopes` 白名单须含 `openid`（见阶段 2「上线前数据步骤」）。
+- nw 的 `SECURITY_OIDC_ISSUER` 必须与 discovery/JWKS 实际可访问的 origin 一致：dev 通常 `http://localhost:3000`，prod 为带 `/api` 的公开源。ledger 信任 discovery 返回的 `issuer`/`jwks_uri`，该值若与实际路由不符会导致 JWKS 拉取 404。
 
 ## nw 前端影响：零代码改动的验证清单
 
