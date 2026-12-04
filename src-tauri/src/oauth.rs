@@ -119,6 +119,10 @@ pub struct StartLoginResult {
 const NW_BASE_URL: &str = "http://localhost:3000";
 const NW_CLIENT_ID: &str = "ledger";
 const NW_SCOPE: &str = "account.read";
+/// Path answering with the authenticated account. The access token is signed
+/// with a symmetric secret, so the client cannot verify it without also being
+/// able to forge one; verification therefore asks the signer.
+const NW_ACCOUNT_PATH: &str = "account/me";
 
 fn auth_config() -> AuthConfig {
     AuthConfig {
@@ -195,13 +199,19 @@ pub async fn oauth_handle_callback(
         .await
         .map_err(map_oauth_error)?;
 
-    // 4. Persist to keychain.
+    // 4. Ask the provider who owns this token. A 2xx answer is proof that the
+    //    token was signed by nw; the client never holds the signing secret, so
+    //    it must not decode the payload and call that identity verified.
+    let account_id = verify_access_token(&state.http, &config, &token_set.access_token).await?;
+
+    // 5. Persist to keychain.
     persist_token_set(&token_set).map_err(AppError::internal)?;
+    persist_account_id(&account_id);
     state.session.set_logged_in(true);
 
     Ok(AuthSnapshot {
         logged_in: true,
-        account_id: read_account_id(),
+        account_id: Some(account_id),
         scope: Some(token_set.scope.clone()),
         access_expired: false,
     })
@@ -296,49 +306,69 @@ fn persist_token_set(token_set: &TokenSet) -> Result<(), String> {
     store
         .set(KEYCHAIN_EXPIRES_AT, &expires_ms)
         .map_err(|error| error.to_string())?;
-
-    // The access token is a JWT whose payload carries `userId` (verified
-    // against the nw wire format: {"userId": "...", "sid": ...}). Storing
-    // it lets the account card render the identity without a network call.
-    // A parse failure is non-fatal: the snapshot simply shows "—".
-    if let Some(user_id) = user_id_from_access_token(&token_set.access_token) {
-        let _ = store.set(KEYCHAIN_ACCOUNT_ID, &user_id);
-    }
     Ok(())
 }
 
-/// Extracts the `userId` claim from a JWT's middle segment (base64url JSON).
-fn user_id_from_access_token(token: &str) -> Option<String> {
-    let payload = token.split('.').nth(1)?;
-    let decoded = base64url_decode(payload)?;
-    let json: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
-    json.get("userId")?.as_str().map(|value| value.to_string())
+/// Resolves the account behind an access token by asking the provider.
+///
+/// `GET /account/me` sits behind the provider's JWT strategy, so a successful
+/// answer proves the signature was minted by nw. This is the only way the
+/// identity becomes trusted: the token is signed with a symmetric secret, and
+/// a client able to check it would also be able to forge it.
+async fn verify_access_token(
+    http: &reqwest::Client,
+    config: &AuthConfig,
+    access_token: &str,
+) -> Result<String, AppError> {
+    let url = account_url(&config.base_url);
+    let response = http
+        .get(&url)
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .map_err(|error| {
+            AppError::new(
+                ledger_error_codes::ErrorCode::Unreachable,
+                format!("account verification failed: {error}"),
+            )
+        })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AppError::new(
+            ledger_error_codes::ErrorCode::Unauthorized,
+            format!("the account endpoint rejected the token (HTTP {status})"),
+        ));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|error| {
+        AppError::new(
+            ledger_error_codes::ErrorCode::Unreachable,
+            format!("account verification returned unreadable JSON: {error}"),
+        )
+    })?;
+    account_id_from_me(&body).ok_or_else(|| {
+        AppError::new(
+            ledger_error_codes::ErrorCode::Unauthorized,
+            String::from("account verification returned no user id"),
+        )
+    })
 }
 
-/// Minimal base64url decode (no padding, `-`/`_` alphabet) without pulling
-/// in a base64 crate.
-fn base64url_decode(input: &str) -> Option<Vec<u8>> {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut lookup = [255u8; 256];
-    for (index, &byte) in ALPHABET.iter().enumerate() {
-        lookup[byte as usize] = index as u8;
+fn account_url(base_url: &str) -> String {
+    format!("{}/{NW_ACCOUNT_PATH}", base_url.trim_end_matches('/'))
+}
+
+/// `GET /account/me` answers `{id, email, ...}`; `id` is the account key.
+fn account_id_from_me(body: &serde_json::Value) -> Option<String> {
+    let id = body.get("id")?.as_str()?.trim();
+    if id.is_empty() {
+        None
+    } else {
+        Some(id.to_string())
     }
-    let mut output = Vec::with_capacity(input.len() * 3 / 4);
-    let mut accumulator = 0u32;
-    let mut bits = 0;
-    for byte in input.bytes() {
-        let value = *lookup.get(byte as usize)? as u32;
-        if value == 255 {
-            return None;
-        }
-        accumulator = (accumulator << 6) | value;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            output.push((accumulator >> bits) as u8);
-        }
-    }
-    Some(output)
+}
+
+fn persist_account_id(account_id: &str) {
+    let _ = KeychainStore::new().set(KEYCHAIN_ACCOUNT_ID, account_id);
 }
 
 fn clear_token_store() {
@@ -425,6 +455,16 @@ pub fn spawn_refresher(app: AppHandle) {
                         let _ = app.emit(EVENT_AUTH_EXPIRED, "persist-failed");
                         return;
                     }
+                    // The identity is display-only and the token was minted by
+                    // nw, so a transient verification failure must not sign the
+                    // user out; only a successful answer replaces the stored id.
+                    match verify_access_token(&http, &config, &new_set.access_token).await {
+                        Ok(account_id) => persist_account_id(&account_id),
+                        Err(error) => tracing::warn!(
+                            "account verification failed during refresh: {}",
+                            error.message
+                        ),
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(?error, "oauth refresh failed; forcing re-login");
@@ -436,4 +476,86 @@ pub fn spawn_refresher(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    fn config_for(base_url: String) -> AuthConfig {
+        AuthConfig {
+            base_url,
+            client_id: String::from(NW_CLIENT_ID),
+            redirect_uri: String::from("ledger://oauth/callback"),
+            scope: String::from(NW_SCOPE),
+        }
+    }
+
+    /// Serves one canned HTTP response and returns the base URL to call.
+    fn serve_once(status: &'static str, body: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", listener.local_addr().expect("addr"));
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 2048];
+                let _ = stream.read(&mut request);
+                let head = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+            }
+        });
+        base
+    }
+
+    #[test]
+    fn verification_accepts_the_identity_the_provider_returns() {
+        let base = serve_once("200 OK", r#"{"id":"user-1","email":"a@b.c"}"#);
+        let client = reqwest::Client::new();
+        let account = tauri::async_runtime::block_on(verify_access_token(
+            &client,
+            &config_for(base),
+            "access-token",
+        ))
+        .expect("verified");
+        assert_eq!(account, "user-1");
+    }
+
+    #[test]
+    fn verification_rejects_a_token_the_provider_refuses() {
+        let base = serve_once("401 Unauthorized", "{}");
+        let client = reqwest::Client::new();
+        let error = tauri::async_runtime::block_on(verify_access_token(
+            &client,
+            &config_for(base),
+            "forged",
+        ))
+        .expect_err("a token the provider refuses must not become an identity");
+        assert_eq!(error.code, ledger_error_codes::ErrorCode::Unauthorized);
+    }
+
+    #[test]
+    fn account_url_tolerates_a_trailing_slash() {
+        assert_eq!(
+            account_url("http://localhost:3000/"),
+            "http://localhost:3000/account/me"
+        );
+    }
+
+    #[test]
+    fn the_me_response_needs_a_non_empty_id() {
+        assert_eq!(
+            account_id_from_me(&serde_json::json!({"id": " user-1 "})),
+            Some(String::from("user-1"))
+        );
+        assert_eq!(account_id_from_me(&serde_json::json!({"id": "  "})), None);
+        assert_eq!(
+            account_id_from_me(&serde_json::json!({"email": "a@b.c"})),
+            None
+        );
+    }
 }
