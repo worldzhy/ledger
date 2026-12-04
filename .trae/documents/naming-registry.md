@@ -330,6 +330,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `ledger-transform-<id>` | container name / contract | component/transform-runner | `TransformContainerRunner` | 保留；与 `ledger-run-<runId>` 分属不同执行入口 |
 | `ledger-selfcheck-<id>-<step>` | container name / contract | component/agent-runtime | self-check probes | 保留 |
 | `ledger-deps-{lock\|install}-<id>` | container name / contract | component/agent-runtime | dependency lock/install | 保留；对应 run 目录可选依赖日志 |
+| `com.worldzhy.ledger.owner`（container label） | container label / contract | component/agent-runtime | 四类容器统一打标；`reclaim_orphans` 按此 label 在启动时 `rm --force` 强杀残留 | 新增；与 bundle-id 同值，是 `--rm` 之外唯一的回收依据 |
 | `/usr/local/bin/ledger-transform-runner.py` | image entrypoint / contract | component/transform-runner | `images/base/Dockerfile`、`TransformContainerRunner` | 保留；与宿主源码 `images/base/transform_runner.py` 对应 |
 | `HOME` / `USERPROFILE` | env / external | external OS | path expansion、ledger-db root | 不改外部标准词 |
 
