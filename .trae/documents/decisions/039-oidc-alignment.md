@@ -40,19 +40,19 @@
 3. **OAuth 会话默认拒绝**：会话带 `oauthScope`（即第三方客户端）时，只允许访问显式声明 `@RequireScope` 的路由；同时给 access token 增加 `aud`，签发时填 client_id、校验时比对。
 4. **nw 第一方前端不走授权码流程、不改代码**：同一个 OP 同时服务第一方密码登录与第三方授权码流程，OIDC 不要求第一方跳 authorize。
 5. **不改 token 端点的 wire 格式**（camelCase + `{data}` 信封）：改它只有形似标准的好处，没有任何消费者受益。
-6. **一次性重登，不留 HS256 兼容层**：签名算法切换时现存 token 全部失效，内部系统可接受。
+6. **不留 HS256 兼容层**：access token 一律 RS256，HS256 令牌直接拒绝，不存在双读窗口。实施时确认 refresh token 无需第三方验签，保持对称签名，因此切换只让存量 access token 失效（寿命 10 分钟），不会强制全量重登。
 
 ## nw 侧改动
 
 ### 阶段 1：RS256 + JWKS + discovery
 
-- `security/token/token.service.ts`：`sign` / `verify` 从 `secret` 改为私钥/公钥；`algorithms: ["RS256"]`。
+- `security/token/token.service.ts`：访问令牌的 `sign` / `verify` 从 `secret` 改为私钥/公钥，`algorithms: ["RS256"]`，令牌头带 `kid`；公钥由私钥派生，不单独配置，避免私钥轮换后 JWKS 与新签发的令牌不匹配。refresh token 保持对称签名（不出本进程、无第三方验签需求），因此本阶段**不触发全量重登**：现存 access token 因算法切换失效（10 分钟内自然过期或刷新换新），refresh token 仍可续期。
 - 新增公开控制器（`@NoGuard`）：
-  - `GET /.well-known/openid-configuration`：`issuer`、`jwks_uri`、`authorization_endpoint`、`token_endpoint`、`userinfo_endpoint`、`scopes_supported`、`response_types_supported`、`id_token_signing_alg_values_supported`、`code_challenge_methods_supported: ["S256"]`、`token_endpoint_auth_methods_supported: ["none"]`。
+  - `GET /.well-known/openid-configuration`：`issuer`、`jwks_uri`、`authorization_endpoint`、`token_endpoint`、`revocation_endpoint`、`scopes_supported`、`response_types_supported`、`grant_types_supported`、`id_token_signing_alg_values_supported`、`code_challenge_methods_supported: ["S256"]`、`token_endpoint_auth_methods_supported: ["none"]`。`openid` scope 与 `userinfo_endpoint` 随阶段 2 出现，阶段 1 不发布（discovery 只写当下为真的事实）。
   - `GET /.well-known/jwks.json`：导出当前公钥，带 `kid`；轮换期保留旧 `kid` 的窗口。
 - 密钥管理：私钥进 secret manager，不进仓库；开发态用本地生成的一对密钥。JWKS 支持多 `kid` 是轮换的前提，不是可选优化。
 - 网关/反向代理放行 `.well-known/*`。
-- 验收：ledger 仍用 `/account/me` 登录成功；nw 前端登录与刷新无异常；所有现存 token 失效并触发一次重登。
+- 验收：ledger 仍用 `/account/me` 登录成功；nw 前端登录与刷新无异常；现存 access token 失效后由 refresh 续期或重登一次。
 
 ### 阶段 2：`openid` scope + `id_token` + `nonce`
 
