@@ -82,8 +82,10 @@ pub fn list_analyses(project_dir: &Path) -> Result<Vec<AnalysisRecord>, CatalogE
 /// Removes analysis records beyond the retention bound.
 ///
 /// A record still referenced as an input by another analysis is kept so
-/// provenance never dangles. Failures are ignored: retention must not fail a
-/// completed run.
+/// provenance never dangles — both when a record cites a prior analysis record
+/// directly and when a DAG transform cites its upstream product as a
+/// [`DatasetRef::TransformResult`] table (ADR-038). Failures are ignored:
+/// retention must not fail a completed run.
 pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
     let records = list_analyses(project_dir)?;
     if records.len() <= RETAINED_ANALYSES_PER_PROJECT {
@@ -94,6 +96,9 @@ pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
         .flat_map(|record| record.inputs.iter())
         .filter_map(|input| match input {
             AnalysisInput::AnalysisResult { analysis_id, .. } => Some(analysis_id.as_str()),
+            AnalysisInput::Table {
+                table: DatasetRef::TransformResult { transform_id, .. },
+            } => Some(transform_id.as_str()),
             AnalysisInput::Table { .. } => None,
         })
         .collect();
