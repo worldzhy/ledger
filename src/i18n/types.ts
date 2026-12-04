@@ -705,8 +705,8 @@ export interface AppCopy {
       title: string;
       goalLabel: string;
       goalPlaceholder: string;
-      templateAnalysis: string;
-      templateAnalysisDescription: string;
+      templateExecute: string;
+      templateExecuteDescription: string;
       templateRestore: string;
       templateRestoreDescription: string;
       backupPickerHint: string;

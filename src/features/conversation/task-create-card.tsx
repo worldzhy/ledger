@@ -14,7 +14,7 @@ import { BackupRowList } from "./backup-row-list";
  * In-flow guided create card rendered as the first message of a freshly
  * created session. Two templates:
  *
- * - "analysis" → AI runs the one-line goal inside the linked session.
+ * - "execute"  → AI runs the one-line goal inside the linked session.
  * - "restore"  → pick a backup snapshot from the shared row list (with
  *   per-row connection override) and call `restoreCreateTask`.
  *
@@ -30,7 +30,7 @@ export function TaskCreateCard({
   onTasksChanged: () => void;
 }) {
   const dict = useDictionary().run.taskCreate;
-  const [template, setTemplate] = useState<"analysis" | "restore">("analysis");
+  const [template, setTemplate] = useState<"execute" | "restore">("execute");
   const [goal, setGoal] = useState("");
   const [selectedBackup, setSelectedBackup] = useState<BackupRowDto | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -96,10 +96,10 @@ export function TaskCreateCard({
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-2">
           <TemplateButton
-            active={template === "analysis"}
-            title={dict.templateAnalysis}
-            description={dict.templateAnalysisDescription}
-            onClick={() => setTemplate("analysis")}
+            active={template === "execute"}
+            title={dict.templateExecute}
+            description={dict.templateExecuteDescription}
+            onClick={() => setTemplate("execute")}
           />
           <TemplateButton
             active={template === "restore"}
