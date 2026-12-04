@@ -178,7 +178,7 @@
 | `task_update_status` | command | `taskId,target` → `TaskDto` | resource / task / Task 状态机 | — | `api.updateTaskStatus` |
 | `task_delete` | command | `taskId` → `null` | resource / task / Task | DB 约束处理关联记录 | `api.deleteTask` |
 | `oauth_start_login` | command | `()` → `StartLoginResult` | resource / oauth / PendingAuth | 写内存 PKCE/state；前端打开系统浏览器 | `api.oauthStartLogin` |
-| `oauth_handle_callback` | command | `deepLinkUrl` → `AuthSnapshot` | resource / oauth / AuthSession/TokenSet | provider exchange；写 Keychain 与 Session；当前另发 `oauth://deep-link` payload=`done`，见 NRM-09 | `api.oauthHandleCallback` |
+| `oauth_handle_callback` | command | `deepLinkUrl` → `AuthSnapshot` | resource / oauth / AuthSession/TokenSet | provider exchange；写 Keychain 与 Session；不再发完成标记（NRM-09 已关闭） | `api.oauthHandleCallback` |
 | `oauth_get_status` | query | `()` → `AuthSnapshot` | resource / oauth / AuthSnapshot | 读 Keychain；可触发状态镜像同步 | `api.oauthStatus` |
 | `oauth_logout` | command | `()` → `null` | resource / oauth / TokenSet/AuthSession | provider revoke；清 Keychain/Session | `api.oauthLogout` |
 
@@ -210,12 +210,12 @@
 
 ## 4. 事件与 deep link
 
-| 当前名 → 目标名 | surface / kind | axis / namespace / owner | payload | secondary_effects | consumers |
+| 当前名 | surface / kind | axis / namespace / owner | payload | secondary_effects | consumers |
 |---|---|---|---|---|---|
 | `conversation://event` | event / event | resource / conversation / AgentEvent envelope | `AgentEvent{kind,sessionId,...}` | 前端 transcript/approval/tool views | `src-tauri/src/agent.rs:15-32` → `use-conversation.ts:20,113-127` |
-| `oauth://deep-link` → **先关闭 NRM-09** | event / event | resource / oauth / PendingAuth+AuthSession | 两个生产者分别发送 deep-link URL string 与完成标记 `done` | URL 触发 `oauth_handle_callback`；callback 又发 `done`，前端会把 `done` 当 URL 再次调用 callback | `lib.rs:171-179`、`oauth.rs:203-205` → `login-page.tsx:112-120` |
-| `oauth://auth-expired` → 不变 | event / event | resource / oauth / AuthSession | reason string | 前端退出登录态 | `oauth.rs:38` → `App.tsx:52-71` |
-| `ledger://oauth/callback` → 不变 | OS deep link / command | `scheme=ledger` + resource / oauth / callback | `code,state` query | 换 token、写 Keychain | `tauri.conf.json:36-41`、`oauth.rs:26-38,123-129` |
+| `oauth://deep-link` | event / event | resource / oauth / PendingAuth+AuthSession | 单个生产者：`lib.rs` 把 OS 交来的 deep-link URL 原样发出；callback 不再发完成标记（NRM-09 已关闭，`c788ac5`） | URL 触发 `oauth_handle_callback`；前端只转发 `ledger://oauth/callback` 形状的 payload | `src-tauri/src/lib.rs:190-200` → `login-page.tsx:107-127` |
+| `oauth://auth-expired` | event / event | resource / oauth / AuthSession | reason string | 前端退出登录态 | `oauth.rs:38` → `App.tsx:52-71` |
+| `ledger://oauth/callback` | OS deep link / command | `scheme=ledger` + resource / oauth / callback | `code,state` query | 换 token、写 Keychain | `tauri.conf.json:36-41`、`oauth.rs:26-38,123-129` |
 
 `ledger://oauth/callback` 是 OS→应用入口，不是 Rust→前端 event；`oauth://deep-link` 是后者，二者不能合并登记。
 
@@ -310,13 +310,13 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `com.worldzhy.ledger` | OS bundle-id / contract | component/tauri-host | `src-tauri/tauri.conf.json:5`、签名/更新/Info.plist | OS 级唯一标识，永不变；不与 keychain service、scheme 合名 |
 | `ledger`（`CFBundleName` / Tauri `productName`） | OS bundle-name / contract | component/tauri-host | `tauri.conf.json:3`、菜单栏/关于面板、`.app` 目录名 | 展示名，可本地化，不承担唯一性 |
 | 动态 `credentialRef`（keychain account） | keychain / record | model 或 connection | model/connection credential IPC | 保留 opaque id，不加入业务前缀 |
-| `nw-oauth-access-token` | keychain / record | oauth | oauth status/refresh/logout | 遗留 `nw-`，目标改 `oauth-access-token`；独立 OS 批 |
-| `nw-oauth-refresh-token` | keychain / record | oauth | token refresh/revoke | 目标 `oauth-refresh-token` |
-| `nw-oauth-scope` | keychain / record | oauth | status/token persist | 目标 `oauth-scope` |
-| `nw-oauth-expires-at-ms` | keychain / record | oauth | expiry/refresh | 目标 `oauth-expires-at-ms` |
-| `nw-oauth-account-id` | keychain / record | oauth | AuthSnapshot | 目标 `oauth-account-id` |
+| `oauth-access-token` | keychain / record | oauth | oauth status/refresh/logout | 保留；原 `nw-oauth-access-token`，NRM-05 已改名，service 恒为 `ledger` |
+| `oauth-refresh-token` | keychain / record | oauth | token refresh/revoke | 保留；原 `nw-oauth-refresh-token` |
+| `oauth-scope` | keychain / record | oauth | status/token persist | 保留；原 `nw-oauth-scope` |
+| `oauth-expires-at-ms` | keychain / record | oauth | expiry/refresh | 保留；原 `nw-oauth-expires-at-ms` |
+| `oauth-account-id` | keychain / record | oauth | AuthSnapshot | 保留；原 `nw-oauth-account-id` |
 | `LEDGER_CONNECTOR_HOST_BIN` | env / contract | component/connector-host | connector client、E2E | 保留；binary 名差异见 NRM-05 |
-| `LEDGER_QUERY_BIN` | env / contract | component/tabular-engine | tabular client、workbench tests | 目标 `LEDGER_TABULAR_ENGINE_BIN`，与 NRM-05 同批评审 |
+| `LEDGER_TABULAR_ENGINE_BIN` | env / contract | component/tabular-engine | tabular client、workbench tests | 保留；原 `LEDGER_QUERY_BIN`，NRM-05 已改名（纯开发契约，无运行时行为） |
 | `LEDGER_PYPI_INDEX` | env / contract | component/agent-runtime | dependency assembly | 保留 |
 | `LEDGER_INPUT_PATH` / `LEDGER_INPUT_PATHS` / `LEDGER_OUTPUT_PATH` | env / Python script protocol | component/transform-runner；payload=data | `transform_runner.py` 设置，agent 生成的 Python 脚本读取；SQL 与宿主 executor 不消费 | 保留 |
 | `LEDGER_HOME` | env / contract | component/store | ledger-db root | 保留 |
