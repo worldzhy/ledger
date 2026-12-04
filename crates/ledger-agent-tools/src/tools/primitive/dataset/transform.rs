@@ -78,12 +78,6 @@ impl DataQueryInput {
 
 pub struct DatasetTransformTool;
 
-impl DatasetTransformTool {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
 #[async_trait]
 impl Tool for DatasetTransformTool {
     fn name(&self) -> &'static str {
@@ -182,7 +176,7 @@ impl Tool for DatasetTransformTool {
         let bytes_out = std::fs::metadata(&artifact).map(|m| m.len()).unwrap_or(0);
         let truncated = record
             .row_count
-            .map(|r| r as u64 >= max_rows)
+            .map(|rows| rows >= max_rows)
             .unwrap_or(false);
 
         Ok(ToolResult {
@@ -194,7 +188,7 @@ impl Tool for DatasetTransformTool {
             bytes_in: 0,
             bytes_out,
             content_hash: Some(content_hash),
-            row_count: record.row_count.map(|r| r as u64),
+            row_count: record.row_count,
             columns: columns
                 .iter()
                 .map(|column| ColumnInfo {
@@ -211,16 +205,17 @@ impl Tool for DatasetTransformTool {
     }
 }
 
+/// Materialized result read back from the registered parquet: columns plus one
+/// cell vector per row (`None` for null).
+type ResultRows = (
+    Vec<ColumnSchema>,
+    Vec<Vec<Option<ledger_types::ScalarValue>>>,
+);
+
 fn read_result(
     project_dir: &std::path::Path,
     record: &TransformRecord,
-) -> Result<
-    (
-        Vec<ColumnSchema>,
-        Vec<Vec<Option<ledger_types::ScalarValue>>>,
-    ),
-    ToolError,
-> {
+) -> Result<ResultRows, ToolError> {
     let result_ref = record
         .result_ref
         .as_deref()
@@ -242,7 +237,7 @@ fn write_csv(
         .write_record(columns.iter().map(|c| c.name.as_str()))
         .map_err(|e| ToolError::Protocol(format!("csv header error: {e}")))?;
     for row in rows {
-        let record: Vec<String> = row.iter().map(|cell| cell_text(cell)).collect();
+        let record: Vec<String> = row.iter().map(cell_text).collect();
         writer
             .write_record(record)
             .map_err(|e| ToolError::Protocol(format!("csv row error: {e}")))?;
@@ -275,7 +270,7 @@ mod tests {
 
     #[test]
     fn schema_declares_data_query() {
-        let tool = DatasetTransformTool::new();
+        let tool = DatasetTransformTool;
         assert_eq!(tool.name(), "dataset.transform");
         assert!(tool.chat_exposed());
         let schema = tool.schema();

@@ -206,7 +206,7 @@ impl Registry {
             Arc::new(ConnectionDiscoverTool::new(client.clone())),
             Arc::new(ConnectionExtractTool::new(client.clone())),
             Arc::new(ConnectionCallTool::new(client.clone())),
-            Arc::new(DatasetTransformTool::new()),
+            Arc::new(DatasetTransformTool),
             Arc::new(DatasetDiffTool),
         ]
     }
