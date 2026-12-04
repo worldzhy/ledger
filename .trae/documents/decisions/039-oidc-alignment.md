@@ -1,0 +1,110 @@
+# 039 登录对齐 OIDC 最小集：让 nw 成为 OP，ledger 只认验签过的 id_token
+
+- 状态：已接受（分四阶段执行，阶段之间不保留兼容层）
+- 日期：2026-12-04
+- 承接：ADR-034（IPC 会话门禁）、ADR-026（OAuth keychain 与明文回环）
+- 相关：ledger `naming-registry.md` §1 `resource / oauth`、§4 事件表；nw `devbie ADR-040`（浏览器会话）、`devbie ADR-051`（`sid` claim）
+- 依据：对 nw 后端与前端逐点取证（见「背景与取证」），并对 ledger 侧现有登录链路逐一核对
+
+## 背景与取证
+
+### 现状一：nw 不是 OIDC Provider
+
+| 项 | 现状 | 证据 |
+|---|---|---|
+| 签名算法 | HS256，对称密钥 `userAccess.secret` | `nightwatch-backend/src/modules/security/token/token.service.ts:120-150` |
+| 身份凭证 | 只有 access token；无 `id_token` | `oauth.service.ts:340-380` 只返回 access/refresh/expiresIn/scope |
+| 密钥发现 | 无 JWKS、无 `.well-known/openid-configuration` | 全仓 grep `jwks` 零命中 |
+| 身份端点 | 无 `/userinfo`；业务接口 `GET /account/me` 返回完整档案 | `account.controller.ts:33-40`、`account.dto.ts:17-35` |
+| token 端点 wire | camelCase 字段 + `{data}` 信封，非 RFC 6749 §4.1.3/§5.1 | ledger `crates/ledger-oauth/src/transport.rs:52-73` |
+
+授权码 + PKCE(S256) + state + 系统浏览器 + 自定义 scheme 回调这一层是标准的（RFC 6749 §4.1、RFC 7636、RFC 8252）。**不标准的是协议线格式与身份契约。**
+
+### 现状二：ledger 的身份来源是权宜
+
+2026-12-04 之前：从 access token 载荷 base64url 解码 `userId`，不验签。之后改为 `GET /account/me` 让 nw 的服务端 guard 验签（commit `de82857`）。后者在安全性上正确，但仍是**用业务接口兜身份**，且每次登录把 `email` / `phone` / `roles` / `permissionGroups` 等敏感字段拉进桌面进程，而 ledger 只取 `id`。
+
+### 现状三：OAuth 客户端的 token 在 nw 后端等于该用户的全权会话
+
+- JWT strategy 只校验签名与 `subject`，随后加载该用户的 roles（`account.service.ts:14-18` 注释明示）。
+- `@RequireScope` / `ScopeGuard` 已实现，但**全仓没有任何 module 注册它，也没有一处生产路由声明 `@RequireScope`**。ledger 的 session 虽带 `oauthScope="account.read"`，没有任何代码读取。
+- 结论：ledger 的 token 与 nw 网页端 token 在后端眼中无差别——该用户角色允许的读写接口全部可达，包括改资料、改密码（`RequireOwner` 校验通过，因为确实是本人）。**不是越权成管理员，而是「该用户的全权会话被搬到桌面端」。**
+- 凭证寿命：access token 10 分钟，但 refresh token 可在 keychain 中持续续期（nw 有轮换与 reuse detection，客户端不绑定设备）。
+
+这三条决定了本次改造要同时解决三件事：**身份可验签、身份不靠业务接口、token 能力受 scope 约束。**
+
+## 决策
+
+1. **nw 成为 OIDC Provider 的最小集**：RS256 签名 + JWKS + discovery + `openid` scope + `id_token`（`iss`/`sub`/`aud`/`exp`/`iat`/`nonce`），并提供可选 `/userinfo`。
+2. **ledger 的身份只来自验签过的 `id_token` 的 `sub`**；删除对 `GET /account/me` 的调用，不保留双路径。
+3. **OAuth 会话默认拒绝**：会话带 `oauthScope`（即第三方客户端）时，只允许访问显式声明 `@RequireScope` 的路由；同时给 access token 增加 `aud`，签发时填 client_id、校验时比对。
+4. **nw 第一方前端不走授权码流程、不改代码**：同一个 OP 同时服务第一方密码登录与第三方授权码流程，OIDC 不要求第一方跳 authorize。
+5. **不改 token 端点的 wire 格式**（camelCase + `{data}` 信封）：改它只有形似标准的好处，没有任何消费者受益。
+6. **一次性重登，不留 HS256 兼容层**：签名算法切换时现存 token 全部失效，内部系统可接受。
+
+## nw 侧改动
+
+### 阶段 1：RS256 + JWKS + discovery
+
+- `security/token/token.service.ts`：`sign` / `verify` 从 `secret` 改为私钥/公钥；`algorithms: ["RS256"]`。
+- 新增公开控制器（`@NoGuard`）：
+  - `GET /.well-known/openid-configuration`：`issuer`、`jwks_uri`、`authorization_endpoint`、`token_endpoint`、`userinfo_endpoint`、`scopes_supported`、`response_types_supported`、`id_token_signing_alg_values_supported`、`code_challenge_methods_supported: ["S256"]`、`token_endpoint_auth_methods_supported: ["none"]`。
+  - `GET /.well-known/jwks.json`：导出当前公钥，带 `kid`；轮换期保留旧 `kid` 的窗口。
+- 密钥管理：私钥进 secret manager，不进仓库；开发态用本地生成的一对密钥。JWKS 支持多 `kid` 是轮换的前提，不是可选优化。
+- 网关/反向代理放行 `.well-known/*`。
+- 验收：ledger 仍用 `/account/me` 登录成功；nw 前端登录与刷新无异常；所有现存 token 失效并触发一次重登。
+
+### 阶段 2：`openid` scope + `id_token` + `nonce`
+
+- authorize：仅当请求 scope 含 `openid` 时才签发 id_token；`nonce` 从 authorize 请求透传到授权码记录（`oauth` 的 code 表新增 `nonce` 列）。
+- `oauth.service.ts` 的 token 响应在 `data` 内增加 `idToken`（沿用现有 camelCase 约定，不改信封）。
+- id_token claims：`iss`（issuer）、`sub`（**继续使用 userId**，不引入 opaque sub，避免 nw 后端与审计日志的映射改动）、`aud`（client_id）、`exp`、`iat`、`nonce`。
+- 新增 `GET /userinfo`（可选但建议）：Bearer access token → `{sub, name?, email?}`，受 `openid` scope 约束；ledger 不依赖它。
+- 验收：用标准 OIDC 调试器/手工请求可完成 discovery → authorize → token → 验签 → userinfo 全链路。
+
+### 阶段 4：OAuth 会话默认拒绝 + scope + `aud`
+
+- 注册 `ScopeGuard`（`security.module.ts` 的 providers + 全局 guard），并把它从「声明了才检查」改为**默认拒绝**：`oauthScope != null` 时，路由没有 `@RequireScope` 且不在显式白名单 → 403。web 会话（`oauthScope === null`）保持无条件放行。
+- 给 ledger 实际需要的路由标 scope：至少 `GET /account/me` → `@RequireScope("account.read")`；未来新增的数据接口按需标注。
+- access token 增加 `aud`：签发时填 client_id，JWT strategy 校验 `aud`；第一方会话的 token 填 `aud=nw-web`。
+- **风险闸**：`aud` 校验上线前必须确认第一方 token 已带 `aud=nw-web`，否则 nw 前端所有请求 401。
+- 验收：ledger 只能访问已标注 scope 的路由；对任一未标注的业务写接口返回 403；nw 前端全量回归通过。
+
+### 顺序依赖
+
+阶段 4 在阶段 3 之后执行：ledger 先完成 id_token 切换，再收紧。`/account/me` 提前标 `@RequireScope("account.read")` 不会影响 ledger（其 scope 已含 `account.read`），可作为阶段 4 的先行项。
+
+## ledger 侧改动
+
+- `NW_SCOPE`：`account.read` → `openid account.read`。
+- `oauth::PendingAuth` 增加 `nonce`；`build_authorize_url` 增加 `nonce` 参数；回调时比对 id_token 的 `nonce`。
+- token 响应解析：`data.idToken`（`TokenSet` 增加 `id_token: Option<String>`）。
+- 新增 JWKS 客户端：拉取 `jwks_uri`、按 `kid` 选公钥、缓存并在 `kid` 未命中时重取（轮换窗口）；缓存缺失且网络不可达时登录失败（fail-closed，与现有语义一致）。
+- 引入验签实现：RS256 验签 + `iss`/`aud`/`exp`/`nonce` 校验。依赖选择在实施时定（`jsonwebtoken` 或 `ring` 自实现），原则是不引入与现有体积不成比例的重型依赖。
+- 删除：`verify_access_token`、`NW_ACCOUNT_PATH`、`account_url`、`account_id_from_me` 及其对应的 4 个测试；账号 id 改为写入 id_token 的 `sub`。
+- 刷新链路：同样验签新 id_token 的 `sub` 并更新 keychain；验签失败只告警不登出（token 本身由 nw 签发）。
+
+## nw 前端影响：零代码改动的验证清单
+
+nw 前端把 access token 当作不透明字符串：只在内存持有、只读 `expiresIn`（`src/lib/api-client/session-store.ts:29-105`），从不解析 JWT，refresh 走 httpOnly cookie（devbie ADR-040）。因此阶段 1、2、4 都不要求前端改代码。上线前按以下清单验证：
+
+1. 登录、刷新、登出全流程正常（access token 仍是 Bearer 字符串）。
+2. 任意带 `aud=nw-web` 的请求全部 200；若出现 401，说明 `aud` 校验先于签发落地，回退阶段 4。
+3. SSE / EventSource 路径正常（该路径不解析 token）。
+4. web 会话（`oauthScope === null`）不被 `ScopeGuard` 拦截。
+5. 冷启动由 httpOnly refresh cookie 重新换取 token 的行为不变。
+
+## 不做
+
+- 不把 token 端点改成 RFC 6749 snake_case / 扁平响应：无消费者受益。
+- 不让 nw 第一方前端改走 `/oauth/authorize`：收益为零，成本是重写登录与会话。
+- 不做 opaque token + introspection：id_token 已覆盖身份需求。
+- 不保留 HS256 双读或旧 `sub` 兼容层。
+- 不把 id_token 的 `sub` 改成 opaque id：会波及 nw 后端与审计映射，且没有收益。
+
+## 后果
+
+- ledger 的身份只有一个来源：验签过的 `id_token` 的 `sub`。`/account/me`、`/userinfo` 都不参与身份判定。
+- 桌面端 token 的爆炸半径从「该用户全部权限」收窄到「`account.read` 允许的接口」。
+- nw 前端零改动；代价是一次全量重登和一次 `aud` 切换的窗口管理。
+- 若 nw 暂不实现，ledger 保持现状（`/account/me` 服务端验签），但必须承认：token 能力不受约束，scope 设施仍是死代码。

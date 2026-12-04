@@ -78,7 +78,7 @@ pending JSON 文件已废弃（commit `1cfbbe4`），审批状态直接落 `task
 
 round16 评审（[报告](reviews/expert-review-2026-12-02-round16.md) §13）已修完 P1（R16-01/02/03）与多数 P2。以下为核实后仍开放项，均记录过「为什么现在不补」：
 
-- **R16-17 未验签 JWT 身份（2026-12-04 已修）**：身份不再从 token 载荷解码。登录与刷新拿到 access token 后调 `GET /account/me`（nw 的 JWT guard 验签），只有 2xx 且带非空 `id` 才写入 keychain；伪造 token 无法通过登录。之所以不在客户端验签：nw 用对称密钥（HS256）签发，客户端持有密钥即可伪造，验签能力与签发能力必须分开。剩余边界：IPC 门禁用 `Session` 镜像只判「有没有 token」（ADR-034 有意设计），真实授权由 nw API 侧裁决。
+- **R16-17 未验签 JWT 身份（2026-12-04 已修）**：身份不再从 token 载荷解码。登录与刷新拿到 access token 后调 `GET /account/me`（nw 的 JWT guard 验签），只有 2xx 且带非空 `id` 才写入 keychain；伪造 token 无法通过登录。之所以不在客户端验签：nw 用对称密钥（HS256）签发，客户端持有密钥即可伪造，验签能力与签发能力必须分开。剩余边界：IPC 门禁用 `Session` 镜像只判「有没有 token」（ADR-034 有意设计），真实授权由 nw API 侧裁决。**对齐 OIDC 的完整方案见 [ADR-039](decisions/039-oidc-alignment.md)**（nw 成 OP + ledger 只认 id_token + OAuth 会话默认拒绝）。
 - **R16-14 明文 HTTP 回环（2026-12-04 决定等域名）**：ADR-026 定位为开发态；`NW_BASE_URL = "http://localhost:3000"` 是代码常量，切换是 code change。决定：生产 HTTPS 域名就绪后改常量，本轮不加 release 守卫。
 - **R16-19 运行命令明文落盘**：仅在用户把 secret 直接写进命令时涉及；改为脱敏落盘会破坏「run.json 可复现」语义，需与 restore 一起设计。
 - **R16-20 装配容器可联网取不可信源**：ADR-002 有意允许装配联网；收紧需先有私有源/镜像方案。
