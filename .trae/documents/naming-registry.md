@@ -2,7 +2,7 @@
 
 - 日期：2026-12-03
 - 代码锚点：`dev@f6b37ca`（批次 A 完成，2026-12-03）
-- 规范锚点：ADR-036（域判据修订：数据工具按来源分域，解散 data 域；含 2026-12-03 §2 复核补记：IPC `data_*` 拆分 + 实现类型下沉）、ADR-035（工具面命名轴，决策一/二/三已被 ADR-036 取代）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、项目记忆硬约束 L26
+- 规范锚点：ADR-036（域判据修订：数据工具按来源分域，解散 data 域；含 2026-12-03 §2 复核补记：IPC `data_*` 拆分 + 实现类型下沉）、ADR-037（ETL 词汇闭合：`analysis` 归入 `transform`，待接线后执行）、ADR-035（工具面命名轴，决策一/二/三已被 ADR-036 取代）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、项目记忆硬约束 L26
 - 性质：当前实现的完整边界清单 + 目标映射评审；不是改名完成记录
 - 范围：IPC、事件、模型工具、companion 协议、进程/OS 集成、持久化记录、工作区文件协议、跨边界公开实体。前端生成物只作为消费者，不作为独立事实源。
 
@@ -48,7 +48,7 @@
 | resource / task_run | 一次 DAG 任务执行及 sink 交付 | `TaskRunRow`、`TaskRunPhase`、`TaskRunDto`、`DeliverableRow`、`DeliverableDto`、`DagProgressDto`、`DagOutputDto`、`ExecutionMode`、`NodeOutput`、`DagState`、`WriteStrategy`、`ActivityKind`、`DeliverColumnMap`、`DeliverPlan`、`RowImpact`、`DeliverRecord`、`DeliverReconciliation`、`DeliverContext`、`DryRunOptions`、`SecondGateOutcome`、`ReconciliationOutcome`、`PreviewOutcome`、`PreviewSink` | IPC/companion DTO、SQLite `task_run*`, public API / command+query | 写 Backup/Parquet/Connection 目标；探索阶段行同时承载 AnalysisRecord | `task_run_*`、connector `deliver`、审批页 |
 | resource / task_run | 保存任务执行的组合结果（与 DB row 不同，见 NRM-02） | `TaskRunOutcome` | public API / contract | 组合 RunRecord + 可选 AnalysisAttempt；不是 `TaskRunRow` 的序列化别名 | saved-task execution |
 | resource / run | 容器运行记录与运行输入 | `RunRecord`、`RunRequest`、`RunObservation`、`Artifact`、`ArtifactChange`、`OutputStream`、`DependencyKind`、`DependencyInfo`、`NetworkPolicy`、`ResourceLimits`、`MountSpec`、`CheckStatus`、`CheckRuleResult`、`VerificationResult` | IPC/tool DTO、`.ledger/runs`、public API / command+query | 写 Snapshot、项目 artifacts、checks；task_id 只作引用，不把 RunRecord 归 task_run | `compute.run` 目标、run/trace views |
-| resource / analysis | 项目定义分析结果与行复核 | `AnalysisRecord`、`AnalysisAttempt`、`AnalysisFlowRef`、`AnalysisInput`、`AnalysisStatus`、`RunContext`（`ledger_workspace::analysis::validate`）、`ReviewEntry`、`ReviewStatus`、`ReviewCounts` | IPC DTO、探索阶段 `task_run`、`.ledger/analyses`、public API / command+query | 写 Parquet、reviews.jsonl；与 Diff 同属结果族但 owner 不同；`reference` 表当前未接线 | `analysis_*` 目标 IPC、复核视图 |
+| resource / analysis（目标 `resource / transform`，见 NRM-13） | 项目定义的声明式变换结果与行复核 | `AnalysisRecord`、`AnalysisAttempt`、`AnalysisFlowRef`、`AnalysisInput`、`AnalysisStatus`、`RunContext`（`ledger_workspace::analysis::validate`）、`ReviewEntry`、`ReviewStatus`、`ReviewCounts` | IPC DTO、探索阶段 `task_run`、`.ledger/analyses`、public API / command+query | 写 Parquet、reviews.jsonl；与 Diff 同属结果族但 owner 不同；`reference` 表当前未接线；`register_from_run` 生产零调用者（ADR-037 取证） | `analysis_*` 目标 IPC（待 NRM-13 重定为 `transform_*`）、复核视图 |
 | resource / connection | Extraction / Watermark 记录 | `BatchFile`、`ExtractionStatus`、`ExtractionRecord`、`ExtractionRow`、`ExtractionWatermark`、`ExtractionWatermarkRow`、`WatermarksFile`、`ExtractionBatchSummary`、`ExtractParams` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | Connection 读取、task_run 关联、Parquet 写入；`reference` 表当前未接线 | `connection.extract`、IPC `connection_extract` / `connection_list_batches` / `connection_delete_batch`、connector `extract` |
 | resource / connection | Catalog 与逻辑数据契约 | `ResourceKind`、`Resource`、`Catalog`、`LogicalType`、`ColumnSchema`、`ScalarValue`、`WriteMode` | IPC/tool/companion DTO、持久化 schema、public API / contract | discover 写 `.ledger/connections/<id>/catalog.json`；Connection 是输入而非 Catalog owner | `connection.discover`、IPC `connection_get_catalog` / `connection_discover`、extraction/transform/diff |
 | resource / dataset | 本地数据集句柄与 SQL 变换记录 | `DatasetRef`、`QueryInput`、`QueryStatus`、`QueryRecord`、`QueryRunRow`、`QueryAttempt`、`QueryParams`、`QueryOutcome`（`ledger_workspace::query`）、`SqlCheckResult` | IPC/companion DTO、SQLite `query_run` row、Parquet、public API / command+query | 读取 DatasetRef、写 Parquet | `dataset.transform`、IPC `dataset_transform`、worker `query` |
@@ -109,10 +109,10 @@
 | `list_project_files` → `project_list_files` | query | `()` → `ProjectFile[]` | resource / project / ProjectFile 投影 | — | `api.listProjectFiles` |
 | `read_artifact` → `project_read_artifact` | query | `path` → `ArtifactPreview` | resource / project / 项目内 artifact 预览 | — | `api.readArtifact` |
 | `trace_graph` → `app_get_trace_graph` | query | `()` → `TraceGraph` | system / app / TraceGraph | — | `api.traceGraph` |
-| `list_analyses` → `analysis_list` | query | `()` → `AnalysisRecord[]` | resource / analysis / AnalysisRecord | — | `api.listAnalyses` |
-| `preview_analysis` → `analysis_preview` | query | `analysisId,status,limit` → `ArtifactPreview` | resource / analysis / 分析结果预览 | — | `api.previewAnalysis` |
-| `review_analysis_rows` → `analysis_review_rows` | command | `analysisId,rowIds,action,note` → `AnalysisRecord` | resource / analysis / ReviewEntry + 结果行状态 | 写 Parquet `_review_status` 与 `reviews.jsonl` | `api.reviewAnalysisRows` |
-| `list_review_entries` → `analysis_list_review_entries` | query | `analysisId` → `ReviewEntry[]` | resource / analysis / ReviewEntry | — | `api.listReviewEntries` |
+| `list_analyses` → **待 NRM-13** | query | `()` → `AnalysisRecord[]` | resource / analysis（目标 transform）/ AnalysisRecord | — | `api.listAnalyses` |
+| `preview_analysis` → **待 NRM-13** | query | `analysisId,status,limit` → `ArtifactPreview` | resource / analysis（目标 transform）/ 声明式变换结果预览 | — | `api.previewAnalysis` |
+| `review_analysis_rows` → **待 NRM-13** | command | `analysisId,rowIds,action,note` → `AnalysisRecord` | resource / analysis（目标 transform）/ ReviewEntry + 结果行状态 | 写 Parquet `_review_status` 与 `reviews.jsonl` | `api.reviewAnalysisRows` |
+| `list_review_entries` → **待 NRM-13** | query | `analysisId` → `ReviewEntry[]` | resource / analysis（目标 transform）/ ReviewEntry | — | `api.listReviewEntries` |
 | `restore_snapshot` → `snapshot_restore` | command | `runId` → `AppSnapshot` | resource / snapshot / SnapshotInfo | 写 Project 工作区；读 RunRecord | `api.restoreSnapshot` |
 | `snapshot_usage` → `snapshot_get_usage` | query | `()` → `SnapshotUsage` | resource / snapshot / SnapshotUsage | — | `api.snapshotUsage` |
 | `set_language` → `app_set_language` | command | `preference` → `AppSnapshot` | system / app / LanguagePreference/Locale | 写应用配置与运行时 locale | `api.setLanguage` |
@@ -290,7 +290,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `.ledger/sessions/<id>/artifacts/<callId>/...` | workspace path / record | conversation envelope；具体 payload 归对应资源 | query/fetch/mcp/infer 等工具产物 |
 | `.ledger/runs/<runId>/{run.json,stdout.log,stderr.log,checks.json}` | workspace path / record | run | compute 执行、trace、snapshot restore；依赖流程可选写 `deps-lock.log`、`deps-install.log` |
 | `.ledger/snapshots/<runId>/` | workspace path / record | snapshot | run create/prune、snapshot restore；写 Project |
-| `.ledger/analyses/<id>/{result.parquet,evidence.parquet,reviews.jsonl}` | workspace path / record | analysis | analysis register/preview/review；记录本体在 task_run |
+| `.ledger/analyses/<id>/{result.parquet,evidence.parquet,reviews.jsonl}` | workspace path / record | analysis（目标 transform，见 NRM-13） | analysis register/preview/review；记录本体在 task_run |
 | `_review_status`、`_row_id` | Parquet reserved columns / contract | analysis | review 行状态与稳定行引用 |
 | `_change_type` | Parquet reserved column / contract | data.Diff | diff result；`ChangeKind` 词源 |
 | `.ledger/parquet/<hash>.parquet` | workspace path / record | data（物理 blob） | extraction/diff/query/analysis/backup 共同引用 |
@@ -336,13 +336,14 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 ## 8. 映射评审结论与执行门禁
 
-**状态（2026-12-03 批次 B 完成 + ADR-036 域判据修订 + §2 复核裁决后）**
+**状态（2026-12-04 批次 B 完成 + ADR-036 域判据修订 + §2 复核裁决 + ADR-037 ETL 词汇闭合）**
 
 | 条目 | 状态 | 证据 |
 |---|---|---|
 | NRM-01 | 已关闭 | ADR-035 定 `db.query → connection.query`；ADR-036 再改 `connection.query → connection.preview`、`data.query → dataset.transform`；IPC 侧由 NRM-12 定 `data_query → dataset_transform` |
 | NRM-11 | 已关闭 | ADR-036 + 本批次纯改名提交：`data.extract→connection.extract`、`connection.query→connection.preview`、`data.query→dataset.transform`、`data.diff→dataset.diff`；`data` 域解散为 `dataset`；`POLICY_VERSION` 5→6；全量 `cargo test` + `tsc --noEmit` + `types:check` 通过 |
 | NRM-12 | 已关闭 | ADR-036 补记 + `c74c037`（IPC 拆分）+ `9ee749c`（类型/目录下沉）：IPC `data_*` 11 项拆为 `connection_*`(5) / `dataset_*`(6)；8 个实现类型改名；`primitive/data/` 解散为 `connection/` `dataset/` `http/` `project/` + `shared.rs`；全量验证通过 |
+| NRM-13 | 待接线（阻塞于生产者） | ADR-037（ETL 词汇闭合）：`analysis` 归入 `transform`，以 `kind: AdHoc \| Declared` 区分即时 SQL 与声明式可复核变换；`resource / analysis` 目标 `resource / transform`；`TaskAnalysisSpec → TaskTransformSpec`；`.ledger/analyses/` → `.ledger/transforms/`；`analysis_*` IPC → `transform_*`；前端复核视图归 transform。**阻塞原因**：`register_from_run` 生产零调用者，Declared 变换无生产者，合并形态无法验证；先接线跑通 E→T(Declared)→review→L 再执行 |
 | NRM-02 | 已关闭 | 删除死类型 `TaskRunOutcome`；注册表登记 `TaskRunRow/Dto`（resource/task_run）与 `RunRecord`（resource/run）为两个不同聚合 |
 | NRM-03 | 已关闭 | `45fa6f6` |
 | NRM-04a | 已关闭 | `63ed973` |
@@ -413,6 +414,18 @@ IPC 跟随来源判据，`data` 作为资源 namespace 同时退场：
 - §1.1 原 `resource / data` 四行已拆为 `resource / connection`（Extraction/Watermark、Catalog 与逻辑数据契约）与 `resource / dataset`（`DatasetRef` + Query 记录、Diff 结果）。
 - 提交拆分：① IPC 纯改名（handler + 注册表 + 生成 bindings + `api.ts` + 14 处 UI 调用 + session 契约测试字符串）② 实现类型/目录下沉 ③ 本表回填 hash 并关闭。均不夹带行为变化，未上线不做旧命令别名。
 
+### NRM-13 落位（ADR-037，2026-12-04）
+
+`analysis` 不匹配 ETL 任何一段，归入 `transform`：
+
+- **判据**：三段是 E / T / L。`analysis` 无算子、不执行变换，`TaskAnalysisSpec` 只声明产出路径与复核要求；`register_from_run` 负责登记产物、算 `semantic_hash`、按 `requires_review` 生成复核状态。即产出契约 + 溯源 + 复核门，三样都是 T 的治理。
+- **合并形态**：`TransformRecord { kind: AdHoc | Declared }`；`AdHoc` = 现 `dataset.transform`（`workspace::query`），`Declared` = 现 `analysis`（任务声明、版本化、DAG 触发）。单表双 kind 还是两张表，留待接线后按真实产出形状定。
+- **复核**：`ReviewEntry` / `ReviewStatus` / `reviews.jsonl` / `_review_status` 行为不变（ADR-016），归属从独立资源视图降为 Declared 变换的复核状态。
+- **改名清单**：`AnalysisRecord` / `AnalysisAttempt` / `AnalysisFlowRef` / `AnalysisInput` / `AnalysisStatus` / `TaskAnalysisSpec` → `Transform*`；`.ledger/analyses/` → `.ledger/transforms/`；IPC `list_analyses` / `preview_analysis` / `review_analysis_rows` / `list_review_entries` → `transform_*`（§2.1 四行现标 `待 NRM-13`）。
+- **前端**：`src/features/dataset/review-panel.tsx`（当前由 inspector 渲染）+ `dataset.review` i18n key 随域合并重定归属，不先做临时改名。
+- **阻塞门禁**：`register_from_run` 生产零调用者 → Declared 变换无生产者。先接线并跑通 E→T(Declared)→review→L，再执行合并与改名；执行前不改名、不迁路径。
+- **执行拆分**：① 引入 `kind` ② 类型改名 ③ IPC 改名 ④ 存储路径迁移（未上线不做兼容层）⑤ 前端与注册表同步。每批验证同 NRM-12。
+
 ### 建议执行顺序（批次 B）
 
 1. **结构清理提交**：NRM-02（删 `TaskRunOutcome`）、NRM-10（删 `reference` 表 + `deliver-pending` 守卫 + ref_count 三函数），各带编译/生成物验证。
@@ -421,5 +434,6 @@ IPC 跟随来源判据，`data` 作为资源 namespace 同时退场：
 4. **工具纯改名提交**：一次覆盖全部 12+1 个工具：canonical 名、PreparedCall.tool/target、schema properties、system prompt 中英文段落、policy 测试、audit 测试、i18n labels、wire 测试；`POLICY_VERSION` 4→5。目标名见 ADR-035 决策三。
 5. **IPC 纯改名提交**：按最终 72 项映射更新 Rust handler、生成 bindings、`api.ts`、UI 调用和契约测试；按 namespace 分批提交，生成物单独再生并验证。其中 `data_*` 11 项按 NRM-12 的 `connection_*` / `dataset_*` 落点执行。
 6. **注册表更新**：逐 Surface 目标名按 ADR-035 落地。
+7. **批次 C（ADR-037，独立）**：先接线 Declared 变换（`register_from_run` 接入 DAG 执行），再按 NRM-13 做 `analysis → transform` 的域合并与改名。未接线前不启动。
 
 批次 A 7 个提交（`63ed973`–`f6b37ca`）保持未推送；批次 B 完成后分批推送，纯改名与行为变更严格分开。
