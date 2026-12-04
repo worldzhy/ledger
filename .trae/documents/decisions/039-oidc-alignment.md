@@ -1,6 +1,6 @@
 # 039 登录对齐 OIDC 最小集：让 nw 成为 OP，ledger 只认验签过的 id_token
 
-- 状态：已接受（分四阶段执行，阶段之间不保留兼容层）
+- 状态：已接受（四阶段均已落地，阶段之间未保留兼容层）
 - 日期：2026-12-04
 - 承接：ADR-034（IPC 会话门禁）、ADR-026（OAuth keychain 与明文回环）
 - 相关：ledger `naming-registry.md` §1 `resource / oauth`、§4 事件表；nw `devbie ADR-040`（浏览器会话）、`devbie ADR-051`（`sid` claim）
@@ -91,13 +91,36 @@
 
 - 验收：用标准 OIDC 调试器/手工请求可完成 discovery → authorize（带 nonce）→ token → 用 JWKS 验签 id_token → userinfo 全链路。
 
-### 阶段 4：OAuth 会话默认拒绝 + scope + `aud`
+### 阶段 4：OAuth 会话默认拒绝 + scope + `aud`（已落地）
 
-- 注册 `ScopeGuard`（`security.module.ts` 的 providers + 全局 guard），并把它从「声明了才检查」改为**默认拒绝**：`oauthScope != null` 时，路由没有 `@RequireScope` 且不在显式白名单 → 403。web 会话（`oauthScope === null`）保持无条件放行。
-- 给 ledger 实际需要的路由标 scope：至少 `GET /account/me` → `@RequireScope("account.read")`；未来新增的数据接口按需标注。
-- access token 增加 `aud`：签发时填 client_id，JWT strategy 校验 `aud`；第一方会话的 token 填 `aud=nw-web`。
-- **风险闸**：`aud` 校验上线前必须确认第一方 token 已带 `aud=nw-web`，否则 nw 前端所有请求 401。
-- 验收：ledger 只能访问已标注 scope 的路由；对任一未标注的业务写接口返回 403；nw 前端全量回归通过。
+**实现**
+
+- `ScopeGuard` 已注册为全局第 3 道 guard（认证之后、权限与属主检查之前），并改为**默认拒绝**：`oauthScope != null` 时，路由没有 `@RequireScope` 且未显式标 `@AllowOAuth` → 403 `insufficient_scope`；web 会话（`oauthScope == null`）保持放行。
+- `GET /account/me` 已标 `@RequireScope("account.read")`。显式白名单仅用于两个 OAuth/OIDC 协议端点：`GET /userinfo` 与 `POST /oauth/revoke`。`/userinfo` 控制器内原有的 `openid` scope 检查仍保留，白名单只豁免「未声明业务 scope 即拒绝」，不会放宽 openid 要求；revoke 按 RFC 7009 允许持有 OAuth token 的客户端撤销自身会话。
+- access token 签发增加 `aud`：第一方 Web 会话固定 `nw-web`，OAuth 会话固定 `client_id`。`SessionService.generate` / `generateWithTransaction` 接收 OAuth 上下文并在创建会话时一次写入；刷新从会话行读取 `oauthClientId`，因此续签不会退化成 Web audience。
+- `AccessTokenSessionResolver` 额外返回实时会话的 `oauthClientId`；JWT strategy 在签名、`sub`、`sid` 校验及会话解析之后，将 token 的 `aud` 与 `session.oauthClientId ?? "nw-web"` 精确比对。缺失或不匹配统一抛 `Session_Revoked`（HTTP 401），没有旧 token 双读或缺失 `aud` 的兼容窗口。
+
+**关键实现点**
+
+- 原授权码交换顺序是「先创建会话并签 token，再 update `oauthClientId` / `oauthScope`」。若只改签名逻辑，首张 OAuth access token 会被错签成 `aud=nw-web`。现已把 OAuth 上下文前移到 `sessionService.generate`，删除事后 update，首次签发与后续刷新走同一条 audience 推导链路。
+- 风险闸已由行为测试覆盖：Web 首次签发生成 `aud=nw-web`；OAuth 首次签发向会话创建传入 client/scope，refresh 后的新 token 仍带原 `client_id`；JWT strategy 接受匹配 audience，拒绝缺失 audience、Web/OAuth 混用及跨 client audience。
+
+**验证证据**（容器内 `worldzhy/node:v2.0` 执行）
+
+- `npm run format:check` / `lint` / `build` 全绿。
+- 本次涉及的 scope guard / JWT strategy / token / session / oauth / userinfo 共 65 项测试全过；其中新增 12 项，覆盖默认拒绝、scope 缺失、显式白名单、Web 会话放行、两类 audience 签发与刷新、缺失/错误 audience 401。
+- 直接读取 Nest 路由 metadata，确认 `/account/me` 的 `account.read` 与 `/userinfo`、`/oauth/revoke` 的白名单声明均存在。
+- 全量 `npm test`：1488 通过 / 1 失败。唯一失败仍是 `penetration-testing-authorization` 的 ISO-8601 日期断言，与此前干净树复现的预存问题相同，本阶段未触及该模块。
+
+**落地 commit**
+
+- newbie-modules `dev` @ `f7d9816`（account + oauth + security 模块回灌）。
+- nightwatch-backend `dev` @ `675a4685`（模块锁定刷新到 `f7d9816`，`newbie modules apply --check` 绿）。
+
+**部署注意**
+
+- 签发与校验在同一 commit 上线，不能单独先部署校验。存量无 `aud` 的 access token 会立即 401，客户端走既有 refresh 获取带 audience 的新 token；refresh token 的签名与存储未改，不因此强制全量重登。
+- nw 前端无代码改动；部署环境仍需按下方清单执行登录、刷新、登出、SSE 与 Web 会话运行时回归，本次未执行浏览器端运行时验收。
 
 ### 顺序依赖
 
@@ -165,5 +188,5 @@ nw 前端把 access token 当作不透明字符串：只在内存持有、只读
 
 - ledger 的身份只有一个来源：验签过的 `id_token` 的 `sub`。`/account/me`、`/userinfo` 都不参与身份判定。
 - 桌面端 token 的爆炸半径从「该用户全部权限」收窄到「`account.read` 允许的接口」。
-- nw 前端零改动；代价是一次全量重登和一次 `aud` 切换的窗口管理。
-- 若 nw 暂不实现，ledger 保持现状（`/account/me` 服务端验签），但必须承认：token 能力不受约束，scope 设施仍是死代码。
+- nw 前端零改动；代价是 access token 算法与 `aud` 切换时的短时效凭证失效及刷新窗口管理，refresh token 保持有效，不要求全量重登。
+- 四阶段落地后，scope 设施不再是死代码；未来新增给第三方客户端开放的业务接口必须显式声明 `@RequireScope`，否则默认 403。
