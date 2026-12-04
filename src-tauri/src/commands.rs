@@ -313,7 +313,7 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
 /// Lists transform result records newest first (ADR-016).
 #[tauri::command]
 #[specta::specta]
-pub async fn list_transforms(state: State<'_, AppState>) -> CommandResult<Vec<TransformRecord>> {
+pub async fn transform_list(state: State<'_, AppState>) -> CommandResult<Vec<TransformRecord>> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
         ledger_workspace::transform::list(Path::new(&project_dir))
@@ -327,7 +327,7 @@ pub async fn list_transforms(state: State<'_, AppState>) -> CommandResult<Vec<Tr
 /// (ADR-016 decision four).
 #[tauri::command]
 #[specta::specta]
-pub async fn preview_transform(
+pub async fn transform_preview(
     transform_id: String,
     status: Option<ReviewStatus>,
     limit: Option<usize>,
@@ -345,7 +345,7 @@ pub async fn preview_transform(
 /// Applies one review action to a set of result rows (ADR-016 decision four).
 #[tauri::command]
 #[specta::specta]
-pub async fn review_transform_rows(
+pub async fn transform_review_rows(
     transform_id: String,
     row_ids: Vec<String>,
     action: ReviewStatus,
@@ -372,7 +372,7 @@ pub async fn review_transform_rows(
 /// Audit log of review actions on one transform, oldest first.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_review_entries(
+pub async fn transform_list_review_entries(
     transform_id: String,
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<ReviewEntry>> {

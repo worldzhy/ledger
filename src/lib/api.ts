@@ -113,12 +113,12 @@ export const api = {
     same<TaskDto>(commands.createTask(name, sessionId, template)),
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.updateTaskStatus(taskId, target)),
   listTaskRunsByTask: (taskId: string) => same<TaskRunDto[]>(commands.listTaskRunsByTask(taskId)),
-  listTransforms: () => same<TransformRecord[]>(commands.listTransforms()),
+  listTransforms: () => same<TransformRecord[]>(commands.transformList()),
   previewTransform: (transformId: string, status?: ReviewStatus | null, limit?: number) =>
-    same<ArtifactPreview>(commands.previewTransform(transformId, status ?? null, limit ?? null)),
+    same<ArtifactPreview>(commands.transformPreview(transformId, status ?? null, limit ?? null)),
   reviewTransformRows: (transformId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
-    same<TransformRecord>(commands.reviewTransformRows(transformId, rowIds, action, note ?? null)),
-  listReviewEntries: (transformId: string) => same<ReviewEntry[]>(commands.listReviewEntries(transformId)),
+    same<TransformRecord>(commands.transformReviewRows(transformId, rowIds, action, note ?? null)),
+  listReviewEntries: (transformId: string) => same<ReviewEntry[]>(commands.transformListReviewEntries(transformId)),
   deleteTask: (id: string) => same<void>(commands.deleteTask(id)),
   restoreSnapshot: (runId: string) => same<AppSnapshot>(commands.restoreSnapshot(runId)),
   snapshotUsage: () => same<SnapshotUsage>(commands.snapshotUsage()),

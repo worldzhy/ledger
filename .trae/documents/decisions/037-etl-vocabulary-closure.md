@@ -120,4 +120,4 @@ TransformRecord {
 
 ### 未做
 
-- IPC 命令名仍是 `list_transforms` / `preview_transform` / `review_transform_rows` / `list_review_entries`；按注册表 §2.1 的命名轴目标是 `transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries`，属批次 B 剩余的纯改名项，本次不动，避免与行为提交混在一起。
+- ~~IPC 命令名~~ 已在后续纯改名提交落地为 `transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries`（注册表 §2.1 已去掉目标箭头）。

@@ -19,16 +19,16 @@ export const commands = {
 	/**  Read-only provenance graph derived from recorded calls and runs (ADR-005). */
 	traceGraph: (options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("trace_graph", undefined, options),
 	/**  Lists transform result records newest first (ADR-016). */
-	listTransforms: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("list_transforms", undefined, options),
+	transformList: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("transform_list", undefined, options),
 	/**
 	 *  Bounded preview of one transform result, optionally filtered by review state
 	 *  (ADR-016 decision four).
 	 */
-	previewTransform: (transformId: string, status: ReviewStatus | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("preview_transform", { transformId, status, limit }, options),
+	transformPreview: (transformId: string, status: ReviewStatus | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("transform_preview", { transformId, status, limit }, options),
 	/**  Applies one review action to a set of result rows (ADR-016 decision four). */
-	reviewTransformRows: (transformId: string, rowIds: string[], action: ReviewStatus, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord>("review_transform_rows", { transformId, rowIds, action, note }, options),
+	transformReviewRows: (transformId: string, rowIds: string[], action: ReviewStatus, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord>("transform_review_rows", { transformId, rowIds, action, note }, options),
 	/**  Audit log of review actions on one transform, oldest first. */
-	listReviewEntries: (transformId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewEntry[]>("list_review_entries", { transformId }, options),
+	transformListReviewEntries: (transformId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewEntry[]>("transform_list_review_entries", { transformId }, options),
 	/**
 	 *  Rolls the workspace back to the snapshot taken before the given run.
 	 * 
