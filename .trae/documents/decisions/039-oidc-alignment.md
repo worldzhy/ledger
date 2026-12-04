@@ -85,7 +85,7 @@
 
 **上线前数据步骤**（非代码）
 
-- ledger 客户端记录的 `scopes` 白名单需包含 `openid` 与 `account.read`（管理后台 IAM 接口维护），否则 authorize 以 `invalid_scope` 拒绝。
+- ledger 客户端记录的 `scopes` 白名单需包含 `openid`（管理后台 IAM 接口维护），否则 authorize 以 `invalid_scope` 拒绝。阶段 3 曾同时请求 `account.read`，阶段 4 权限面复核后已移除；客户端记录中保留该历史 scope 不影响仅请求 `openid` 的新授权。
 - 执行迁移 `20261204000000_oauth_authorization_code_nonce`。
 - `SECURITY_OIDC_ISSUER` / `SECURITY_USER_ACCESS_TOKEN_*` 等 env 阶段 1 已就位，本阶段无新增 env。
 
@@ -97,6 +97,7 @@
 
 - `ScopeGuard` 已注册为全局第 3 道 guard（认证之后、权限与属主检查之前），并改为**默认拒绝**：`oauthScope != null` 时，路由没有 `@RequireScope` 且未显式标 `@AllowOAuth` → 403 `insufficient_scope`；web 会话（`oauthScope == null`）保持放行。
 - `GET /account/me` 不声明 `@RequireScope`：阶段 3 后 ledger 不再调用，也没有其他已确认的 OAuth 消费者，因此保持默认拒绝，Web 会话不受影响。显式白名单仅用于两个 OAuth/OIDC 协议端点：`GET /userinfo` 与 `POST /oauth/revoke`。`/userinfo` 控制器内原有的 `openid` scope 检查仍保留，白名单只豁免「未声明业务 scope 即拒绝」，不会放宽 openid 要求；revoke 按 RFC 7009 允许持有 OAuth token 的客户端撤销自身会话。
+- ledger 的 `NW_SCOPE` 同步从 `openid account.read` 收紧为 `openid`：身份只需要 id_token，ledger 不调用 `/userinfo`，revoke 也不要求业务 scope。已有会话的存储 scope 不强行改写，新授权才使用最小 scope。
 - access token 签发增加 `aud`：第一方 Web 会话固定 `nw-web`，OAuth 会话固定 `client_id`。`SessionService.generate` / `generateWithTransaction` 接收 OAuth 上下文并在创建会话时一次写入；刷新从会话行读取 `oauthClientId`，因此续签不会退化成 Web audience。
 - `AccessTokenSessionResolver` 额外返回实时会话的 `oauthClientId`；JWT strategy 在签名、`sub`、`sid` 校验及会话解析之后，将 token 的 `aud` 与 `session.oauthClientId ?? "nw-web"` 精确比对。缺失或不匹配统一抛 `Session_Revoked`（HTTP 401），没有旧 token 双读或缺失 `aud` 的兼容窗口。
 
@@ -110,6 +111,7 @@
 - `npm run format:check` / `lint` / `build` 全绿。
 - 本次涉及的 scope guard / JWT strategy / token / session / oauth / userinfo 共 65 项测试全过；其中新增 12 项，覆盖默认拒绝、scope 缺失、显式白名单、Web 会话放行、两类 audience 签发与刷新、缺失/错误 audience 401。
 - 直接读取 Nest 路由 metadata，确认 `/account/me` 没有 `OAUTH_SCOPE_KEY` 声明、会命中默认拒绝，同时确认 `/userinfo`、`/oauth/revoke` 的白名单声明存在。
+- 权限面修正后，ledger 的 `cargo fmt --all --check`、`cargo clippy -p ledger-oauth -p ledger -- -D warnings` 与 `cargo test -p ledger-oauth -p ledger` 全绿，共 23 项 Rust 测试通过。
 - 全量 `npm test`：1488 通过 / 1 失败。唯一失败仍是 `penetration-testing-authorization` 的 ISO-8601 日期断言，与此前干净树复现的预存问题相同，本阶段未触及该模块。
 
 **落地 commit**
@@ -117,6 +119,7 @@
 - newbie-modules `dev` @ `f7d9816`（account + oauth + security 模块回灌）。
 - nightwatch-backend `dev` @ `675a4685`（模块锁定刷新到 `f7d9816`，`newbie modules apply --check` 绿）。
 - `/account/me` 权限面修正：newbie-modules `dev` @ `fae21c4`、nightwatch-backend `dev` @ `a9b064c2`（移除无已确认消费者的 scope 放行，模块锁定与 `apply --check` 已刷新）。
+- ledger `dev` @ `6b73376`：`NW_SCOPE` 移除已无用途的 `account.read`，新授权只请求 `openid`。
 
 **部署注意**
 
@@ -129,7 +132,7 @@
 
 ## ledger 侧改动（阶段 3，已落地）
 
-- `NW_SCOPE`：`account.read` → `openid account.read`。
+- `NW_SCOPE`：`account.read` → `openid account.read`；阶段 4 权限面复核后进一步收紧为 `openid`。
 - `oauth::PendingAuth` 增加 `nonce`；`build_authorize_url` 增加 `nonce` 参数；回调时比对 id_token 的 `nonce`。
 - token 响应解析：`data.idToken`（`TokenSet` 增加 `id_token: Option<String>`）。
 - 新增 JWKS 客户端：拉取 `jwks_uri`、按 `kid` 选公钥、缓存并在 `kid` 未命中时重取（轮换窗口）；缓存缺失且网络不可达时登录失败（fail-closed，与现有语义一致）。
