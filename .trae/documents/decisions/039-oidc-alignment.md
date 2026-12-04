@@ -96,7 +96,7 @@
 **实现**
 
 - `ScopeGuard` 已注册为全局第 3 道 guard（认证之后、权限与属主检查之前），并改为**默认拒绝**：`oauthScope != null` 时，路由没有 `@RequireScope` 且未显式标 `@AllowOAuth` → 403 `insufficient_scope`；web 会话（`oauthScope == null`）保持放行。
-- `GET /account/me` 已标 `@RequireScope("account.read")`。显式白名单仅用于两个 OAuth/OIDC 协议端点：`GET /userinfo` 与 `POST /oauth/revoke`。`/userinfo` 控制器内原有的 `openid` scope 检查仍保留，白名单只豁免「未声明业务 scope 即拒绝」，不会放宽 openid 要求；revoke 按 RFC 7009 允许持有 OAuth token 的客户端撤销自身会话。
+- `GET /account/me` 不声明 `@RequireScope`：阶段 3 后 ledger 不再调用，也没有其他已确认的 OAuth 消费者，因此保持默认拒绝，Web 会话不受影响。显式白名单仅用于两个 OAuth/OIDC 协议端点：`GET /userinfo` 与 `POST /oauth/revoke`。`/userinfo` 控制器内原有的 `openid` scope 检查仍保留，白名单只豁免「未声明业务 scope 即拒绝」，不会放宽 openid 要求；revoke 按 RFC 7009 允许持有 OAuth token 的客户端撤销自身会话。
 - access token 签发增加 `aud`：第一方 Web 会话固定 `nw-web`，OAuth 会话固定 `client_id`。`SessionService.generate` / `generateWithTransaction` 接收 OAuth 上下文并在创建会话时一次写入；刷新从会话行读取 `oauthClientId`，因此续签不会退化成 Web audience。
 - `AccessTokenSessionResolver` 额外返回实时会话的 `oauthClientId`；JWT strategy 在签名、`sub`、`sid` 校验及会话解析之后，将 token 的 `aud` 与 `session.oauthClientId ?? "nw-web"` 精确比对。缺失或不匹配统一抛 `Session_Revoked`（HTTP 401），没有旧 token 双读或缺失 `aud` 的兼容窗口。
 
@@ -109,13 +109,14 @@
 
 - `npm run format:check` / `lint` / `build` 全绿。
 - 本次涉及的 scope guard / JWT strategy / token / session / oauth / userinfo 共 65 项测试全过；其中新增 12 项，覆盖默认拒绝、scope 缺失、显式白名单、Web 会话放行、两类 audience 签发与刷新、缺失/错误 audience 401。
-- 直接读取 Nest 路由 metadata，确认 `/account/me` 的 `account.read` 与 `/userinfo`、`/oauth/revoke` 的白名单声明均存在。
+- 直接读取 Nest 路由 metadata，确认 `/account/me` 没有 `OAUTH_SCOPE_KEY` 声明、会命中默认拒绝，同时确认 `/userinfo`、`/oauth/revoke` 的白名单声明存在。
 - 全量 `npm test`：1488 通过 / 1 失败。唯一失败仍是 `penetration-testing-authorization` 的 ISO-8601 日期断言，与此前干净树复现的预存问题相同，本阶段未触及该模块。
 
 **落地 commit**
 
 - newbie-modules `dev` @ `f7d9816`（account + oauth + security 模块回灌）。
 - nightwatch-backend `dev` @ `675a4685`（模块锁定刷新到 `f7d9816`，`newbie modules apply --check` 绿）。
+- `/account/me` 权限面修正：newbie-modules `dev` @ `fae21c4`、nightwatch-backend `dev` @ `a9b064c2`（移除无已确认消费者的 scope 放行，模块锁定与 `apply --check` 已刷新）。
 
 **部署注意**
 
@@ -124,7 +125,7 @@
 
 ### 顺序依赖
 
-阶段 4 在阶段 3 之后执行：ledger 先完成 id_token 切换，再收紧。`/account/me` 提前标 `@RequireScope("account.read")` 不会影响 ledger（其 scope 已含 `account.read`），可作为阶段 4 的先行项。
+阶段 4 在阶段 3 之后执行：ledger 先完成 id_token 切换，再收紧。`/account/me` 最初按旧计划标了 `@RequireScope("account.read")`，实施复核确认该计划只基于阶段 3 前的历史调用，没有当前消费者依据，已在 `fae21c4` / `a9b064c2` 撤回，不保留假设性授权面。
 
 ## ledger 侧改动（阶段 3，已落地）
 
@@ -187,6 +188,6 @@ nw 前端把 access token 当作不透明字符串：只在内存持有、只读
 ## 后果
 
 - ledger 的身份只有一个来源：验签过的 `id_token` 的 `sub`。`/account/me`、`/userinfo` 都不参与身份判定。
-- 桌面端 token 的爆炸半径从「该用户全部权限」收窄到「`account.read` 允许的接口」。
+- 桌面端 token 的爆炸半径从「该用户全部权限」收窄到 `/userinfo` 与 `/oauth/revoke` 等显式协议端点；`/account/me` 不再对 OAuth 会话开放。
 - nw 前端零改动；代价是 access token 算法与 `aud` 切换时的短时效凭证失效及刷新窗口管理，refresh token 保持有效，不要求全量重登。
 - 四阶段落地后，scope 设施不再是死代码；未来新增给第三方客户端开放的业务接口必须显式声明 `@RequireScope`，否则默认 403。
