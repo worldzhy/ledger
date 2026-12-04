@@ -37,13 +37,7 @@ pub(super) fn validate_inputs(
 }
 
 fn validate_input(project_dir: &Path, input: &TransformInput) -> Result<(), TransformFailure> {
-    match input {
-        TransformInput::Table { table, .. } => validate_table(project_dir, table),
-        TransformInput::TransformResult {
-            transform_id,
-            semantic_hash,
-        } => validate_transform_input(project_dir, transform_id, semantic_hash),
-    }
+    validate_table(project_dir, &input.table)
 }
 
 fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), TransformFailure> {
@@ -98,32 +92,6 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Transfor
                     format!(
                         "extraction batch not found: {connection_id}/{resource}/{extraction_id}"
                     ),
-                ));
-            }
-            Ok(())
-        }
-        DatasetRef::QueryResult { query_id, sha256 } => {
-            // An ad-hoc transform result: fixed by the hash it published.
-            let record = match super::load_blocking(project_dir, query_id) {
-                Ok(record) => record,
-                Err(error) => {
-                    let message = error.to_string();
-                    if message.contains("not found") {
-                        return Err(TransformFailure::new(
-                            ErrorCode::ResourceNotFound,
-                            format!("query result not found: {query_id}"),
-                        ));
-                    }
-                    return Err(TransformFailure::new(
-                        ErrorCode::Internal,
-                        format!("query result {query_id}: {error}"),
-                    ));
-                }
-            };
-            if record.result_hash.as_deref() != Some(sha256) {
-                return Err(TransformFailure::new(
-                    ErrorCode::InputChanged,
-                    format!("query result hash mismatch: {query_id}"),
                 ));
             }
             Ok(())
@@ -186,44 +154,4 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Transfor
             Ok(())
         }
     }
-}
-
-/// A prior transform result must still be the successful record with the
-/// semantic hash the consumer fixed (ADR-016 decision six).
-fn validate_transform_input(
-    project_dir: &Path,
-    transform_id: &str,
-    expected: &str,
-) -> Result<(), TransformFailure> {
-    store::validate_id(transform_id)
-        .map_err(|error| TransformFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
-    let record = match super::load_blocking(project_dir, transform_id) {
-        Ok(record) => record,
-        Err(error) => {
-            let message = error.to_string();
-            if message.contains("not found") {
-                return Err(TransformFailure::new(
-                    ErrorCode::ResourceNotFound,
-                    format!("transform result not found: {transform_id}"),
-                ));
-            }
-            return Err(TransformFailure::new(
-                ErrorCode::Internal,
-                format!("transform result {transform_id}: {error}"),
-            ));
-        }
-    };
-    if record.status != TransformStatus::Succeeded {
-        return Err(TransformFailure::new(
-            ErrorCode::InputChanged,
-            format!("transform result {transform_id} did not succeed"),
-        ));
-    }
-    if record.semantic_hash.as_deref() != Some(expected) {
-        return Err(TransformFailure::new(
-            ErrorCode::InputChanged,
-            format!("transform result hash mismatch: {transform_id}"),
-        ));
-    }
-    Ok(())
 }

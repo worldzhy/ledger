@@ -406,8 +406,6 @@ function ConnectionRow({
 
 function refLabel(dict: SidebarDict, ref: DatasetRef) {
   switch (ref.kind) {
-    case "queryResult":
-      return dict.refQuery.replace("{id}", ref.queryId.slice(-6));
     case "transformResult":
       return dict.refTransform.replace("{id}", ref.transformId.slice(-6));
     case "backup":

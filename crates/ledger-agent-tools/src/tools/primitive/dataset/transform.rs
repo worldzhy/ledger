@@ -62,10 +62,7 @@ impl DataQueryInput {
                     "输入别名：{}",
                     self.inputs
                         .iter()
-                        .map(|input| match input {
-                            TransformInput::Table { alias: Some(alias), .. } => alias.as_str(),
-                            _ => "-",
-                        })
+                        .map(|input| input.alias.as_deref().unwrap_or("-"))
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),

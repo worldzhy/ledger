@@ -120,9 +120,12 @@ fn retention_keeps_transforms_still_referenced_as_inputs() {
 
     let (oldest, _newest) = seed_and_prune(
         &project_dir,
-        vec![TransformInput::TransformResult {
-            transform_id: String::from("a00"),
-            semantic_hash: String::from("h"),
+        vec![TransformInput {
+            table: DatasetRef::TransformResult {
+                transform_id: String::from("a00"),
+                semantic_hash: String::from("h"),
+            },
+            alias: None,
         }],
     );
     assert_retention_outcome(&project_dir, &oldest);
@@ -139,7 +142,7 @@ fn retention_keeps_transforms_referenced_as_downstream_inputs() {
 
     let (oldest, _newest) = seed_and_prune(
         &project_dir,
-        vec![TransformInput::Table {
+        vec![TransformInput {
             table: DatasetRef::TransformResult {
                 transform_id: String::from("a00"),
                 semantic_hash: String::from("h"),

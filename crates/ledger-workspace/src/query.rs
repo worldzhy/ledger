@@ -167,24 +167,12 @@ fn resolve_inputs(
     inputs
         .iter()
         .map(|input| {
-            let (alias, table) = match input {
-                TransformInput::Table {
-                    table,
-                    alias: Some(alias),
-                } => (alias, table),
-                TransformInput::Table { alias: None, .. } => {
-                    return Err(AttemptError::new(
-                        ErrorCode::InvalidRequest,
-                        String::from("ad-hoc inputs require an alias"),
-                    ));
-                }
-                TransformInput::TransformResult { .. } => {
-                    return Err(AttemptError::new(
-                        ErrorCode::InvalidRequest,
-                        String::from("ad-hoc inputs must be tables"),
-                    ));
-                }
-            };
+            let alias = input.alias.as_deref().ok_or_else(|| {
+                AttemptError::new(
+                    ErrorCode::InvalidRequest,
+                    String::from("ad-hoc inputs require an alias"),
+                )
+            })?;
             validate_alias(alias)?;
             if !aliases.insert(alias.to_ascii_lowercase()) {
                 return Err(AttemptError::new(
@@ -192,9 +180,9 @@ fn resolve_inputs(
                     format!("duplicate input alias `{alias}`"),
                 ));
             }
-            let path = dataset::resolve_dataset_ref(project_dir, table)?;
+            let path = dataset::resolve_dataset_ref(project_dir, &input.table)?;
             Ok(WorkerQueryInput {
-                alias: alias.clone(),
+                alias: alias.to_string(),
                 path: path.display().to_string(),
             })
         })
@@ -287,7 +275,7 @@ mod tests {
             directory.path(),
             QueryParams {
                 sql: String::from("SELECT * FROM input"),
-                inputs: vec![TransformInput::Table {
+                inputs: vec![TransformInput {
                     table: DatasetRef::ProjectFile {
                         path: String::from("missing.csv"),
                         sha256: String::from("00"),

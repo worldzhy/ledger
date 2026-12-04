@@ -104,13 +104,9 @@ pub fn prune_transforms(project_dir: &Path) -> Result<(), CatalogError> {
     let referenced: HashSet<&str> = records
         .iter()
         .flat_map(|record| record.inputs.iter())
-        .filter_map(|input| match input {
-            TransformInput::TransformResult { transform_id, .. } => Some(transform_id.as_str()),
-            TransformInput::Table {
-                table: DatasetRef::TransformResult { transform_id, .. },
-                ..
-            } => Some(transform_id.as_str()),
-            TransformInput::Table { .. } => None,
+        .filter_map(|input| match &input.table {
+            DatasetRef::TransformResult { transform_id, .. } => Some(transform_id.as_str()),
+            _ => None,
         })
         .collect();
     // Newest-first ordering (list_transforms already sorts by started_at desc).
@@ -139,20 +135,7 @@ pub fn referenced_by_transform(
     table: &DatasetRef,
 ) -> Result<bool, CatalogError> {
     for record in list_transforms(project_dir)? {
-        if record.inputs.iter().any(|input| match input {
-            TransformInput::Table {
-                table: referenced, ..
-            } => referenced == table,
-            TransformInput::TransformResult { transform_id, .. } => {
-                matches!(
-                    table,
-                    DatasetRef::TransformResult {
-                        transform_id: referenced,
-                        ..
-                    } if referenced == transform_id
-                )
-            }
-        }) {
+        if record.inputs.iter().any(|input| &input.table == table) {
             return Ok(true);
         }
     }

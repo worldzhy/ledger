@@ -137,28 +137,17 @@ pub struct ReviewEntry {
     pub note: Option<String>,
 }
 
-/// One content-fixed input of a transform run. Broader than [`DatasetRef`]: a
-/// transform can also consume a prior transform result (ADR-016 decision six).
+/// One content-fixed input of a transform run: a tabular artifact referenced
+/// through the shared [`DatasetRef`] contract, so an extraction batch, a project
+/// file, a backup and a prior transform product are all the same shape of input
+/// (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
+/// transform; a declared DAG node binds its single input positionally instead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
-#[serde(
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    tag = "kind"
-)]
-pub enum TransformInput {
-    /// A tabular artifact referenced through the shared [`DatasetRef`] contract.
-    /// `alias` names it in the SQL of an ad-hoc transform; a declared node
-    /// binds its single input positionally instead.
-    Table {
-        table: DatasetRef,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        alias: Option<String>,
-    },
-    /// A prior successful transform, fixed by the semantic hash it published.
-    TransformResult {
-        transform_id: String,
-        semantic_hash: String,
-    },
+#[serde(rename_all = "camelCase")]
+pub struct TransformInput {
+    pub table: DatasetRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
 }
 
 /// Authority record of one transform run (ledger.db `transform_run` row). A

@@ -99,10 +99,6 @@ pub enum DatasetRef {
         path: String,
         sha256: String,
     },
-    QueryResult {
-        query_id: String,
-        sha256: String,
-    },
     /// A product of one transform run (ADR-038). `semantic_hash` is the
     /// transform's semantic identity — implementation plus input dataset
     /// identities — so it stays stable across re-runs and column review.

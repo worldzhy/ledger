@@ -207,7 +207,6 @@ fn describe_dataset(source: &DatasetRef) -> String {
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
         DatasetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
         DatasetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
-        DatasetRef::QueryResult { query_id, .. } => format!("查询结果 {query_id}"),
         DatasetRef::TransformResult { transform_id, .. } => format!("变换结果 {transform_id}"),
     }
 }

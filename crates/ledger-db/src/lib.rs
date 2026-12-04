@@ -96,7 +96,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

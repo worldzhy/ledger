@@ -108,38 +108,6 @@ pub fn resolve_dataset_ref(
             }
             path
         }
-        DatasetRef::QueryResult { query_id, sha256 } => {
-            // An ad-hoc transform result: the record is a `transform_run` row of
-            // kind `adhoc` and its artifact lives in the transform directory.
-            let record = super::transform::load_transform(project_dir, query_id)?;
-            if record.status != ledger_types::TransformStatus::Succeeded {
-                return Err(CatalogError::Conflict(
-                    "query did not produce a result".to_string(),
-                ));
-            }
-            let result_hash = record.result_hash.as_deref().ok_or_else(|| {
-                CatalogError::Conflict("query record has no result hash".to_string())
-            })?;
-            if result_hash != sha256 {
-                return Err(CatalogError::InputChanged(
-                    "query result no longer matches its reference".to_string(),
-                ));
-            }
-            let result_ref = record
-                .result_ref
-                .as_deref()
-                .ok_or_else(|| CatalogError::Conflict("query record has no result".to_string()))?;
-            let path = super::transform::transform_dir(project_dir, query_id).join(result_ref);
-            if !path.is_file() {
-                return Err(CatalogError::NotFound);
-            }
-            if hash_file(&path)? != result_hash {
-                return Err(CatalogError::InputChanged(
-                    "query result no longer matches its manifest".to_string(),
-                ));
-            }
-            path
-        }
         DatasetRef::TransformResult {
             transform_id,
             semantic_hash,

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ledger_types::{
     ArtifactChange, DatasetRef, RunRecord, ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph,
-    TraceNode, TraceNodeKind, TransformInput, TransformRecord, TransformStatus,
+    TraceNode, TraceNodeKind, TransformRecord, TransformStatus,
 };
 
 const LABEL_LIMIT: usize = 96;
@@ -149,11 +149,8 @@ pub fn build(
         }
 
         for input in &transform.inputs {
-            match input {
-                TransformInput::Table {
-                    table: DatasetRef::ProjectFile { path, .. },
-                    ..
-                } => {
+            match &input.table {
+                DatasetRef::ProjectFile { path, .. } => {
                     let file = file_node(&mut nodes, path, "工作区文件");
                     push(
                         &mut edges,
@@ -163,7 +160,7 @@ pub fn build(
                         format!("读取 {path}"),
                     );
                 }
-                TransformInput::TransformResult { transform_id, .. }
+                DatasetRef::TransformResult { transform_id, .. }
                     if known_transforms.contains(transform_id.as_str()) =>
                 {
                     push(
@@ -174,7 +171,7 @@ pub fn build(
                         format!("使用变换结果 {transform_id}"),
                     );
                 }
-                // Extractions and queries are records, not files in the graph;
+                // Extractions and backups are records, not files in the graph;
                 // no edge is invented for them.
                 _ => {}
             }
@@ -265,7 +262,7 @@ mod tests {
     use super::*;
     use ledger_types::{
         Artifact, EngineKind, Initiator, NetworkPolicy, OutputStream, ResourceLimits, ToolCategory,
-        ToolStatus,
+        ToolStatus, TransformInput,
     };
 
     fn stream() -> OutputStream {
@@ -443,7 +440,7 @@ mod tests {
         let produced = transform(
             "a1",
             Some("r1"),
-            vec![TransformInput::Table {
+            vec![TransformInput {
                 table: DatasetRef::ProjectFile {
                     path: String::from("data/in.csv"),
                     sha256: String::from("x"),
@@ -455,9 +452,12 @@ mod tests {
         let derived = transform(
             "a2",
             Some("missing"),
-            vec![TransformInput::TransformResult {
-                transform_id: String::from("a1"),
-                semantic_hash: String::from("l"),
+            vec![TransformInput {
+                table: DatasetRef::TransformResult {
+                    transform_id: String::from("a1"),
+                    semantic_hash: String::from("l"),
+                },
+                alias: None,
             }],
             false,
         );

@@ -175,7 +175,6 @@ fn dataset_label(dataset: &DatasetRef) -> String {
             format!("extraction:{extraction_id}")
         }
         DatasetRef::TransformResult { transform_id, .. } => format!("transform:{transform_id}"),
-        DatasetRef::QueryResult { query_id, .. } => format!("query:{query_id}"),
         DatasetRef::ProjectFile { path, .. } => path.clone(),
         DatasetRef::Backup { backup_id, .. } => format!("backup:{backup_id}"),
     }

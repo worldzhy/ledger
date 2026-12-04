@@ -569,7 +569,7 @@ export type DagProgressDto = {
 };
 
 /**  What a diff reads (ADR-013 decision one). */
-export type DatasetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string } | 
+export type DatasetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | 
 /**
  *  A product of one transform run (ADR-038). `semantic_hash` is the
  *  transform's semantic identity — implementation plus input dataset
@@ -1385,18 +1385,16 @@ export type TransformAttempt = {
 };
 
 /**
- *  One content-fixed input of a transform run. Broader than [`DatasetRef`]: a
- *  transform can also consume a prior transform result (ADR-016 decision six).
+ *  One content-fixed input of a transform run: a tabular artifact referenced
+ *  through the shared [`DatasetRef`] contract, so an extraction batch, a project
+ *  file, a backup and a prior transform product are all the same shape of input
+ *  (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
+ *  transform; a declared DAG node binds its single input positionally instead.
  */
-export type TransformInput = 
-/**
- *  A tabular artifact referenced through the shared [`DatasetRef`] contract.
- *  `alias` names it in the SQL of an ad-hoc transform; a declared node
- *  binds its single input positionally instead.
- */
-{ kind: "table"; table: DatasetRef; alias?: string | null } | 
-/**  A prior successful transform, fixed by the semantic hash it published. */
-{ kind: "transformResult"; transformId: string; semanticHash: string };
+export type TransformInput = {
+	table: DatasetRef,
+	alias?: string | null,
+};
 
 /**
  *  How a transform run came to exist: a one-off SQL pass the agent or the user

@@ -849,7 +849,7 @@ async fn execute_transform(
             result_path: &output_path,
             evidence_path: evidence_path.is_file().then_some(evidence_path.as_path()),
             implementation,
-            inputs: vec![TransformInput::Table {
+            inputs: vec![TransformInput {
                 table: input_dataset,
                 alias: None,
             }],

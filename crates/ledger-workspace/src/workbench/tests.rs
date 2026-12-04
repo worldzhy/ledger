@@ -363,11 +363,11 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
              JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
         ),
         vec![
-            TransformInput::Table {
+            TransformInput {
                 alias: Some(String::from("orders")),
                 table: batch.table,
             },
-            TransformInput::Table {
+            TransformInput {
                 alias: Some(String::from("categories")),
                 table: categories,
             },

@@ -41,7 +41,7 @@ export function QueryPanel({ batches, attempt, locked, disabled, onRun }: Props)
 
   const inputs = batches.flatMap((batch) => {
     const alias = aliases[batch.extractionId]?.trim();
-    return batch.status === "committed" && alias ? [{ kind: "table" as const, alias, table: batch.table }] : [];
+    return batch.status === "committed" && alias ? [{ alias, table: batch.table }] : [];
   });
 
   const toggleInput = (extractionId: string, checked: boolean) => {

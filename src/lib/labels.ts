@@ -150,8 +150,6 @@ export function tableRefLabel(dict: Dict, table: DatasetRef): string {
       return `${table.resource} · ${table.extractionId}`;
     case "projectFile":
       return table.path;
-    case "queryResult":
-      return `${dict.tableRefQueryResult} ${table.queryId}`;
     case "transformResult":
       return `${dict.tableRefTransformResult} ${table.transformId}`;
     case "backup":

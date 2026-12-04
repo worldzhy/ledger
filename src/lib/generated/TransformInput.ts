@@ -2,7 +2,10 @@
 import type { DatasetRef } from "./DatasetRef";
 
 /**
- * One content-fixed input of a transform run. Broader than [`DatasetRef`]: a
- * transform can also consume a prior transform result (ADR-016 decision six).
+ * One content-fixed input of a transform run: a tabular artifact referenced
+ * through the shared [`DatasetRef`] contract, so an extraction batch, a project
+ * file, a backup and a prior transform product are all the same shape of input
+ * (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
+ * transform; a declared DAG node binds its single input positionally instead.
  */
-export type TransformInput = { "kind": "table", table: DatasetRef, alias?: string | null, } | { "kind": "transformResult", transformId: string, semanticHash: string, };
+export type TransformInput = { table: DatasetRef, alias?: string | null, };

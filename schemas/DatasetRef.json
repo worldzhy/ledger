@@ -48,26 +48,6 @@
       "type": "object"
     },
     {
-      "properties": {
-        "kind": {
-          "const": "queryResult",
-          "type": "string"
-        },
-        "queryId": {
-          "type": "string"
-        },
-        "sha256": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "queryId",
-        "sha256"
-      ],
-      "type": "object"
-    },
-    {
       "description": "A product of one transform run (ADR-038). `semantic_hash` is the\ntransform's semantic identity — implementation plus input dataset\nidentities — so it stays stable across re-runs and column review.",
       "properties": {
         "kind": {

@@ -651,7 +651,7 @@ pub fn source_schema(
             ledger_parquet_io::read_schema(&path)
                 .map_err(|error| WorkspaceError::InvalidRequest(format!("source schema: {error}")))
         }
-        DatasetRef::ProjectFile { .. } | DatasetRef::QueryResult { .. } => {
+        DatasetRef::ProjectFile { .. } => {
             Err(WorkspaceError::InvalidRequest(
                 "only an extraction batch, a transform result or a backup can be the deliver source today".to_string(),
             ))

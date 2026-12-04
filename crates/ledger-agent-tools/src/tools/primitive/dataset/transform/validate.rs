@@ -16,12 +16,9 @@ pub fn validate_inputs(inputs: &[TransformInput]) -> Result<(), ToolError> {
     }
     let mut seen = std::collections::HashSet::new();
     for input in inputs {
-        let TransformInput::Table {
-            alias: Some(alias), ..
-        } = input
-        else {
+        let Some(alias) = input.alias.as_deref() else {
             return Err(ToolError::InvalidRequest(String::from(
-                "each input must be a table with an alias",
+                "each input must carry an alias",
             )));
         };
         let alias = alias.trim();

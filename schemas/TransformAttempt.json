@@ -68,26 +68,6 @@
           "type": "object"
         },
         {
-          "properties": {
-            "kind": {
-              "const": "queryResult",
-              "type": "string"
-            },
-            "queryId": {
-              "type": "string"
-            },
-            "sha256": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "queryId",
-            "sha256"
-          ],
-          "type": "object"
-        },
-        {
           "description": "A product of one transform run (ADR-038). `semantic_hash` is the\ntransform's semantic identity — implementation plus input dataset\nidentities — so it stays stable across re-runs and column review.",
           "properties": {
             "kind": {
@@ -424,53 +404,22 @@
       "type": "object"
     },
     "TransformInput": {
-      "description": "One content-fixed input of a transform run. Broader than [`DatasetRef`]: a\ntransform can also consume a prior transform result (ADR-016 decision six).",
-      "oneOf": [
-        {
-          "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.\n`alias` names it in the SQL of an ad-hoc transform; a declared node\nbinds its single input positionally instead.",
-          "properties": {
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "kind": {
-              "const": "table",
-              "type": "string"
-            },
-            "table": {
-              "$ref": "#/$defs/DatasetRef"
-            }
-          },
-          "required": [
-            "kind",
-            "table"
-          ],
-          "type": "object"
+      "description": "One content-fixed input of a transform run: a tabular artifact referenced\nthrough the shared [`DatasetRef`] contract, so an extraction batch, a project\nfile, a backup and a prior transform product are all the same shape of input\n(ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc\ntransform; a declared DAG node binds its single input positionally instead.",
+      "properties": {
+        "alias": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
-        {
-          "description": "A prior successful transform, fixed by the semantic hash it published.",
-          "properties": {
-            "kind": {
-              "const": "transformResult",
-              "type": "string"
-            },
-            "semanticHash": {
-              "type": "string"
-            },
-            "transformId": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "transformId",
-            "semanticHash"
-          ],
-          "type": "object"
+        "table": {
+          "$ref": "#/$defs/DatasetRef"
         }
-      ]
+      },
+      "required": [
+        "table"
+      ],
+      "type": "object"
     },
     "TransformKind": {
       "description": "How a transform run came to exist: a one-off SQL pass the agent or the user\nissued, or a node declared in a task DAG. Both persist the same authority\nrecord so downstream stages treat them identically.",

@@ -33,13 +33,16 @@ pub(crate) fn table_ref_schema() -> Value {
         "properties": {
             "kind": {
                 "type": "string",
-                "enum": ["extractionBatch", "projectFile", "queryResult", "transformResult"]
+                "enum": ["extractionBatch", "projectFile", "transformResult", "backup"]
             },
             "connectionId": { "type": "string" },
             "resource": { "type": "string" },
             "extractionId": { "type": "string" },
             "path": { "type": "string", "description": "Workspace-relative file." },
-            "queryId": { "type": "string" },
+            "backupId": {
+                "type": "string",
+                "description": "Backup record id, for restoring a dry-run snapshot."
+            },
             "transformId": {
                 "type": "string",
                 "description": "Transform record id listed under available local data."
