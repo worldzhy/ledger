@@ -122,7 +122,7 @@ pub struct StartLoginResult {
 const NW_BASE_URL: &str = "http://localhost:3000";
 const NW_CLIENT_ID: &str = "ledger";
 // ADR-039 阶段 3：请求 openid scope 以获得 id_token；身份改由验签 id_token 确立。
-const NW_SCOPE: &str = "openid account.read";
+const NW_SCOPE: &str = "openid";
 
 fn auth_config() -> AuthConfig {
     AuthConfig {
