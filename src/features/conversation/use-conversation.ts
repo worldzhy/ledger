@@ -17,7 +17,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useAgentStream } from "./use-agent-stream";
 import { useContextData } from "./use-context-data";
 
-const AGENT_EVENT = "agent://event";
+const AGENT_EVENT = "conversation://event";
 
 export function useConversation({
   projectDir,

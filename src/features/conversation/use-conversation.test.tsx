@@ -202,7 +202,7 @@ describe("useConversation tool completion", () => {
       await result.current.openSession("s1");
     });
 
-    const handler = listeners["agent://event"];
+    const handler = listeners["conversation://event"];
     expect(handler).toBeTypeOf("function");
 
     await act(async () => {

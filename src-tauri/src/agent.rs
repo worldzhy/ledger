@@ -12,7 +12,7 @@ use ledger_workspace::store;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
-pub const AGENT_EVENT: &str = "agent://event";
+pub const AGENT_EVENT: &str = "conversation://event";
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub struct PendingApproval {
