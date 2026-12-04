@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ledger_types::{
     ArtifactChange, DatasetRef, RunRecord, ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph,
-    TraceNode, TraceNodeKind, TransformRecord, TransformStatus,
+    TraceNode, TraceNodeKind, TransformKind, TransformRecord, TransformStatus,
 };
 
 const LABEL_LIMIT: usize = 96;
@@ -130,7 +130,7 @@ pub fn build(
         nodes.entry(node_id.clone()).or_insert_with(|| TraceNode {
             id: node_id.clone(),
             kind: TraceNodeKind::Transform,
-            label: truncate(&transform.name),
+            label: transform_label(transform),
             detail: transform_detail(transform),
         });
 
@@ -230,6 +230,21 @@ fn run_detail(run: &RunRecord) -> String {
         (false, None) => String::from("没有退出码"),
     };
     format!("{status} · {}", run.started_at)
+}
+
+/// Node label: an ad-hoc transform has no node name, so it is labelled by the
+/// first line of the SQL it ran.
+fn transform_label(transform: &TransformRecord) -> String {
+    if transform.kind == TransformKind::Adhoc {
+        return truncate(
+            transform
+                .implementation
+                .lines()
+                .next()
+                .unwrap_or(&transform.name),
+        );
+    }
+    truncate(&transform.name)
 }
 
 fn transform_detail(transform: &TransformRecord) -> String {

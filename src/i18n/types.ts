@@ -485,7 +485,6 @@ export interface AppCopy {
         extract: string;
         refresh: string;
         test: string;
-        refQuery: string;
         refTransform: string;
         refBatch: string;
         refBackup: string;
@@ -847,7 +846,6 @@ export interface AppCopy {
     extractionStatus: Record<"committed" | "failed", string>;
     diffStatus: Record<"succeeded" | "failed", string>;
     reviewStatus: Record<"pending" | "accepted" | "rejected" | "deferred", string>;
-    tableRefQueryResult: string;
     tableRefTransformResult: string;
     tableRefBackup: string;
     checkStatus: Record<"passed" | "failed" | "error", string>;
