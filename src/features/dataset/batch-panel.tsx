@@ -19,7 +19,7 @@ type Props = {
 
 export function BatchPanel({ batches, selectedResource, locked, disabled, onExtract, onPreview, onDelete }: Props) {
   const labels = useDictionary().labels;
-  const dict = useDictionary().dataset.batch;
+  const dict = useDictionary().connection.batch;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const formatTime = useFormatTime();
   return (

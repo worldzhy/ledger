@@ -35,7 +35,7 @@ type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
  * left-side panel can show every connection without forcing a single active one.
  */
 export function useDatasetWorkbench() {
-  const dict = useDictionary().dataset.workbench;
+  const dict = useDictionary().workbench;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
   const [batches, setBatches] = useState<ExtractionBatchSummary[]>([]); // global batches across all connections

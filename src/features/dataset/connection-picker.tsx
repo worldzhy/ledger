@@ -13,7 +13,7 @@ type Props = {
 };
 
 export function ConnectionPicker({ connections, selectedId, locked, onSelect, onRefresh }: Props) {
-  const dict = useDictionary().dataset.connectionPicker;
+  const dict = useDictionary().connection.picker;
   return (
     <Card>
       <CardHeader>

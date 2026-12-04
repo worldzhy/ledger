@@ -505,9 +505,9 @@ export interface AppCopy {
       pin: string;
     };
   };
-  dataset: {
+  connection: {
     /** ConnectionPicker */
-    connectionPicker: {
+    picker: {
       title: string;
       description: string;
       empty: string;
@@ -523,19 +523,6 @@ export interface AppCopy {
       clickToDiscover: string;
       noResources: string;
       primaryKey: string;
-    };
-    /** QueryPanel */
-    query: {
-      title: string;
-      description: string;
-      noInputs: string;
-      aliasAriaSuffix: string;
-      sqlAria: string;
-      hint: string;
-      run: string;
-      succeeded: string;
-      failed: string;
-      rowsUnit: string;
     };
     /** BatchPanel */
     batch: {
@@ -556,6 +543,21 @@ export interface AppCopy {
       columnActions: string;
       preview: string;
       delete: string;
+    };
+  };
+  dataset: {
+    /** QueryPanel */
+    transform: {
+      title: string;
+      description: string;
+      noInputs: string;
+      aliasAriaSuffix: string;
+      sqlAria: string;
+      hint: string;
+      run: string;
+      succeeded: string;
+      failed: string;
+      rowsUnit: string;
     };
     /** DiffPanel */
     diff: {
@@ -606,22 +608,22 @@ export interface AppCopy {
       failedNotice: string;
       failedNoticeSuffix: string;
     };
-    /** useDatasetWorkbench busy/error status strings */
-    workbench: {
-      busyLoadingConnections: string;
-      busyRefreshConnections: string;
-      busyTestConnection: string;
-      busyExtractResource: string;
-      busyRunQuery: string;
-      busyRunDiff: string;
-      busyPreviewBatch: string;
-      busyPreviewDiff: string;
-      testOk: string;
-      testFailed: string;
-      queryFailed: string;
-      queryMissingHash: string;
-      diffFailed: string;
-    };
+  };
+  /** useDatasetWorkbench busy/error status strings */
+  workbench: {
+    busyLoadingConnections: string;
+    busyRefreshConnections: string;
+    busyTestConnection: string;
+    busyExtractResource: string;
+    busyRunQuery: string;
+    busyRunDiff: string;
+    busyPreviewBatch: string;
+    busyPreviewDiff: string;
+    testOk: string;
+    testFailed: string;
+    queryFailed: string;
+    queryMissingHash: string;
+    diffFailed: string;
   };
   run: {
     /** EngineCard */

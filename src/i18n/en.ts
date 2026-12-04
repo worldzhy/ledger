@@ -467,8 +467,8 @@ export const en: AppCopy = {
       pin: "Pin session",
     },
   },
-  dataset: {
-    connectionPicker: {
+  connection: {
+    picker: {
       title: "Connections",
       description:
         "The workbench accesses connections directly with local credentials; every extract and diff is written to the workspace batch log.",
@@ -484,19 +484,6 @@ export const en: AppCopy = {
       clickToDiscover: 'Click "Discover" to read the tables and objects exposed by the connection.',
       noResources: "The connection returned no resources.",
       primaryKey: "primary key",
-    },
-    query: {
-      title: "Local SQL",
-      description:
-        "Set aliases for committed batches, then run a single read-only SELECT / WITH; results can be previewed and diffed directly.",
-      noInputs: "No query inputs available.",
-      aliasAriaSuffix: " query alias",
-      sqlAria: "Local SQL",
-      hint: "Up to 10,000 rows returned by default; supports joins, ORDER BY, and aggregates.",
-      run: "Run query",
-      succeeded: "Succeeded",
-      failed: "Failed",
-      rowsUnit: "rows",
     },
     batch: {
       title: "Batches",
@@ -516,6 +503,21 @@ export const en: AppCopy = {
       columnActions: "Actions",
       preview: "Preview",
       delete: "Delete",
+    },
+  },
+  dataset: {
+    transform: {
+      title: "Local SQL",
+      description:
+        "Set aliases for committed batches, then run a single read-only SELECT / WITH; results can be previewed and diffed directly.",
+      noInputs: "No query inputs available.",
+      aliasAriaSuffix: " query alias",
+      sqlAria: "Local SQL",
+      hint: "Up to 10,000 rows returned by default; supports joins, ORDER BY, and aggregates.",
+      run: "Run query",
+      succeeded: "Succeeded",
+      failed: "Failed",
+      rowsUnit: "rows",
     },
     diff: {
       title: "Diff",
@@ -566,21 +568,21 @@ export const en: AppCopy = {
       failedNotice: "This run failed",
       failedNoticeSuffix: "; no reviewable result. Fix and retry.",
     },
-    workbench: {
-      busyLoadingConnections: "Loading connections",
-      busyRefreshConnections: "Refreshing connections",
-      busyTestConnection: "Testing connection",
-      busyExtractResource: "Extracting {resource}",
-      busyRunQuery: "Running local query",
-      busyRunDiff: "Comparing data",
-      busyPreviewBatch: "Loading batch preview",
-      busyPreviewDiff: "Loading diff result",
-      testOk: "Connection OK",
-      testFailed: "Connection failed",
-      queryFailed: "Query failed: {code}",
-      queryMissingHash: "Succeeded query record is missing its result hash.",
-      diffFailed: "Diff failed: {code}",
-    },
+  },
+  workbench: {
+    busyLoadingConnections: "Loading connections",
+    busyRefreshConnections: "Refreshing connections",
+    busyTestConnection: "Testing connection",
+    busyExtractResource: "Extracting {resource}",
+    busyRunQuery: "Running local query",
+    busyRunDiff: "Comparing data",
+    busyPreviewBatch: "Loading batch preview",
+    busyPreviewDiff: "Loading diff result",
+    testOk: "Connection OK",
+    testFailed: "Connection failed",
+    queryFailed: "Query failed: {code}",
+    queryMissingHash: "Succeeded query record is missing its result hash.",
+    diffFailed: "Diff failed: {code}",
   },
   run: {
     engine: {

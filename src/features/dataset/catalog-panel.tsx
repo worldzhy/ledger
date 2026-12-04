@@ -15,7 +15,7 @@ type Props = {
 
 export function CatalogPanel({ catalog, selectedResource, locked, disabled, onSelect, onDiscover }: Props) {
   const labels = useDictionary().labels;
-  const dict = useDictionary().dataset.catalog;
+  const dict = useDictionary().connection.catalog;
   const formatTime = useFormatTime();
   return (
     <Card className="h-fit">

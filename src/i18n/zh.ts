@@ -450,8 +450,8 @@ export const zh: AppCopy = {
       pin: "置顶会话",
     },
   },
-  dataset: {
-    connectionPicker: {
+  connection: {
+    picker: {
       title: "连接",
       description: "工作台直接以本机凭证访问连接；每次抽取与对比都会写入工作区的批次记录。",
       empty: "还没有配置数据连接，请先在设置里添加。",
@@ -466,18 +466,6 @@ export const zh: AppCopy = {
       clickToDiscover: "点击「发现」读取连接暴露的表与对象。",
       noResources: "连接没有返回任何资源。",
       primaryKey: "主键",
-    },
-    query: {
-      title: "本地 SQL",
-      description: "为当前批次设置别名，运行单条只读 SELECT / WITH；结果可直接预览和对比。",
-      noInputs: "没有可用的查询输入。",
-      aliasAriaSuffix: "的查询别名",
-      sqlAria: "本地 SQL",
-      hint: "默认最多返回 10,000 行，支持 Join、Order By 和聚合。",
-      run: "运行查询",
-      succeeded: "成功",
-      failed: "失败",
-      rowsUnit: "行",
     },
     batch: {
       title: "批次",
@@ -497,6 +485,20 @@ export const zh: AppCopy = {
       columnActions: "操作",
       preview: "预览",
       delete: "删除",
+    },
+  },
+  dataset: {
+    transform: {
+      title: "本地 SQL",
+      description: "为当前批次设置别名，运行单条只读 SELECT / WITH；结果可直接预览和对比。",
+      noInputs: "没有可用的查询输入。",
+      aliasAriaSuffix: "的查询别名",
+      sqlAria: "本地 SQL",
+      hint: "默认最多返回 10,000 行，支持 Join、Order By 和聚合。",
+      run: "运行查询",
+      succeeded: "成功",
+      failed: "失败",
+      rowsUnit: "行",
     },
     diff: {
       title: "对比",
@@ -545,21 +547,21 @@ export const zh: AppCopy = {
       failedNotice: "本次运行失败",
       failedNoticeSuffix: "，没有可复核的结果。修复后可以重试。",
     },
-    workbench: {
-      busyLoadingConnections: "正在读取连接",
-      busyRefreshConnections: "正在刷新连接",
-      busyTestConnection: "正在测试连接",
-      busyExtractResource: "正在抽取 {resource}",
-      busyRunQuery: "正在运行本地查询",
-      busyRunDiff: "正在对比数据",
-      busyPreviewBatch: "正在读取批次预览",
-      busyPreviewDiff: "正在读取对比结果",
-      testOk: "连接正常",
-      testFailed: "连接失败",
-      queryFailed: "查询未成功：{code}",
-      queryMissingHash: "查询成功记录缺少结果哈希。",
-      diffFailed: "对比未成功：{code}",
-    },
+  },
+  workbench: {
+    busyLoadingConnections: "正在读取连接",
+    busyRefreshConnections: "正在刷新连接",
+    busyTestConnection: "正在测试连接",
+    busyExtractResource: "正在抽取 {resource}",
+    busyRunQuery: "正在运行本地查询",
+    busyRunDiff: "正在对比数据",
+    busyPreviewBatch: "正在读取批次预览",
+    busyPreviewDiff: "正在读取对比结果",
+    testOk: "连接正常",
+    testFailed: "连接失败",
+    queryFailed: "查询未成功：{code}",
+    queryMissingHash: "查询成功记录缺少结果哈希。",
+    diffFailed: "对比未成功：{code}",
   },
   run: {
     engine: {
