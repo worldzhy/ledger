@@ -120,11 +120,39 @@
 - nightwatch-backend `dev` @ `675a4685`（模块锁定刷新到 `f7d9816`，`newbie modules apply --check` 绿）。
 - `/account/me` 权限面修正：newbie-modules `dev` @ `fae21c4`、nightwatch-backend `dev` @ `a9b064c2`（移除无已确认消费者的 scope 放行，模块锁定与 `apply --check` 已刷新）。
 - ledger `dev` @ `6b73376`：`NW_SCOPE` 移除已无用途的 `account.read`，新授权只请求 `openid`。
+- 真实链路 wire 修正：newbie-modules `dev` @ `4793a4f`、nightwatch-backend `dev` @ `d306cdc8`（discovery、JWKS、userinfo 改为标准顶层 JSON，模块锁定与 `apply --check` 已刷新）。
 
 **部署注意**
 
 - 签发与校验在同一 commit 上线，不能单独先部署校验。存量无 `aud` 的 access token 会立即 401，客户端走既有 refresh 获取带 audience 的新 token；refresh token 的签名与存储未改，不因此强制全量重登。
-- nw 前端无代码改动；部署环境仍需按下方清单执行登录、刷新、登出、SSE 与 Web 会话运行时回归，本次未执行浏览器端运行时验收。
+- nw 前端无代码改动；本地浏览器已完成登录、刷新与登出，SSE 因本地无 active Copilot model 未验证。部署环境仍需按下方清单做运行时回归，详见下一节。
+
+### 本地真实链路验收（2026-12-05）
+
+**数据与服务前提**
+
+- 本地开发库最初缺少 `20261204000000_oauth_authorization_code_nonce`，已实际执行 `prisma migrate deploy`；35 个迁移全部应用。
+- 本地 ledger OAuth client 的 `redirectUris` 为 `ledger://oauth/callback`，状态 active；原白名单只有 `account.read`，已追加 `openid`。新授权实际只请求 `openid`。
+- RS256 私钥、`kid` 与 `SECURITY_OIDC_ISSUER=http://localhost:3000` 使用本地既有配置。
+
+**真实服务暴露并修复的 wire 缺口**
+
+- Newbie 全局 `HttpResponseInterceptor` 把 discovery、JWKS 与 userinfo 都包成了 `{code,error,data}`。前两者导致 ledger 的 discovery/JWKS JSON 解析失败，后者不符合 OIDC UserInfo 的顶层 claims 契约；此前控制器单测只调用方法，未覆盖全局 interceptor。
+- 三个控制器现通过 Express `@Res()` 输出标准顶层 JSON；业务 API 与 token 端点的既有信封不变。真实 HTTP 已确认 discovery/JWKS 不再带信封且 `Cache-Control: public, max-age=300` 保留，userinfo 直接返回 `sub`/`email`/`name`。
+
+**验收证据**
+
+- Web API：密码登录、refresh、`/account/me`、logout 全通过；首次与刷新后的 access token 均为 `aud=nw-web`，logout 后 access 与 refresh 都被拒绝。
+- nw 浏览器 UI：真实表单登录进入 `/projects`；整页重载后实际发出 `POST /auth/refresh-session`（201），随后 `/account/me`（200）且用户仍登录；账户菜单退出后返回登录页，数据库确认会话行已删除。临时账号已禁用，未使用真实账号密码做浏览器自动化。
+- OAuth/OIDC：authorize、consent、state 回调、PKCE token exchange、`scope=openid`、raw userinfo、refresh_token 轮换和 revoke 全通过；OAuth access token 的 `aud=ledger`，`/account/me` 返回 403，revoke 后 refresh 返回 400、access 请求返回 401。
+- 用实时 JWKS 对本轮 4 个 access token 与 2 个 id_token 做了 RS256 验签；id_token 的 `iss`/`aud`/`sub`/`exp`/首次 nonce 及刷新时不带 nonce 均符合预期。
+- 直接调用 ledger 生产 `ledger-oauth` crate 对真实 nw 再跑一遍：`exchange_code` → `OidcVerifier`（真实 discovery/JWKS/RS256/nonce）→ `refresh_token` → 新 id_token 验签 → `/account/me` 403 / userinfo `sub` → `revoke` 全通过。
+- 修复后 `format:check` / `lint` / `build` 全绿；全量 `npm test` 为 1488 通过 / 1 失败，唯一失败仍是预存的 penetration-testing ISO-8601 断言。
+
+**未覆盖边界**
+
+- SSE：本地没有 active Copilot model，`/copilot/chat` 在 preflight 返回 409 `no_active_model`，因此未进入事件流；这不是 401/aud 失败，但也不能据此宣称 SSE 验收通过。
+- 未启动 Tauri 桌面壳，因此 OS keychain 写入、系统浏览器打开与 deep-link 原生事件尚未做端到端 UI 验收；本次覆盖的是 ledger 实际生产 OAuth transport 与 OIDC verifier。
 
 ### 顺序依赖
 
