@@ -8,6 +8,6 @@
  * connection can be pulled by one agent and written back by another). The
  * control plane stamps a pass `Deliver` only when the task actually
  * carries a deliver plan; the connector host fail-closeds any pass that
- * arrives as `Analysis`.
+ * arrives as `Read`.
  */
-export type ActivityKind = "analysis" | "deliver";
+export type ActivityKind = "read" | "deliver";

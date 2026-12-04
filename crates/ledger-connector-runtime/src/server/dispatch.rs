@@ -60,14 +60,14 @@ async fn call_tool(
     request: CallToolRequest,
 ) -> Result<CallToolResponse, ConnectorError> {
     // ADR-028: a tool call is an outward action; the host opens a writable
-    // MCP connection only for a genuine deliver run. A pass stamped `Analysis`
+    // MCP connection only for a genuine deliver run. A pass stamped `Read`
     // fails closed here at the control-plane boundary, mirroring the deliver
     // branch, so a forged or misrouted call_tool cannot reach the connector
     // with write privileges.
     if request.activity_kind != ActivityKind::Deliver {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            "a call_tool pass must be stamped as a deliver activity; analysis activities may not open a writable connection",
+            "a call_tool pass must be stamped as a deliver activity; read activities may not open a writable connection",
         ));
     }
     let connector = transport_connector(registry, &request.connection)?;
@@ -92,14 +92,14 @@ async fn deliver(
     request: DeliverRequest,
 ) -> Result<DeliverResponse, ConnectorError> {
     // ADR-028: write access is granted only for a genuine deliver run. A pass
-    // that arrives stamped `Analysis` never opens a writable connection,
+    // that arrives stamped `Read` never opens a writable connection,
     // whatever mode it asks for. Failing closed here — at the control-plane
     // boundary — so a forged or misrouted deliver request cannot reach the
     // connector with write privileges.
     if request.activity_kind != ActivityKind::Deliver {
         return Err(ConnectorError::new(
             ErrorCode::InvalidRequest,
-            "a deliver pass must be stamped as a deliver activity; analysis activities may not open a writable connection",
+            "a deliver pass must be stamped as a deliver activity; read activities may not open a writable connection",
         ));
     }
     let connector = transport_connector(registry, &request.connection)?;

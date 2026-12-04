@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use ledger_types::{AnalysisInput, AnalysisStatus, DatasetRef};
+use ledger_types::{DatasetRef, TransformInput, TransformStatus};
 
-use super::AnalysisFailure;
+use super::TransformFailure;
 use crate::error::ErrorCode;
 use crate::store;
 
@@ -12,8 +12,8 @@ use crate::store;
 /// Violations are reported together; the first one's code names the failure.
 pub(super) fn validate_inputs(
     project_dir: &Path,
-    inputs: &[AnalysisInput],
-) -> Result<(), AnalysisFailure> {
+    inputs: &[TransformInput],
+) -> Result<(), TransformFailure> {
     let mut failures = Vec::new();
     for input in inputs {
         if let Err(failure) = validate_input(project_dir, input) {
@@ -30,45 +30,45 @@ pub(super) fn validate_inputs(
         message.push_str("; ");
         message.push_str(&failure.message);
     }
-    Err(AnalysisFailure {
+    Err(TransformFailure {
         code: first.code,
         message,
     })
 }
 
-fn validate_input(project_dir: &Path, input: &AnalysisInput) -> Result<(), AnalysisFailure> {
+fn validate_input(project_dir: &Path, input: &TransformInput) -> Result<(), TransformFailure> {
     match input {
-        AnalysisInput::Table { table } => validate_table(project_dir, table),
-        AnalysisInput::AnalysisResult {
-            analysis_id,
+        TransformInput::Table { table } => validate_table(project_dir, table),
+        TransformInput::TransformResult {
+            transform_id,
             semantic_hash,
-        } => validate_analysis_input(project_dir, analysis_id, semantic_hash),
+        } => validate_transform_input(project_dir, transform_id, semantic_hash),
     }
 }
 
-fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), AnalysisFailure> {
+fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), TransformFailure> {
     match table {
         DatasetRef::ProjectFile { path, sha256 } => {
             let resolved = store::resolve_within(project_dir, path).map_err(|error| {
-                AnalysisFailure::new(
+                TransformFailure::new(
                     ErrorCode::InvalidRequest,
                     format!("project_dir file {path}: {error}"),
                 )
             })?;
             if !resolved.is_file() {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::ResourceNotFound,
                     format!("project_dir file not found: {path}"),
                 ));
             }
             let actual = store::hash_file(&resolved).map_err(|error| {
-                AnalysisFailure::new(
+                TransformFailure::new(
                     ErrorCode::Internal,
                     format!("project_dir file {path}: {error}"),
                 )
             })?;
             if actual != *sha256 {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::InputChanged,
                     format!("project_dir file hash mismatch: {path}"),
                 ));
@@ -91,9 +91,9 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Analysis
                     Ok(row.is_some())
                 })
             })
-            .map_err(|e| AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+            .map_err(|e| TransformFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
             if !exists {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::ResourceNotFound,
                     format!(
                         "extraction batch not found: {connection_id}/{resource}/{extraction_id}"
@@ -114,9 +114,9 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Analysis
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+            .map_err(|e| TransformFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
             if row.result_hash.as_deref() != Some(sha256) {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::InputChanged,
                     format!("query result hash mismatch: {query_id}"),
                 ));
@@ -134,25 +134,25 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Analysis
                 Err(error) => {
                     let message = error.to_string();
                     if message.contains("not found") {
-                        return Err(AnalysisFailure::new(
+                        return Err(TransformFailure::new(
                             ErrorCode::ResourceNotFound,
                             format!("transform result not found: {transform_id}"),
                         ));
                     }
-                    return Err(AnalysisFailure::new(
+                    return Err(TransformFailure::new(
                         ErrorCode::Internal,
                         format!("transform result {transform_id}: {error}"),
                     ));
                 }
             };
-            if record.status != AnalysisStatus::Succeeded {
-                return Err(AnalysisFailure::new(
+            if record.status != TransformStatus::Succeeded {
+                return Err(TransformFailure::new(
                     ErrorCode::InputChanged,
                     format!("transform result {transform_id} did not succeed"),
                 ));
             }
             if record.semantic_hash.as_deref() != Some(semantic_hash.as_str()) {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::InputChanged,
                     format!("transform result hash mismatch: {transform_id}"),
                 ));
@@ -171,9 +171,9 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Analysis
                         .ok_or_else(|| ledger_db::DbError::Other("not found".to_string()))
                 })
             })
-            .map_err(|e| AnalysisFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+            .map_err(|e| TransformFailure::new(ErrorCode::Internal, format!("ledger.db: {e}")))?;
             if row.file_hash != *sha256 {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::InputChanged,
                     format!("backup hash mismatch: {backup_id}"),
                 ));
@@ -183,41 +183,41 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Analysis
     }
 }
 
-/// A prior analysis result must still be the successful record with the
+/// A prior transform result must still be the successful record with the
 /// semantic hash the consumer fixed (ADR-016 decision six).
-fn validate_analysis_input(
+fn validate_transform_input(
     project_dir: &Path,
-    analysis_id: &str,
+    transform_id: &str,
     expected: &str,
-) -> Result<(), AnalysisFailure> {
-    store::validate_id(analysis_id)
-        .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
-    let record = match super::load_blocking(project_dir, analysis_id) {
+) -> Result<(), TransformFailure> {
+    store::validate_id(transform_id)
+        .map_err(|error| TransformFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
+    let record = match super::load_blocking(project_dir, transform_id) {
         Ok(record) => record,
         Err(error) => {
             let message = error.to_string();
             if message.contains("not found") {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::ResourceNotFound,
-                    format!("analysis result not found: {analysis_id}"),
+                    format!("transform result not found: {transform_id}"),
                 ));
             }
-            return Err(AnalysisFailure::new(
+            return Err(TransformFailure::new(
                 ErrorCode::Internal,
-                format!("analysis result {analysis_id}: {error}"),
+                format!("transform result {transform_id}: {error}"),
             ));
         }
     };
-    if record.status != AnalysisStatus::Succeeded {
-        return Err(AnalysisFailure::new(
+    if record.status != TransformStatus::Succeeded {
+        return Err(TransformFailure::new(
             ErrorCode::InputChanged,
-            format!("analysis result {analysis_id} did not succeed"),
+            format!("transform result {transform_id} did not succeed"),
         ));
     }
     if record.semantic_hash.as_deref() != Some(expected) {
-        return Err(AnalysisFailure::new(
+        return Err(TransformFailure::new(
             ErrorCode::InputChanged,
-            format!("analysis result hash mismatch: {analysis_id}"),
+            format!("transform result hash mismatch: {transform_id}"),
         ));
     }
     Ok(())

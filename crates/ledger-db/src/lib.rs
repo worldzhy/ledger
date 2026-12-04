@@ -95,7 +95,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///
@@ -168,7 +168,7 @@ async fn ensure_schema(pool: &SqlitePool) -> Result<()> {
 }
 
 /// Synchronous entry: opens the db on a short-lived dedicated runtime and runs
-/// `op` to completion. Used by legacy sync callers (analysis registration,
+/// `op` to completion. Used by legacy sync callers (transform registration,
 /// workbench) that cannot await. Do **not** call from within an async task —
 /// use [`open`] directly.
 pub fn run_sync<T>(

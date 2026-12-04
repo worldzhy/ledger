@@ -3,7 +3,7 @@
 //! One entry point: [`connect`]. It reads the [`ActivityKind`] stamp and opens
 //! the connection with the matching access mode:
 //!
-//! * [`ActivityKind::Analysis`] — read-only runs (`.read_only(true)` +
+//! * [`ActivityKind::Read`] — read-only runs (`.read_only(true)` +
 //!   `PRAGMA query_only = ON`).
 //! * [`ActivityKind::Deliver`] — stamped deliver runs only.
 //!
@@ -28,7 +28,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Opens a SQLite connection with the access mode implied by `activity_kind`.
 ///
-/// * [`ActivityKind::Analysis`] — the database is opened with `.read_only(true)`
+/// * [`ActivityKind::Read`] — the database is opened with `.read_only(true)`
 ///   and `PRAGMA query_only = ON` (ADR-028), so any
 ///   connection can safely serve it.
 /// * [`ActivityKind::Deliver`] — the database stays read-write; only stamped
@@ -49,7 +49,7 @@ pub(crate) async fn connect(
     }
     let mut options = SqliteConnectOptions::from_str(dsn)
         .map_err(|error| invalid(format!("invalid SQLite DSN: {error}")))?;
-    if activity_kind == ActivityKind::Analysis {
+    if activity_kind == ActivityKind::Read {
         options = options.read_only(true);
     }
     let mut database =
@@ -62,7 +62,7 @@ pub(crate) async fn connect(
                 )
             })?
             .map_err(db_error)?;
-    if activity_kind == ActivityKind::Analysis {
+    if activity_kind == ActivityKind::Read {
         sqlx::query("PRAGMA query_only = ON")
             .execute(&mut database)
             .await

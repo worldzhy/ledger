@@ -25,7 +25,7 @@ pub enum ErrorCode {
     /// No connector implementation is registered for the connection kind.
     ConnectorUnavailable,
     ResourceNotFound,
-    /// No record, task, analysis or connection carries the requested id.
+    /// No record, task, transform or connection carries the requested id.
     NotFound,
     /// The caller may not perform this action.
     Denied,

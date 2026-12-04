@@ -54,7 +54,7 @@ pub(crate) async fn discover(
     connection: &Connection,
     auth: &ResolvedAuth,
 ) -> Result<Catalog, ConnectorError> {
-    let mut database = connect(connection, auth, ActivityKind::Analysis).await?;
+    let mut database = connect(connection, auth, ActivityKind::Read).await?;
     let rows = sqlx::query(COLUMNS_SQL)
         .fetch_all(&mut database)
         .await
@@ -128,7 +128,7 @@ pub(crate) async fn extract(
     auth: &ResolvedAuth,
     sink: &mut BatchSink,
 ) -> Result<ExtractOutcome, ConnectorError> {
-    let mut database = connect(request.connection, auth, ActivityKind::Analysis).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Read).await?;
     let (schema, table) = split_resource(request.resource)?;
     if request.schema.is_empty() {
         return Err(invalid("extraction requires a non-empty schema"));

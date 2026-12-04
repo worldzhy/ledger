@@ -1,28 +1,28 @@
 //! Builds the read-only trace graph from recorded tool calls, runs and
-//! analysis results (ADR-005, ADR-016). Only facts present in the records are
+//! transform results (ADR-005, ADR-016). Only facts present in the records are
 //! used; reads performed by processes inside the container cannot be observed
 //! and are never inferred.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ledger_types::{
-    AnalysisInput, AnalysisRecord, AnalysisStatus, ArtifactChange, DatasetRef, RunRecord,
-    ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph, TraceNode, TraceNodeKind,
+    ArtifactChange, DatasetRef, RunRecord, ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph,
+    TraceNode, TraceNodeKind, TransformInput, TransformRecord, TransformStatus,
 };
 
 const LABEL_LIMIT: usize = 96;
 
 /// Derives the graph from the given records. Pure: the caller decides which
-/// calls, runs and analyses to include.
+/// calls, runs and transforms to include.
 pub fn build(
     tool_calls: &[ToolCallRecord],
     runs: &[RunRecord],
-    analyses: &[AnalysisRecord],
+    transforms: &[TransformRecord],
 ) -> TraceGraph {
     let known_runs: BTreeSet<&str> = runs.iter().map(|run| run.id.as_str()).collect();
-    let known_analyses: BTreeSet<&str> = analyses
+    let known_transforms: BTreeSet<&str> = transforms
         .iter()
-        .map(|analysis| analysis.analysis_id.as_str())
+        .map(|transform| transform.transform_id.as_str())
         .collect();
     let mut nodes: BTreeMap<String, TraceNode> = BTreeMap::new();
     let mut edges: Vec<TraceEdge> = Vec::new();
@@ -122,19 +122,19 @@ pub fn build(
         }
     }
 
-    // Analysis results are nodes beside runs and files: the run that produced
+    // Transform results are nodes beside runs and files: the run that produced
     // them points at them, and their content-fixed inputs point into them
     // (ADR-016 decisions one and six).
-    for analysis in analyses {
-        let node_id = analysis_node_id(&analysis.analysis_id);
+    for transform in transforms {
+        let node_id = transform_node_id(&transform.transform_id);
         nodes.entry(node_id.clone()).or_insert_with(|| TraceNode {
             id: node_id.clone(),
-            kind: TraceNodeKind::Analysis,
-            label: truncate(&analysis.flow.name),
-            detail: analysis_detail(analysis),
+            kind: TraceNodeKind::Transform,
+            label: truncate(&transform.name),
+            detail: transform_detail(transform),
         });
 
-        if let Some(run_id) = analysis
+        if let Some(run_id) = transform
             .run_id
             .as_deref()
             .filter(|id| known_runs.contains(id))
@@ -144,13 +144,13 @@ pub fn build(
                 run_node_id(run_id),
                 node_id.clone(),
                 TraceEdgeKind::Produced,
-                format!("产出分析结果 {}", analysis.flow.name),
+                format!("产出变换结果 {}", transform.name),
             );
         }
 
-        for input in &analysis.inputs {
+        for input in &transform.inputs {
             match input {
-                AnalysisInput::Table {
+                TransformInput::Table {
                     table: DatasetRef::ProjectFile { path, .. },
                 } => {
                     let file = file_node(&mut nodes, path, "工作区文件");
@@ -162,15 +162,15 @@ pub fn build(
                         format!("读取 {path}"),
                     );
                 }
-                AnalysisInput::AnalysisResult { analysis_id, .. }
-                    if known_analyses.contains(analysis_id.as_str()) =>
+                TransformInput::TransformResult { transform_id, .. }
+                    if known_transforms.contains(transform_id.as_str()) =>
                 {
                     push(
                         &mut edges,
-                        analysis_node_id(analysis_id),
+                        transform_node_id(transform_id),
                         node_id.clone(),
                         TraceEdgeKind::Consumed,
-                        format!("使用分析结果 {analysis_id}"),
+                        format!("使用变换结果 {transform_id}"),
                     );
                 }
                 // Extractions and queries are records, not files in the graph;
@@ -201,8 +201,8 @@ fn run_node_id(run_id: &str) -> String {
     format!("run:{run_id}")
 }
 
-fn analysis_node_id(analysis_id: &str) -> String {
-    format!("analysis:{analysis_id}")
+fn transform_node_id(transform_id: &str) -> String {
+    format!("transform:{transform_id}")
 }
 
 fn file_node(nodes: &mut BTreeMap<String, TraceNode>, path: &str, detail: &str) -> String {
@@ -234,19 +234,19 @@ fn run_detail(run: &RunRecord) -> String {
     format!("{status} · {}", run.started_at)
 }
 
-fn analysis_detail(analysis: &AnalysisRecord) -> String {
-    let status = match analysis.status {
-        AnalysisStatus::Succeeded => "成功",
-        AnalysisStatus::Failed => "失败",
+fn transform_detail(transform: &TransformRecord) -> String {
+    let status = match transform.status {
+        TransformStatus::Succeeded => "成功",
+        TransformStatus::Failed => "失败",
     };
     let mut detail = status.to_string();
-    if let Some(rows) = analysis.row_count {
+    if let Some(rows) = transform.row_count {
         detail.push_str(&format!(" · {rows} 行"));
     }
-    if let Some(counts) = analysis.review_counts.filter(|counts| counts.pending > 0) {
+    if let Some(counts) = transform.review_counts.filter(|counts| counts.pending > 0) {
         detail.push_str(&format!(" · 待复核 {}", counts.pending));
     }
-    detail.push_str(&format!(" · {}", analysis.started_at));
+    detail.push_str(&format!(" · {}", transform.started_at));
     detail
 }
 
@@ -263,8 +263,8 @@ fn truncate(text: &str) -> String {
 mod tests {
     use super::*;
     use ledger_types::{
-        AnalysisFlowRef, Artifact, EngineKind, Initiator, NetworkPolicy, OutputStream,
-        ResourceLimits, ToolCategory, ToolStatus,
+        Artifact, EngineKind, Initiator, NetworkPolicy, OutputStream, ResourceLimits, ToolCategory,
+        ToolStatus,
     };
 
     fn stream() -> OutputStream {
@@ -402,20 +402,17 @@ mod tests {
         assert!(!graph.edges.iter().any(|edge| edge.to == "run:missing"));
     }
 
-    fn analysis(
+    fn transform(
         id: &str,
         run_id: Option<&str>,
-        inputs: Vec<AnalysisInput>,
+        inputs: Vec<TransformInput>,
         requires_review: bool,
-    ) -> AnalysisRecord {
-        AnalysisRecord {
-            analysis_id: id.to_string(),
-            flow: AnalysisFlowRef {
-                name: String::from("phone normalize"),
-                script_hash: String::from("s"),
-                param_hash: String::from("p"),
-                requires_review,
-            },
+    ) -> TransformRecord {
+        TransformRecord {
+            transform_id: id.to_string(),
+            name: String::from("phone normalize"),
+            script_hash: String::from("s"),
+            requires_review,
             inputs,
             schema: None,
             row_count: Some(12),
@@ -424,7 +421,7 @@ mod tests {
             semantic_hash: Some(String::from("l")),
             evidence_ref: None,
             review_counts: None,
-            status: AnalysisStatus::Succeeded,
+            status: TransformStatus::Succeeded,
             error_code: None,
             initiated_by: Initiator::Manual,
             retry_of: None,
@@ -435,12 +432,12 @@ mod tests {
     }
 
     #[test]
-    fn analyses_link_runs_and_inputs() {
+    fn transforms_link_runs_and_inputs() {
         let record = run("r1", Vec::new());
-        let produced = analysis(
+        let produced = transform(
             "a1",
             Some("r1"),
-            vec![AnalysisInput::Table {
+            vec![TransformInput::Table {
                 table: DatasetRef::ProjectFile {
                     path: String::from("data/in.csv"),
                     sha256: String::from("x"),
@@ -448,11 +445,11 @@ mod tests {
             }],
             true,
         );
-        let derived = analysis(
+        let derived = transform(
             "a2",
             Some("missing"),
-            vec![AnalysisInput::AnalysisResult {
-                analysis_id: String::from("a1"),
+            vec![TransformInput::TransformResult {
+                transform_id: String::from("a1"),
                 semantic_hash: String::from("l"),
             }],
             false,
@@ -460,8 +457,8 @@ mod tests {
         let graph = build(&[], &[record], &[produced, derived]);
 
         assert!(graph.nodes.iter().any(|node| {
-            node.id == "analysis:a1"
-                && node.kind == TraceNodeKind::Analysis
+            node.id == "transform:a1"
+                && node.kind == TraceNodeKind::Transform
                 && node.label == "phone normalize"
         }));
         assert!(graph
@@ -469,25 +466,25 @@ mod tests {
             .iter()
             .any(|edge| edge.kind == TraceEdgeKind::Produced
                 && edge.from == "run:r1"
-                && edge.to == "analysis:a1"));
+                && edge.to == "transform:a1"));
         assert!(graph
             .edges
             .iter()
             .any(|edge| edge.kind == TraceEdgeKind::Consumed
                 && edge.from == "file:data/in.csv"
-                && edge.to == "analysis:a1"));
+                && edge.to == "transform:a1"));
         assert!(graph
             .edges
             .iter()
             .any(|edge| edge.kind == TraceEdgeKind::Consumed
-                && edge.from == "analysis:a1"
-                && edge.to == "analysis:a2"));
-        // The missing producing run leaves the analysis without a run edge.
+                && edge.from == "transform:a1"
+                && edge.to == "transform:a2"));
+        // The missing producing run leaves the transform without a run edge.
         assert!(!graph.edges.iter().any(|edge| edge.to == "run:missing"));
         assert!(!graph
             .edges
             .iter()
-            .any(|edge| edge.from == "run:missing" && edge.to == "analysis:a2"));
+            .any(|edge| edge.from == "run:missing" && edge.to == "transform:a2"));
     }
 
     #[test]

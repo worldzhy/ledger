@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS task (
     command         TEXT NOT NULL,
     network         TEXT NOT NULL,       -- NetworkPolicy serialized as string
     origin_run_id   TEXT NOT NULL,
-    analysis_spec   TEXT,               -- JSON: task provenance (session/template); not an analysis spec
+    provenance      TEXT,               -- JSON: task provenance (session/template); never an execution spec
     dag             TEXT,               -- JSON: the single finalized {nodes, edges} DAG; NULL while exploring candidate DAGs in-session
     status          TEXT NOT NULL DEFAULT 'exploring',
     created_at      TEXT NOT NULL
@@ -139,9 +139,8 @@ CREATE TABLE IF NOT EXISTS task_run (
     finished_at           TEXT,
     error_code            TEXT,
     -- Exploring-phase artifacts (NULL on deliverable runs).
-    flow_name             TEXT,                  -- e.g. "sales-daily" (AnalysisFlowRef.name)
-    script_hash           TEXT,                 -- hash of the flow implementation
-    param_hash            TEXT,                  -- hash of the normalized run parameters
+    flow_name             TEXT,                  -- e.g. "clean-contacts" (TransformRecord.name)
+    script_hash           TEXT,                  -- hash of the transform implementation
     requires_review       INTEGER,               -- bool: whether result rows require human review
     result_ref            TEXT,                  -- relative parquet path, e.g. "result.parquet"
     result_hash           TEXT,                  -- FK -> parquet(sha256)

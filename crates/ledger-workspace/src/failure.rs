@@ -1,6 +1,6 @@
 //! Failure of one data-plane attempt, expressed in the shared vocabulary.
 //!
-//! Query, diff and analysis all persist a stable code in their record and keep
+//! Query, diff and transform all persist a stable code in their record and keep
 //! the human-readable detail in memory only. They use this type so the code
 //! never degrades to a string on its way to disk.
 

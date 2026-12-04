@@ -3,10 +3,10 @@ import type { ReviewStatus } from "./ReviewStatus";
 
 /**
  * One appended line of `reviews.jsonl`: an immutable audit entry for a
- * row-level review action on one analysis result (ADR-016 decision four).
+ * row-level review action on one transform result (ADR-016 decision four).
  */
 export type ReviewEntry = { 
 /**
- * Result file the row belongs to, relative to the analysis directory.
+ * Result file the row belongs to, relative to the transform directory.
  */
 resultRef: string, rowId: string, action: ReviewStatus, actor: string, at: string, note?: string | null, };

@@ -43,6 +43,6 @@ dependencies: DependencyInfo | null,
  */
 verification: VerificationResult | null, 
 /**
- * Outcome of the deliver two-gate chain; analysis-only runs have none.
+ * Outcome of the deliver two-gate chain; transform-only runs have none.
  */
 deliver: DeliverRecord | null, };

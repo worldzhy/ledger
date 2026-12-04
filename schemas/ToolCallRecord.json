@@ -77,7 +77,7 @@
         },
         {
           "const": "NOT_FOUND",
-          "description": "No record, task, analysis or connection carries the requested id.",
+          "description": "No record, task, transform or connection carries the requested id.",
           "type": "string"
         },
         {

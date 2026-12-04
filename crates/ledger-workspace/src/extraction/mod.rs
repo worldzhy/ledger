@@ -496,7 +496,7 @@ async fn write_and_commit(
     // ADR-029: DB is now the source of truth. Failure here is fatal.
     mirror_to_db(project_dir, record).await?;
     // Retention is best effort and must not fail an extraction that already
-    // committed. The catalog itself checks diff/query/analysis references.
+    // committed. The catalog itself checks diff/query/transform references.
     let _ = dataset::prune_extractions(project_dir);
     Ok(())
 }

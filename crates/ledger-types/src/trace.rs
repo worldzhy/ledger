@@ -29,9 +29,9 @@ pub enum TraceNodeKind {
     Run,
     /// One workspace file touched by a call or changed by a run.
     Artifact,
-    /// One recorded analysis result produced by a project-defined flow
+    /// One recorded transform result produced by a project-defined flow
     /// (ADR-016).
-    Analysis,
+    Transform,
 }
 
 /// What kind of observed data flow one edge represents.

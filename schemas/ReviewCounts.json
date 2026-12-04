@@ -1,7 +1,7 @@
 {
   "$id": "/schemas/ReviewCounts.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Row counts by review state; present only when the flow requires review.",
+  "description": "Row counts by review state; present only when the transform requires review.",
   "properties": {
     "accepted": {
       "format": "uint64",

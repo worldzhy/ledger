@@ -1,0 +1,11 @@
+{
+  "$id": "/schemas/TransformStatus.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Lifecycle state of one project-defined transform run.",
+  "enum": [
+    "succeeded",
+    "failed"
+  ],
+  "title": "TransformStatus",
+  "type": "string"
+}

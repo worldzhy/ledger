@@ -13,7 +13,7 @@
   },
   "$id": "/schemas/ReviewEntry.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One appended line of `reviews.jsonl`: an immutable audit entry for a\nrow-level review action on one analysis result (ADR-016 decision four).",
+  "description": "One appended line of `reviews.jsonl`: an immutable audit entry for a\nrow-level review action on one transform result (ADR-016 decision four).",
   "properties": {
     "action": {
       "$ref": "#/$defs/ReviewStatus"
@@ -31,7 +31,7 @@
       ]
     },
     "resultRef": {
-      "description": "Result file the row belongs to, relative to the analysis directory.",
+      "description": "Result file the row belongs to, relative to the transform directory.",
       "type": "string"
     },
     "rowId": {

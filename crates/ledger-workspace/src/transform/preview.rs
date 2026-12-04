@@ -1,4 +1,4 @@
-//! Bounded previews of analysis results.
+//! Bounded previews of transform results.
 
 use std::path::Path;
 
@@ -14,28 +14,31 @@ pub const PREVIEW_ROWS: usize = 200;
 /// Rows scanned when filtering a preview by review status.
 const PREVIEW_SCAN_ROWS: usize = 2_000;
 
-/// Bounded preview of one analysis result, optionally filtered to a single
+/// Bounded preview of one transform result, optionally filtered to a single
 /// review state. Filtering scans a bounded window and reports truncation
 /// instead of materializing the whole result (ADR-006).
 pub fn preview(
     project_dir: &Path,
-    analysis_id: &str,
+    transform_id: &str,
     status: Option<ReviewStatus>,
     limit: Option<usize>,
 ) -> Result<ArtifactPreview, WorkspaceError> {
-    let record = load_blocking(project_dir, analysis_id)?;
+    let record = load_blocking(project_dir, transform_id)?;
     let result_ref = record.result_ref.clone().ok_or_else(|| {
-        WorkspaceError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
+        WorkspaceError::InvalidRequest(format!("transform `{transform_id}` has no result"))
     })?;
-    let path = dir(project_dir, analysis_id).join(&result_ref);
+    let path = dir(project_dir, transform_id).join(&result_ref);
     let limit = limit.unwrap_or(PREVIEW_ROWS).clamp(1, PREVIEW_ROWS);
     let scan = if status.is_some() {
         PREVIEW_SCAN_ROWS.max(limit)
     } else {
         limit
     };
-    let mut preview =
-        crate::preview::read_parquet(&path, format!("analyses/{analysis_id}/{result_ref}"), scan)?;
+    let mut preview = crate::preview::read_parquet(
+        &path,
+        format!("transforms/{transform_id}/{result_ref}"),
+        scan,
+    )?;
 
     if let Some(status) = status {
         // A non-reviewable flow carries no status column; the unfiltered view

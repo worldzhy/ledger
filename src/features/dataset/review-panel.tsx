@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { AnalysisRecord, ArtifactPreview, ReviewStatus } from "@/lib/generated";
+import type { ArtifactPreview, ReviewStatus, TransformRecord } from "@/lib/generated";
 import { reviewStatusLabel } from "@/lib/labels";
 
 /** Columns the control plane reserves on reviewable results (ADR-016). */
@@ -17,7 +17,7 @@ const FILTERS: ReviewStatus[] = ["pending", "accepted", "rejected", "deferred"];
 const ACTIONS: ReviewStatus[] = ["accepted", "rejected", "deferred"];
 
 function countsLabel(
-  record: AnalysisRecord,
+  record: TransformRecord,
   dict: ReturnType<typeof useDictionary>["dataset"]["review"]["countsLabel"],
 ): string {
   const counts = record.reviewCounts;
@@ -28,22 +28,22 @@ function countsLabel(
 }
 
 /**
- * Review view: a status-filtered view over one analysis result plus row-level
+ * Review view: a status-filtered view over one transform result plus row-level
  * write-back (ADR-016 decision four). It is not a queue or a task system.
  */
 export function ReviewPanel({
   disabled,
   onOpenRun,
-  onRetryAnalysis,
+  onRetryTransform,
 }: {
   disabled: boolean;
   onOpenRun: (runId: string) => void;
-  onRetryAnalysis: (analysisId: string) => void | Promise<void>;
+  onRetryTransform: (transformId: string) => void | Promise<void>;
 }) {
   const labels = useDictionary().labels;
   const dict = useDictionary().dataset.review;
   const formatTime = useFormatTime();
-  const [records, setRecords] = useState<AnalysisRecord[]>([]);
+  const [records, setRecords] = useState<TransformRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewStatus>("pending");
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
@@ -52,28 +52,28 @@ export function ReviewPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The list tracks runs of reviewable flows, including failed attempts, so a
-  // failure can be retried; only succeeded results carry reviewable rows.
-  const tracked = useMemo(() => records.filter((record) => record.flow.requiresReview), [records]);
-  const active = tracked.find((record) => record.analysisId === selectedId) ?? null;
+  // The list tracks runs of reviewable transforms, including failed attempts,
+  // so a failure can be retried; only succeeded results carry reviewable rows.
+  const tracked = useMemo(() => records.filter((record) => record.requiresReview), [records]);
+  const active = tracked.find((record) => record.transformId === selectedId) ?? null;
 
-  // Impact analysis (ADR-016): the flow's newest run fixes the current version.
-  // A record produced by an older script hash predates a rule change, so its
-  // review decisions may no longer hold. Nothing is recomputed here.
+  // Impact analysis (ADR-016): the transform's newest run fixes the current
+  // version. A record produced by an older script hash predates a rule change,
+  // so its review decisions may no longer hold. Nothing is recomputed here.
   const currentVersions = useMemo(() => {
-    const latest = new Map<string, AnalysisRecord>();
+    const latest = new Map<string, TransformRecord>();
     for (const record of records) {
-      const seen = latest.get(record.flow.name);
+      const seen = latest.get(record.name);
       if (!seen || record.startedAt > seen.startedAt) {
-        latest.set(record.flow.name, record);
+        latest.set(record.name, record);
       }
     }
-    return new Map([...latest].map(([name, record]) => [name, record.flow.scriptHash]));
+    return new Map([...latest].map(([name, record]) => [name, record.scriptHash]));
   }, [records]);
 
-  function isStale(record: AnalysisRecord): boolean {
-    const current = currentVersions.get(record.flow.name);
-    return current !== undefined && current !== record.flow.scriptHash;
+  function isStale(record: TransformRecord): boolean {
+    const current = currentVersions.get(record.name);
+    return current !== undefined && current !== record.scriptHash;
   }
 
   const rowIdIndex = preview ? preview.headers.indexOf(ROW_ID_COLUMN) : -1;
@@ -86,7 +86,7 @@ export function ReviewPanel({
 
   const refresh = useCallback(async () => {
     try {
-      setRecords(await api.listAnalyses());
+      setRecords(await api.listTransforms());
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -98,7 +98,7 @@ export function ReviewPanel({
 
   useEffect(() => {
     setSelectedId((current) =>
-      current && tracked.some((record) => record.analysisId === current) ? current : (tracked[0]?.analysisId ?? null),
+      current && tracked.some((record) => record.transformId === current) ? current : (tracked[0]?.transformId ?? null),
     );
   }, [tracked]);
 
@@ -107,7 +107,7 @@ export function ReviewPanel({
       setPreview(null);
       return;
     }
-    const selected = records.find((record) => record.analysisId === selectedId);
+    const selected = records.find((record) => record.transformId === selectedId);
     if (!selected || selected.status !== "succeeded") {
       setPreview(null);
       return;
@@ -115,7 +115,7 @@ export function ReviewPanel({
     let cancelled = false;
     void (async () => {
       try {
-        const next = await api.previewAnalysis(selectedId, filter, 100);
+        const next = await api.previewTransform(selectedId, filter, 100);
         if (!cancelled) {
           setPreview(next);
           setSelectedRows(new Set());
@@ -138,8 +138,8 @@ export function ReviewPanel({
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.reviewAnalysisRows(selectedId, [...selectedRows], action, note.trim() || undefined);
-      setRecords((current) => current.map((record) => (record.analysisId === updated.analysisId ? updated : record)));
+      const updated = await api.reviewTransformRows(selectedId, [...selectedRows], action, note.trim() || undefined);
+      setRecords((current) => current.map((record) => (record.transformId === updated.transformId ? updated : record)));
       setNote("");
     } catch (caught) {
       setError(errorMessage(caught));
@@ -152,11 +152,11 @@ export function ReviewPanel({
     if (!active) {
       return;
     }
-    const analysisId = active.analysisId;
+    const transformId = active.transformId;
     setBusy(true);
     setError(null);
     try {
-      await onRetryAnalysis(analysisId);
+      await onRetryTransform(transformId);
       await refresh();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -191,15 +191,15 @@ export function ReviewPanel({
         <p className="text-[10px] text-muted-foreground">{dict.sectionTitle}</p>
         {tracked.map((record) => (
           <button
-            key={record.analysisId}
+            key={record.transformId}
             type="button"
             className={`w-full rounded-md border p-2 text-left hover:bg-accent ${
-              record.analysisId === selectedId ? "border-primary bg-accent" : ""
+              record.transformId === selectedId ? "border-primary bg-accent" : ""
             }`}
-            onClick={() => setSelectedId(record.analysisId)}
+            onClick={() => setSelectedId(record.transformId)}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium">{record.flow.name}</span>
+              <span className="truncate font-medium">{record.name}</span>
               <div className="flex shrink-0 items-center gap-1">
                 {isStale(record) && <Badge variant="outline">{dict.staleBadge}</Badge>}
                 <Badge variant={record.status === "succeeded" ? "success" : "destructive"}>
@@ -218,8 +218,7 @@ export function ReviewPanel({
         <section className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
             <span className="font-mono">
-              {dict.flowLabel} {active.flow.name} · {dict.scriptLabel} {active.flow.scriptHash.slice(0, 8)} ·{" "}
-              {dict.paramLabel} {active.flow.paramHash.slice(0, 8)}
+              {dict.nameLabel} {active.name} · {dict.scriptLabel} {active.scriptHash.slice(0, 8)}
             </span>
             {active.runId ? (
               <Button
@@ -246,8 +245,8 @@ export function ReviewPanel({
 
           {isStale(active) && (
             <p className="rounded-md border border-dashed bg-muted/40 p-2">
-              {dict.staleNotice} {active.flow.scriptHash.slice(0, 8)}
-              {dict.staleCurrent} {currentVersions.get(active.flow.name)?.slice(0, 8)}
+              {dict.staleNotice} {active.scriptHash.slice(0, 8)}
+              {dict.staleCurrent} {currentVersions.get(active.name)?.slice(0, 8)}
               {dict.staleSuffix}
             </p>
           )}

@@ -1,8 +1,8 @@
-//! Path and record storage for analysis results (ADR-024 decision five).
+//! Path and record storage for transform results (ADR-024 decision five).
 //!
-//! ADR-029 2026-12-01 revision: analysis records now live in `task_run`
+//! ADR-029 2026-12-01 revision: transform records now live in `task_run`
 //! rows with `phase = 'exploring'`; the on-disk directory
-//! `.ledger/analyses/<id>/` holds only the copied parquet shards
+//! `.ledger/transforms/<id>/` holds only the copied parquet shards
 //! (`result.parquet` / `evidence.parquet`). These helpers thin-wrap the DB
 //! so callers (retention, reference checking) do not need to know about the
 //! split.
@@ -10,43 +10,43 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use ledger_types::{AnalysisInput, AnalysisRecord, DatasetRef};
+use ledger_types::{DatasetRef, TransformInput, TransformRecord};
 
 use super::{validate_id, CatalogError};
-pub const ANALYSES_DIR: &str = "analyses";
+pub const TRANSFORMS_DIR: &str = "transforms";
 pub const EVIDENCE_FILE: &str = "evidence.parquet";
-/// Analysis records kept per project before older ones are pruned.
-pub const RETAINED_ANALYSES_PER_PROJECT: usize = 50;
+/// Transform records kept per project before older ones are pruned.
+pub const RETAINED_TRANSFORMS_PER_PROJECT: usize = 50;
 
-fn analyses_root(project_dir: &Path) -> PathBuf {
-    super::ledger_dir(project_dir).join(ANALYSES_DIR)
+fn transforms_root(project_dir: &Path) -> PathBuf {
+    super::ledger_dir(project_dir).join(TRANSFORMS_DIR)
 }
 
-/// Directory holding one analysis record's copied parquet artifacts.
-pub fn analysis_dir(project_dir: &Path, analysis_id: &str) -> PathBuf {
-    analyses_root(project_dir).join(analysis_id)
+/// Directory holding one transform record's copied parquet artifacts.
+pub fn transform_dir(project_dir: &Path, transform_id: &str) -> PathBuf {
+    transforms_root(project_dir).join(transform_id)
 }
 
 fn db_error(error: ledger_db::DbError) -> CatalogError {
     CatalogError::Conflict(format!("ledger.db: {error}"))
 }
 
-/// Loads one analysis record (an exploring-phase task_run) by id from
+/// Loads one transform record (an exploring-phase task_run) by id from
 /// ledger.db, rejecting traversal.
-pub fn load_analysis(
+pub fn load_transform(
     project_dir: &Path,
-    analysis_id: &str,
-) -> Result<AnalysisRecord, CatalogError> {
-    validate_id(analysis_id)?;
-    let analysis_id = analysis_id.to_string();
+    transform_id: &str,
+) -> Result<TransformRecord, CatalogError> {
+    validate_id(transform_id)?;
+    let transform_id = transform_id.to_string();
     ledger_db::run_sync(project_dir, move |pool| {
-        let analysis_id = analysis_id.clone();
+        let transform_id = transform_id.clone();
         Box::pin(async move {
-            let row = ledger_db::get_task_run(&pool, &analysis_id)
+            let row = ledger_db::get_task_run(&pool, &transform_id)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
                 .ok_or_else(|| {
-                    ledger_db::DbError::Other(format!("analysis `{analysis_id}` not found"))
+                    ledger_db::DbError::Other(format!("transform `{transform_id}` not found"))
                 })?;
             row_to_record(&row).map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
         })
@@ -54,15 +54,15 @@ pub fn load_analysis(
     .map_err(db_error)
 }
 
-/// Lists analysis records (exploring-phase task_runs) newest first, sourced
+/// Lists transform records (exploring-phase task_runs) newest first, sourced
 /// from ledger.db.
-pub fn list_analyses(project_dir: &Path) -> Result<Vec<AnalysisRecord>, CatalogError> {
+pub fn list_transforms(project_dir: &Path) -> Result<Vec<TransformRecord>, CatalogError> {
     ledger_db::run_sync(project_dir, |pool| {
         Box::pin(async move {
             let rows = ledger_db::list_task_runs_by_phase(
                 &pool,
                 "exploring",
-                RETAINED_ANALYSES_PER_PROJECT * 2,
+                RETAINED_TRANSFORMS_PER_PROJECT * 2,
             )
             .await
             .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
@@ -79,36 +79,36 @@ pub fn list_analyses(project_dir: &Path) -> Result<Vec<AnalysisRecord>, CatalogE
     .map_err(db_error)
 }
 
-/// Removes analysis records beyond the retention bound.
+/// Removes transform records beyond the retention bound.
 ///
-/// A record still referenced as an input by another analysis is kept so
-/// provenance never dangles — both when a record cites a prior analysis record
+/// A record still referenced as an input by another transform is kept so
+/// provenance never dangles — both when a record cites a prior transform record
 /// directly and when a DAG transform cites its upstream product as a
 /// [`DatasetRef::TransformResult`] table (ADR-038). Failures are ignored:
 /// retention must not fail a completed run.
-pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
-    let records = list_analyses(project_dir)?;
-    if records.len() <= RETAINED_ANALYSES_PER_PROJECT {
+pub fn prune_transforms(project_dir: &Path) -> Result<(), CatalogError> {
+    let records = list_transforms(project_dir)?;
+    if records.len() <= RETAINED_TRANSFORMS_PER_PROJECT {
         return Ok(());
     }
     let referenced: HashSet<&str> = records
         .iter()
         .flat_map(|record| record.inputs.iter())
         .filter_map(|input| match input {
-            AnalysisInput::AnalysisResult { analysis_id, .. } => Some(analysis_id.as_str()),
-            AnalysisInput::Table {
+            TransformInput::TransformResult { transform_id, .. } => Some(transform_id.as_str()),
+            TransformInput::Table {
                 table: DatasetRef::TransformResult { transform_id, .. },
             } => Some(transform_id.as_str()),
-            AnalysisInput::Table { .. } => None,
+            TransformInput::Table { .. } => None,
         })
         .collect();
-    // Newest-first ordering (list_analyses already sorts by started_at desc).
-    for record in records.iter().skip(RETAINED_ANALYSES_PER_PROJECT) {
-        if referenced.contains(record.analysis_id.as_str()) {
+    // Newest-first ordering (list_transforms already sorts by started_at desc).
+    for record in records.iter().skip(RETAINED_TRANSFORMS_PER_PROJECT) {
+        if referenced.contains(record.transform_id.as_str()) {
             continue;
         }
-        let _ = std::fs::remove_dir_all(analysis_dir(project_dir, &record.analysis_id));
-        let id = record.analysis_id.clone();
+        let _ = std::fs::remove_dir_all(transform_dir(project_dir, &record.transform_id));
+        let id = record.transform_id.clone();
         let _ = ledger_db::run_sync(project_dir, move |pool| {
             let id = id.clone();
             Box::pin(async move {
@@ -120,16 +120,16 @@ pub fn prune_analyses(project_dir: &Path) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// Whether any analysis record declares this table as an input. Retention and
-/// deletion use it so a batch or query an analysis consumed is never removed
+/// Whether any transform record declares this table as an input. Retention and
+/// deletion use it so a batch or query a transform consumed is never removed
 /// underneath its record (ADR-016 decision six).
-pub fn referenced_by_analysis(
+pub fn referenced_by_transform(
     project_dir: &Path,
     table: &DatasetRef,
 ) -> Result<bool, CatalogError> {
-    for record in list_analyses(project_dir)? {
+    for record in list_transforms(project_dir)? {
         if record.inputs.iter().any(|input| {
-            matches!(input, AnalysisInput::Table { table: referenced } if referenced == table)
+            matches!(input, TransformInput::Table { table: referenced } if referenced == table)
         }) {
             return Ok(true);
         }
@@ -138,17 +138,11 @@ pub fn referenced_by_analysis(
 }
 
 /// Converts a ledger.db `task_run` row (exploring phase) back into the
-/// workspace record. Kept here so the catalog crate can read analyses
+/// workspace record. Kept here so the catalog crate can read transforms
 /// without pulling the workspace crate in.
-fn row_to_record(row: &ledger_db::TaskRunRow) -> Result<AnalysisRecord, String> {
-    use ledger_types::{AnalysisFlowRef, AnalysisStatus, Initiator, RecordRef, ReviewCounts};
-    let flow = AnalysisFlowRef {
-        name: row.flow_name.clone().unwrap_or_default(),
-        script_hash: row.script_hash.clone().unwrap_or_default(),
-        param_hash: row.param_hash.clone().unwrap_or_default(),
-        requires_review: row.requires_review.unwrap_or(false),
-    };
-    let inputs: Vec<AnalysisInput> = row
+fn row_to_record(row: &ledger_db::TaskRunRow) -> Result<TransformRecord, String> {
+    use ledger_types::{Initiator, RecordRef, ReviewCounts, TransformStatus};
+    let inputs: Vec<TransformInput> = row
         .inputs
         .as_ref()
         .map(|v| serde_json::from_value(v.clone()))
@@ -156,8 +150,8 @@ fn row_to_record(row: &ledger_db::TaskRunRow) -> Result<AnalysisRecord, String> 
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
     let status = match row.status.as_str() {
-        "failed" => AnalysisStatus::Failed,
-        _ => AnalysisStatus::Succeeded,
+        "failed" => TransformStatus::Failed,
+        _ => TransformStatus::Succeeded,
     };
     let review_counts: Option<ReviewCounts> = row
         .review_counts
@@ -186,9 +180,11 @@ fn row_to_record(row: &ledger_db::TaskRunRow) -> Result<AnalysisRecord, String> 
         .finished_at
         .clone()
         .unwrap_or_else(|| row.started_at.clone());
-    Ok(AnalysisRecord {
-        analysis_id: row.task_run_id.clone(),
-        flow,
+    Ok(TransformRecord {
+        transform_id: row.task_run_id.clone(),
+        name: row.flow_name.clone().unwrap_or_default(),
+        script_hash: row.script_hash.clone().unwrap_or_default(),
+        requires_review: row.requires_review.unwrap_or(false),
         inputs,
         schema,
         row_count: row.row_count.map(|n| n as u64),

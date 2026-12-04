@@ -2,12 +2,11 @@
 //! (ADR-011, ADR-013, ADR-014, ADR-015, ADR-016, ADR-019, ADR-020).
 //!
 //! The module is split by domain so a reader looking for deliver types
-//! does not wade through extraction / analysis definitions. The public
+//! does not wade through extraction / transform definitions. The public
 //! surface is unchanged: `data::types::*` re-exports everything.
 
 pub use ledger_error_codes::ErrorCode;
 
-mod analysis;
 mod cell_text;
 mod connection;
 mod dag;
@@ -17,11 +16,8 @@ mod extraction;
 mod logical;
 mod query;
 mod refs;
+mod transform;
 
-pub use analysis::{
-    AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ReviewCounts,
-    ReviewEntry, ReviewStatus, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
-};
 pub use cell_text::cell_text;
 pub use connection::{
     Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
@@ -46,6 +42,10 @@ pub use extraction::{
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use query::{QueryAttempt, QueryInput, QueryRecord, QueryStatus};
 pub use refs::{Initiator, RecordKind, RecordRef};
+pub use transform::{
+    ReviewCounts, ReviewEntry, ReviewStatus, TransformAttempt, TransformInput, TransformRecord,
+    TransformStatus, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+};
 
 #[cfg(test)]
 mod tests;

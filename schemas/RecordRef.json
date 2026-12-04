@@ -5,7 +5,7 @@
       "enum": [
         "extraction",
         "diff",
-        "analysis"
+        "transform"
       ],
       "type": "string"
     }

@@ -1093,7 +1093,6 @@ fn insert_deliverable_run(
         error_code: None,
         flow_name: None,
         script_hash: None,
-        param_hash: None,
         requires_review: None,
         result_ref: None,
         result_hash: None,
@@ -1596,7 +1595,7 @@ pub async fn restore_create_task(
 
     // 4. Seed the task row (status = exploring explicitly).
     let now = ledger_workspace::store::now();
-    let analysis_spec = serde_json::json!({
+    let provenance = serde_json::json!({
         "kind": "restore",
         "backup_id": backup.backup_id,
         "captured_at": backup.started_at,
@@ -1606,13 +1605,13 @@ pub async fn restore_create_task(
         let task_id_owned = task_id.clone();
         let name = format!("Restore {} from {}", backup.target_table, backup.started_at);
         let origin_run_id = format!("backup:{}", backup.backup_id);
-        let analysis_spec = analysis_spec.clone();
+        let provenance = provenance.clone();
         let now = now.clone();
         ledger_db::run_sync(&project_dir_owned, move |pool| {
             let task_id = task_id_owned.clone();
             let name = name.clone();
             let origin_run_id = origin_run_id.clone();
-            let analysis_spec = analysis_spec.clone();
+            let provenance = provenance.clone();
             let now = now.clone();
             Box::pin(async move {
                 let row = ledger_db::TaskRow {
@@ -1621,7 +1620,7 @@ pub async fn restore_create_task(
                     command: String::from("restore"),
                     network: String::from("disabled"),
                     origin_run_id,
-                    analysis_spec: Some(analysis_spec),
+                    provenance: Some(provenance),
                     dag: None,
                     status: String::from("exploring"),
                     created_at: now,
@@ -1745,7 +1744,6 @@ mod tests {
             error_code: None,
             flow_name: None,
             script_hash: None,
-            param_hash: None,
             requires_review: None,
             result_ref: None,
             result_hash: None,

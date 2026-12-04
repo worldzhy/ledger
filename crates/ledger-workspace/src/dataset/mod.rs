@@ -104,7 +104,7 @@ fn row_to_record(
     })
 }
 
-/// Refuses to clean an input that a diff, query or analysis still references.
+/// Refuses to clean an input that a diff, query or transform still references.
 /// The catalog itself covers all three reference kinds (ADR-024 decision five).
 pub fn ensure_not_referenced(
     project_dir: &Path,

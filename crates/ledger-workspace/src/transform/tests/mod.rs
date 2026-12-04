@@ -1,7 +1,7 @@
 use super::*;
 use ledger_types::{
-    AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema,
-    DatasetRef, Initiator, LogicalType, RecordKind, RecordRef, ReviewStatus, ScalarValue,
+    ColumnSchema, DatasetRef, Initiator, LogicalType, RecordKind, RecordRef, ReviewStatus,
+    ScalarValue, TransformAttempt, TransformInput, TransformRecord, TransformStatus,
     REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use std::fs;
@@ -20,9 +20,9 @@ pub(super) fn register_output(
     project_dir: &Path,
     result: Option<PathBuf>,
     evidence: Option<PathBuf>,
-    inputs: Vec<AnalysisInput>,
+    inputs: Vec<TransformInput>,
     requires_review: bool,
-) -> AnalysisAttempt {
+) -> TransformAttempt {
     let result_path = result.unwrap_or_else(|| project_dir.join("outputs/result.parquet"));
     register_transform(
         project_dir,
@@ -120,12 +120,12 @@ pub(super) fn prepare_worker() {
         .join(name);
     assert!(
         candidate.is_file(),
-        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running analysis preview tests"
+        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running transform preview tests"
     );
     std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", candidate);
 }
 
-pub(super) fn register_reviewable(project_dir: &Path) -> AnalysisRecord {
+pub(super) fn register_reviewable(project_dir: &Path) -> TransformRecord {
     let result = project_dir.join("outputs/result.parquet");
     let evidence = project_dir.join("outputs/evidence.parquet");
     write_reviewable_result(&result);
@@ -141,7 +141,7 @@ fn failed_transform_records_without_result() {
     let attempt = register_output(project_dir, None, None, Vec::new(), true);
 
     let record = attempt.record;
-    assert_eq!(record.status, AnalysisStatus::Failed);
+    assert_eq!(record.status, TransformStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
     assert!(record.result_ref.is_none());
     assert!(record.semantic_hash.is_none());
@@ -181,7 +181,7 @@ fn different_implementations_change_semantic_hash() {
 
     let a = register("SELECT 1");
     let b = register("SELECT 2");
-    assert_ne!(a.flow.script_hash, b.flow.script_hash);
+    assert_ne!(a.script_hash, b.script_hash);
     assert_ne!(a.semantic_hash, b.semantic_hash);
 }
 
@@ -193,8 +193,8 @@ fn retry_records_point_at_the_previous_transform() {
 
     let first = register_output(project_dir, None, None, Vec::new(), false).record;
     let expected = RecordRef {
-        kind: RecordKind::Analysis,
-        id: first.analysis_id.clone(),
+        kind: RecordKind::Transform,
+        id: first.transform_id.clone(),
     };
     let retry = register_transform(
         project_dir,
@@ -221,16 +221,13 @@ fn retry_records_point_at_the_previous_transform() {
 pub(super) fn stored_record(
     id: &str,
     started_at: &str,
-    inputs: Vec<AnalysisInput>,
-) -> AnalysisRecord {
-    AnalysisRecord {
-        analysis_id: id.to_string(),
-        flow: AnalysisFlowRef {
-            name: String::from("flow"),
-            script_hash: String::from("s"),
-            param_hash: String::from("p"),
-            requires_review: false,
-        },
+    inputs: Vec<TransformInput>,
+) -> TransformRecord {
+    TransformRecord {
+        transform_id: id.to_string(),
+        name: String::from("transform"),
+        script_hash: String::from("s"),
+        requires_review: false,
         inputs,
         schema: None,
         row_count: None,
@@ -239,7 +236,7 @@ pub(super) fn stored_record(
         semantic_hash: None,
         evidence_ref: None,
         review_counts: None,
-        status: AnalysisStatus::Failed,
+        status: TransformStatus::Failed,
         error_code: Some(ErrorCode::Internal),
         initiated_by: Initiator::Manual,
         retry_of: None,

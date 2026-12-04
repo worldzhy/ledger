@@ -1,12 +1,12 @@
 //! Index layer for the four kinds of parquet artifacts under `.ledger/`
 //! (ADR-024 decision eleven): extraction batches, diff results, query
-//! results and analysis outputs.
+//! results and transform outputs.
 //!
 //! The catalog owns:
 //! - canonical paths for each artifact kind
 //! - manifest read/write (immutable records committed at write time)
 //! - listing (which batches/results exist)
-//! - reference tracking (prune is blocked while a diff/query/analysis
+//! - reference tracking (prune is blocked while a diff/query/transform
 //!   references an extraction batch)
 //!
 //! Connection metadata (connection_dir, catalog_file) and watermarks are
@@ -15,16 +15,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub mod analysis;
 pub mod listing;
 pub mod paths;
 pub mod records;
 pub mod resolve;
+pub mod transform;
 
-pub use analysis::{
-    analysis_dir, list_analyses, load_analysis, prune_analyses, referenced_by_analysis,
-    EVIDENCE_FILE, RETAINED_ANALYSES_PER_PROJECT,
-};
 pub use listing::{
     cleanup_stale_staging, delete_diff, delete_extraction, list_diffs, list_queries,
     prune_extractions, prune_queries, RETAINED_BATCHES_PER_RESOURCE, RETAINED_QUERIES_PER_PROJECT,
@@ -37,6 +33,10 @@ pub use records::commit_staging;
 pub use resolve::{
     ensure_not_referenced, referenced_by_diff, referenced_by_query, resolve_dataset_ref,
     resolve_diff_result,
+};
+pub use transform::{
+    list_transforms, load_transform, prune_transforms, referenced_by_transform, transform_dir,
+    EVIDENCE_FILE, RETAINED_TRANSFORMS_PER_PROJECT,
 };
 
 pub const RESULT_FILE: &str = "result.parquet";

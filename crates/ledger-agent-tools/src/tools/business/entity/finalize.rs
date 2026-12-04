@@ -259,7 +259,7 @@ mod tests {
                         command: String::from("python3 report.py"),
                         network: String::from("disabled"),
                         origin_run_id: String::from("run-1"),
-                        analysis_spec: None,
+                        provenance: None,
                         dag: None,
                         status: String::from("exploring"),
                         created_at: String::from("2026-12-01T00:00:00Z"),

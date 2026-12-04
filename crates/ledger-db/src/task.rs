@@ -21,7 +21,7 @@ pub struct TaskRow {
     pub command: String,
     pub network: String,
     pub origin_run_id: String,
-    pub analysis_spec: Option<Value>,
+    pub provenance: Option<Value>,
     /// The single finalized DAG `{nodes, edges}`; `None` while the task is
     /// still exploring candidate DAGs in-session (user must select exactly one).
     pub dag: Option<Value>,
@@ -32,7 +32,7 @@ pub struct TaskRow {
 /// Inserts a task row. Defaults `status` to `exploring`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO task (task_id, name, command, network, origin_run_id, analysis_spec, dag, status, created_at)
+        "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, dag, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.task_id)
@@ -40,7 +40,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     .bind(&row.command)
     .bind(&row.network)
     .bind(&row.origin_run_id)
-    .bind(&row.analysis_spec)
+    .bind(&row.provenance)
     .bind(&row.dag)
     .bind(&row.status)
     .bind(&row.created_at)
@@ -52,7 +52,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
 /// Fetches one task row by id.
 pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
     let row = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, analysis_spec, dag, status, created_at
+        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, created_at
          FROM task WHERE task_id = ?",
     )
     .bind(task_id)
@@ -65,7 +65,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
             command: r.try_get("command")?,
             network: r.try_get("network")?,
             origin_run_id: r.try_get("origin_run_id")?,
-            analysis_spec: r.try_get("analysis_spec")?,
+            provenance: r.try_get("provenance")?,
             dag: r.try_get("dag")?,
             status: r.try_get("status")?,
             created_at: r.try_get("created_at")?,
@@ -77,7 +77,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
 /// Lists all task rows, ordered by created_at.
 pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
     let rows = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, analysis_spec, dag, status, created_at
+        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, created_at
          FROM task ORDER BY created_at",
     )
     .fetch_all(pool)
@@ -90,7 +90,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
             command: r.try_get("command")?,
             network: r.try_get("network")?,
             origin_run_id: r.try_get("origin_run_id")?,
-            analysis_spec: r.try_get("analysis_spec")?,
+            provenance: r.try_get("provenance")?,
             dag: r.try_get("dag")?,
             status: r.try_get("status")?,
             created_at: r.try_get("created_at")?,
@@ -191,7 +191,7 @@ mod tests {
             command: "python3 report.py".to_string(),
             network: "disabled".to_string(),
             origin_run_id: "run-001".to_string(),
-            analysis_spec: None,
+            provenance: None,
             dag: None,
             status: "exploring".to_string(),
             created_at: "2026-12-01T00:00:00Z".to_string(),
@@ -231,7 +231,7 @@ mod tests {
                 command: "python3 report.py".to_string(),
                 network: "disabled".to_string(),
                 origin_run_id: "run-001".to_string(),
-                analysis_spec: None,
+                provenance: None,
                 dag: None,
                 status: "exploring".to_string(),
                 created_at: "2026-12-01T00:00:00Z".to_string(),

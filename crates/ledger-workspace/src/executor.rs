@@ -19,15 +19,15 @@ use std::path::{Path, PathBuf};
 use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    AnalysisInput, AnalysisStatus, ConnectorSource, DagState, DatasetRef, DeliverPlan,
-    ExecutionMode, GraphNode, InputPort, LoadNodeConfig, NodeOutput, ResourceLimits, RowImpact,
-    TaskGraph, TransformNodeConfig, TransformSpec,
+    ConnectorSource, DagState, DatasetRef, DeliverPlan, ExecutionMode, GraphNode, InputPort,
+    LoadNodeConfig, NodeOutput, ResourceLimits, RowImpact, TaskGraph, TransformInput,
+    TransformNodeConfig, TransformSpec, TransformStatus,
 };
 use serde_json::json;
 
-use crate::analysis::{register_transform, reviewed_subset, RegisterTransform};
 use crate::dataset;
 use crate::error::{workspace_error, WorkspaceError};
+use crate::transform::{register_transform, reviewed_subset, RegisterTransform};
 use crate::transform_runner::{TransformKind, TransformRunRequest, TransformRunner};
 
 /// The executor's view of a node's runtime artifacts: the dataset it produced
@@ -849,7 +849,7 @@ async fn execute_transform(
             result_path: &output_path,
             evidence_path: evidence_path.is_file().then_some(evidence_path.as_path()),
             implementation,
-            inputs: vec![AnalysisInput::Table {
+            inputs: vec![TransformInput::Table {
                 table: input_dataset,
             }],
             requires_review: config.requires_review,
@@ -859,7 +859,7 @@ async fn execute_transform(
         },
     )?;
     let record = attempt.record;
-    if record.status != AnalysisStatus::Succeeded {
+    if record.status != TransformStatus::Succeeded {
         return Err(workspace_error(
             ErrorCode::InvalidRequest,
             attempt.message.unwrap_or_else(|| {
@@ -877,10 +877,10 @@ async fn execute_transform(
         )
     })?;
     let dataset = DatasetRef::TransformResult {
-        transform_id: record.analysis_id.clone(),
+        transform_id: record.transform_id.clone(),
         semantic_hash,
     };
-    let result_path = crate::analysis::dir(project_dir, &record.analysis_id)
+    let result_path = crate::transform::dir(project_dir, &record.transform_id)
         .join(record.result_ref.as_deref().unwrap_or("result.parquet"));
     Ok(NodeRuntime {
         dataset,
@@ -1442,7 +1442,6 @@ mod tests {
             error_code: None,
             flow_name: None,
             script_hash: None,
-            param_hash: None,
             requires_review: None,
             result_ref: None,
             result_hash: None,
@@ -2952,7 +2951,7 @@ mod tests {
             })
             .collect();
         assert_eq!(ids.len(), 2);
-        crate::analysis::set_review_status(
+        crate::transform::set_review_status(
             project_dir,
             &transform_id,
             &ids,

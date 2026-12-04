@@ -4,11 +4,11 @@ import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { AnalysisRecord, TraceGraph, TraceNode } from "@/lib/generated";
+import type { TransformRecord, TraceGraph, TraceNode } from "@/lib/generated";
 import { traceEdgeLabel } from "@/lib/labels";
 
 const EDGE_LIMIT = 40;
-const ANALYSIS_LIMIT = 20;
+const TRANSFORM_LIMIT = 20;
 
 type Copy = ReturnType<typeof useDictionary>["run"]["trace"];
 
@@ -20,7 +20,7 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
   const labels = useDictionary().labels;
   const dict = useDictionary().run.trace;
   const [graph, setGraph] = useState<TraceGraph | null>(null);
-  const [analyses, setAnalyses] = useState<AnalysisRecord[]>([]);
+  const [transforms, setTransforms] = useState<TransformRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,16 +29,16 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
     setError(null);
     if (!projectDir) {
       setGraph(null);
-      setAnalyses([]);
+      setTransforms([]);
       return;
     }
     setLoading(true);
     void (async () => {
       try {
-        const [nextGraph, nextAnalyses] = await Promise.all([api.traceGraph(), api.listAnalyses()]);
+        const [nextGraph, nextTransforms] = await Promise.all([api.traceGraph(), api.listTransforms()]);
         if (!cancelled) {
           setGraph(nextGraph);
-          setAnalyses(nextAnalyses);
+          setTransforms(nextTransforms);
         }
       } catch (caught) {
         if (!cancelled) {
@@ -56,14 +56,14 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
   }, [projectDir, refreshKey]);
 
   const nodes = new Map<string, TraceNode>((graph?.nodes ?? []).map((node) => [node.id, node]));
-  const records = new Map(analyses.map((record) => [`analysis:${record.analysisId}`, record]));
-  const analysisNodes = (graph?.nodes ?? []).filter((node) => node.kind === "analysis");
+  const records = new Map(transforms.map((record) => [`transform:${record.transformId}`, record]));
+  const transformNodes = (graph?.nodes ?? []).filter((node) => node.kind === "transform");
   const counts = (graph?.nodes ?? []).reduce(
     (total, node) => {
       total[node.kind] += 1;
       return total;
     },
-    { toolCall: 0, run: 0, artifact: 0, analysis: 0 },
+    { toolCall: 0, run: 0, artifact: 0, transform: 0 },
   );
 
   return (
@@ -85,7 +85,7 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
         <>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="outline">
-              {dict.badgeAnalysis} {counts.analysis}
+              {dict.badgeTransform} {counts.transform}
             </Badge>
             <Badge variant="outline">
               {dict.badgeRun} {counts.run}
@@ -98,27 +98,27 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
             </Badge>
           </div>
 
-          {analysisNodes.length > 0 && (
+          {transformNodes.length > 0 && (
             <div className="space-y-3">
-              {analysisNodes.slice(0, ANALYSIS_LIMIT).map((analysis) => (
-                <AnalysisTrace
-                  key={analysis.id}
-                  analysis={analysis}
-                  record={records.get(analysis.id)}
+              {transformNodes.slice(0, TRANSFORM_LIMIT).map((transform) => (
+                <TransformTrace
+                  key={transform.id}
+                  transform={transform}
+                  record={records.get(transform.id)}
                   graph={graph}
                   nodes={nodes}
                   dict={dict}
                 />
               ))}
-              {analysisNodes.length > ANALYSIS_LIMIT && (
+              {transformNodes.length > TRANSFORM_LIMIT && (
                 <p className="text-[11px] text-muted-foreground">
-                  {interpolate(dict.truncatedAnalysis, { limit: ANALYSIS_LIMIT, total: analysisNodes.length })}
+                  {interpolate(dict.truncatedTransform, { limit: TRANSFORM_LIMIT, total: transformNodes.length })}
                 </p>
               )}
             </div>
           )}
 
-          <details className="rounded-md border px-3 py-2" open={analysisNodes.length === 0}>
+          <details className="rounded-md border px-3 py-2" open={transformNodes.length === 0}>
             <summary className="cursor-pointer text-[11px] text-muted-foreground">
               {interpolate(dict.allEdges, { count: graph.edges.length })}
             </summary>
@@ -147,24 +147,24 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
   );
 }
 
-function AnalysisTrace({
-  analysis,
+function TransformTrace({
+  transform,
   record,
   graph,
   nodes,
   dict,
 }: {
-  analysis: TraceNode;
-  record?: AnalysisRecord;
+  transform: TraceNode;
+  record?: TransformRecord;
   graph: TraceGraph;
   nodes: Map<string, TraceNode>;
   dict: Copy;
 }) {
   const formatTime = useFormatTime();
-  const incoming = graph.edges.filter((edge) => edge.to === analysis.id);
+  const incoming = graph.edges.filter((edge) => edge.to === transform.id);
   const inputs = incoming
     .map((edge) => nodes.get(edge.from))
-    .filter((node): node is TraceNode => node?.kind === "artifact" || node?.kind === "analysis");
+    .filter((node): node is TraceNode => node?.kind === "artifact" || node?.kind === "transform");
   const producerRun = incoming.map((edge) => nodes.get(edge.from)).find((node) => node?.kind === "run");
   const trigger = producerRun
     ? graph.edges.find((edge) => edge.to === producerRun.id && edge.kind === "triggered")
@@ -192,7 +192,7 @@ function AnalysisTrace({
     <article className="space-y-3 rounded-md border p-3">
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="break-all text-xs font-medium">{analysis.label}</p>
+          <p className="break-all text-xs font-medium">{transform.label}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">
             {record?.rowCount !== null && record?.rowCount !== undefined
               ? `${record.rowCount} ${dict.rowCountUnit}`
@@ -226,7 +226,7 @@ function AnalysisTrace({
       </TraceStage>
 
       <TraceStage title={dict.stageReview}>
-        <MutedText text={reviewText(analysis, record, dict)} />
+        <MutedText text={reviewText(transform, record, dict)} />
       </TraceStage>
     </article>
   );
@@ -262,9 +262,9 @@ function EmptyTrace({ text }: { text: string }) {
   return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{text}</p>;
 }
 
-function reviewText(analysis: TraceNode, record: AnalysisRecord | undefined, dict: Copy): string {
+function reviewText(transform: TraceNode, record: TransformRecord | undefined, dict: Copy): string {
   if (!record) {
-    return analysis.detail;
+    return transform.detail;
   }
   if (record.status === "failed") {
     return record.errorCode ? `${dict.reviewFailed} · ${record.errorCode}` : dict.reviewFailed;

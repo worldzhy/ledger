@@ -4,7 +4,7 @@
 //! and back. It never knows about approvals, audit or the conversation
 //! runtime; `ledger-agent-tools` builds those on top.
 
-pub mod analysis;
+pub mod transform;
 pub use ledger_agent_context::{is_cn_mobile, is_date, is_email};
 pub use ledger_connector_client::{
     ConnectorClient, ConnectorClientError, HostHealth, StdioConnectorClient,

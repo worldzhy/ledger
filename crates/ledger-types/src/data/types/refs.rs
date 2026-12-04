@@ -1,6 +1,6 @@
 //! Cross-domain record references and initiator types (ADR-014).
 //!
-//! `RecordRef` identifies any persisted record (extraction / diff / analysis)
+//! `RecordRef` identifies any persisted record (extraction / diff / transform)
 //! without importing the record's own type; `Initiator` tags who triggered a
 //! data event.
 
@@ -16,7 +16,7 @@ use ts_rs::TS;
 pub enum RecordKind {
     Extraction,
     Diff,
-    Analysis,
+    Transform,
 }
 
 /// A typed reference to one persisted record.

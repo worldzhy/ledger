@@ -7,7 +7,7 @@
 //! transitions `exploring` → `deliverable`. The Tauri-side executor then
 //! replays that exact definition for every deliverable task_run.
 //!
-//! There is no separate `analysis_dag` table: a task holds exactly one
+//! There is no separate transform-DAG table: a task holds exactly one
 //! finalized DAG. Candidate DAGs explored in-session stay in memory only.
 
 use std::path::Path;
@@ -426,7 +426,7 @@ mod tests {
                         command: String::from("python3 report.py"),
                         network: String::from("disabled"),
                         origin_run_id: String::from("run-1"),
-                        analysis_spec: None,
+                        provenance: None,
                         dag: None,
                         status: String::from("exploring"),
                         created_at: String::from("2026-12-01T00:00:00Z"),
@@ -897,7 +897,6 @@ mod tests {
             error_code: None,
             flow_name: None,
             script_hash: None,
-            param_hash: None,
             requires_review: None,
             result_ref: None,
             result_hash: None,

@@ -18,17 +18,17 @@ export const commands = {
 	readArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("read_artifact", { path }, options),
 	/**  Read-only provenance graph derived from recorded calls and runs (ADR-005). */
 	traceGraph: (options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("trace_graph", undefined, options),
-	/**  Lists analysis result records newest first (ADR-016). */
-	listAnalyses: (options?: InvokeOptions) => __TAURI_INVOKE<AnalysisRecord[]>("list_analyses", undefined, options),
+	/**  Lists transform result records newest first (ADR-016). */
+	listTransforms: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("list_transforms", undefined, options),
 	/**
-	 *  Bounded preview of one analysis result, optionally filtered by review state
+	 *  Bounded preview of one transform result, optionally filtered by review state
 	 *  (ADR-016 decision four).
 	 */
-	previewAnalysis: (analysisId: string, status: ReviewStatus | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("preview_analysis", { analysisId, status, limit }, options),
+	previewTransform: (transformId: string, status: ReviewStatus | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("preview_transform", { transformId, status, limit }, options),
 	/**  Applies one review action to a set of result rows (ADR-016 decision four). */
-	reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AnalysisRecord>("review_analysis_rows", { analysisId, rowIds, action, note }, options),
-	/**  Audit log of review actions on one analysis, oldest first. */
-	listReviewEntries: (analysisId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewEntry[]>("list_review_entries", { analysisId }, options),
+	reviewTransformRows: (transformId: string, rowIds: string[], action: ReviewStatus, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord>("review_transform_rows", { transformId, rowIds, action, note }, options),
+	/**  Audit log of review actions on one transform, oldest first. */
+	listReviewEntries: (transformId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewEntry[]>("list_review_entries", { transformId }, options),
 	/**
 	 *  Rolls the workspace back to the snapshot taken before the given run.
 	 * 
@@ -201,7 +201,7 @@ export const commands = {
 	backupList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupRowDto[]>("backup_list", undefined, options),
 	/**
 	 *  Creates a new task seed row (status `exploring`). `command` stays an
-	 *  empty placeholder until the user fills it in later; `analysis_spec`
+	 *  empty placeholder until the user fills it in later; `provenance`
 	 *  records which conversation session and restore template produced it.
 	 */
 	createTask: (name: string, sessionId: string, template: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("create_task", { name, sessionId, template }, options),
@@ -222,60 +222,6 @@ export const commands = {
 };
 
 /* Types */
-/**  The named, versioned flow that produced an analysis result (ADR-016 decision two). */
-export type AnalysisFlowRef = {
-	name: string,
-	/**  Hash of the flow implementation (script or command body). */
-	scriptHash: string,
-	/**  Hash of the normalized run parameters. */
-	paramHash: string,
-	/**  Whether result rows require human review (ADR-016 decision three). */
-	requiresReview: boolean,
-};
-
-/**
- *  One content-fixed input of an analysis run. Broader than [`DatasetRef`]: an
- *  analysis can also consume a prior analysis result (ADR-016 decision six).
- */
-export type AnalysisInput = 
-/**  A tabular artifact referenced through the shared [`DatasetRef`] contract. */
-{ kind: "table"; table: DatasetRef } | 
-/**  A prior successful analysis, fixed by the semantic hash it published. */
-{ kind: "analysisResult"; analysisId: string; semanticHash: string };
-
-/**
- *  Authority record of one project-defined analysis run (ledger.db
- *  `analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype
- *  (ADR-014, ADR-016 decision one).
- */
-export type AnalysisRecord = {
-	analysisId: string,
-	flow: AnalysisFlowRef,
-	/**  Content-fixed inputs in declaration order. */
-	inputs: AnalysisInput[],
-	schema?: ColumnSchema[] | null,
-	rowCount?: number | null,
-	/**  Relative path of `result.parquet`; success only. */
-	resultRef?: string | null,
-	resultHash?: string | null,
-	/**  Semantic hash over the flow version, inputs and parameters; `None` on failure. */
-	semanticHash?: string | null,
-	/**  Relative path of `evidence.parquet`; success only (ADR-016 decision six). */
-	evidenceRef?: string | null,
-	/**  Present only when `flow.requires_review` is true. */
-	reviewCounts?: ReviewCounts | null,
-	status: AnalysisStatus,
-	errorCode?: ErrorCode | null,
-	initiatedBy: Initiator,
-	retryOf?: RecordRef | null,
-	runId?: string | null,
-	startedAt: string,
-	finishedAt: string,
-};
-
-/**  Lifecycle state of one project-defined analysis run. */
-export type AnalysisStatus = "succeeded" | "failed";
-
 /**
  *  Error returned to the interface.
  * 
@@ -689,7 +635,7 @@ export type DeliverReconciliation = {
  *  Carries the whole two-gate chain for the run record: the approved row
  *  impact N, the execution-time rerun M, whether the gate passed, the rows
  *  actually written, the before-image reference for restore points, and the
- *  post-execution target reconciliation. An analysis-only run (no deliver
+ *  post-execution target reconciliation. An transform-only run (no deliver
  *  plan) leaves this `None`.
  */
 export type DeliverRecord = {
@@ -830,7 +776,7 @@ export type ErrorCode =
 "VERSION_UNSUPPORTED" | 
 /**  No connector implementation is registered for the connection kind. */
 "CONNECTOR_UNAVAILABLE" | "RESOURCE_NOT_FOUND" | 
-/**  No record, task, analysis or connection carries the requested id. */
+/**  No record, task, transform or connection carries the requested id. */
 "NOT_FOUND" | 
 /**  The caller may not perform this action. */
 "DENIED" | 
@@ -1078,7 +1024,7 @@ export type QueryRecord = {
 export type QueryStatus = "succeeded" | "failed";
 
 /**  Kind of a persisted record that can be referenced from another record. */
-export type RecordKind = "extraction" | "diff" | "analysis";
+export type RecordKind = "extraction" | "diff" | "transform";
 
 /**  A typed reference to one persisted record. */
 export type RecordRef = {
@@ -1121,7 +1067,7 @@ export type RestoreTaskDto = {
 	targetTable: string,
 };
 
-/**  Row counts by review state; present only when the flow requires review. */
+/**  Row counts by review state; present only when the transform requires review. */
 export type ReviewCounts = {
 	pending: number,
 	accepted: number,
@@ -1131,10 +1077,10 @@ export type ReviewCounts = {
 
 /**
  *  One appended line of `reviews.jsonl`: an immutable audit entry for a
- *  row-level review action on one analysis result (ADR-016 decision four).
+ *  row-level review action on one transform result (ADR-016 decision four).
  */
 export type ReviewEntry = {
-	/**  Result file the row belongs to, relative to the analysis directory. */
+	/**  Result file the row belongs to, relative to the transform directory. */
 	resultRef: string,
 	rowId: string,
 	action: ReviewStatus,
@@ -1235,7 +1181,7 @@ export type RunRecord = {
 	dependencies?: DependencyInfo | null,
 	/**  Outcome of the project check list; older records have none. */
 	verification?: VerificationResult | null,
-	/**  Outcome of the deliver two-gate chain; analysis-only runs have none. */
+	/**  Outcome of the deliver two-gate chain; transform-only runs have none. */
 	deliver?: DeliverRecord | null,
 };
 
@@ -1319,7 +1265,7 @@ export type StartLoginResult = {
  *  specta derive there); mirror its shape so the command surface stays typed
  *  for the frontend (same pattern as `TaskRunDto` in `data.rs`).
  * 
- *  `analysis_spec` is carried as a raw JSON string — specta rc.28 does not
+ *  `provenance` is carried as a raw JSON string — specta rc.28 does not
  *  implement `Type` for `serde_json::Value`, and the frontend only needs to
  *  forward the spec opaquely into conversation payloads.
  */
@@ -1329,7 +1275,7 @@ export type TaskDto = {
 	command: string,
 	network: string,
 	originRunId: string,
-	analysisSpec: string | null,
+	provenance: string | null,
 	status: string,
 	createdAt: string,
 };
@@ -1460,10 +1406,61 @@ export type TraceNodeKind =
 /**  One workspace file touched by a call or changed by a run. */
 "artifact" | 
 /**
- *  One recorded analysis result produced by a project-defined flow
+ *  One recorded transform result produced by a project-defined flow
  *  (ADR-016).
  */
-"analysis";
+"transform";
+
+/**
+ *  One content-fixed input of a transform run. Broader than [`DatasetRef`]: a
+ *  transform can also consume a prior transform result (ADR-016 decision six).
+ */
+export type TransformInput = 
+/**  A tabular artifact referenced through the shared [`DatasetRef`] contract. */
+{ kind: "table"; table: DatasetRef } | 
+/**  A prior successful transform, fixed by the semantic hash it published. */
+{ kind: "transformResult"; transformId: string; semanticHash: string };
+
+/**
+ *  Authority record of one project-defined transform run (ledger.db `task_run`
+ *  row). A sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
+ *  decision one).
+ */
+export type TransformRecord = {
+	transformId: string,
+	/**  Transform node id inside the DAG; the name its result is listed under. */
+	name: string,
+	/**  Hash of the transform implementation (SQL or Python body). */
+	scriptHash: string,
+	/**  Whether result rows require human review (ADR-016 decision three). */
+	requiresReview: boolean,
+	/**  Content-fixed inputs in declaration order. */
+	inputs: TransformInput[],
+	schema?: ColumnSchema[] | null,
+	rowCount?: number | null,
+	/**  Relative path of `result.parquet`; success only. */
+	resultRef?: string | null,
+	resultHash?: string | null,
+	/**
+	 *  Semantic hash over the implementation, inputs and parameters; `None` on
+	 *  failure.
+	 */
+	semanticHash?: string | null,
+	/**  Relative path of `evidence.parquet`; success only (ADR-016 decision six). */
+	evidenceRef?: string | null,
+	/**  Present only when `requires_review` is true. */
+	reviewCounts?: ReviewCounts | null,
+	status: TransformStatus,
+	errorCode?: ErrorCode | null,
+	initiatedBy: Initiator,
+	retryOf?: RecordRef | null,
+	runId?: string | null,
+	startedAt: string,
+	finishedAt: string,
+};
+
+/**  Lifecycle state of one project-defined transform run. */
+export type TransformStatus = "succeeded" | "failed";
 
 /**  Trust verdict for one run, produced only by executing the check list. */
 export type VerificationResult = {

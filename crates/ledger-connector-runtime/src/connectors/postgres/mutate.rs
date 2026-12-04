@@ -914,7 +914,7 @@ pub(crate) async fn dispatch(
 ) -> Result<DeliverOutcome, ConnectorError> {
     // The control plane already gated the activity-kind stamp before dispatch;
     // passing `ActivityKind::Deliver` here tells `connect` to skip the
-    // `default_transaction_read_only` guard that read-only Analysis runs get.
+    // `default_transaction_read_only` guard that read-only Read runs get.
     let mut database = connect(request.connection, auth, ActivityKind::Deliver).await?;
     let (schema, table) = split_resource(&request.plan.target_table)?;
 

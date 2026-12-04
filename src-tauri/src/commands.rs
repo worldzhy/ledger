@@ -9,8 +9,8 @@ use ledger_agent_runtime::snapshot_lifecycle::{
 use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    AnalysisRecord, AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, ReviewEntry,
-    ReviewStatus, SelfCheckReport, SnapshotUsage, TraceGraph,
+    AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, ReviewEntry, ReviewStatus,
+    SelfCheckReport, SnapshotUsage, TraceGraph, TransformRecord,
 };
 use ledger_workspace::store;
 use tauri::{AppHandle, Manager, State};
@@ -299,41 +299,43 @@ pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph
         let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
         let calls =
             ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        let analyses =
-            ledger_workspace::analysis::list_blocking(root).map_err(|error| error.to_string())?;
+        let transforms =
+            ledger_workspace::transform::list_blocking(root).map_err(|error| error.to_string())?;
         Ok::<_, AppError>(ledger_workspace::workbench::graph::build(
-            &calls, &runs, &analyses,
+            &calls,
+            &runs,
+            &transforms,
         ))
     })
     .await?
 }
 
-/// Lists analysis result records newest first (ADR-016).
+/// Lists transform result records newest first (ADR-016).
 #[tauri::command]
 #[specta::specta]
-pub async fn list_analyses(state: State<'_, AppState>) -> CommandResult<Vec<AnalysisRecord>> {
+pub async fn list_transforms(state: State<'_, AppState>) -> CommandResult<Vec<TransformRecord>> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::list_blocking(Path::new(&project_dir))
+        ledger_workspace::transform::list_blocking(Path::new(&project_dir))
             .map_err(|error| error.to_string())
     })
     .await?
     .map_err(AppError::from)
 }
 
-/// Bounded preview of one analysis result, optionally filtered by review state
+/// Bounded preview of one transform result, optionally filtered by review state
 /// (ADR-016 decision four).
 #[tauri::command]
 #[specta::specta]
-pub async fn preview_analysis(
-    analysis_id: String,
+pub async fn preview_transform(
+    transform_id: String,
     status: Option<ReviewStatus>,
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> CommandResult<ArtifactPreview> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::preview(Path::new(&project_dir), &analysis_id, status, limit)
+        ledger_workspace::transform::preview(Path::new(&project_dir), &transform_id, status, limit)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -343,20 +345,20 @@ pub async fn preview_analysis(
 /// Applies one review action to a set of result rows (ADR-016 decision four).
 #[tauri::command]
 #[specta::specta]
-pub async fn review_analysis_rows(
-    analysis_id: String,
+pub async fn review_transform_rows(
+    transform_id: String,
     row_ids: Vec<String>,
     action: ReviewStatus,
     note: Option<String>,
     state: State<'_, AppState>,
-) -> CommandResult<AnalysisRecord> {
+) -> CommandResult<TransformRecord> {
     let project_dir = crate::project::resolve(&state)?;
     let project_dir_lock = state.project_dir_lock.clone();
     let _project_dir = project_dir_lock.lock().await;
     blocking(move || {
-        ledger_workspace::analysis::set_review_status(
+        ledger_workspace::transform::set_review_status(
             Path::new(&project_dir),
-            &analysis_id,
+            &transform_id,
             &row_ids,
             action,
             note.as_deref(),
@@ -367,16 +369,16 @@ pub async fn review_analysis_rows(
     .map_err(AppError::from)
 }
 
-/// Audit log of review actions on one analysis, oldest first.
+/// Audit log of review actions on one transform, oldest first.
 #[tauri::command]
 #[specta::specta]
 pub async fn list_review_entries(
-    analysis_id: String,
+    transform_id: String,
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<ReviewEntry>> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::analysis::review_entries(Path::new(&project_dir), &analysis_id)
+        ledger_workspace::transform::review_entries(Path::new(&project_dir), &transform_id)
             .map_err(|error| error.to_string())
     })
     .await?
@@ -492,7 +494,7 @@ fn clear_self_check(state: &State<'_, AppState>) -> CommandResult<()> {
 /// specta derive there); mirror its shape so the command surface stays typed
 /// for the frontend (same pattern as `TaskRunDto` in `data.rs`).
 ///
-/// `analysis_spec` is carried as a raw JSON string — specta rc.28 does not
+/// `provenance` is carried as a raw JSON string — specta rc.28 does not
 /// implement `Type` for `serde_json::Value`, and the frontend only needs to
 /// forward the spec opaquely into conversation payloads.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -503,7 +505,7 @@ pub struct TaskDto {
     pub command: String,
     pub network: String,
     pub origin_run_id: String,
-    pub analysis_spec: Option<String>,
+    pub provenance: Option<String>,
     pub status: String,
     pub created_at: String,
 }
@@ -516,8 +518,8 @@ impl From<ledger_db::TaskRow> for TaskDto {
             command: row.command,
             network: row.network,
             origin_run_id: row.origin_run_id,
-            analysis_spec: row
-                .analysis_spec
+            provenance: row
+                .provenance
                 .map(|v| serde_json::to_string(&v).unwrap_or_default()),
             status: row.status,
             created_at: row.created_at,
@@ -526,7 +528,7 @@ impl From<ledger_db::TaskRow> for TaskDto {
 }
 
 /// Creates a new task seed row (status `exploring`). `command` stays an
-/// empty placeholder until the user fills it in later; `analysis_spec`
+/// empty placeholder until the user fills it in later; `provenance`
 /// records which conversation session and restore template produced it.
 #[tauri::command]
 #[specta::specta]
@@ -546,14 +548,14 @@ pub async fn create_task(
     let project_dir = project(&state)?;
     let task_id = store::new_id();
     let now = store::now();
-    let analysis_spec = serde_json::json!({
+    let provenance = serde_json::json!({
         "sessionId": session_id,
         "template": template,
     });
     let row = ledger_db::run_sync(&project_dir, move |pool| {
         let task_id = task_id.clone();
         let name = name.clone();
-        let analysis_spec = analysis_spec.clone();
+        let provenance = provenance.clone();
         let now = now.clone();
         Box::pin(async move {
             let row = ledger_db::TaskRow {
@@ -562,7 +564,7 @@ pub async fn create_task(
                 command: String::new(),
                 network: String::from("disabled"),
                 origin_run_id: String::new(),
-                analysis_spec: Some(analysis_spec),
+                provenance: Some(provenance),
                 dag: None,
                 status: String::from("exploring"),
                 created_at: now,

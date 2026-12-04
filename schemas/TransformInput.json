@@ -112,9 +112,9 @@
       ]
     }
   },
-  "$id": "/schemas/AnalysisInput.json",
+  "$id": "/schemas/TransformInput.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One content-fixed input of an analysis run. Broader than [`DatasetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
+  "description": "One content-fixed input of a transform run. Broader than [`DatasetRef`]: a\ntransform can also consume a prior transform result (ADR-016 decision six).",
   "oneOf": [
     {
       "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.",
@@ -134,26 +134,26 @@
       "type": "object"
     },
     {
-      "description": "A prior successful analysis, fixed by the semantic hash it published.",
+      "description": "A prior successful transform, fixed by the semantic hash it published.",
       "properties": {
-        "analysisId": {
-          "type": "string"
-        },
         "kind": {
-          "const": "analysisResult",
+          "const": "transformResult",
           "type": "string"
         },
         "semanticHash": {
+          "type": "string"
+        },
+        "transformId": {
           "type": "string"
         }
       },
       "required": [
         "kind",
-        "analysisId",
+        "transformId",
         "semanticHash"
       ],
       "type": "object"
     }
   ],
-  "title": "AnalysisInput"
+  "title": "TransformInput"
 }

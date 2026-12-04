@@ -71,15 +71,15 @@ async fn health_lists_kinds_in_declaration_order() {
 }
 
 #[tokio::test]
-async fn a_call_tool_stamped_analysis_is_rejected_as_invalid() {
+async fn a_call_tool_stamped_read_is_rejected_as_invalid() {
     // ADR-028: call_tool is an outward action; the host must fail-closed any
-    // pass that arrives stamped Analysis, mirroring the apply branch.
+    // pass that arrives stamped Read, mirroring the apply branch.
     let request = Request::CallTool(ledger_connector_protocol::CallToolRequest {
         connection: connection(),
         auth: Value::Null,
         name: String::from("post_message"),
         arguments: json!({ "channel": "#general" }),
-        activity_kind: ledger_types::ActivityKind::Analysis,
+        activity_kind: ledger_types::ActivityKind::Read,
     });
     let response = handle(&line(request), &registry()).await;
     assert_eq!(error_code(&response), ErrorCode::InvalidRequest);

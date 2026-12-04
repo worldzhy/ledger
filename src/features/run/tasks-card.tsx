@@ -14,7 +14,7 @@ import type { TaskDto } from "@/lib/bindings";
  * Left-pane task list after the ADR-028 task-model migration.
  *
  * Renders `TaskDto` rows with a status badge and createdAt short stamp; rows
- * expose "open session" (reads sessionId out of the JSON `analysisSpec`)
+ * expose "open session" (reads sessionId out of the JSON `provenance`)
  * and an archive action for non-archived tasks. Delete is kept as trash.
  */
 export function TasksCard({
@@ -100,7 +100,7 @@ export function TasksCard({
 
   function sessionIdOf(task: TaskDto): string | null {
     try {
-      const spec = task.analysisSpec ? JSON.parse(task.analysisSpec) : null;
+      const spec = task.provenance ? JSON.parse(task.provenance) : null;
       if (spec && typeof spec.sessionId === "string") {
         return spec.sessionId;
       }

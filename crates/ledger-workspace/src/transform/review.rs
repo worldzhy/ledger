@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use ledger_types::{
-    AnalysisRecord, AnalysisStatus, ReviewEntry, ReviewStatus, ScalarValue, REVIEW_ROW_ID_COLUMN,
+    ReviewEntry, ReviewStatus, ScalarValue, TransformRecord, TransformStatus, REVIEW_ROW_ID_COLUMN,
     REVIEW_STATUS_COLUMN,
 };
 
@@ -27,11 +27,11 @@ pub const REVIEW_ACTOR: &str = "local";
 /// append-only and never rewritten.
 pub fn set_review_status(
     project_dir: &Path,
-    analysis_id: &str,
+    transform_id: &str,
     row_ids: &[String],
     action: ReviewStatus,
     note: Option<&str>,
-) -> Result<AnalysisRecord, WorkspaceError> {
+) -> Result<TransformRecord, WorkspaceError> {
     if action == ReviewStatus::Pending {
         return Err(WorkspaceError::InvalidRequest(String::from(
             "pending is not a review action",
@@ -42,22 +42,22 @@ pub fn set_review_status(
             "select at least one row",
         )));
     }
-    let mut record = load_blocking(project_dir, analysis_id)?;
-    if record.status != AnalysisStatus::Succeeded || !record.flow.requires_review {
+    let mut record = load_blocking(project_dir, transform_id)?;
+    if record.status != TransformStatus::Succeeded || !record.requires_review {
         return Err(WorkspaceError::InvalidRequest(format!(
-            "analysis `{analysis_id}` has no reviewable result"
+            "transform `{transform_id}` has no reviewable result"
         )));
     }
     let result_ref = record.result_ref.clone().ok_or_else(|| {
-        WorkspaceError::InvalidRequest(format!("analysis `{analysis_id}` has no result"))
+        WorkspaceError::InvalidRequest(format!("transform `{transform_id}` has no result"))
     })?;
     let evidence_ref = record.evidence_ref.clone().ok_or_else(|| {
-        WorkspaceError::InvalidRequest(format!("analysis `{analysis_id}` has no evidence"))
+        WorkspaceError::InvalidRequest(format!("transform `{transform_id}` has no evidence"))
     })?;
-    let target = dir(project_dir, analysis_id);
+    let target = dir(project_dir, transform_id);
     if !target.join(&evidence_ref).is_file() {
         return Err(WorkspaceError::InvalidRequest(format!(
-            "evidence for analysis `{analysis_id}` is missing"
+            "evidence for transform `{transform_id}` is missing"
         )));
     }
     let result_path = target.join(&result_ref);
@@ -143,26 +143,26 @@ pub fn set_review_status(
 
 fn mirror_review_to_db(
     project_dir: &Path,
-    record: &ledger_types::AnalysisRecord,
+    record: &ledger_types::TransformRecord,
 ) -> Result<(), WorkspaceError> {
     let review_counts_json = record
         .review_counts
         .as_ref()
         .and_then(|r| serde_json::to_value(r).ok());
-    let analysis_id = record.analysis_id.clone();
+    let transform_id = record.transform_id.clone();
     let row_count = record.row_count;
     let result_hash = record.result_hash.clone();
-    let target = dir(project_dir, &analysis_id);
+    let target = dir(project_dir, &transform_id);
     let project_dir_owned = project_dir.to_path_buf();
     ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
         let review_counts_json = review_counts_json.clone();
-        let analysis_id = analysis_id.clone();
+        let transform_id = transform_id.clone();
         let result_hash = result_hash.clone();
         let target = target.clone();
         let project_dir_owned = project_dir_owned.clone();
         Box::pin(async move {
             // Review rewrites the result parquet, so the blob index row must
-            // exist before analysis_run.result_hash can reference it.
+            // exist before task_run.result_hash can reference it.
             if let (Some(hash), Some(rows)) = (&result_hash, row_count) {
                 let size = std::fs::metadata(target.join("result.parquet"))
                     .map(|m| m.len() as i64)
@@ -177,7 +177,7 @@ fn mirror_review_to_db(
             }
             ledger_db::update_task_run_review(
                 &pool,
-                &analysis_id,
+                &transform_id,
                 review_counts_json.as_ref(),
                 row_count,
                 result_hash.as_deref(),
@@ -190,13 +190,13 @@ fn mirror_review_to_db(
     .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
-/// Audit log of review actions on one analysis, oldest first.
+/// Audit log of review actions on one transform, oldest first.
 pub fn review_entries(
     project_dir: &Path,
-    analysis_id: &str,
+    transform_id: &str,
 ) -> Result<Vec<ReviewEntry>, WorkspaceError> {
-    store::validate_id(analysis_id)?;
-    store::read_jsonl(&dir(project_dir, analysis_id).join(REVIEWS_FILE))
+    store::validate_id(transform_id)?;
+    store::read_jsonl(&dir(project_dir, transform_id).join(REVIEWS_FILE))
 }
 
 /// Load-side review gate (ADR-038 decision four).
@@ -214,12 +214,12 @@ pub fn reviewed_subset(
     transform_id: &str,
 ) -> Result<Option<std::path::PathBuf>, WorkspaceError> {
     let record = load_blocking(project_dir, transform_id)?;
-    if record.status != AnalysisStatus::Succeeded {
+    if record.status != TransformStatus::Succeeded {
         return Err(WorkspaceError::InvalidRequest(format!(
             "transform `{transform_id}` did not produce a result"
         )));
     }
-    if !record.flow.requires_review {
+    if !record.requires_review {
         return Ok(None);
     }
     let result_ref = record.result_ref.clone().ok_or_else(|| {

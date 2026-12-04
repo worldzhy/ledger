@@ -8,7 +8,7 @@ use ledger_types::{DatasetRef, DiffRecord};
 
 use super::paths::{parquet_file, tmp_root};
 use super::resolve::{referenced_by_diff, referenced_by_query};
-use super::{analysis::referenced_by_analysis, CatalogError};
+use super::{transform::referenced_by_transform, CatalogError};
 
 const STALE_STAGING: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -138,7 +138,7 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
     })
 }
 
-/// Deletes one extraction batch that no diff, query or analysis references.
+/// Deletes one extraction batch that no diff, query or transform references.
 ///
 /// ADR-032: the parquet blob is content-addressed; we delete by hash.
 pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), CatalogError> {
@@ -147,14 +147,14 @@ pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), C
             "only extraction batches can be deleted here".to_string(),
         ));
     };
-    // R11-01: refuse to delete an input that a diff, query or analysis still
+    // R11-01: refuse to delete an input that a diff, query or transform still
     // references. Same guard as prune_extractions so provenance never dangles.
     if referenced_by_diff(project_dir, table)?
         || referenced_by_query(project_dir, table)?
-        || referenced_by_analysis(project_dir, table)?
+        || referenced_by_transform(project_dir, table)?
     {
         return Err(CatalogError::Conflict(
-            "extraction batch is still referenced by a diff, query or analysis".to_string(),
+            "extraction batch is still referenced by a diff, query or transform".to_string(),
         ));
     }
     let extraction_id = match table {
@@ -240,7 +240,7 @@ pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError
 /// Removes extraction batches beyond the per-resource retention bound.
 ///
 /// ADR-032: source of truth is ledger.db; we delete the content-addressed
-/// blob by hash. Records still referenced by a diff, query or analysis
+/// blob by hash. Records still referenced by a diff, query or transform
 /// result are kept so provenance never dangles. Failures are ignored.
 pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
     let rows = ledger_db::run_sync(project_dir, move |pool| {
@@ -274,7 +274,7 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
             };
             if referenced_by_diff(project_dir, &target)?
                 || referenced_by_query(project_dir, &target)?
-                || referenced_by_analysis(project_dir, &target)?
+                || referenced_by_transform(project_dir, &target)?
             {
                 continue;
             }
@@ -337,7 +337,7 @@ pub fn prune_queries(project_dir: &Path) -> Result<(), CatalogError> {
         };
         if referenced_by_diff(project_dir, &target)?
             || referenced_by_query(project_dir, &target)?
-            || referenced_by_analysis(project_dir, &target)?
+            || referenced_by_transform(project_dir, &target)?
         {
             continue;
         }

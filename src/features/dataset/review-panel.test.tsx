@@ -3,30 +3,27 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
-import type { AnalysisRecord, ArtifactPreview } from "@/lib/generated";
+import type { ArtifactPreview, TransformRecord } from "@/lib/generated";
 
 import { ReviewPanel } from "./review-panel";
 
 vi.mock("@/lib/api", () => ({
   api: {
-    listAnalyses: vi.fn(),
-    previewAnalysis: vi.fn(),
-    reviewAnalysisRows: vi.fn(),
+    listTransforms: vi.fn(),
+    previewTransform: vi.fn(),
+    reviewTransformRows: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
 }));
 
 import { api } from "@/lib/api";
 
-function record(overrides: Partial<AnalysisRecord> = {}): AnalysisRecord {
+function record(overrides: Partial<TransformRecord> = {}): TransformRecord {
   return {
-    analysisId: "a1",
-    flow: {
-      name: "sales",
-      scriptHash: "11111111aaaa",
-      paramHash: "22222222bbbb",
-      requiresReview: true,
-    },
+    transformId: "a1",
+    name: "sales",
+    scriptHash: "11111111aaaa",
+    requiresReview: true,
     inputs: [],
     reviewCounts: { pending: 1, accepted: 0, rejected: 0, deferred: 0 },
     status: "succeeded",
@@ -39,7 +36,7 @@ function record(overrides: Partial<AnalysisRecord> = {}): AnalysisRecord {
 
 function preview(): ArtifactPreview {
   return {
-    path: "analyses/a1/result.parquet",
+    path: "transforms/a1/result.parquet",
     kind: "table",
     bytes: 100,
     truncated: false,
@@ -52,22 +49,22 @@ function preview(): ArtifactPreview {
 function renderPanel() {
   return render(
     <LocaleProvider locale="chinese">
-      <ReviewPanel disabled={false} onOpenRun={() => {}} onRetryAnalysis={async () => {}} />
+      <ReviewPanel disabled={false} onOpenRun={() => {}} onRetryTransform={async () => {}} />
     </LocaleProvider>,
   );
 }
 
 describe("ReviewPanel", () => {
   beforeEach(() => {
-    vi.mocked(api.listAnalyses).mockReset();
-    vi.mocked(api.previewAnalysis).mockReset();
-    vi.mocked(api.reviewAnalysisRows).mockReset();
+    vi.mocked(api.listTransforms).mockReset();
+    vi.mocked(api.previewTransform).mockReset();
+    vi.mocked(api.reviewTransformRows).mockReset();
   });
 
   it("submits the selected row ids with the chosen decision", async () => {
-    vi.mocked(api.listAnalyses).mockResolvedValue([record()]);
-    vi.mocked(api.previewAnalysis).mockResolvedValue(preview());
-    vi.mocked(api.reviewAnalysisRows).mockResolvedValue(
+    vi.mocked(api.listTransforms).mockResolvedValue([record()]);
+    vi.mocked(api.previewTransform).mockResolvedValue(preview());
+    vi.mocked(api.reviewTransformRows).mockResolvedValue(
       record({ reviewCounts: { pending: 0, accepted: 1, rejected: 0, deferred: 0 } }),
     );
     const user = userEvent.setup();
@@ -77,27 +74,27 @@ describe("ReviewPanel", () => {
     await user.click(await screen.findByLabelText("选择行 r1"));
     await user.click(screen.getByRole("button", { name: "已接受 1 行" }));
 
-    expect(api.reviewAnalysisRows).toHaveBeenCalledWith("a1", ["r1"], "accepted", undefined);
+    expect(api.reviewTransformRows).toHaveBeenCalledWith("a1", ["r1"], "accepted", undefined);
   });
 
   it("refetches the pending view after switching the status filter", async () => {
-    vi.mocked(api.listAnalyses).mockResolvedValue([record()]);
-    vi.mocked(api.previewAnalysis).mockResolvedValue(preview());
+    vi.mocked(api.listTransforms).mockResolvedValue([record()]);
+    vi.mocked(api.previewTransform).mockResolvedValue(preview());
     const user = userEvent.setup();
 
     renderPanel();
 
-    await waitFor(() => expect(api.previewAnalysis).toHaveBeenCalledWith("a1", "pending", 100));
+    await waitFor(() => expect(api.previewTransform).toHaveBeenCalledWith("a1", "pending", 100));
     const filters = screen.getAllByRole("button", { name: "已拒绝" });
     await user.click(filters[0]);
 
-    await waitFor(() => expect(api.previewAnalysis).toHaveBeenCalledWith("a1", "rejected", 100));
+    await waitFor(() => expect(api.previewTransform).toHaveBeenCalledWith("a1", "rejected", 100));
   });
 
   it("keeps the reviewable result visible when the write-back fails", async () => {
-    vi.mocked(api.listAnalyses).mockResolvedValue([record()]);
-    vi.mocked(api.previewAnalysis).mockResolvedValue(preview());
-    vi.mocked(api.reviewAnalysisRows).mockRejectedValue(new Error("workspace is locked"));
+    vi.mocked(api.listTransforms).mockResolvedValue([record()]);
+    vi.mocked(api.previewTransform).mockResolvedValue(preview());
+    vi.mocked(api.reviewTransformRows).mockRejectedValue(new Error("workspace is locked"));
     const user = userEvent.setup();
 
     renderPanel();

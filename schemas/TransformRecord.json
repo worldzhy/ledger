@@ -1,83 +1,5 @@
 {
   "$defs": {
-    "AnalysisFlowRef": {
-      "description": "The named, versioned flow that produced an analysis result (ADR-016 decision two).",
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "paramHash": {
-          "description": "Hash of the normalized run parameters.",
-          "type": "string"
-        },
-        "requiresReview": {
-          "description": "Whether result rows require human review (ADR-016 decision three).",
-          "type": "boolean"
-        },
-        "scriptHash": {
-          "description": "Hash of the flow implementation (script or command body).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "scriptHash",
-        "paramHash",
-        "requiresReview"
-      ],
-      "type": "object"
-    },
-    "AnalysisInput": {
-      "description": "One content-fixed input of an analysis run. Broader than [`DatasetRef`]: an\nanalysis can also consume a prior analysis result (ADR-016 decision six).",
-      "oneOf": [
-        {
-          "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.",
-          "properties": {
-            "kind": {
-              "const": "table",
-              "type": "string"
-            },
-            "table": {
-              "$ref": "#/$defs/DatasetRef"
-            }
-          },
-          "required": [
-            "kind",
-            "table"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "A prior successful analysis, fixed by the semantic hash it published.",
-          "properties": {
-            "analysisId": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "analysisResult",
-              "type": "string"
-            },
-            "semanticHash": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "analysisId",
-            "semanticHash"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "AnalysisStatus": {
-      "description": "Lifecycle state of one project-defined analysis run.",
-      "enum": [
-        "succeeded",
-        "failed"
-      ],
-      "type": "string"
-    },
     "ColumnSchema": {
       "description": "One column of a normalized schema.\n\nNullability is recorded for display but never participates in type equality\nor in the schema hash (ADR-015 decision four).",
       "properties": {
@@ -253,7 +175,7 @@
         },
         {
           "const": "NOT_FOUND",
-          "description": "No record, task, analysis or connection carries the requested id.",
+          "description": "No record, task, transform or connection carries the requested id.",
           "type": "string"
         },
         {
@@ -449,7 +371,7 @@
       "enum": [
         "extraction",
         "diff",
-        "analysis"
+        "transform"
       ],
       "type": "string"
     },
@@ -470,7 +392,7 @@
       "type": "object"
     },
     "ReviewCounts": {
-      "description": "Row counts by review state; present only when the flow requires review.",
+      "description": "Row counts by review state; present only when the transform requires review.",
       "properties": {
         "accepted": {
           "format": "uint64",
@@ -500,15 +422,63 @@
         "deferred"
       ],
       "type": "object"
+    },
+    "TransformInput": {
+      "description": "One content-fixed input of a transform run. Broader than [`DatasetRef`]: a\ntransform can also consume a prior transform result (ADR-016 decision six).",
+      "oneOf": [
+        {
+          "description": "A tabular artifact referenced through the shared [`DatasetRef`] contract.",
+          "properties": {
+            "kind": {
+              "const": "table",
+              "type": "string"
+            },
+            "table": {
+              "$ref": "#/$defs/DatasetRef"
+            }
+          },
+          "required": [
+            "kind",
+            "table"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A prior successful transform, fixed by the semantic hash it published.",
+          "properties": {
+            "kind": {
+              "const": "transformResult",
+              "type": "string"
+            },
+            "semanticHash": {
+              "type": "string"
+            },
+            "transformId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "transformId",
+            "semanticHash"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TransformStatus": {
+      "description": "Lifecycle state of one project-defined transform run.",
+      "enum": [
+        "succeeded",
+        "failed"
+      ],
+      "type": "string"
     }
   },
-  "$id": "/schemas/AnalysisRecord.json",
+  "$id": "/schemas/TransformRecord.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Authority record of one project-defined analysis run (ledger.db\n`analysis_run` row). A sibling aggregate of `DiffRecord`, not a subtype\n(ADR-014, ADR-016 decision one).",
+  "description": "Authority record of one project-defined transform run (ledger.db `task_run`\nrow). A sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016\ndecision one).",
   "properties": {
-    "analysisId": {
-      "type": "string"
-    },
     "errorCode": {
       "anyOf": [
         {
@@ -529,18 +499,23 @@
     "finishedAt": {
       "type": "string"
     },
-    "flow": {
-      "$ref": "#/$defs/AnalysisFlowRef"
-    },
     "initiatedBy": {
       "$ref": "#/$defs/Initiator"
     },
     "inputs": {
       "description": "Content-fixed inputs in declaration order.",
       "items": {
-        "$ref": "#/$defs/AnalysisInput"
+        "$ref": "#/$defs/TransformInput"
       },
       "type": "array"
+    },
+    "name": {
+      "description": "Transform node id inside the DAG; the name its result is listed under.",
+      "type": "string"
+    },
+    "requiresReview": {
+      "description": "Whether result rows require human review (ADR-016 decision three).",
+      "type": "boolean"
     },
     "resultHash": {
       "type": [
@@ -574,7 +549,7 @@
           "type": "null"
         }
       ],
-      "description": "Present only when `flow.requires_review` is true."
+      "description": "Present only when `requires_review` is true."
     },
     "rowCount": {
       "format": "uint64",
@@ -599,8 +574,12 @@
         "null"
       ]
     },
+    "scriptHash": {
+      "description": "Hash of the transform implementation (SQL or Python body).",
+      "type": "string"
+    },
     "semanticHash": {
-      "description": "Semantic hash over the flow version, inputs and parameters; `None` on failure.",
+      "description": "Semantic hash over the implementation, inputs and parameters; `None` on\nfailure.",
       "type": [
         "string",
         "null"
@@ -610,18 +589,23 @@
       "type": "string"
     },
     "status": {
-      "$ref": "#/$defs/AnalysisStatus"
+      "$ref": "#/$defs/TransformStatus"
+    },
+    "transformId": {
+      "type": "string"
     }
   },
   "required": [
-    "analysisId",
-    "flow",
+    "transformId",
+    "name",
+    "scriptHash",
+    "requiresReview",
     "inputs",
     "status",
     "initiatedBy",
     "startedAt",
     "finishedAt"
   ],
-  "title": "AnalysisRecord",
+  "title": "TransformRecord",
   "type": "object"
 }

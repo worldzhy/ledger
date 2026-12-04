@@ -415,7 +415,7 @@ async fn send(
     if activity_kind != ActivityKind::Deliver {
         return Err(workspace_error(
             ErrorCode::InvalidRequest,
-            "a deliver pass must be stamped Deliver; analysis runs cannot open a writable connection",
+            "a deliver pass must be stamped Deliver; read runs cannot open a writable connection",
         ));
     }
     validate_plan_shape(context.plan)?;
@@ -958,13 +958,13 @@ mod tests {
         });
         let result = send(
             &client,
-            ActivityKind::Analysis,
+            ActivityKind::Read,
             DeliverMode::DryRun,
             &context,
             None,
         )
         .await;
-        let error = result.expect_err("analysis stamp must be rejected");
+        let error = result.expect_err("read stamp must be rejected");
         assert_eq!(error.error_code(), ErrorCode::InvalidRequest);
         assert!(client.requests.lock().unwrap().is_empty());
     }

@@ -2,7 +2,7 @@
 
 Decide whether accounts that share an email address belong to the same person or
 to different people using one inbox, then let a human review the borderline
-groups. This example is a complete analysis flow for ADR-016: deterministic
+groups. This example is a complete transform flow for ADR-016: deterministic
 matching, reviewable result, per-row evidence, and input manifest.
 
 All data here is synthetic.
@@ -66,12 +66,12 @@ python3 scripts/resolve_accounts.py --check --data data
 Expected summary: 12 accounts, 6 groups, 4 same-person accounts, 5 shared-email
 accounts, 2 undetermined accounts, 1 single account.
 
-To register the run as an analysis result, save the task with:
+To register the run as a transform result, save the task with:
 
 | Field | Value |
 | --- | --- |
 | Command | `python3 scripts/resolve_accounts.py` |
-| Analysis flow | `solidcore-account-identity` |
+| Transform | `solidcore-account-identity` |
 | Result path | `outputs/result.parquet` |
 | Evidence path | `outputs/evidence.parquet` |
 | Input manifest | `outputs/inputs.json` |

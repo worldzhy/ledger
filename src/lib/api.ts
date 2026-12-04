@@ -11,7 +11,6 @@ import {
 } from "@/lib/bindings";
 
 import type {
-  AnalysisRecord,
   AppSnapshot,
   ApprovalAction,
   ApprovalRequest,
@@ -45,6 +44,7 @@ import type {
   TestOutcome,
   ToolCategory,
   TraceGraph,
+  TransformRecord,
   ProjectFile,
 } from "@/lib/generated";
 
@@ -113,12 +113,12 @@ export const api = {
     same<TaskDto>(commands.createTask(name, sessionId, template)),
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.updateTaskStatus(taskId, target)),
   listTaskRunsByTask: (taskId: string) => same<TaskRunDto[]>(commands.listTaskRunsByTask(taskId)),
-  listAnalyses: () => same<AnalysisRecord[]>(commands.listAnalyses()),
-  previewAnalysis: (analysisId: string, status?: ReviewStatus | null, limit?: number) =>
-    same<ArtifactPreview>(commands.previewAnalysis(analysisId, status ?? null, limit ?? null)),
-  reviewAnalysisRows: (analysisId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
-    same<AnalysisRecord>(commands.reviewAnalysisRows(analysisId, rowIds, action, note ?? null)),
-  listReviewEntries: (analysisId: string) => same<ReviewEntry[]>(commands.listReviewEntries(analysisId)),
+  listTransforms: () => same<TransformRecord[]>(commands.listTransforms()),
+  previewTransform: (transformId: string, status?: ReviewStatus | null, limit?: number) =>
+    same<ArtifactPreview>(commands.previewTransform(transformId, status ?? null, limit ?? null)),
+  reviewTransformRows: (transformId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
+    same<TransformRecord>(commands.reviewTransformRows(transformId, rowIds, action, note ?? null)),
+  listReviewEntries: (transformId: string) => same<ReviewEntry[]>(commands.listReviewEntries(transformId)),
   deleteTask: (id: string) => same<void>(commands.deleteTask(id)),
   restoreSnapshot: (runId: string) => same<AppSnapshot>(commands.restoreSnapshot(runId)),
   snapshotUsage: () => same<SnapshotUsage>(commands.snapshotUsage()),

@@ -60,7 +60,7 @@ pub(crate) async fn query(
     auth: &ResolvedAuth,
     sink: &mut QuerySink,
 ) -> Result<QueryOutcome, ConnectorError> {
-    let mut database = connect(request.connection, auth, ActivityKind::Analysis).await?;
+    let mut database = connect(request.connection, auth, ActivityKind::Read).await?;
     let mut query = sqlx::query(request.sql);
     for param in &request.params {
         query = bind_param(query, param)?;

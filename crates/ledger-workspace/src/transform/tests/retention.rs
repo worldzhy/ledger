@@ -3,7 +3,7 @@ use super::*;
 /// ADR-029: retention reads records from ledger.db. The tests seed rows
 /// directly into the DB as exploring-phase task_run rows instead of writing
 /// manifest.json shards.
-fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<AnalysisInput>) {
+fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<TransformInput>) {
     let record = stored_record(id, started_at, inputs);
     let project_dir_owned = project_dir.to_path_buf();
     let id_owned = id.to_string();
@@ -11,7 +11,7 @@ fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<Analy
         let record = record.clone();
         Box::pin(async move {
             let row = ledger_db::TaskRunRow {
-                task_run_id: record.analysis_id.clone(),
+                task_run_id: record.transform_id.clone(),
                 task_id: None,
                 phase: "exploring".to_string(),
                 status: "failed".to_string(),
@@ -25,10 +25,9 @@ fn seed_record(project_dir: &Path, id: &str, started_at: &str, inputs: Vec<Analy
                 started_at: record.started_at.clone(),
                 finished_at: Some(record.finished_at.clone()),
                 error_code: Some("internal".to_string()),
-                flow_name: Some(record.flow.name.clone()),
-                script_hash: Some(record.flow.script_hash.clone()),
-                param_hash: Some(record.flow.param_hash.clone()),
-                requires_review: Some(record.flow.requires_review),
+                flow_name: Some(record.name.clone()),
+                script_hash: Some(record.script_hash.clone()),
+                requires_review: Some(record.requires_review),
                 schema: None,
                 row_count: None,
                 result_hash: None,
@@ -82,11 +81,11 @@ fn record_exists(project_dir: &Path, id: &str) -> bool {
     .expect("query")
 }
 
-/// Seeds `RETAINED_ANALYSES_PER_PROJECT + 2` records and replaces the newest
+/// Seeds `RETAINED_TRANSFORMS_PER_PROJECT + 2` records and replaces the newest
 /// one so it declares `inputs`. Retention then runs; the oldest record and the
 /// second-oldest (`a01`) differ only by being referenced / unreferenced.
-fn seed_and_prune(project_dir: &Path, inputs: Vec<AnalysisInput>) -> (String, String) {
-    let count = RETAINED_ANALYSES_PER_PROJECT + 2;
+fn seed_and_prune(project_dir: &Path, inputs: Vec<TransformInput>) -> (String, String) {
+    let count = RETAINED_TRANSFORMS_PER_PROJECT + 2;
     for index in 0..count {
         seed_record(
             project_dir,
@@ -102,7 +101,7 @@ fn seed_and_prune(project_dir: &Path, inputs: Vec<AnalysisInput>) -> (String, St
     let newest = format!("a{:02}", count - 1);
     delete_record(project_dir, &newest);
     seed_record(project_dir, &newest, "2026-01-02T00:00:00Z", inputs);
-    prune_analyses(project_dir).expect("prune");
+    prune_transforms(project_dir).expect("prune");
     (oldest, newest)
 }
 
@@ -122,14 +121,14 @@ fn assert_retention_outcome(project_dir: &Path, oldest: &str) {
 }
 
 #[test]
-fn retention_keeps_analyses_still_referenced_as_inputs() {
+fn retention_keeps_transforms_still_referenced_as_inputs() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path().to_path_buf();
 
     let (oldest, _newest) = seed_and_prune(
         &project_dir,
-        vec![AnalysisInput::AnalysisResult {
-            analysis_id: String::from("a00"),
+        vec![TransformInput::TransformResult {
+            transform_id: String::from("a00"),
             semantic_hash: String::from("h"),
         }],
     );
@@ -137,7 +136,7 @@ fn retention_keeps_analyses_still_referenced_as_inputs() {
 }
 
 /// ADR-038: a DAG transform declares its upstream product as a
-/// [`DatasetRef::TransformResult`] table rather than an `AnalysisResult` input,
+/// [`DatasetRef::TransformResult`] table rather than an `TransformResult` input,
 /// so retention must resolve that identity too — otherwise an upstream record
 /// disappears while a downstream record still cites it.
 #[test]
@@ -147,7 +146,7 @@ fn retention_keeps_transforms_referenced_as_downstream_inputs() {
 
     let (oldest, _newest) = seed_and_prune(
         &project_dir,
-        vec![AnalysisInput::Table {
+        vec![TransformInput::Table {
             table: DatasetRef::TransformResult {
                 transform_id: String::from("a00"),
                 semantic_hash: String::from("h"),

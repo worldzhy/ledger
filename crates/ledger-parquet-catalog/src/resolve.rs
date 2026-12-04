@@ -148,8 +148,8 @@ pub fn resolve_dataset_ref(
             // ADR-038 decision one: a transform product is resolved through its
             // authority record; the semantic hash pins the flow version and its
             // inputs, the recorded result hash pins the file content.
-            let record = super::analysis::load_analysis(project_dir, transform_id)?;
-            if record.status != ledger_types::AnalysisStatus::Succeeded {
+            let record = super::transform::load_transform(project_dir, transform_id)?;
+            if record.status != ledger_types::TransformStatus::Succeeded {
                 return Err(CatalogError::Conflict(
                     "transform did not produce a result".to_string(),
                 ));
@@ -162,7 +162,7 @@ pub fn resolve_dataset_ref(
             let result_ref = record.result_ref.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("transform record has no result".to_string())
             })?;
-            let path = super::analysis::analysis_dir(project_dir, transform_id).join(result_ref);
+            let path = super::transform::transform_dir(project_dir, transform_id).join(result_ref);
             if !path.is_file() {
                 return Err(CatalogError::NotFound);
             }
@@ -256,7 +256,7 @@ pub fn referenced_by_query(project_dir: &Path, target: &DatasetRef) -> Result<bo
     Ok(result)
 }
 
-/// Refuses to clean an input that a diff, query or analysis still references.
+/// Refuses to clean an input that a diff, query or transform still references.
 pub fn ensure_not_referenced(project_dir: &Path, target: &DatasetRef) -> Result<(), CatalogError> {
     if referenced_by_diff(project_dir, target)? {
         return Err(CatalogError::Conflict(
@@ -268,9 +268,9 @@ pub fn ensure_not_referenced(project_dir: &Path, target: &DatasetRef) -> Result<
             "input is referenced by a query record and cannot be cleaned".to_string(),
         ));
     }
-    if super::analysis::referenced_by_analysis(project_dir, target)? {
+    if super::transform::referenced_by_transform(project_dir, target)? {
         return Err(CatalogError::Conflict(
-            "input is referenced by an analysis result and cannot be cleaned".to_string(),
+            "input is referenced by a transform result and cannot be cleaned".to_string(),
         ));
     }
     Ok(())

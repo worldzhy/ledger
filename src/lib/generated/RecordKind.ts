@@ -3,4 +3,4 @@
 /**
  * Kind of a persisted record that can be referenced from another record.
  */
-export type RecordKind = "extraction" | "diff" | "analysis";
+export type RecordKind = "extraction" | "diff" | "transform";

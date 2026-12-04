@@ -3,10 +3,10 @@
 //! One entry point: [`connect`]. It reads the [`ActivityKind`] stamp and opens
 //! the connection with the matching access mode:
 //!
-//! * [`ActivityKind::Analysis`] — read-only runs (`SET default_transaction_read_only = on`).
+//! * [`ActivityKind::Read`] — read-only runs (`SET default_transaction_read_only = on`).
 //! * [`ActivityKind::Deliver`] — stamped deliver runs only; the control plane
 //!   gates the activity-kind stamp before dispatch, so this path is never reached
-//!   by an `Analysis`-stamped pass.
+//!   by a `Read`-stamped pass.
 //!
 //! Binding the access mode to `ActivityKind` keeps the connection's permission
 //! model aligned with ADR-028 (write is a property of the activity, not of
@@ -49,7 +49,7 @@ fn options(
 
 /// Opens a PostgreSQL connection with the access mode implied by `activity_kind`.
 ///
-/// * [`ActivityKind::Analysis`] — the connection runs inside
+/// * [`ActivityKind::Read`] — the connection runs inside
 ///   `default_transaction_read_only` (ADR-028), so any
 ///   connection can safely serve it.
 /// * [`ActivityKind::Deliver`] — the connection stays read-write; only stamped
@@ -64,7 +64,7 @@ pub(crate) async fn connect(
         .await
         .map_err(|_| ConnectorError::new(ErrorCode::Timeout, "connecting to PostgreSQL timed out"))?
         .map_err(db_error)?;
-    if activity_kind == ActivityKind::Analysis {
+    if activity_kind == ActivityKind::Read {
         sqlx::query("SET default_transaction_read_only = on")
             .execute(&mut database)
             .await

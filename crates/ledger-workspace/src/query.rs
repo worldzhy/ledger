@@ -128,7 +128,7 @@ fn attempt(
     let result_hash = record.result_hash.clone().unwrap_or_default();
     dataset::commit_staging(project_dir, staging, &result_hash)?;
     // Retention is best effort and must not fail a query that already
-    // committed. The catalog itself checks diff/query/analysis references.
+    // committed. The catalog itself checks diff/query/transform references.
     let _ = dataset::prune_queries(project_dir);
     Ok(record)
 }

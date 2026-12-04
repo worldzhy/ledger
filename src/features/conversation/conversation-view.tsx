@@ -337,7 +337,7 @@ export function ConversationView({
               onClear: sidebar.clearPreview,
               onClearDiff: clearDiffPreview,
             }}
-            review={{ onRetryAnalysis: () => undefined }}
+            review={{ onRetryTransform: () => undefined }}
           />
         ) : undefined
       }

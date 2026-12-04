@@ -46,17 +46,17 @@ pub enum WriteStrategy {
 /// connection can be pulled by one agent and written back by another). The
 /// control plane stamps a pass `Deliver` only when the task actually
 /// carries a deliver plan; the connector host fail-closeds any pass that
-/// arrives as `Analysis`.
+/// arrives as `Read`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum ActivityKind {
-    /// A normal read-only analysis pass; the host must never open a writable
+    /// A normal read-only pass; the host must never open a writable
     /// connection. This is the default so a request that forgets the stamp
     /// fails closed instead of silently gaining write access.
     #[default]
-    Analysis,
+    Read,
     /// A genuine deliver pass; the host may open a writable connection for
     /// this one pass.
     Deliver,
@@ -132,7 +132,7 @@ pub struct RowImpact {
 /// Carries the whole two-gate chain for the run record: the approved row
 /// impact N, the execution-time rerun M, whether the gate passed, the rows
 /// actually written, the before-image reference for restore points, and the
-/// post-execution target reconciliation. An analysis-only run (no deliver
+/// post-execution target reconciliation. An transform-only run (no deliver
 /// plan) leaves this `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

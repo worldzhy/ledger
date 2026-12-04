@@ -202,7 +202,6 @@ export interface AppCopy {
     switchingEngine: string;
     buildingImage: string;
     rerunningTask: string;
-    retryingAnalysis: string;
     errorNotice: {
       title: string;
       retryableHint: string;
@@ -591,9 +590,8 @@ export interface AppCopy {
         rejected: string;
         deferred: string;
       };
-      flowLabel: string;
+      nameLabel: string;
       scriptLabel: string;
-      paramLabel: string;
       openRun: string;
       retry: string;
       staleNotice: string;
@@ -727,11 +725,11 @@ export interface AppCopy {
       emptySelect: string;
       emptyLoading: string;
       emptyRecords: string;
-      badgeAnalysis: string;
+      badgeTransform: string;
       badgeRun: string;
       badgeArtifact: string;
       badgeToolCall: string;
-      truncatedAnalysis: string;
+      truncatedTransform: string;
       allEdges: string;
       truncatedEdges: string;
       declaredArtifact: string;

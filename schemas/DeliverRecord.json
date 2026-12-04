@@ -191,7 +191,7 @@
   },
   "$id": "/schemas/DeliverRecord.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Persisted outcome of a deliver run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved row\nimpact N, the execution-time rerun M, whether the gate passed, the rows\nactually written, the before-image reference for restore points, and the\npost-execution target reconciliation. An analysis-only run (no deliver\nplan) leaves this `None`.",
+  "description": "Persisted outcome of a deliver run (ADR-019 decision four).\n\nCarries the whole two-gate chain for the run record: the approved row\nimpact N, the execution-time rerun M, whether the gate passed, the rows\nactually written, the before-image reference for restore points, and the\npost-execution target reconciliation. An transform-only run (no deliver\nplan) leaves this `None`.",
   "properties": {
     "approvedRowImpact": {
       "$ref": "#/$defs/RowImpact",

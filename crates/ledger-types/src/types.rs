@@ -288,7 +288,7 @@ pub struct RunRecord {
     /// Outcome of the project check list; older records have none.
     #[serde(default)]
     pub verification: Option<VerificationResult>,
-    /// Outcome of the deliver two-gate chain; analysis-only runs have none.
+    /// Outcome of the deliver two-gate chain; transform-only runs have none.
     #[serde(default)]
     pub deliver: Option<DeliverRecord>,
 }

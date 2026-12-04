@@ -47,7 +47,7 @@ export type InspectorPanelProps = {
     onClear: () => void;
     onClearDiff: () => void;
   };
-  review: { onRetryAnalysis: (analysisId: string) => void | Promise<void> };
+  review: { onRetryTransform: (transformId: string) => void | Promise<void> };
 };
 
 export function InspectorPanel({
@@ -127,7 +127,7 @@ export function InspectorPanel({
           <ReviewPanel
             disabled={runs.actionsDisabled}
             onOpenRun={runs.onOpen}
-            onRetryAnalysis={review.onRetryAnalysis}
+            onRetryTransform={review.onRetryTransform}
           />
         ) : tab === "runs" ? (
           activeRun ? (

@@ -1,12 +1,12 @@
 //! Round-trip tests for the cross-module types (serde contracts, snake_case
-//! review labels, camelCase analysis record keys).
+//! review labels, camelCase transform record keys).
 
 use serde_json::json;
 
-use super::analysis::{
-    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ReviewCounts, ReviewStatus,
-};
 use super::refs::{Initiator, RecordKind};
+use super::transform::{
+    ReviewCounts, ReviewStatus, TransformInput, TransformRecord, TransformStatus,
+};
 
 #[test]
 fn review_status_labels_are_snake_case() {
@@ -29,25 +29,22 @@ fn review_status_serializes_to_its_label() {
 }
 
 #[test]
-fn record_kind_includes_analysis() {
+fn record_kind_includes_transform() {
     assert_eq!(
-        serde_json::to_value(RecordKind::Analysis).unwrap(),
-        json!("analysis")
+        serde_json::to_value(RecordKind::Transform).unwrap(),
+        json!("transform")
     );
 }
 
 #[test]
-fn analysis_record_uses_camel_case_keys_and_round_trips() {
-    let record = AnalysisRecord {
-        analysis_id: "a1".into(),
-        flow: AnalysisFlowRef {
-            name: "phone-dedupe".into(),
-            script_hash: "sha".into(),
-            param_hash: "pha".into(),
-            requires_review: true,
-        },
-        inputs: vec![AnalysisInput::AnalysisResult {
-            analysis_id: "a0".into(),
+fn transform_record_uses_camel_case_keys_and_round_trips() {
+    let record = TransformRecord {
+        transform_id: "a1".into(),
+        name: "phone-dedupe".into(),
+        script_hash: "sha".into(),
+        requires_review: true,
+        inputs: vec![TransformInput::TransformResult {
+            transform_id: "a0".into(),
             semantic_hash: "lh".into(),
         }],
         schema: None,
@@ -62,7 +59,7 @@ fn analysis_record_uses_camel_case_keys_and_round_trips() {
             rejected: 0,
             deferred: 0,
         }),
-        status: AnalysisStatus::Succeeded,
+        status: TransformStatus::Succeeded,
         error_code: None,
         initiated_by: Initiator::Agent {
             session_id: "s1".into(),
@@ -75,14 +72,14 @@ fn analysis_record_uses_camel_case_keys_and_round_trips() {
     };
 
     let value = serde_json::to_value(&record).unwrap();
-    assert_eq!(value["analysisId"], "a1");
-    assert_eq!(value["flow"]["requiresReview"], true);
-    assert_eq!(value["inputs"][0]["kind"], "analysisResult");
+    assert_eq!(value["transformId"], "a1");
+    assert_eq!(value["requiresReview"], true);
+    assert_eq!(value["inputs"][0]["kind"], "transformResult");
     assert_eq!(value["reviewCounts"]["pending"], 2);
     assert_eq!(value["status"], "succeeded");
     // Optional fields serialize as null or are absent; round-trip must still restore None.
     assert!(value.get("schema").is_none_or(|v| v.is_null()));
 
-    let decoded: AnalysisRecord = serde_json::from_value(value.clone()).unwrap();
+    let decoded: TransformRecord = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(&decoded).unwrap(), value);
 }

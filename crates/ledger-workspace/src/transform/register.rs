@@ -1,36 +1,36 @@
-//! Registration and ingestion of analysis results.
+//! Registration and ingestion of transform results.
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use ledger_types::{
-    cell_text, AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus,
-    ColumnSchema, Initiator, LogicalType, RecordRef, ReviewCounts, ReviewStatus, ScalarValue,
+    cell_text, ColumnSchema, Initiator, LogicalType, RecordRef, ReviewCounts, ReviewStatus,
+    ScalarValue, TransformAttempt, TransformInput, TransformRecord, TransformStatus,
     REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
 use super::validate::validate_inputs;
-use super::{dir, prune_analyses, AnalysisFailure, EVIDENCE_FILE};
+use super::{dir, prune_transforms, TransformFailure, EVIDENCE_FILE};
 use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
 
 const RESULT_FILE: &str = "result.parquet";
 
 /// Persists a built record, copying its result and evidence files into the
-/// analysis directory, enforcing the reviewable-result contract and
+/// transform directory, enforcing the reviewable-result contract and
 /// recomputing content hashes.
 ///
 /// Returns the attempt so a caller can surface the human-readable failure
 /// detail that the manifest does not store.
 fn register(
     project_dir: &Path,
-    mut record: AnalysisRecord,
+    mut record: TransformRecord,
     result_source: Option<&Path>,
     evidence_source: Option<&Path>,
-) -> Result<AnalysisAttempt, WorkspaceError> {
-    store::validate_id(&record.analysis_id)?;
-    let target = dir(project_dir, &record.analysis_id);
+) -> Result<TransformAttempt, WorkspaceError> {
+    store::validate_id(&record.transform_id)?;
+    let target = dir(project_dir, &record.transform_id);
     store::ensure_dir(&target)?;
 
     if let Some(source) = result_source {
@@ -46,11 +46,11 @@ fn register(
     // any row may leave `pending` (ADR-016 decisions four and six). A flow that
     // violates the contract yields no reviewable record at all.
     let mut message = None;
-    if record.status == AnalysisStatus::Succeeded && record.flow.requires_review {
+    if record.status == TransformStatus::Succeeded && record.requires_review {
         match prepare_reviewable(&target) {
             Ok(counts) => record.review_counts = Some(counts),
             Err(failure) => {
-                record.status = AnalysisStatus::Failed;
+                record.status = TransformStatus::Failed;
                 record.error_code = Some(failure.code);
                 record.result_ref = None;
                 record.evidence_ref = None;
@@ -72,16 +72,16 @@ fn register(
     }
 
     // ADR-029: no more manifest.json — the record lives in ledger.db.
-    // The parquet shards still live under `.ledger/analyses/<id>/`.
+    // The parquet shards still live under `.ledger/transforms/<id>/`.
     mirror_to_db(project_dir, &record, &target)?;
-    Ok(AnalysisAttempt { record, message })
+    Ok(TransformAttempt { record, message })
 }
 
-/// ADR-029: mirrors the analysis record into ledger.db. Source of truth.
+/// ADR-029: mirrors the transform record into ledger.db. Source of truth.
 /// Failure here is fatal — the registration does not commit without it.
 fn mirror_to_db(
     project_dir: &Path,
-    record: &AnalysisRecord,
+    record: &TransformRecord,
     target: &Path,
 ) -> Result<(), WorkspaceError> {
     use crate::error::workspace_error;
@@ -122,7 +122,7 @@ fn mirror_to_db(
                 None => None,
             };
             let row = ledger_db::TaskRunRow {
-                task_run_id: record.analysis_id.clone(),
+                task_run_id: record.transform_id.clone(),
                 task_id: None,
                 phase: "exploring".to_string(),
                 status: format!("{:?}", record.status).to_lowercase(),
@@ -139,10 +139,9 @@ fn mirror_to_db(
                 started_at: record.started_at.clone(),
                 finished_at: Some(record.finished_at.clone()),
                 error_code: record.error_code.map(|c| format!("{:?}", c).to_lowercase()),
-                flow_name: Some(record.flow.name.clone()),
-                script_hash: Some(record.flow.script_hash.clone()),
-                param_hash: Some(record.flow.param_hash.clone()),
-                requires_review: Some(record.flow.requires_review),
+                flow_name: Some(record.name.clone()),
+                script_hash: Some(record.script_hash.clone()),
+                requires_review: Some(record.requires_review),
                 schema: record
                     .schema
                     .as_ref()
@@ -182,10 +181,10 @@ fn mirror_to_db(
 /// (ADR-038 decision four), and the same ids are attached to the evidence
 /// table when it omits them and has one row per result row. The status column
 /// is appended (or reset) to `pending` before any row may leave that state.
-fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
+fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, TransformFailure> {
     let result_path = target.join(RESULT_FILE);
     let (mut columns, mut rows) = ledger_parquet_io::read_table(&result_path)
-        .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
+        .map_err(|error| TransformFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
 
     let id_index = match columns
         .iter()
@@ -223,13 +222,13 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
     let mut ids: HashSet<String> = HashSet::new();
     for (offset, row) in rows.iter().enumerate() {
         let id = row_id_of(row, id_index).ok_or_else(|| {
-            AnalysisFailure::new(
+            TransformFailure::new(
                 ErrorCode::InvalidRequest,
                 format!("row {} has no {REVIEW_ROW_ID_COLUMN}", offset + 1),
             )
         })?;
         if !ids.insert(id.to_string()) {
-            return Err(AnalysisFailure::new(
+            return Err(TransformFailure::new(
                 ErrorCode::DuplicateKey,
                 format!("duplicate {REVIEW_ROW_ID_COLUMN}: {id}"),
             ));
@@ -238,14 +237,14 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
 
     let evidence_path = target.join(EVIDENCE_FILE);
     if !evidence_path.is_file() {
-        return Err(AnalysisFailure::new(
+        return Err(TransformFailure::new(
             ErrorCode::ResourceNotFound,
             "reviewable result requires an evidence file",
         ));
     }
     let (mut evidence_columns, mut evidence_rows) = ledger_parquet_io::read_table(&evidence_path)
         .map_err(|error| {
-        AnalysisFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
+        TransformFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
     })?;
     let evidence_index = match evidence_columns
         .iter()
@@ -256,7 +255,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
             // Evidence keyed by position: accept it when it has exactly one
             // row per result row and attach the result's derived ids.
             if evidence_rows.len() != rows.len() {
-                return Err(AnalysisFailure::new(
+                return Err(TransformFailure::new(
                     ErrorCode::InvalidRequest,
                     format!(
                         "evidence is missing the {REVIEW_ROW_ID_COLUMN} column and has {} rows for {} result rows",
@@ -278,7 +277,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
                 row.push(Some(ScalarValue::String(id)));
             }
             write_table(&evidence_path, &evidence_columns, &evidence_rows)
-                .map_err(|error| AnalysisFailure::new(ErrorCode::Internal, error))?;
+                .map_err(|error| TransformFailure::new(ErrorCode::Internal, error))?;
             evidence_columns.len() - 1
         }
     };
@@ -288,7 +287,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
         .collect();
     for id in &ids {
         if !covered.contains(id.as_str()) {
-            return Err(AnalysisFailure::new(
+            return Err(TransformFailure::new(
                 ErrorCode::ResourceNotFound,
                 format!("no evidence row for {id}"),
             ));
@@ -318,7 +317,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
         row[status_index] = Some(ScalarValue::String(label.clone()));
     }
     write_table(&result_path, &columns, &rows)
-        .map_err(|error| AnalysisFailure::new(ErrorCode::Internal, error))?;
+        .map_err(|error| TransformFailure::new(ErrorCode::Internal, error))?;
 
     Ok(ReviewCounts {
         pending: rows.len() as u64,
@@ -382,7 +381,7 @@ pub struct RegisterTransform<'a> {
     /// The transform's implementation source (SQL or Python).
     pub implementation: &'a str,
     /// Content-fixed inputs the transform consumed.
-    pub inputs: Vec<AnalysisInput>,
+    pub inputs: Vec<TransformInput>,
     pub requires_review: bool,
     pub retry_of: Option<RecordRef>,
     pub started_at: &'a str,
@@ -398,13 +397,8 @@ pub struct RegisterTransform<'a> {
 pub fn register_transform(
     project_dir: &Path,
     params: RegisterTransform<'_>,
-) -> Result<AnalysisAttempt, WorkspaceError> {
-    let flow = AnalysisFlowRef {
-        name: params.node_id.to_string(),
-        script_hash: store::sha256_hex(params.implementation.as_bytes()),
-        param_hash: store::sha256_hex(b""),
-        requires_review: params.requires_review,
-    };
+) -> Result<TransformAttempt, WorkspaceError> {
+    let script_hash = store::sha256_hex(params.implementation.as_bytes());
 
     // A missing output is a failed transform, never a succeeded record with no
     // result. Inputs are content-fixed at registration: a ref that no longer
@@ -412,7 +406,7 @@ pub fn register_transform(
     let mut failure = if params.result_path.is_file() {
         None
     } else {
-        Some(AnalysisFailure::new(
+        Some(TransformFailure::new(
             ErrorCode::ResourceNotFound,
             "transform produced no result file",
         ))
@@ -427,20 +421,22 @@ pub fn register_transform(
     };
 
     let status = if failure.is_none() {
-        AnalysisStatus::Succeeded
+        TransformStatus::Succeeded
     } else {
-        AnalysisStatus::Failed
+        TransformStatus::Failed
     };
-    let result_source = (status == AnalysisStatus::Succeeded).then_some(params.result_path);
-    let evidence_source = if status == AnalysisStatus::Succeeded {
+    let result_source = (status == TransformStatus::Succeeded).then_some(params.result_path);
+    let evidence_source = if status == TransformStatus::Succeeded {
         params.evidence_path.filter(|path| path.is_file())
     } else {
         None
     };
 
-    let mut record = AnalysisRecord {
-        analysis_id: store::new_id(),
-        flow,
+    let mut record = TransformRecord {
+        transform_id: store::new_id(),
+        name: params.node_id.to_string(),
+        script_hash,
+        requires_review: params.requires_review,
         inputs: inputs.clone(),
         schema: None,
         row_count: None,
@@ -458,11 +454,11 @@ pub fn register_transform(
         finished_at: params.finished_at.to_string(),
     };
 
-    if status == AnalysisStatus::Succeeded {
-        match semantic_hash(&record.flow.script_hash, &inputs) {
+    if status == TransformStatus::Succeeded {
+        match semantic_hash(&record.script_hash, &inputs) {
             Ok(hash) => record.semantic_hash = Some(hash),
             Err(error) => {
-                record.status = AnalysisStatus::Failed;
+                record.status = TransformStatus::Failed;
                 record.error_code = Some(error.code);
                 failure = Some(error);
             }
@@ -471,8 +467,8 @@ pub fn register_transform(
 
     let attempt = register(project_dir, record, result_source, evidence_source)?;
     // Retention must never fail the run that just registered (ADR-016).
-    let _ = prune_analyses(project_dir);
-    Ok(AnalysisAttempt {
+    let _ = prune_transforms(project_dir);
+    Ok(TransformAttempt {
         message: attempt
             .message
             .or_else(|| failure.map(|failure| failure.message)),
@@ -483,9 +479,9 @@ pub fn register_transform(
 /// Semantic identity of a result: the implementation hash plus the exact
 /// inputs. Inputs carrying an upstream semantic hash therefore propagate
 /// upstream content (ADR-016 decision six).
-fn semantic_hash(script_hash: &str, inputs: &[AnalysisInput]) -> Result<String, AnalysisFailure> {
+fn semantic_hash(script_hash: &str, inputs: &[TransformInput]) -> Result<String, TransformFailure> {
     let encoded = serde_json::to_vec(inputs).map_err(|error| {
-        AnalysisFailure::new(
+        TransformFailure::new(
             ErrorCode::Internal,
             format!("inputs cannot be encoded: {error}"),
         )

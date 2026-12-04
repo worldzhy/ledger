@@ -102,7 +102,7 @@ pub struct DeliverRequest {
     /// The kind of this connector activity (ADR-028).
     ///
     /// The control plane stamps every deliver pass with `ActivityKind::Deliver`.
-    /// The host rejects a pass stamped `Analysis`: write access is granted
+    /// The host rejects a pass stamped `Read`: write access is granted
     /// only for a genuine deliver run, never inferred from the request's
     /// existence. The field is required (no `#[serde(default)]`) so a request
     /// that forgets the stamp fails to decode rather than failing open.
@@ -239,7 +239,7 @@ pub struct CallToolRequest {
     ///
     /// The control plane stamps a call_tool pass `ActivityKind::Deliver` only
     /// when the task carries a deliver plan; the host fail-closeds any pass
-    /// that arrives as `Analysis`. The field defaults to `Analysis` so a
+    /// that arrives as `Read`. The field defaults to `Read` so a
     /// request that forgets the stamp fails closed instead of silently gaining
     /// write access.
     #[serde(default)]

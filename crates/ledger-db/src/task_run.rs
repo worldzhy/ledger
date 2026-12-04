@@ -1,6 +1,6 @@
 //! task_run persistence (2026-12-01 design finalization).
 //!
-//! Merges the former `analysis_run` and `deliver_run` tables into one row per
+//! Merges the former transform-run and deliver-run tables into one row per
 //! execution of a task. The `phase` field distinguishes the two usages:
 //!
 //! - `exploring`: the task is still being explored (DAG not finalized).
@@ -59,7 +59,6 @@ pub struct TaskRunRow {
     // Exploring artifacts.
     pub flow_name: Option<String>,
     pub script_hash: Option<String>,
-    pub param_hash: Option<String>,
     pub requires_review: Option<bool>,
     pub result_ref: Option<String>,
     pub result_hash: Option<String>,
@@ -86,7 +85,7 @@ pub struct TaskRunRow {
 const SELECT_COLS: &str = concat!(
     "task_run_id, task_id, phase, status, ",
     "inputs, initiated_by, retry_of, started_at, finished_at, error_code, ",
-    "flow_name, script_hash, param_hash, requires_review, result_ref, result_hash, schema, row_count, semantic_hash, evidence_ref, evidence_hash, review_counts, ",
+    "flow_name, script_hash, requires_review, result_ref, result_hash, schema, row_count, semantic_hash, evidence_ref, evidence_hash, review_counts, ",
     "plan, approved_row_impact, rerun_row_impact, second_gate_passed, written_rows, reconciliation, dag_state, source_ref"
 );
 
@@ -104,7 +103,6 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
         error_code: r.try_get("error_code")?,
         flow_name: r.try_get("flow_name")?,
         script_hash: r.try_get("script_hash")?,
-        param_hash: r.try_get("param_hash")?,
         requires_review: r.try_get("requires_review")?,
         result_ref: r.try_get("result_ref")?,
         result_hash: r.try_get("result_hash")?,
@@ -129,7 +127,7 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
 /// registered any parquet blobs via `ParquetStore::put`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     sqlx::query(&format!(
-        "INSERT INTO task_run ({SELECT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO task_run ({SELECT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ))
     .bind(&row.task_run_id)
     .bind(&row.task_id)
@@ -143,7 +141,6 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     .bind(&row.error_code)
     .bind(&row.flow_name)
     .bind(&row.script_hash)
-    .bind(&row.param_hash)
     .bind(row.requires_review)
     .bind(&row.result_ref)
     .bind(&row.result_hash)
@@ -306,7 +303,8 @@ pub async fn update_dag_state(
 }
 
 /// Updates review-related fields on an existing exploring-phase task_run.
-/// Mirrors the legacy `analysis_run.update_review` behaviour after the merge.
+/// Mirrors the review-update behaviour of the former separate run table after
+/// the merge.
 pub async fn update_review(
     pool: &SqlitePool,
     task_run_id: &str,
@@ -338,7 +336,7 @@ mod tests {
         let pool = crate::open(dir.path()).await.expect("open");
         // Insert a task row first (FK).
         sqlx::query(
-            "INSERT INTO task (task_id, name, command, network, origin_run_id, analysis_spec, created_at, status)
+            "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, created_at, status)
              VALUES (?, ?, ?, ?, ?, NULL, ?, 'exploring')",
         )
         .bind("task-1")
@@ -364,7 +362,6 @@ mod tests {
             error_code: None,
             flow_name: Some("sales-daily".to_string()),
             script_hash: Some("b".repeat(64)),
-            param_hash: Some("c".repeat(64)),
             requires_review: Some(false),
             result_ref: Some("result.parquet".to_string()),
             result_hash: None,
@@ -398,7 +395,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let pool = crate::open(dir.path()).await.expect("open");
         sqlx::query(
-            "INSERT INTO task (task_id, name, command, network, origin_run_id, analysis_spec, created_at, status)
+            "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, created_at, status)
              VALUES (?, ?, ?, ?, ?, NULL, ?, 'deliverable')",
         )
         .bind("task-2")
@@ -424,7 +421,6 @@ mod tests {
             error_code: None,
             flow_name: None,
             script_hash: None,
-            param_hash: None,
             requires_review: None,
             result_ref: None,
             result_hash: None,

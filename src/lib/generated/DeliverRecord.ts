@@ -9,7 +9,7 @@ import type { RowImpact } from "./RowImpact";
  * Carries the whole two-gate chain for the run record: the approved row
  * impact N, the execution-time rerun M, whether the gate passed, the rows
  * actually written, the before-image reference for restore points, and the
- * post-execution target reconciliation. An analysis-only run (no deliver
+ * post-execution target reconciliation. An transform-only run (no deliver
  * plan) leaves this `None`.
  */
 export type DeliverRecord = { 

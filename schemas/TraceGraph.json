@@ -98,8 +98,8 @@
           "type": "string"
         },
         {
-          "const": "analysis",
-          "description": "One recorded analysis result produced by a project-defined flow\n(ADR-016).",
+          "const": "transform",
+          "description": "One recorded transform result produced by a project-defined flow\n(ADR-016).",
           "type": "string"
         }
       ]
