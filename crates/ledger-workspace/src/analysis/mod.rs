@@ -25,9 +25,8 @@ pub use ledger_parquet_catalog::{
     EVIDENCE_FILE, RESULT_FILE, RETAINED_ANALYSES_PER_PROJECT,
 };
 pub use preview::{preview, PREVIEW_ROWS};
-pub use register::register_from_run;
-pub use review::{review_entries, set_review_status, REVIEWS_FILE, REVIEW_ACTOR};
-pub use validate::{params_from_spec, validate_spec, RunContext};
+pub use register::{register_transform, RegisterTransform};
+pub use review::{review_entries, reviewed_subset, set_review_status, REVIEWS_FILE, REVIEW_ACTOR};
 
 /// Failure detail of one analysis attempt. The stable code is persisted in the
 /// manifest; the message stays in memory for the workbench (ADR-016).

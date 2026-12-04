@@ -81,6 +81,8 @@ def run_python(manifest):
     if len(inputs) > 1:
         os.environ["LEDGER_INPUT_PATHS"] = os.pathsep.join(inputs)
     os.environ["LEDGER_OUTPUT_PATH"] = output
+    # ADR-038: a reviewable transform writes per-row evidence here.
+    os.environ["LEDGER_EVIDENCE_PATH"] = os.path.join(WORK, "evidence.parquet")
 
     import runpy
     try:

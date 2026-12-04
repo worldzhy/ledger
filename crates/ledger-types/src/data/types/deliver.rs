@@ -77,9 +77,9 @@ pub struct DeliverColumnMap {
 ///
 /// The plan carries no credentials: execution uses the connection resolved by
 /// `connection_id`, and write access is granted only for a `deliver` run
-/// (ADR-019 decision three). When attached to a task as
-/// `TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver
-/// task can never exist with an unresolved target (ADR-019 decision one addendum).
+/// (ADR-019 decision three). A finalized Load node always carries a resolved
+/// plan — a deliver task can never exist with an unresolved target
+/// (ADR-019 decision one addendum).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliverPlan {

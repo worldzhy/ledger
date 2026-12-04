@@ -19,79 +19,71 @@ use std::path::{Path, PathBuf};
 use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    ConnectorSource, DagState, DatasetRef, DeliverPlan, ExecutionMode, GraphNode, InputPort,
-    LoadNodeConfig, NodeOutput, ResourceLimits, RowImpact, TaskGraph, TransformNodeConfig,
-    TransformSpec,
+    AnalysisInput, AnalysisStatus, ConnectorSource, DagState, DatasetRef, DeliverPlan,
+    ExecutionMode, GraphNode, InputPort, LoadNodeConfig, NodeOutput, ResourceLimits, RowImpact,
+    TaskGraph, TransformNodeConfig, TransformSpec,
 };
 use serde_json::json;
 
+use crate::analysis::{register_transform, reviewed_subset, RegisterTransform};
 use crate::dataset;
 use crate::error::{workspace_error, WorkspaceError};
 use crate::transform_runner::{TransformKind, TransformRunRequest, TransformRunner};
 
-/// The executor's view of a node's runtime artifacts.
+/// The executor's view of a node's runtime artifacts: the dataset it produced
+/// and the verified parquet path the catalog resolved for it.
 struct NodeRuntime {
-    /// The parquet path this node wrote its output to (if it has one — load
-    /// nodes don't produce a parquet, they deliver to a target connection).
-    output_path: Option<PathBuf>,
+    dataset: DatasetRef,
+    output_path: PathBuf,
 }
 
-/// Records a node's parquet output on the state as a `project_dir`-relative
-/// path, so a later resume can rebuild the runtime registry from it.
-fn record_output(
-    project_dir: &Path,
-    node_id: &str,
-    registry: &HashMap<String, NodeRuntime>,
-    state: &mut DagState,
-) {
-    let Some(path) = registry.get(node_id).and_then(|r| r.output_path.as_ref()) else {
+/// Records a node's produced dataset on the state, so a later resume can
+/// rebuild the runtime registry by resolving the dataset reference through the
+/// catalog (ADR-038 decision one: nodes pass datasets, not paths).
+fn record_output(node_id: &str, registry: &HashMap<String, NodeRuntime>, state: &mut DagState) {
+    let Some(runtime) = registry.get(node_id) else {
         return;
     };
-    let relative = path
-        .strip_prefix(project_dir)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .into_owned();
     state
         .node_outputs
         .retain(|output| output.node_id != node_id);
     state.node_outputs.push(NodeOutput {
         node_id: node_id.to_string(),
-        path: relative,
+        dataset: runtime.dataset.clone(),
     });
 }
 
-/// Rebuilds the runtime registry from a resumed run's recorded node outputs.
+/// Rebuilds the runtime registry from a resumed run's recorded node datasets.
 ///
 /// Without this, a resumed run would see its skipped upstream nodes as
 /// "not yet executed" and fail to resolve their downstream inputs.
 fn seed_registry_from_state(project_dir: &Path, state: &DagState) -> HashMap<String, NodeRuntime> {
-    state
-        .node_outputs
-        .iter()
-        .map(|output| {
-            (
+    let mut registry = HashMap::new();
+    for output in &state.node_outputs {
+        if let Ok(output_path) = dataset::resolve_dataset_ref(project_dir, &output.dataset) {
+            registry.insert(
                 output.node_id.clone(),
                 NodeRuntime {
-                    output_path: Some(project_dir.join(&output.path)),
+                    dataset: output.dataset.clone(),
+                    output_path,
                 },
-            )
-        })
-        .collect()
+            );
+        }
+    }
+    registry
 }
 
-/// Resolve a non-extract node's input to a parquet path the DuckDB runner can
-/// read from.
+/// Resolve a non-extract node's input dataset plus its verified parquet path.
 ///
 /// * [`InputPort::Upstream`] — looks up `from_node` in the runtime registry
-///   (populated by already-executed nodes) and returns its output path.
+///   (populated by already-executed nodes).
 /// * [`InputPort::Dataset`] — delegates to
 ///   [`dataset::resolve_dataset_ref`].
-fn resolve_input_path(
+fn resolve_input_dataset(
     project_dir: &Path,
     input: &InputPort,
     registry: &HashMap<String, NodeRuntime>,
-) -> Result<PathBuf, WorkspaceError> {
+) -> Result<(DatasetRef, PathBuf), WorkspaceError> {
     match input {
         InputPort::Upstream { from_node } => {
             let runtime = registry.get(from_node).ok_or_else(|| {
@@ -100,18 +92,32 @@ fn resolve_input_path(
                     format!("upstream node `{from_node}` not yet executed"),
                 )
             })?;
-            runtime.output_path.clone().ok_or_else(|| {
-                workspace_error(
-                    ErrorCode::Internal,
-                    format!("upstream node `{from_node}` has no output path"),
-                )
-            })
+            Ok((runtime.dataset.clone(), runtime.output_path.clone()))
         }
-        InputPort::Dataset { dataset } => dataset::resolve_dataset_ref(project_dir, dataset)
-            .map_err(|e| {
+        InputPort::Dataset { dataset } => {
+            let path = dataset::resolve_dataset_ref(project_dir, dataset).map_err(|e| {
                 workspace_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))
-            }),
+            })?;
+            Ok((dataset.clone(), path))
+        }
     }
+}
+
+/// Resolve a Load node's input, applying the review gate (ADR-038 decision
+/// four): a reviewable transform may only be delivered as its accepted subset;
+/// pending or deferred rows block the load with a counted reason.
+fn resolve_load_input(
+    project_dir: &Path,
+    input: &InputPort,
+    registry: &HashMap<String, NodeRuntime>,
+) -> Result<PathBuf, WorkspaceError> {
+    let (dataset, path) = resolve_input_dataset(project_dir, input, registry)?;
+    if let DatasetRef::TransformResult { transform_id, .. } = &dataset {
+        if let Some(reviewed) = reviewed_subset(project_dir, transform_id)? {
+            return Ok(reviewed);
+        }
+    }
+    Ok(path)
 }
 
 /// Read a parquet file's column names off its footer.
@@ -278,7 +284,7 @@ pub async fn execute_graph(
             return Err(err);
         }
 
-        record_output(project_dir, node_id, &registry, &mut state);
+        record_output(node_id, &registry, &mut state);
         state.completed_nodes.push(node_id.clone());
         state.current_node = None;
 
@@ -406,7 +412,7 @@ pub async fn preview_graph(
         let already_done = skip.contains(node_id)
             && registry
                 .get(node_id)
-                .is_some_and(|runtime| runtime.output_path.is_some());
+                .is_some_and(|runtime| runtime.output_path.is_file());
         if already_done {
             continue;
         }
@@ -436,7 +442,7 @@ pub async fn preview_graph(
             return Err(err);
         }
 
-        record_output(project_dir, node_id, &registry, &mut state);
+        record_output(node_id, &registry, &mut state);
         if !state.completed_nodes.contains(node_id) {
             state.completed_nodes.push(node_id.clone());
         }
@@ -466,7 +472,7 @@ pub async fn preview_graph(
     for load in loads {
         state.current_node = Some(load.id.clone());
         let plan = load.delivery.clone();
-        let sink = match resolve_input_path(project_dir, &load.input, &registry) {
+        let sink = match resolve_load_input(project_dir, &load.input, &registry) {
             Err(err) => PreviewSink::failed(load.id.clone(), plan, None, err.to_string()),
             Ok(rows_dir) => match reusable_sink(already_measured.get(&load.id)) {
                 Some(sink) => sink,
@@ -665,7 +671,8 @@ async fn execute_extract(
     };
     let output_path = dataset::resolve_dataset_ref(project_dir, &dataset)?;
     Ok(NodeRuntime {
-        output_path: Some(output_path),
+        dataset,
+        output_path,
     })
 }
 
@@ -688,7 +695,8 @@ async fn execute_transform(
     registry: &HashMap<String, NodeRuntime>,
     task_run_id: &str,
 ) -> Result<NodeRuntime, WorkspaceError> {
-    let input_path = resolve_input_path(project_dir, &config.input, registry)?;
+    let (input_dataset, input_path) = resolve_input_dataset(project_dir, &config.input, registry)?;
+    let started_at = crate::store::now();
 
     // Per-node work dir: mounted read-write at /work inside the container,
     // where the runner writes output.parquet + status.json. Namespaced by run
@@ -823,8 +831,60 @@ async fn execute_transform(
     // sufficient — a compromised container could lie.
     verify_transform_output(&config.id, &output_path)?;
 
+    // ADR-038: the product becomes a first-class dataset. Registration copies
+    // the result and evidence into the ledger-owned transform directory,
+    // computes the semantic identity, and — when review is required — derives
+    // row ids and marks every row pending. A reviewable transform without
+    // evidence is registered as failed (fail-closed).
+    let implementation = match &config.transform {
+        TransformSpec::Sql { query } => query.as_str(),
+        TransformSpec::PythonScript { script } => script.as_str(),
+    };
+    let evidence_path = work_dir.join("evidence.parquet");
+    let attempt = register_transform(
+        project_dir,
+        RegisterTransform {
+            node_id: &config.id,
+            task_run_id,
+            result_path: &output_path,
+            evidence_path: evidence_path.is_file().then_some(evidence_path.as_path()),
+            implementation,
+            inputs: vec![AnalysisInput::Table {
+                table: input_dataset,
+            }],
+            requires_review: config.requires_review,
+            retry_of: None,
+            started_at: &started_at,
+            finished_at: &crate::store::now(),
+        },
+    )?;
+    let record = attempt.record;
+    if record.status != AnalysisStatus::Succeeded {
+        return Err(workspace_error(
+            ErrorCode::InvalidRequest,
+            attempt.message.unwrap_or_else(|| {
+                format!(
+                    "transform node {} could not be registered as a dataset",
+                    config.id
+                )
+            }),
+        ));
+    }
+    let semantic_hash = record.semantic_hash.clone().ok_or_else(|| {
+        workspace_error(
+            ErrorCode::Internal,
+            format!("transform node {} has no semantic hash", config.id),
+        )
+    })?;
+    let dataset = DatasetRef::TransformResult {
+        transform_id: record.analysis_id.clone(),
+        semantic_hash,
+    };
+    let result_path = crate::analysis::dir(project_dir, &record.analysis_id)
+        .join(record.result_ref.as_deref().unwrap_or("result.parquet"));
     Ok(NodeRuntime {
-        output_path: Some(output_path),
+        dataset,
+        output_path: result_path,
     })
 }
 
@@ -919,7 +979,7 @@ async fn execute_load(
     registry: &HashMap<String, NodeRuntime>,
     task_run_id: &str,
 ) -> Result<(), WorkspaceError> {
-    let rows_dir = resolve_input_path(project_dir, &config.input, registry)?;
+    let rows_dir = resolve_load_input(project_dir, &config.input, registry)?;
     let row = read_sink(project_dir, task_run_id, &config.id)?.ok_or_else(|| {
         workspace_error(
             ErrorCode::InvalidRequest,
@@ -1234,6 +1294,10 @@ mod tests {
             .arg(script)
             .env("LEDGER_INPUT_PATH", input)
             .env("LEDGER_OUTPUT_PATH", output)
+            .env(
+                "LEDGER_EVIDENCE_PATH",
+                output.with_file_name("evidence.parquet"),
+            )
             .output()
             .map_err(|e| TransformRunError::new(format!("spawn python3: {e}")))?;
         if !out.status.success() {
@@ -1443,10 +1507,9 @@ mod tests {
 
         assert_eq!(state.completed_nodes, vec![String::from("extract-1")]);
         assert_eq!(state.node_outputs.len(), 1);
-        assert!(
-            project_dir.join(&state.node_outputs[0].path).is_file(),
-            "the batch parquet must exist"
-        );
+        let output_path = dataset::resolve_dataset_ref(project_dir, &state.node_outputs[0].dataset)
+            .expect("resolve batch dataset");
+        assert!(output_path.is_file(), "the batch parquet must exist");
         {
             let seen = client.arguments.lock().expect("arguments");
             assert_eq!(
@@ -1702,6 +1765,7 @@ mod tests {
                     transform: TransformSpec::Sql {
                         query: "SELECT 1".into(),
                     },
+                    requires_review: false,
                     output: ledger_types::OutputPort {
                         name: "main".into(),
                         dataset_ref: None,
@@ -1729,6 +1793,7 @@ mod tests {
                     transform: TransformSpec::Sql {
                         query: "SELECT 1".into(),
                     },
+                    requires_review: false,
                     output: ledger_types::OutputPort {
                         name: "main".into(),
                         dataset_ref: None,
@@ -1836,7 +1901,11 @@ mod tests {
             failed_nodes: Vec::new(),
             node_outputs: vec![NodeOutput {
                 node_id: String::from("extract-1"),
-                path: String::from("tmp/extract-1.parquet"),
+                dataset: DatasetRef::ExtractionBatch {
+                    connection_id: String::from("conn"),
+                    resource: String::from("public.customers"),
+                    extraction_id: String::from("batch-resume-1"),
+                },
             }],
         };
 
@@ -1924,6 +1993,7 @@ mod tests {
                             output_path.display()
                         ),
                     },
+                    requires_review: false,
                     output: OutputPort {
                         name: String::from("main"),
                         dataset_ref: None,
@@ -1969,13 +2039,12 @@ mod tests {
             expected_output.is_file(),
             "transform output written during preview"
         );
-        assert_eq!(
-            preview.state.node_outputs,
-            vec![NodeOutput {
-                node_id: String::from("transform-1"),
-                path: String::from("tmp/dag/run-preview-1/transform-1/output.parquet"),
-            }]
-        );
+        assert_eq!(preview.state.node_outputs.len(), 1);
+        assert_eq!(preview.state.node_outputs[0].node_id, "transform-1");
+        assert!(matches!(
+            preview.state.node_outputs[0].dataset,
+            DatasetRef::TransformResult { .. }
+        ));
 
         // What `task_run_approve` persists as this sink's approval basis.
         let pool = ledger_db::open(project_dir)
@@ -2331,6 +2400,7 @@ mod tests {
                     },
                 },
                 transform: TransformSpec::PythonScript { script },
+                requires_review: false,
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -2401,6 +2471,7 @@ mod tests {
                 transform: TransformSpec::PythonScript {
                     script: String::from("import sys; sys.exit(\"boom\")\n"),
                 },
+                requires_review: false,
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -2480,6 +2551,7 @@ mod tests {
                         agent_output.display()
                     ),
                 },
+                requires_review: false,
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -2590,6 +2662,7 @@ mod tests {
                         agent_output.display()
                     ),
                 },
+                requires_review: false,
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -2630,6 +2703,394 @@ mod tests {
             !query_sql.contains(input_host.as_str()),
             "declared input must still be translated: {query_sql}"
         );
+    }
+
+    /// Writes a parquet file through the shared parquet IO.
+    fn write_test_parquet(
+        path: &Path,
+        columns: &[ledger_types::ColumnSchema],
+        rows: &[Vec<Option<ledger_types::ScalarValue>>],
+    ) -> Result<(), TransformRunError> {
+        let batch = ledger_parquet_io::record_batch(columns, rows)
+            .map_err(|e| TransformRunError::new(e.to_string()))?;
+        let mut sink = ledger_parquet_io::BatchSink::create(path, columns)
+            .map_err(|e| TransformRunError::new(e.to_string()))?;
+        sink.write(&batch)
+            .map_err(|e| TransformRunError::new(e.to_string()))?;
+        sink.finish()
+            .map_err(|e| TransformRunError::new(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Transform runner for the review-path integration test: writes two
+    /// result rows and positional evidence, so the host derives row ids.
+    struct ReviewRunner;
+
+    #[async_trait::async_trait]
+    impl TransformRunner for ReviewRunner {
+        async fn run(
+            &self,
+            request: TransformRunRequest,
+        ) -> Result<TransformRunOutcome, TransformRunError> {
+            use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
+            let columns = vec![
+                ColumnSchema {
+                    name: String::from("id"),
+                    logical_type: LogicalType::Int64,
+                    nullable: false,
+                },
+                ColumnSchema {
+                    name: String::from("name"),
+                    logical_type: LogicalType::String,
+                    nullable: true,
+                },
+            ];
+            let rows = vec![
+                vec![
+                    Some(ScalarValue::Int64(1)),
+                    Some(ScalarValue::String(String::from("a"))),
+                ],
+                vec![
+                    Some(ScalarValue::Int64(2)),
+                    Some(ScalarValue::String(String::from("b"))),
+                ],
+            ];
+            write_test_parquet(&request.output_path, &columns, &rows)?;
+
+            let evidence_columns = vec![ColumnSchema {
+                name: String::from("reason"),
+                logical_type: LogicalType::String,
+                nullable: false,
+            }];
+            let evidence_rows = vec![
+                vec![Some(ScalarValue::String(String::from("duplicate")))],
+                vec![Some(ScalarValue::String(String::from("duplicate")))],
+            ];
+            write_test_parquet(
+                &request.work_dir.join("evidence.parquet"),
+                &evidence_columns,
+                &evidence_rows,
+            )?;
+            Ok(TransformRunOutcome {
+                exit_code: Some(0),
+                timed_out: false,
+                stderr_tail: String::new(),
+            })
+        }
+    }
+
+    /// Seeds both the sqlite deliver connection and the MCP extract connection
+    /// (plus its catalog) in one settings file.
+    fn seed_review_connections(project_dir: &Path) {
+        use ledger_types::{
+            Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
+        };
+        let mut file = crate::config::ConnectionsFile::default();
+        file.connections.push(Connection {
+            connection_id: String::from("conn"),
+            label: String::from("sqlite"),
+            kind: ConnectionKind::Sqlite,
+            endpoint: String::from(":memory:"),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        });
+        file.connections.push(Connection {
+            connection_id: String::from("snow-review"),
+            label: String::from("snowflake-mcp"),
+            kind: ConnectionKind::Mcp,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: ConnectionTransport::Mcp {
+                url: String::from("https://snowflake.example.invalid/mcp"),
+            },
+        });
+        crate::config::save_connections(project_dir, &file).expect("save connections");
+
+        let catalog = Catalog {
+            connection_id: String::from("snow-review"),
+            resources: vec![Resource {
+                resource: String::from("sql_exec_tool_review"),
+                kind: ResourceKind::Table,
+                write_mode: ledger_types::WriteMode::Replace,
+                schema: None,
+                primary_key: Vec::new(),
+            }],
+            discovered_at: String::from("2026-12-01T00:00:00Z"),
+            fingerprint: String::from("mcp-fingerprint"),
+        };
+        let path = ledger_connector_client::catalog_file(project_dir, "snow-review")
+            .expect("catalog path");
+        std::fs::create_dir_all(path.parent().expect("catalog dir")).expect("catalog dir");
+        std::fs::write(&path, serde_json::to_vec(&catalog).expect("catalog json"))
+            .expect("write catalog");
+    }
+
+    /// ADR-038 phase one: E → T (declared, requires_review) → review gate → L.
+    ///
+    /// The first preview runs the producers, registers the transform product,
+    /// and the review gate blocks the sink. After every row is accepted a
+    /// resumed preview measures the accepted subset without re-running the
+    /// producers, and the execute pass writes exactly those rows.
+    #[tokio::test]
+    async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run_with_status(project_dir, "run-review-1", "awaiting_confirmation").await;
+        seed_review_connections(project_dir);
+
+        let graph = TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("extract-1"),
+                    connector: ConnectorSource::Mcp {
+                        connection_id: String::from("snow-review"),
+                        tool: String::from("sql_exec_tool_review"),
+                        arguments: serde_json::json!({ "sql": "SELECT id FROM orders" }),
+                    },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("extract-1"),
+                    },
+                    transform: TransformSpec::PythonScript {
+                        script: String::from("raise SystemExit('runner is mocked')"),
+                    },
+                    requires_review: true,
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-1"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("transform-1"),
+                    },
+                    delivery: ledger_types::DeliverPlan {
+                        connection_id: String::from("conn"),
+                        target_table: String::from("public.customers"),
+                        strategy: WriteStrategy::UpdateListed,
+                        match_keys: vec![String::from("id")],
+                        column_map: vec![ledger_types::DeliverColumnMap {
+                            source: String::from("id"),
+                            target: String::from("id"),
+                        }],
+                    },
+                }),
+            ],
+            edges: vec![
+                GraphEdge {
+                    from_node: String::from("extract-1"),
+                    to_node: String::from("transform-1"),
+                },
+                GraphEdge {
+                    from_node: String::from("transform-1"),
+                    to_node: String::from("load-1"),
+                },
+            ],
+        };
+
+        let extract = McpExtractStub::default();
+        // The extract stub and the deliver stub are separate traits; the graph
+        // needs both. Use an adapter that serves MCP extract and deliver.
+        let combined = CombinedStub {
+            extract,
+            deliver: DeliverStub,
+        };
+        let preview = preview_graph(
+            &combined,
+            project_dir,
+            &ReviewRunner,
+            &graph,
+            "run-review-1",
+            None,
+        )
+        .await
+        .expect("first preview");
+        assert_eq!(preview.state.completed_nodes.len(), 2);
+        let transform_id = preview
+            .state
+            .node_outputs
+            .iter()
+            .find_map(|output| match &output.dataset {
+                DatasetRef::TransformResult { transform_id, .. } => Some(transform_id.clone()),
+                _ => None,
+            })
+            .expect("transform product registered");
+        assert_eq!(preview.sinks.len(), 1);
+        assert!(
+            preview.sinks[0]
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("awaiting review"),
+            "the gate must block the sink: {:?}",
+            preview.sinks[0].error
+        );
+
+        // Accept every row the host derived.
+        let result_path = crate::dataset::resolve_dataset_ref(
+            project_dir,
+            &preview.state.node_outputs[1].dataset,
+        )
+        .expect("resolve transform product");
+        let (columns, rows) = ledger_parquet_io::read_table(&result_path).expect("read result");
+        let id_index = columns
+            .iter()
+            .position(|column| column.name == ledger_types::REVIEW_ROW_ID_COLUMN)
+            .expect("derived row ids");
+        let ids: Vec<String> = rows
+            .iter()
+            .filter_map(|row| match row.get(id_index) {
+                Some(Some(ledger_types::ScalarValue::String(id))) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids.len(), 2);
+        crate::analysis::set_review_status(
+            project_dir,
+            &transform_id,
+            &ids,
+            ledger_types::ReviewStatus::Accepted,
+            Some("reviewed"),
+        )
+        .expect("accept rows");
+
+        // Retry preview: producers are reused, the gate clears, the sink is
+        // measured against the accepted subset.
+        let retry = preview_graph(
+            &combined,
+            project_dir,
+            &ReviewRunner,
+            &graph,
+            "run-review-1",
+            Some(preview.state),
+        )
+        .await
+        .expect("retry preview");
+        assert!(retry.sinks[0].error.is_none(), "{:?}", retry.sinks[0].error);
+        assert_eq!(
+            retry.sinks[0]
+                .impact
+                .as_ref()
+                .expect("measured")
+                .inserted_rows,
+            Some(42)
+        );
+
+        let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+        assert!(ledger_db::approve_deliverable(
+            &pool,
+            "run-review-1",
+            "load-1",
+            &serde_json::to_value(&retry.sinks[0].plan).expect("plan json"),
+            &serde_json::to_value(retry.sinks[0].impact.as_ref().expect("impact"))
+                .expect("impact json"),
+        )
+        .await
+        .expect("approve sink"));
+
+        let state = execute_graph(
+            &combined,
+            project_dir,
+            &ReviewRunner,
+            &graph,
+            ExecutionMode::Full,
+            "run-review-1",
+            Some(retry.state),
+        )
+        .await
+        .expect("execute approved sink");
+        assert_eq!(
+            state.completed_nodes,
+            vec![
+                String::from("extract-1"),
+                String::from("transform-1"),
+                String::from("load-1")
+            ]
+        );
+        let sink = ledger_db::get_deliverable(&pool, "run-review-1", "load-1")
+            .await
+            .expect("read sink")
+            .expect("sink present");
+        assert_eq!(sink.status, ledger_db::DELIVERABLE_COMPLETED);
+        assert_eq!(sink.second_gate_passed, Some(true));
+
+        // The delivered file is the accepted subset without review columns.
+        let rows_path = sink.rows_path.expect("rows path recorded");
+        let (delivered_columns, delivered_rows) =
+            ledger_parquet_io::read_table(&project_dir.join(&rows_path)).expect("read delivered");
+        assert_eq!(delivered_rows.len(), 2);
+        assert!(delivered_columns.iter().all(|column| {
+            column.name != ledger_types::REVIEW_ROW_ID_COLUMN
+                && column.name != ledger_types::REVIEW_STATUS_COLUMN
+        }));
+    }
+
+    /// Serves MCP extract (from [`McpExtractStub`]) and deliver (from
+    /// [`DeliverStub`]) for the end-to-end review test.
+    struct CombinedStub {
+        extract: McpExtractStub,
+        deliver: DeliverStub,
+    }
+
+    #[async_trait::async_trait]
+    impl ConnectorClient for CombinedStub {
+        fn health(&self) -> ledger_connector_client::HostHealth {
+            let mut health = self.extract.health();
+            health
+                .connection_kinds
+                .push(ledger_types::ConnectionKind::Sqlite);
+            health
+        }
+        async fn discover(
+            &self,
+            connection: &ledger_types::Connection,
+            secret: &str,
+        ) -> Result<ledger_types::Catalog, ledger_connector_client::ConnectorClientError> {
+            self.extract.discover(connection, secret).await
+        }
+        async fn extract(
+            &self,
+            request: &ledger_connector_protocol::ExtractRequest,
+        ) -> Result<
+            ledger_connector_protocol::ExtractResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            self.extract.extract(request).await
+        }
+        async fn query(
+            &self,
+            request: &ledger_connector_protocol::QueryRequest,
+        ) -> Result<
+            ledger_connector_protocol::QueryResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            self.deliver.query(request).await
+        }
+        async fn call_tool(
+            &self,
+            request: &ledger_connector_protocol::CallToolRequest,
+        ) -> Result<
+            ledger_connector_protocol::CallToolResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            self.deliver.call_tool(request).await
+        }
+        async fn deliver(
+            &self,
+            request: &ledger_connector_protocol::DeliverRequest,
+        ) -> Result<
+            ledger_connector_protocol::DeliverResponse,
+            ledger_connector_client::ConnectorClientError,
+        > {
+            self.deliver.deliver(request).await
+        }
     }
 
     #[test]

@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS task (
     command         TEXT NOT NULL,
     network         TEXT NOT NULL,       -- NetworkPolicy serialized as string
     origin_run_id   TEXT NOT NULL,
-    analysis_spec   TEXT,               -- TaskAnalysisSpec as JSON, nullable
+    analysis_spec   TEXT,               -- JSON: task provenance (session/template); not an analysis spec
     dag             TEXT,               -- JSON: the single finalized {nodes, edges} DAG; NULL while exploring candidate DAGs in-session
     status          TEXT NOT NULL DEFAULT 'exploring',
     created_at      TEXT NOT NULL

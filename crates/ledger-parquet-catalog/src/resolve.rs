@@ -141,6 +141,41 @@ pub fn resolve_dataset_ref(
             }
             path
         }
+        DatasetRef::TransformResult {
+            transform_id,
+            semantic_hash,
+        } => {
+            // ADR-038 decision one: a transform product is resolved through its
+            // authority record; the semantic hash pins the flow version and its
+            // inputs, the recorded result hash pins the file content.
+            let record = super::analysis::load_analysis(project_dir, transform_id)?;
+            if record.status != ledger_types::AnalysisStatus::Succeeded {
+                return Err(CatalogError::Conflict(
+                    "transform did not produce a result".to_string(),
+                ));
+            }
+            if record.semantic_hash.as_deref() != Some(semantic_hash.as_str()) {
+                return Err(CatalogError::InputChanged(
+                    "transform result no longer matches its reference".to_string(),
+                ));
+            }
+            let result_ref = record.result_ref.as_deref().ok_or_else(|| {
+                CatalogError::Conflict("transform record has no result".to_string())
+            })?;
+            let path = super::analysis::analysis_dir(project_dir, transform_id).join(result_ref);
+            if !path.is_file() {
+                return Err(CatalogError::NotFound);
+            }
+            let result_hash = record.result_hash.as_deref().ok_or_else(|| {
+                CatalogError::Conflict("transform record has no result hash".to_string())
+            })?;
+            if hash_file(&path)? != result_hash {
+                return Err(CatalogError::InputChanged(
+                    "transform result no longer matches its manifest".to_string(),
+                ));
+            }
+            path
+        }
         DatasetRef::Backup { backup_id, sha256 } => {
             // ADR-032: a backup references the unified parquet blob store.
             let backup_id_owned = backup_id.clone();

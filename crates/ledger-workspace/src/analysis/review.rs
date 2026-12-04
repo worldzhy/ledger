@@ -198,3 +198,86 @@ pub fn review_entries(
     store::validate_id(analysis_id)?;
     store::read_jsonl(&dir(project_dir, analysis_id).join(REVIEWS_FILE))
 }
+
+/// Load-side review gate (ADR-038 decision four).
+///
+/// A reviewable transform may not be delivered until every row has left
+/// `pending`/`deferred`; otherwise the caller is told how many rows still
+/// await review. Once clear, the accepted subset is materialized to a
+/// deterministic file under `.ledger/tmp/reviewed/` with the reserved
+/// `_row_id` / `_review_status` columns stripped, so preview and execute both
+/// read exactly the same rows.
+///
+/// Returns `None` when the transform does not require review.
+pub fn reviewed_subset(
+    project_dir: &Path,
+    transform_id: &str,
+) -> Result<Option<std::path::PathBuf>, WorkspaceError> {
+    let record = load_blocking(project_dir, transform_id)?;
+    if record.status != AnalysisStatus::Succeeded {
+        return Err(WorkspaceError::InvalidRequest(format!(
+            "transform `{transform_id}` did not produce a result"
+        )));
+    }
+    if !record.flow.requires_review {
+        return Ok(None);
+    }
+    let result_ref = record.result_ref.clone().ok_or_else(|| {
+        WorkspaceError::InvalidRequest(format!("transform `{transform_id}` has no result"))
+    })?;
+    let result_path = dir(project_dir, transform_id).join(&result_ref);
+    let (columns, rows) = ledger_parquet_io::read_table(&result_path)?;
+    let status_index = columns
+        .iter()
+        .position(|column| column.name == REVIEW_STATUS_COLUMN)
+        .ok_or_else(|| {
+            WorkspaceError::InvalidRequest(String::from("result has no review status"))
+        })?;
+
+    let mut blocked = 0usize;
+    let mut accepted: Vec<&ledger_parquet_io::Row> = Vec::new();
+    for row in &rows {
+        match row
+            .get(status_index)
+            .and_then(|cell| cell.as_ref())
+            .and_then(|cell| match cell {
+                ScalarValue::String(label) => Some(label.as_str()),
+                _ => None,
+            })
+            .unwrap_or(ReviewStatus::Pending.label())
+        {
+            label if label == ReviewStatus::Accepted.label() => accepted.push(row),
+            label if label == ReviewStatus::Rejected.label() => {}
+            _ => blocked += 1,
+        }
+    }
+    if blocked > 0 {
+        return Err(WorkspaceError::InvalidRequest(format!(
+            "{blocked} rows awaiting review for transform `{transform_id}`"
+        )));
+    }
+
+    // Deliver only the effective rows, without the review bookkeeping columns.
+    let keep: Vec<usize> = columns
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| {
+            column.name != REVIEW_ROW_ID_COLUMN && column.name != REVIEW_STATUS_COLUMN
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let subset_columns: Vec<_> = keep.iter().map(|index| columns[*index].clone()).collect();
+    let subset_rows: Vec<ledger_parquet_io::Row> = accepted
+        .iter()
+        .map(|row| keep.iter().map(|index| row[*index].clone()).collect())
+        .collect();
+
+    let hash = record.result_hash.as_deref().unwrap_or_default();
+    let prefix = &hash[..hash.len().min(12)];
+    let out_dir = project_dir.join(".ledger").join("tmp").join("reviewed");
+    store::ensure_dir(&out_dir)?;
+    let output = out_dir.join(format!("{transform_id}-{prefix}.parquet"));
+    super::register::write_table(&output, &subset_columns, &subset_rows)
+        .map_err(WorkspaceError::InvalidRequest)?;
+    Ok(Some(output))
+}

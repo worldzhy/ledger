@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
-import type { Connection, DiffRecord, ExtractionBatchSummary, ProjectFile } from "@/lib/generated";
+import type { Connection, DatasetRef, DiffRecord, ExtractionBatchSummary, ProjectFile } from "@/lib/generated";
 import { formatBytes } from "@/lib/labels";
 
 export type CatalogMap = Record<
@@ -404,21 +404,17 @@ function ConnectionRow({
   );
 }
 
-function refLabel(
-  dict: SidebarDict,
-  ref: {
-    path?: string;
-    connectionId?: string;
-    resource?: string;
-    extractionId?: string;
-    queryId?: string;
-    backupId?: string;
-  },
-) {
-  if (ref.queryId) return dict.refQuery.replace("{id}", ref.queryId.slice(-6));
-  if (ref.backupId) return dict.refBackup.replace("{id}", ref.backupId.slice(-6));
-  if (ref.extractionId) return dict.refBatch.replace("{id}", ref.extractionId.slice(-6));
-  if (ref.path) return ref.path.split("/").pop() ?? ref.path;
-  if (ref.resource) return ref.resource;
-  return dict.refNone;
+function refLabel(dict: SidebarDict, ref: DatasetRef) {
+  switch (ref.kind) {
+    case "queryResult":
+      return dict.refQuery.replace("{id}", ref.queryId.slice(-6));
+    case "transformResult":
+      return dict.refTransform.replace("{id}", ref.transformId.slice(-6));
+    case "backup":
+      return dict.refBackup.replace("{id}", ref.backupId.slice(-6));
+    case "extractionBatch":
+      return dict.refBatch.replace("{id}", ref.extractionId.slice(-6));
+    case "projectFile":
+      return ref.path.split("/").pop() ?? ref.path;
+  }
 }

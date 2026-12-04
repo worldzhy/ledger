@@ -141,8 +141,8 @@ pub struct DagProgressDto {
 #[serde(rename_all = "camelCase")]
 pub struct DagOutputDto {
     pub node_id: String,
-    /// Parquet path relative to the project root.
-    pub path: String,
+    /// Human-readable identity of the dataset the node produced.
+    pub output: String,
 }
 
 impl From<DagState> for DagProgressDto {
@@ -161,10 +161,23 @@ impl From<DagState> for DagProgressDto {
                 .into_iter()
                 .map(|output| DagOutputDto {
                     node_id: output.node_id,
-                    path: output.path,
+                    output: dataset_label(&output.dataset),
                 })
                 .collect(),
         }
+    }
+}
+
+/// Short display identity for a dataset reference.
+fn dataset_label(dataset: &DatasetRef) -> String {
+    match dataset {
+        DatasetRef::ExtractionBatch { extraction_id, .. } => {
+            format!("extraction:{extraction_id}")
+        }
+        DatasetRef::TransformResult { transform_id, .. } => format!("transform:{transform_id}"),
+        DatasetRef::QueryResult { query_id, .. } => format!("query:{query_id}"),
+        DatasetRef::ProjectFile { path, .. } => path.clone(),
+        DatasetRef::Backup { backup_id, .. } => format!("backup:{backup_id}"),
     }
 }
 

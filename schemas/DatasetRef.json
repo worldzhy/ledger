@@ -68,6 +68,27 @@
       "type": "object"
     },
     {
+      "description": "A product of one transform run (ADR-038). `semantic_hash` is the\ntransform's semantic identity — implementation plus input dataset\nidentities — so it stays stable across re-runs and column review.",
+      "properties": {
+        "kind": {
+          "const": "transformResult",
+          "type": "string"
+        },
+        "semanticHash": {
+          "type": "string"
+        },
+        "transformId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "transformId",
+        "semanticHash"
+      ],
+      "type": "object"
+    },
+    {
       "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
       "properties": {
         "backupId": {

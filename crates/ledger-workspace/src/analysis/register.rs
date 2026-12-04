@@ -1,30 +1,21 @@
 //! Registration and ingestion of analysis results.
 
-use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::path::Path;
 
 use ledger_types::{
-    AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema,
-    Initiator, LogicalType, ReviewCounts, ReviewStatus, ScalarValue, TaskAnalysisSpec,
+    cell_text, AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus,
+    ColumnSchema, Initiator, LogicalType, RecordRef, ReviewCounts, ReviewStatus, ScalarValue,
     REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
-use super::validate::{validate_inputs, RunContext};
+use super::validate::validate_inputs;
 use super::{dir, prune_analyses, AnalysisFailure, EVIDENCE_FILE};
 use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
 
 const RESULT_FILE: &str = "result.parquet";
-
-fn existing_within(project_dir: &Path, relative: &str) -> Result<Option<PathBuf>, WorkspaceError> {
-    let resolved = store::resolve_within(project_dir, relative)?;
-    if resolved.is_file() {
-        Ok(Some(resolved))
-    } else {
-        Ok(None)
-    }
-}
 
 /// Persists a built record, copying its result and evidence files into the
 /// analysis directory, enforcing the reviewable-result contract and
@@ -184,21 +175,50 @@ fn mirror_to_db(
     .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
-/// Enforces the reviewable-result contract on the copied files and appends the
-/// reserved status column initialized to `pending`.
+/// Enforces the reviewable-result contract on the copied files.
+///
+/// A transform produced by the DAG executor may omit the reserved row-id
+/// column; the host then derives a deterministic id from the row content
+/// (ADR-038 decision four), and the same ids are attached to the evidence
+/// table when it omits them and has one row per result row. The status column
+/// is appended (or reset) to `pending` before any row may leave that state.
 fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
     let result_path = target.join(RESULT_FILE);
-    let (columns, rows) = ledger_parquet_io::read_table(&result_path)
+    let (mut columns, mut rows) = ledger_parquet_io::read_table(&result_path)
         .map_err(|error| AnalysisFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
-    let id_index = columns
+
+    let id_index = match columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
-        .ok_or_else(|| {
-            AnalysisFailure::new(
-                ErrorCode::InvalidRequest,
-                format!("reviewable result is missing the {REVIEW_ROW_ID_COLUMN} column"),
-            )
-        })?;
+    {
+        Some(index) => index,
+        None => {
+            let mut seen: std::collections::HashMap<String, usize> =
+                std::collections::HashMap::new();
+            let derived: Vec<String> = rows
+                .iter()
+                .map(|row| {
+                    let base = derived_row_id(&columns, row);
+                    let count = seen.entry(base.clone()).or_insert(0);
+                    *count += 1;
+                    if *count == 1 {
+                        base
+                    } else {
+                        format!("{base}-{count}")
+                    }
+                })
+                .collect();
+            columns.push(ColumnSchema {
+                name: REVIEW_ROW_ID_COLUMN.to_string(),
+                logical_type: LogicalType::String,
+                nullable: false,
+            });
+            for (row, id) in rows.iter_mut().zip(derived) {
+                row.push(Some(ScalarValue::String(id)));
+            }
+            columns.len() - 1
+        }
+    };
 
     let mut ids: HashSet<String> = HashSet::new();
     for (offset, row) in rows.iter().enumerate() {
@@ -223,19 +243,45 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
             "reviewable result requires an evidence file",
         ));
     }
-    let (evidence_columns, evidence_rows) =
-        ledger_parquet_io::read_table(&evidence_path).map_err(|error| {
-            AnalysisFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
-        })?;
-    let evidence_index = evidence_columns
+    let (mut evidence_columns, mut evidence_rows) = ledger_parquet_io::read_table(&evidence_path)
+        .map_err(|error| {
+        AnalysisFailure::new(ErrorCode::InvalidRequest, format!("evidence: {error}"))
+    })?;
+    let evidence_index = match evidence_columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
-        .ok_or_else(|| {
-            AnalysisFailure::new(
-                ErrorCode::InvalidRequest,
-                format!("evidence is missing the {REVIEW_ROW_ID_COLUMN} column"),
-            )
-        })?;
+    {
+        Some(index) => index,
+        None => {
+            // Evidence keyed by position: accept it when it has exactly one
+            // row per result row and attach the result's derived ids.
+            if evidence_rows.len() != rows.len() {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "evidence is missing the {REVIEW_ROW_ID_COLUMN} column and has {} rows for {} result rows",
+                        evidence_rows.len(),
+                        rows.len()
+                    ),
+                ));
+            }
+            let ids: Vec<String> = rows
+                .iter()
+                .filter_map(|row| row_id_of(row, id_index).map(str::to_string))
+                .collect();
+            evidence_columns.push(ColumnSchema {
+                name: REVIEW_ROW_ID_COLUMN.to_string(),
+                logical_type: LogicalType::String,
+                nullable: false,
+            });
+            for (row, id) in evidence_rows.iter_mut().zip(ids) {
+                row.push(Some(ScalarValue::String(id)));
+            }
+            write_table(&evidence_path, &evidence_columns, &evidence_rows)
+                .map_err(|error| AnalysisFailure::new(ErrorCode::Internal, error))?;
+            evidence_columns.len() - 1
+        }
+    };
     let covered: HashSet<&str> = evidence_rows
         .iter()
         .filter_map(|row| row_id_of(row, evidence_index))
@@ -249,26 +295,53 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, AnalysisFailure> {
         }
     }
 
-    let mut review_columns = columns;
-    review_columns.push(ColumnSchema {
-        name: REVIEW_STATUS_COLUMN.to_string(),
-        logical_type: LogicalType::String,
-        nullable: false,
-    });
-    let mut pending = rows;
+    let status_index = match columns
+        .iter()
+        .position(|column| column.name == REVIEW_STATUS_COLUMN)
+    {
+        Some(index) => index,
+        None => {
+            columns.push(ColumnSchema {
+                name: REVIEW_STATUS_COLUMN.to_string(),
+                logical_type: LogicalType::String,
+                nullable: false,
+            });
+            let index = columns.len() - 1;
+            for row in &mut rows {
+                row.push(None);
+            }
+            index
+        }
+    };
     let label = ReviewStatus::Pending.label().to_string();
-    for row in &mut pending {
-        row.push(Some(ScalarValue::String(label.clone())));
+    for row in &mut rows {
+        row[status_index] = Some(ScalarValue::String(label.clone()));
     }
-    write_table(&result_path, &review_columns, &pending)
+    write_table(&result_path, &columns, &rows)
         .map_err(|error| AnalysisFailure::new(ErrorCode::Internal, error))?;
 
     Ok(ReviewCounts {
-        pending: pending.len() as u64,
+        pending: rows.len() as u64,
         accepted: 0,
         rejected: 0,
         deferred: 0,
     })
+}
+
+/// Deterministic row identity derived from the row's content: column names
+/// plus cell text, excluding the reserved review columns.
+fn derived_row_id(columns: &[ColumnSchema], row: &[Option<ScalarValue>]) -> String {
+    let mut hasher = Sha256::new();
+    for (index, column) in columns.iter().enumerate() {
+        if column.name == REVIEW_ROW_ID_COLUMN || column.name == REVIEW_STATUS_COLUMN {
+            continue;
+        }
+        hasher.update(column.name.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(cell_text(row.get(index).unwrap_or(&None)).as_bytes());
+        hasher.update([0u8]);
+    }
+    format!("{:x}", hasher.finalize())
 }
 
 /// Rewrites a Parquet table through a sibling file so readers never observe a
@@ -295,58 +368,60 @@ pub(super) fn row_id_of(row: &[Option<ScalarValue>], index: usize) -> Option<&st
     }
 }
 
-/// Builds and persists an analysis attempt from a task-declared flow spec and
-/// a completed run (ADR-016 decisions two and three).
+/// Facts the DAG executor hands to [`register_transform`] after a transform
+/// node has produced its output on the host.
+pub struct RegisterTransform<'a> {
+    /// The DAG node id; recorded as the flow name.
+    pub node_id: &'a str,
+    /// The task run that produced the output.
+    pub task_run_id: &'a str,
+    /// Host path of the produced result parquet.
+    pub result_path: &'a Path,
+    /// Optional host path of the per-row evidence parquet.
+    pub evidence_path: Option<&'a Path>,
+    /// The transform's implementation source (SQL or Python).
+    pub implementation: &'a str,
+    /// Content-fixed inputs the transform consumed.
+    pub inputs: Vec<AnalysisInput>,
+    pub requires_review: bool,
+    pub retry_of: Option<RecordRef>,
+    pub started_at: &'a str,
+    pub finished_at: &'a str,
+}
+
+/// Registers one transform product as a first-class dataset (ADR-038).
 ///
-/// `command` is the executed command line, used together with
-/// `spec.implementation_paths` to compute the flow version hash.
-pub fn register_from_run(
+/// The record is the authority the catalog resolves a
+/// [`ledger_types::DatasetRef::TransformResult`] against: it carries the
+/// semantic identity (implementation + inputs), the result hash, and — when
+/// `requires_review` — the reviewable rows plus their evidence.
+pub fn register_transform(
     project_dir: &Path,
-    spec: &TaskAnalysisSpec,
-    command: &str,
-    run: RunContext<'_>,
-    params: &BTreeMap<String, String>,
+    params: RegisterTransform<'_>,
 ) -> Result<AnalysisAttempt, WorkspaceError> {
-    // The run outcome is checked first: an unclean run leaves no trustworthy
-    // outputs to validate.
-    let mut failure = run_failure(&run);
-    let script_hash = match script_hash(project_dir, command, spec) {
-        Ok(hash) => hash,
-        Err(error) => {
-            if failure.is_none() {
-                failure = Some(error);
-            }
-            store::sha256_hex(command.as_bytes())
-        }
-    };
     let flow = AnalysisFlowRef {
-        name: spec.name.clone(),
-        script_hash,
-        param_hash: param_hash(params),
-        requires_review: spec.requires_review,
+        name: params.node_id.to_string(),
+        script_hash: store::sha256_hex(params.implementation.as_bytes()),
+        param_hash: store::sha256_hex(b""),
+        requires_review: params.requires_review,
     };
 
-    // A run may declare the inputs it consumed via a project_dir-relative JSON
-    // manifest. The control plane validates every ref (existence + hash where
-    // the variant carries one); any failure voids the result's integrity
-    // (ADR-016 stage 3, decision six).
+    // A missing output is a failed transform, never a succeeded record with no
+    // result. Inputs are content-fixed at registration: a ref that no longer
+    // resolves voids the result's integrity (ADR-016 decision six).
+    let mut failure = if params.result_path.is_file() {
+        None
+    } else {
+        Some(AnalysisFailure::new(
+            ErrorCode::ResourceNotFound,
+            "transform produced no result file",
+        ))
+    };
+    if failure.is_none() {
+        failure = validate_inputs(project_dir, &params.inputs).err();
+    }
     let inputs = if failure.is_none() {
-        match &spec.inputs_path {
-            Some(relative) => match read_input_manifest(project_dir, relative) {
-                Ok(parsed) => match validate_inputs(project_dir, &parsed) {
-                    Ok(()) => parsed,
-                    Err(error) => {
-                        failure = Some(error);
-                        Vec::new()
-                    }
-                },
-                Err(error) => {
-                    failure = Some(error);
-                    Vec::new()
-                }
-            },
-            None => Vec::new(),
-        }
+        params.inputs.clone()
     } else {
         Vec::new()
     };
@@ -356,16 +431,9 @@ pub fn register_from_run(
     } else {
         AnalysisStatus::Failed
     };
-    let result_source = if status == AnalysisStatus::Succeeded {
-        existing_within(project_dir, &spec.result_path)?
-    } else {
-        None
-    };
+    let result_source = (status == AnalysisStatus::Succeeded).then_some(params.result_path);
     let evidence_source = if status == AnalysisStatus::Succeeded {
-        match &spec.evidence_path {
-            Some(relative) => existing_within(project_dir, relative)?,
-            None => None,
-        }
+        params.evidence_path.filter(|path| path.is_file())
     } else {
         None
     };
@@ -384,14 +452,14 @@ pub fn register_from_run(
         status,
         error_code: failure.as_ref().map(|failure| failure.code),
         initiated_by: Initiator::Manual,
-        retry_of: run.retry_of.clone(),
-        run_id: Some(run.id.to_string()),
-        started_at: run.started_at.to_string(),
-        finished_at: run.finished_at.to_string(),
+        retry_of: params.retry_of,
+        run_id: Some(params.task_run_id.to_string()),
+        started_at: params.started_at.to_string(),
+        finished_at: params.finished_at.to_string(),
     };
 
     if status == AnalysisStatus::Succeeded {
-        match semantic_hash(&record.flow, &inputs) {
+        match semantic_hash(&record.flow.script_hash, &inputs) {
             Ok(hash) => record.semantic_hash = Some(hash),
             Err(error) => {
                 record.status = AnalysisStatus::Failed;
@@ -401,12 +469,7 @@ pub fn register_from_run(
         }
     }
 
-    let attempt = register(
-        project_dir,
-        record,
-        result_source.as_deref(),
-        evidence_source.as_deref(),
-    )?;
+    let attempt = register(project_dir, record, result_source, evidence_source)?;
     // Retention must never fail the run that just registered (ADR-016).
     let _ = prune_analyses(project_dir);
     Ok(AnalysisAttempt {
@@ -417,100 +480,10 @@ pub fn register_from_run(
     })
 }
 
-/// Classifies an unclean run; a clean run yields no failure.
-fn run_failure(run: &RunContext<'_>) -> Option<AnalysisFailure> {
-    if run.timed_out {
-        return Some(AnalysisFailure::new(ErrorCode::Timeout, "run timed out"));
-    }
-    match run.exit_code {
-        Some(0) => None,
-        Some(code) => Some(AnalysisFailure::new(
-            ErrorCode::Internal,
-            format!("non-zero exit: {code}"),
-        )),
-        None => Some(AnalysisFailure::new(
-            ErrorCode::Internal,
-            "run ended without an exit code",
-        )),
-    }
-}
-
-/// Hashes the flow version: the command plus each declared implementation file.
-/// Paths are sorted and deduplicated so declaration order does not matter.
-fn script_hash(
-    project_dir: &Path,
-    command: &str,
-    spec: &TaskAnalysisSpec,
-) -> Result<String, AnalysisFailure> {
-    let mut hasher = Sha256::new();
-    hasher.update(command.as_bytes());
-    hasher.update([0u8]);
-    let mut paths: Vec<&str> = spec
-        .implementation_paths
-        .iter()
-        .map(String::as_str)
-        .collect();
-    paths.sort_unstable();
-    paths.dedup();
-    for path in paths {
-        let resolved = store::resolve_within(project_dir, path).map_err(|error| {
-            AnalysisFailure::new(
-                ErrorCode::InvalidRequest,
-                format!("implementation path {path}: {error}"),
-            )
-        })?;
-        let bytes = std::fs::read(&resolved).map_err(|error| {
-            AnalysisFailure::new(
-                ErrorCode::ResourceNotFound,
-                format!("implementation file {path}: {error}"),
-            )
-        })?;
-        hasher.update(path.as_bytes());
-        hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
-        hasher.update([0u8]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-/// Reads a run-declared manifest of `AnalysisInput` refs from a
-/// project_dir-relative path.
-fn read_input_manifest(
-    project_dir: &Path,
-    relative: &str,
-) -> Result<Vec<AnalysisInput>, AnalysisFailure> {
-    let path = store::resolve_within(project_dir, relative).map_err(|error| {
-        AnalysisFailure::new(
-            ErrorCode::InvalidRequest,
-            format!("inputs manifest {relative}: {error}"),
-        )
-    })?;
-    let bytes = std::fs::read(&path).map_err(|error| {
-        AnalysisFailure::new(
-            ErrorCode::Internal,
-            format!("inputs manifest {relative}: {error}"),
-        )
-    })?;
-    serde_json::from_slice(&bytes).map_err(|error| {
-        AnalysisFailure::new(
-            ErrorCode::InvalidRequest,
-            format!("inputs manifest {relative}: {error}"),
-        )
-    })
-}
-
-fn param_hash(params: &BTreeMap<String, String>) -> String {
-    store::sha256_hex(&serde_json::to_vec(params).unwrap_or_default())
-}
-
-/// Semantic identity of a result: the flow version (which already covers the
-/// command, implementation files and normalized parameters) plus the exact
-/// inputs. Inputs carrying a prior result's logical hash therefore propagate
+/// Semantic identity of a result: the implementation hash plus the exact
+/// inputs. Inputs carrying an upstream semantic hash therefore propagate
 /// upstream content (ADR-016 decision six).
-fn semantic_hash(
-    flow: &AnalysisFlowRef,
-    inputs: &[AnalysisInput],
-) -> Result<String, AnalysisFailure> {
+fn semantic_hash(script_hash: &str, inputs: &[AnalysisInput]) -> Result<String, AnalysisFailure> {
     let encoded = serde_json::to_vec(inputs).map_err(|error| {
         AnalysisFailure::new(
             ErrorCode::Internal,
@@ -518,9 +491,7 @@ fn semantic_hash(
         )
     })?;
     let mut hasher = Sha256::new();
-    hasher.update(flow.script_hash.as_bytes());
-    hasher.update([0u8]);
-    hasher.update(flow.param_hash.as_bytes());
+    hasher.update(script_hash.as_bytes());
     hasher.update([0u8]);
     hasher.update(encoded);
     Ok(format!("{:x}", hasher.finalize()))

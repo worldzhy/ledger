@@ -4,7 +4,6 @@ mod bindings;
 mod commands;
 mod connections;
 mod conversation;
-mod workbench;
 mod error;
 mod example_project;
 mod model;
@@ -15,6 +14,7 @@ mod runner;
 mod runtime;
 mod storage;
 mod transform_runner_impl;
+mod workbench;
 
 use std::sync::{Arc, Mutex};
 

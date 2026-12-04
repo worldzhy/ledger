@@ -1,12 +1,11 @@
 use super::*;
 use ledger_types::{
-    AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema, DatasetRef,
-    Initiator, LogicalType, RecordKind, RecordRef, ReviewStatus, ScalarValue, TaskAnalysisSpec,
-    TaskParameter, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    AnalysisAttempt, AnalysisFlowRef, AnalysisInput, AnalysisRecord, AnalysisStatus, ColumnSchema,
+    DatasetRef, Initiator, LogicalType, RecordKind, RecordRef, ReviewStatus, ScalarValue,
+    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
-use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::ErrorCode;
 use crate::store;
@@ -15,20 +14,32 @@ mod inputs;
 mod retention;
 mod review;
 
-/// The command the test flow runs; paired with [`analysis_spec`] as the
-/// arguments [`register_from_run`] now expects.
-pub(super) const PHONE_DEDUPE_COMMAND: &str = "python3 dedupe.py";
-
-pub(super) fn analysis_spec(requires_review: bool) -> TaskAnalysisSpec {
-    TaskAnalysisSpec {
-        name: String::from("phone-dedupe"),
-        requires_review,
-        result_path: String::from("outputs/result.parquet"),
-        evidence_path: Some(String::from("outputs/evidence.parquet")),
-        inputs_path: None,
-        implementation_paths: Vec::new(),
-        params: Vec::new(),
-    }
+/// Registers one transform product for the tests. Defaults to
+/// `outputs/result.parquet`; `None` means the transform produced no result.
+pub(super) fn register_output(
+    project_dir: &Path,
+    result: Option<PathBuf>,
+    evidence: Option<PathBuf>,
+    inputs: Vec<AnalysisInput>,
+    requires_review: bool,
+) -> AnalysisAttempt {
+    let result_path = result.unwrap_or_else(|| project_dir.join("outputs/result.parquet"));
+    register_transform(
+        project_dir,
+        RegisterTransform {
+            node_id: "transform-1",
+            task_run_id: "run-1",
+            result_path: &result_path,
+            evidence_path: evidence.as_deref(),
+            implementation: "SELECT 1",
+            inputs,
+            requires_review,
+            retry_of: None,
+            started_at: "2026-01-01T00:00:00Z",
+            finished_at: "2026-01-01T00:00:01Z",
+        },
+    )
+    .expect("register transform")
 }
 
 pub(super) fn write_parquet(path: &Path) {
@@ -91,6 +102,14 @@ pub(super) fn write_evidence(path: &Path, ids: &[&str]) {
     write_table_file(path, &columns, &rows);
 }
 
+/// Evidence keyed by position: no row-id column, one row per result row.
+pub(super) fn write_positional_evidence(path: &Path, reasons: &[&str]) {
+    let columns = vec![text_column("reason")];
+    let rows: Vec<Vec<Option<ScalarValue>>> =
+        reasons.iter().map(|reason| vec![text(reason)]).collect();
+    write_table_file(path, &columns, &rows);
+}
+
 pub(super) fn prepare_worker() {
     if std::env::var_os("LEDGER_TABULAR_ENGINE_BIN").is_some() {
         return;
@@ -107,59 +126,23 @@ pub(super) fn prepare_worker() {
 }
 
 pub(super) fn register_reviewable(project_dir: &Path) -> AnalysisRecord {
-    write_reviewable_result(&project_dir.join("outputs/result.parquet"));
-    write_evidence(&project_dir.join("outputs/evidence.parquet"), &["r1", "r2"]);
-    register_from_run(
-        project_dir,
-        &analysis_spec(true),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register reviewable")
-    .record
-}
-
-pub(super) fn run_context(exit_code: Option<i32>) -> RunContext<'static> {
-    RunContext {
-        id: "run-1",
-        started_at: "2026-01-01T00:00:00Z",
-        finished_at: "2026-01-01T00:00:01Z",
-        exit_code,
-        timed_out: false,
-        retry_of: None,
-    }
-}
-
-pub(super) fn spec_with_inputs(inputs_path: &str) -> TaskAnalysisSpec {
-    let mut spec = analysis_spec(false);
-    spec.inputs_path = Some(inputs_path.to_string());
-    spec
-}
-
-pub(super) fn write_inputs_manifest(path: &Path, inputs: &[AnalysisInput]) {
-    fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
-    let json = serde_json::to_vec(inputs).expect("serialize inputs");
-    fs::write(path, json).expect("write inputs manifest");
+    let result = project_dir.join("outputs/result.parquet");
+    let evidence = project_dir.join("outputs/evidence.parquet");
+    write_reviewable_result(&result);
+    write_evidence(&evidence, &["r1", "r2"]);
+    register_output(project_dir, Some(result), Some(evidence), Vec::new(), true).record
 }
 
 #[test]
-fn failed_run_records_without_result() {
+fn failed_transform_records_without_result() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
 
-    let attempt = register_from_run(
-        project_dir,
-        &analysis_spec(true),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(1)),
-        &BTreeMap::new(),
-    )
-    .expect("register failed run");
+    let attempt = register_output(project_dir, None, None, Vec::new(), true);
 
     let record = attempt.record;
     assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code, Some(ErrorCode::Internal));
+    assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
     assert!(record.result_ref.is_none());
     assert!(record.semantic_hash.is_none());
     assert!(record.review_counts.is_none());
@@ -167,188 +150,72 @@ fn failed_run_records_without_result() {
         .message
         .as_deref()
         .unwrap_or_default()
-        .contains("non-zero exit"));
+        .contains("no result file"));
 }
 
 #[test]
-fn different_params_change_param_hash_and_semantic_hash() {
+fn different_implementations_change_semantic_hash() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
 
-    let mut params_a = BTreeMap::new();
-    params_a.insert("threshold".to_string(), "0.8".to_string());
-    let mut params_b = BTreeMap::new();
-    params_b.insert("threshold".to_string(), "0.9".to_string());
+    let register = |implementation: &str| {
+        register_transform(
+            project_dir,
+            RegisterTransform {
+                node_id: "transform-1",
+                task_run_id: "run-1",
+                result_path: &project_dir.join("outputs/result.parquet"),
+                evidence_path: None,
+                implementation,
+                inputs: Vec::new(),
+                requires_review: false,
+                retry_of: None,
+                started_at: "2026-01-01T00:00:00Z",
+                finished_at: "2026-01-01T00:00:01Z",
+            },
+        )
+        .expect("register")
+        .record
+    };
 
-    let spec = analysis_spec(false);
-    let a = register_from_run(
-        project_dir,
-        &spec,
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &params_a,
-    )
-    .expect("a")
-    .record;
-    let b = register_from_run(
-        project_dir,
-        &spec,
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &params_b,
-    )
-    .expect("b")
-    .record;
-
-    assert_ne!(a.flow.param_hash, b.flow.param_hash);
+    let a = register("SELECT 1");
+    let b = register("SELECT 2");
+    assert_ne!(a.flow.script_hash, b.flow.script_hash);
     assert_ne!(a.semantic_hash, b.semantic_hash);
 }
 
 #[test]
-fn implementation_files_participate_in_the_script_hash() {
-    let root = tempfile::tempdir().expect("temp dir");
-    let project_dir = root.path();
-    write_parquet(&project_dir.join("outputs/result.parquet"));
-    fs::create_dir_all(project_dir.join("scripts")).expect("dirs");
-    fs::write(project_dir.join("scripts/dedupe.py"), b"print('a')").expect("script");
-
-    let spec = || {
-        let mut spec = analysis_spec(false);
-        spec.implementation_paths = vec![String::from("scripts/dedupe.py")];
-        spec
-    };
-
-    let before = register_from_run(
-        project_dir,
-        &spec(),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("before")
-    .record;
-
-    fs::write(project_dir.join("scripts/dedupe.py"), b"print('b')").expect("script");
-    let after = register_from_run(
-        project_dir,
-        &spec(),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("after")
-    .record;
-
-    assert_ne!(before.flow.script_hash, after.flow.script_hash);
-    assert_ne!(before.semantic_hash, after.semantic_hash);
-
-    // A declared implementation file that is missing fails the record.
-    fs::remove_file(project_dir.join("scripts/dedupe.py")).expect("remove");
-    let missing = register_from_run(
-        project_dir,
-        &spec(),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("missing")
-    .record;
-    assert_eq!(missing.status, AnalysisStatus::Failed);
-    assert_eq!(missing.error_code, Some(ErrorCode::ResourceNotFound));
-}
-
-#[test]
-fn retry_records_point_at_the_previous_analysis() {
+fn retry_records_point_at_the_previous_transform() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
 
-    let spec = analysis_spec(false);
-    let first = register_from_run(
-        project_dir,
-        &spec,
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("first")
-    .record;
-
+    let first = register_output(project_dir, None, None, Vec::new(), false).record;
     let expected = RecordRef {
         kind: RecordKind::Analysis,
         id: first.analysis_id.clone(),
     };
-    let mut retry_run = run_context(Some(0));
-    retry_run.id = "run-2";
-    retry_run.retry_of = Some(expected.clone());
-    let retry = register_from_run(
+    let retry = register_transform(
         project_dir,
-        &spec,
-        PHONE_DEDUPE_COMMAND,
-        retry_run,
-        &BTreeMap::new(),
+        RegisterTransform {
+            node_id: "transform-1",
+            task_run_id: "run-2",
+            result_path: &project_dir.join("outputs/result.parquet"),
+            evidence_path: None,
+            implementation: "SELECT 1",
+            inputs: Vec::new(),
+            requires_review: false,
+            retry_of: Some(expected.clone()),
+            started_at: "2026-01-01T00:00:00Z",
+            finished_at: "2026-01-01T00:00:01Z",
+        },
     )
     .expect("retry")
     .record;
 
     assert_eq!(retry.retry_of, Some(expected));
     assert_eq!(retry.inputs, Vec::new());
-}
-
-#[test]
-fn declared_parameter_defaults_become_run_params() {
-    let spec = TaskAnalysisSpec {
-        name: String::from("flow"),
-        requires_review: false,
-        result_path: String::from("outputs/result.parquet"),
-        evidence_path: None,
-        inputs_path: None,
-        implementation_paths: Vec::new(),
-        params: vec![
-            TaskParameter {
-                name: String::from("threshold"),
-                description: None,
-                default: Some(String::from("0.8")),
-            },
-            TaskParameter {
-                name: String::from("label"),
-                description: None,
-                default: None,
-            },
-        ],
-    };
-
-    let params = params_from_spec(&spec);
-    assert_eq!(params.get("threshold").map(String::as_str), Some("0.8"));
-    assert!(!params.contains_key("label"));
-}
-
-#[test]
-fn validate_spec_rejects_escaping_paths_and_duplicate_params() {
-    let root = tempfile::tempdir().expect("temp dir");
-    let project_dir = root.path();
-    let valid = analysis_spec(false);
-    assert!(validate_spec(project_dir, &valid).is_ok());
-
-    let mut absolute = valid.clone();
-    absolute.result_path = String::from("/tmp/result.parquet");
-    assert!(validate_spec(project_dir, &absolute).is_err());
-
-    let mut duplicate = valid.clone();
-    duplicate.params = vec![
-        TaskParameter {
-            name: String::from("x"),
-            description: None,
-            default: None,
-        },
-        TaskParameter {
-            name: String::from("x"),
-            description: None,
-            default: None,
-        },
-    ];
-    assert!(validate_spec(project_dir, &duplicate).is_err());
 }
 
 pub(super) fn stored_record(

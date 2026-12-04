@@ -642,18 +642,18 @@ pub fn source_schema(
             let record = crate::extraction::load_blocking(project_dir, extraction_id)?;
             Ok(record.schema)
         }
-        DatasetRef::Backup { .. } => {
-            // ADR-032: a backup is a content-addressed parquet blob; its schema
-            // is read straight from the blob (no backup schema column exists).
+        DatasetRef::Backup { .. } | DatasetRef::TransformResult { .. } => {
+            // ADR-032 / ADR-038: the source is a content-addressed parquet
+            // blob or a transform product; read its schema from the file.
             let path = ledger_parquet_catalog::resolve_dataset_ref(project_dir, source).map_err(
-                |error| WorkspaceError::InvalidRequest(format!("backup source: {error}")),
+                |error| WorkspaceError::InvalidRequest(format!("deliver source: {error}")),
             )?;
             ledger_parquet_io::read_schema(&path)
-                .map_err(|error| WorkspaceError::InvalidRequest(format!("backup schema: {error}")))
+                .map_err(|error| WorkspaceError::InvalidRequest(format!("source schema: {error}")))
         }
         DatasetRef::ProjectFile { .. } | DatasetRef::QueryResult { .. } => {
             Err(WorkspaceError::InvalidRequest(
-                "only an extraction batch or a backup can be the deliver source today".to_string(),
+                "only an extraction batch, a transform result or a backup can be the deliver source today".to_string(),
             ))
         }
     }

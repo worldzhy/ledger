@@ -597,8 +597,8 @@ export type DagNodeDto = {
 /**  One node output recorded in `dag_state`. */
 export type DagOutputDto = {
 	nodeId: string,
-	/**  Parquet path relative to the project root. */
-	path: string,
+	/**  Human-readable identity of the dataset the node produced. */
+	output: string,
 };
 
 /**
@@ -625,6 +625,12 @@ export type DagProgressDto = {
 /**  What a diff reads (ADR-013 decision one). */
 export type DatasetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | { kind: "queryResult"; queryId: string; sha256: string } | 
 /**
+ *  A product of one transform run (ADR-038). `semantic_hash` is the
+ *  transform's semantic identity — implementation plus input dataset
+ *  identities — so it stays stable across re-runs and column review.
+ */
+{ kind: "transformResult"; transformId: string; semanticHash: string } | 
+/**
  *  A backup blob captured by a deliver dry-run (ADR-032). This is the
  *  input source for a restore: a deliver whose input is a backup restores
  *  the target table to the state captured at dry-run time.
@@ -645,9 +651,9 @@ export type DeliverColumnMap = {
  * 
  *  The plan carries no credentials: execution uses the connection resolved by
  *  `connection_id`, and write access is granted only for a `deliver` run
- *  (ADR-019 decision three). When attached to a task as
- *  `TaskAnalysisSpec.deliver_plan`, all fields are required — a deliver
- *  task can never exist with an unresolved target (ADR-019 decision one addendum).
+ *  (ADR-019 decision three). A finalized Load node always carries a resolved
+ *  plan — a deliver task can never exist with an unresolved target
+ *  (ADR-019 decision one addendum).
  */
 export type DeliverPlan = {
 	/**  Target connection the plan writes to. */

@@ -5,7 +5,7 @@ fn registers_and_validates_workspace_file_input() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     // A deterministic normalization flow: a raw contacts parquet is the
-    // input; the run writes a normalized result plus an inputs manifest.
+    // input; the run writes a normalized result.
     write_parquet(&project_dir.join("inputs/contacts.parquet"));
     write_parquet(&project_dir.join("outputs/result.parquet"));
     let input_hash = store::hash_file(&project_dir.join("inputs/contacts.parquet")).expect("hash");
@@ -15,34 +15,14 @@ fn registers_and_validates_workspace_file_input() {
             sha256: input_hash,
         },
     };
-    write_inputs_manifest(
-        &project_dir.join("outputs/inputs.json"),
-        std::slice::from_ref(&input),
-    );
 
-    let record = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record = register_output(project_dir, None, None, vec![input.clone()], false).record;
 
     assert_eq!(record.status, AnalysisStatus::Succeeded);
     assert_eq!(record.inputs, vec![input]);
     assert!(record.semantic_hash.is_some());
-    // Same flow/params without declared inputs yields a different logical hash.
-    let without = register_from_run(
-        project_dir,
-        &analysis_spec(false),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register without inputs")
-    .record;
+    // Same flow without declared inputs yields a different logical hash.
+    let without = register_output(project_dir, None, None, Vec::new(), false).record;
     assert_ne!(record.semantic_hash, without.semantic_hash);
 }
 
@@ -66,27 +46,9 @@ fn different_inputs_change_semantic_hash() {
     };
     let input_a = make_input("inputs/a.bin", b"alpha");
     let input_b = make_input("inputs/b.bin", b"beta");
-    write_inputs_manifest(&project_dir.join("outputs/inputs-a.json"), &[input_a]);
-    write_inputs_manifest(&project_dir.join("outputs/inputs-b.json"), &[input_b]);
 
-    let a = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs-a.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("a")
-    .record;
-    let b = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs-b.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("b")
-    .record;
+    let a = register_output(project_dir, None, None, vec![input_a], false).record;
+    let b = register_output(project_dir, None, None, vec![input_b], false).record;
     assert_ne!(a.semantic_hash, b.semantic_hash);
 }
 
@@ -102,44 +64,14 @@ fn tampered_input_hash_marks_record_failed() {
             sha256: "0".repeat(64),
         },
     };
-    write_inputs_manifest(&project_dir.join("outputs/inputs.json"), &[input]);
 
-    let record = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record = register_output(project_dir, None, None, vec![input], false).record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::InputChanged));
     assert!(record.inputs.is_empty());
     assert!(record.semantic_hash.is_none());
     assert!(record.review_counts.is_none());
-}
-
-#[test]
-fn missing_input_manifest_marks_record_failed() {
-    let root = tempfile::tempdir().expect("temp dir");
-    let project_dir = root.path();
-    write_parquet(&project_dir.join("outputs/result.parquet"));
-
-    let record = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
-
-    assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code, Some(ErrorCode::Internal));
-    assert!(record.inputs.is_empty());
 }
 
 #[test]
@@ -153,17 +85,8 @@ fn missing_referenced_workspace_file_marks_failed() {
             sha256: "0".repeat(64),
         },
     };
-    write_inputs_manifest(&project_dir.join("outputs/inputs.json"), &[input]);
 
-    let record = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record = register_output(project_dir, None, None, vec![input], false).record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
@@ -175,33 +98,13 @@ fn validates_analysis_result_input() {
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
 
-    // The first analysis becomes an input of a second one.
-    let first = register_from_run(
-        project_dir,
-        &analysis_spec(false),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("first")
-    .record;
+    // The first transform result becomes an input of a second one.
+    let first = register_output(project_dir, None, None, Vec::new(), false).record;
     let valid = AnalysisInput::AnalysisResult {
         analysis_id: first.analysis_id.clone(),
         semantic_hash: first.semantic_hash.clone().expect("logical hash"),
     };
-    write_inputs_manifest(
-        &project_dir.join("outputs/inputs.json"),
-        std::slice::from_ref(&valid),
-    );
-    let second = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("second")
-    .record;
+    let second = register_output(project_dir, None, None, vec![valid.clone()], false).record;
     assert_eq!(second.status, AnalysisStatus::Succeeded);
     assert_eq!(second.inputs, vec![valid]);
 
@@ -210,16 +113,7 @@ fn validates_analysis_result_input() {
         analysis_id: String::from("does-not-exist"),
         semantic_hash: "0".repeat(64),
     };
-    write_inputs_manifest(&project_dir.join("outputs/inputs-bogus.json"), &[bogus]);
-    let third = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs-bogus.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("third")
-    .record;
+    let third = register_output(project_dir, None, None, vec![bogus], false).record;
     assert_eq!(third.status, AnalysisStatus::Failed);
     assert_eq!(third.error_code, Some(ErrorCode::ResourceNotFound));
 
@@ -228,16 +122,35 @@ fn validates_analysis_result_input() {
         analysis_id: first.analysis_id.clone(),
         semantic_hash: "0".repeat(64),
     };
-    write_inputs_manifest(&project_dir.join("outputs/inputs-stale.json"), &[stale]);
-    let fourth = register_from_run(
-        project_dir,
-        &spec_with_inputs("outputs/inputs-stale.json"),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("fourth")
-    .record;
+    let fourth = register_output(project_dir, None, None, vec![stale], false).record;
     assert_eq!(fourth.status, AnalysisStatus::Failed);
     assert_eq!(fourth.error_code, Some(ErrorCode::InputChanged));
+}
+
+#[test]
+fn validates_transform_result_input() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    write_parquet(&project_dir.join("outputs/result.parquet"));
+
+    let first = register_output(project_dir, None, None, Vec::new(), false).record;
+    let valid = AnalysisInput::Table {
+        table: DatasetRef::TransformResult {
+            transform_id: first.analysis_id.clone(),
+            semantic_hash: first.semantic_hash.clone().expect("semantic hash"),
+        },
+    };
+    let second = register_output(project_dir, None, None, vec![valid], false).record;
+    assert_eq!(second.status, AnalysisStatus::Succeeded);
+
+    // A stale semantic hash voids the downstream result.
+    let stale = AnalysisInput::Table {
+        table: DatasetRef::TransformResult {
+            transform_id: first.analysis_id.clone(),
+            semantic_hash: "0".repeat(64),
+        },
+    };
+    let third = register_output(project_dir, None, None, vec![stale], false).record;
+    assert_eq!(third.status, AnalysisStatus::Failed);
+    assert_eq!(third.error_code, Some(ErrorCode::InputChanged));
 }

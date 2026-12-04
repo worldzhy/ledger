@@ -92,13 +92,17 @@ pub fn finalize(
     })
 }
 
-/// Only ExtractionBatch and Backup datasets are valid deliver inputs today.
+/// Only a dataset that names a concrete produced table can be a deliver input:
+/// an extraction batch, a transform result (ADR-038), or a backup.
 fn validate_delivery_dataset(dataset: &DatasetRef) -> Result<(), WorkspaceError> {
     match dataset {
-        DatasetRef::ExtractionBatch { .. } | DatasetRef::Backup { .. } => Ok(()),
+        DatasetRef::ExtractionBatch { .. }
+        | DatasetRef::TransformResult { .. }
+        | DatasetRef::Backup { .. } => Ok(()),
         _ => Err(workspace_error(
             ErrorCode::InvalidRequest,
-            "only an extraction batch or a backup can be the deliver dataset".to_string(),
+            "only an extraction batch, a transform result or a backup can be the deliver dataset"
+                .to_string(),
         )),
     }
 }
@@ -561,6 +565,7 @@ mod tests {
                             "COPY (SELECT * FROM read_parquet('in.parquet')) TO 'out.parquet' (FORMAT PARQUET)",
                         ),
                     },
+                    requires_review: false,
                     output: OutputPort { name: String::from("main"), dataset_ref: None },
                 }),
                 GraphNode::Load(LoadNodeConfig {

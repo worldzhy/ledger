@@ -3,7 +3,8 @@
 //! An [`ExtractionRecord`] is the authority manifest of one pulled batch;
 //! [`ExtractionBatchSummary`] is the workbench read model derived from it.
 //! [`DatasetRef`] names what a diff or query reads — it can point back to an
-//! extraction batch, a workspace file, or a query result.
+//! extraction batch, a workspace file, a query result, or a transform result
+//! (ADR-038: a transform product is a first-class dataset).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,13 @@ pub enum DatasetRef {
     QueryResult {
         query_id: String,
         sha256: String,
+    },
+    /// A product of one transform run (ADR-038). `semantic_hash` is the
+    /// transform's semantic identity — implementation plus input dataset
+    /// identities — so it stays stable across re-runs and column review.
+    TransformResult {
+        transform_id: String,
+        semantic_hash: String,
     },
     /// A backup blob captured by a deliver dry-run (ADR-032). This is the
     /// input source for a restore: a deliver whose input is a backup restores

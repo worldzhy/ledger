@@ -289,6 +289,10 @@ pub struct TransformNodeConfig {
     /// The transform's implementation — DuckDB SQL (primary) or Python script
     /// (fallback).
     pub transform: TransformSpec,
+    /// Whether the produced rows need human review before a downstream Load
+    /// may deliver them (ADR-038 decision three). Defaults to false.
+    #[serde(default)]
+    pub requires_review: bool,
     /// The dataset this node produces (bound after execution).
     pub output: OutputPort,
 }
@@ -367,20 +371,18 @@ pub enum ExecutionMode {
     Stepwise,
 }
 
-/// One node's stored output, so a resumed run can rebuild its runtime registry
-/// without re-executing the node.
+/// One node's stored dataset, so a resumed run can rebuild its runtime registry
+/// without re-executing the node (ADR-038 decision one).
 ///
-/// Extract nodes are incremental (their watermark advances), so re-running one
-/// between preview and execute would hand the second gate a *different* batch.
-/// Pinning the produced parquet path here is what makes preview → execute
-/// operate on the same rows.
+/// A node output is addressed by [`DatasetRef`], never by a raw path: extract
+/// nodes produce an `ExtractionBatch`, transform nodes a `TransformResult`, and
+/// the catalog resolves either to a verified parquet file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeOutput {
     pub node_id: String,
-    /// Parquet path relative to `project_dir`, e.g.
-    /// `tmp/dag/<task_run_id>/<node_id>.parquet`.
-    pub path: String,
+    /// The dataset this node produced; the catalog owns its file address.
+    pub dataset: DatasetRef,
 }
 
 /// The runtime state persisted in `task_run.dag_state` while a DAG executes.
@@ -430,6 +432,7 @@ mod tests {
                     id: "transform-1".into(),
                     input: InputPort::Upstream { from_node: "extract-1".into() },
                     transform: TransformSpec::Sql { query: "COPY (SELECT * FROM read_parquet('input.parquet') WHERE id IS NOT NULL) TO 'output.parquet' (FORMAT PARQUET)".into() },
+                    requires_review: false,
                     output: OutputPort { name: "main".into(), dataset_ref: None },
                 }),
             ],
@@ -488,6 +491,7 @@ mod tests {
             transform: TransformSpec::PythonScript {
                 script: String::from("pass"),
             },
+            requires_review: false,
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,
@@ -511,6 +515,7 @@ mod tests {
             transform: TransformSpec::Sql {
                 query: "SELECT 1".into(),
             },
+            requires_review: false,
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,
@@ -538,6 +543,7 @@ mod tests {
             transform: TransformSpec::Sql {
                 query: "SELECT 1".into(),
             },
+            requires_review: false,
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,

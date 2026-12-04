@@ -364,43 +364,6 @@ pub struct ArtifactPreview {
     pub rows: Vec<Vec<String>>,
 }
 
-/// One declared input parameter of a task-defined analysis flow (ADR-016 decision two).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct TaskParameter {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default: Option<String>,
-}
-
-/// Declares that running a task produces a reviewable analysis result
-/// (ADR-016 decisions two and three).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct TaskAnalysisSpec {
-    pub name: String,
-    pub requires_review: bool,
-    /// Workspace-relative path the run writes its result Parquet to.
-    pub result_path: String,
-    /// Optional workspace-relative path for per-row evidence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence_path: Option<String>,
-    /// Optional workspace-relative path to a JSON manifest of `AnalysisInput`
-    /// refs the run consumed; the control plane validates them before
-    /// registering the record (ADR-016 stage 3).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inputs_path: Option<String>,
-    /// Workspace-relative files that make up the flow implementation. Their
-    /// contents join `command` in the recorded script hash, so editing a
-    /// script changes the flow version (ADR-016 decision two).
-    #[serde(default)]
-    pub implementation_paths: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub params: Vec<TaskParameter>,
-}
-
 /// One data file the conversation may reference, as listed from the project directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]

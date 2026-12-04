@@ -74,7 +74,7 @@ export function DagPanel({
   const failed = useMemo(() => new Set(progress?.failedNodes ?? []), [progress]);
   const paused = run?.status === "running" && Boolean(progress?.pausedReason);
   const outputs = useMemo(
-    () => new Map((progress?.outputs ?? []).map((output) => [output.nodeId, output.path])),
+    () => new Map((progress?.outputs ?? []).map((output) => [output.nodeId, output.output])),
     [progress],
   );
 

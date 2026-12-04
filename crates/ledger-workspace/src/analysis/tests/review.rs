@@ -42,51 +42,45 @@ fn registers_reviewable_result_with_pending_counts() {
     let loaded = load(project_dir, &record.analysis_id).expect("load");
     assert_eq!(loaded.result_ref, record.result_ref);
 
-    // Artifacts are copied into the ledger-owned analysis directory.
+    // Artifacts are copied into the ledger-owned transform directory.
     assert!(dir(project_dir, &record.analysis_id)
         .join(RESULT_FILE)
         .is_file());
 }
 
 #[test]
-fn reviewable_result_requires_row_ids() {
+fn reviewable_result_without_row_ids_gets_derived_ids() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
-    // Same candidate rows, but no stable id column.
-    write_parquet(&project_dir.join("outputs/result.parquet"));
-    write_evidence(&project_dir.join("outputs/evidence.parquet"), &["r1", "r2"]);
+    let result = project_dir.join("outputs/result.parquet");
+    let evidence = project_dir.join("outputs/evidence.parquet");
+    // A transform that writes no row ids and positional evidence: the host
+    // derives deterministic ids from the row content (ADR-038 decision four).
+    write_parquet(&result);
+    write_positional_evidence(&evidence, &["domain match", "domain match"]);
 
-    let record = register_from_run(
-        project_dir,
-        &analysis_spec(true),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record =
+        register_output(project_dir, Some(result), Some(evidence), Vec::new(), true).record;
 
-    assert_eq!(record.status, AnalysisStatus::Failed);
-    assert_eq!(record.error_code, Some(ErrorCode::InvalidRequest));
-    assert!(record.result_ref.is_none());
-    assert!(record.review_counts.is_none());
+    assert_eq!(record.status, AnalysisStatus::Succeeded);
+    assert_eq!(record.row_count, Some(2));
+    let schema =
+        ledger_parquet_io::read_schema(&dir(project_dir, &record.analysis_id).join(RESULT_FILE))
+            .expect("schema");
+    assert!(schema
+        .iter()
+        .any(|column| column.name == REVIEW_ROW_ID_COLUMN));
+    assert_eq!(record.review_counts.expect("counts").pending, 2);
 }
 
 #[test]
 fn reviewable_result_requires_evidence_file() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
-    write_reviewable_result(&project_dir.join("outputs/result.parquet"));
+    let result = project_dir.join("outputs/result.parquet");
+    write_reviewable_result(&result);
 
-    let record = register_from_run(
-        project_dir,
-        &analysis_spec(true),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record = register_output(project_dir, Some(result), None, Vec::new(), true).record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
@@ -97,18 +91,13 @@ fn reviewable_result_requires_evidence_file() {
 fn reviewable_result_requires_evidence_for_every_row() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
-    write_reviewable_result(&project_dir.join("outputs/result.parquet"));
-    write_evidence(&project_dir.join("outputs/evidence.parquet"), &["r1"]);
+    let result = project_dir.join("outputs/result.parquet");
+    let evidence = project_dir.join("outputs/evidence.parquet");
+    write_reviewable_result(&result);
+    write_evidence(&evidence, &["r1"]);
 
-    let record = register_from_run(
-        project_dir,
-        &analysis_spec(true),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record =
+        register_output(project_dir, Some(result), Some(evidence), Vec::new(), true).record;
 
     assert_eq!(record.status, AnalysisStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
@@ -156,7 +145,7 @@ fn review_actions_update_status_counts_and_audit() {
     assert_eq!(entries[1].row_id, "r2");
     assert_eq!(entries[1].action, ReviewStatus::Deferred);
 
-    // The manifest reflects the new counts, and the status column agrees.
+    // The record reflects the new counts, and the status column agrees.
     let reloaded = load(project_dir, &record.analysis_id).expect("reload");
     assert_eq!(reloaded.review_counts.expect("counts").accepted, 1);
 
@@ -218,15 +207,7 @@ fn non_reviewable_results_reject_review_actions() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
-    let record = register_from_run(
-        project_dir,
-        &analysis_spec(false),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record = register_output(project_dir, None, None, Vec::new(), false).record;
 
     assert!(record.review_counts.is_none());
     assert!(set_review_status(
@@ -245,16 +226,60 @@ fn non_reviewable_flow_has_no_review_counts() {
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
 
-    let record = register_from_run(
-        project_dir,
-        &analysis_spec(false),
-        PHONE_DEDUPE_COMMAND,
-        run_context(Some(0)),
-        &BTreeMap::new(),
-    )
-    .expect("register")
-    .record;
+    let record = register_output(project_dir, None, None, Vec::new(), false).record;
 
     assert!(record.review_counts.is_none());
     assert_eq!(record.row_count, Some(2));
+}
+
+#[test]
+fn reviewed_subset_blocks_until_every_row_is_reviewed() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let record = register_reviewable(project_dir);
+
+    set_review_status(
+        project_dir,
+        &record.analysis_id,
+        &[String::from("r1")],
+        ReviewStatus::Accepted,
+        None,
+    )
+    .expect("accept r1");
+    let error = reviewed_subset(project_dir, &record.analysis_id)
+        .expect_err("one pending row must block the load");
+    assert!(
+        error.to_string().contains("awaiting review"),
+        "unexpected error: {error}"
+    );
+
+    set_review_status(
+        project_dir,
+        &record.analysis_id,
+        &[String::from("r2")],
+        ReviewStatus::Accepted,
+        None,
+    )
+    .expect("accept r2");
+    let path = reviewed_subset(project_dir, &record.analysis_id)
+        .expect("gate clears")
+        .expect("reviewable transform");
+    let (columns, rows) = ledger_parquet_io::read_table(&path).expect("read subset");
+    assert_eq!(rows.len(), 2);
+    assert!(columns
+        .iter()
+        .all(|column| column.name != REVIEW_ROW_ID_COLUMN && column.name != REVIEW_STATUS_COLUMN));
+}
+
+#[test]
+fn non_reviewable_transform_has_no_gate() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    write_parquet(&project_dir.join("outputs/result.parquet"));
+    let record = register_output(project_dir, None, None, Vec::new(), false).record;
+
+    assert_eq!(
+        reviewed_subset(project_dir, &record.analysis_id).expect("gate"),
+        None
+    );
 }

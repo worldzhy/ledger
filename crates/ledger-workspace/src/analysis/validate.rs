@@ -1,66 +1,12 @@
-//! Validation of task-declared analysis flows and their inputs.
+//! Validation of transform inputs.
 
-use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use ledger_types::{AnalysisInput, AnalysisStatus, DatasetRef, RecordRef, TaskAnalysisSpec};
+use ledger_types::{AnalysisInput, AnalysisStatus, DatasetRef};
 
 use super::AnalysisFailure;
 use crate::error::ErrorCode;
 use crate::store;
-
-/// Minimal facts needed from a completed run to register its analysis result.
-pub struct RunContext<'a> {
-    pub id: &'a str,
-    pub started_at: &'a str,
-    pub finished_at: &'a str,
-    pub exit_code: Option<i32>,
-    pub timed_out: bool,
-    /// Previous analysis this run retries, when the caller asked for a retry.
-    pub retry_of: Option<RecordRef>,
-}
-
-/// Parameter values a run uses: each declared parameter's default.
-pub fn params_from_spec(spec: &TaskAnalysisSpec) -> BTreeMap<String, String> {
-    spec.params
-        .iter()
-        .filter_map(|param| {
-            param
-                .default
-                .as_ref()
-                .map(|value| (param.name.clone(), value.clone()))
-        })
-        .collect()
-}
-
-/// Validates a task-declared analysis flow before it is saved: every path must
-/// stay inside the project_dir, and a flow must name a result file.
-pub fn validate_spec(project_dir: &Path, spec: &TaskAnalysisSpec) -> Result<(), String> {
-    if spec.name.trim().is_empty() {
-        return Err(String::from("analysis flow name must not be empty"));
-    }
-    if spec.result_path.trim().is_empty() {
-        return Err(String::from("analysis result path must not be empty"));
-    }
-    for path in std::iter::once(&spec.result_path)
-        .chain(spec.evidence_path.iter())
-        .chain(spec.inputs_path.iter())
-        .chain(spec.implementation_paths.iter())
-    {
-        store::resolve_within(project_dir, path).map_err(|error| error.to_string())?;
-    }
-    let mut names = HashSet::new();
-    for param in &spec.params {
-        let name = param.name.trim();
-        if name.is_empty() {
-            return Err(String::from("parameter names must not be empty"));
-        }
-        if !names.insert(name) {
-            return Err(format!("duplicate parameter `{name}`"));
-        }
-    }
-    Ok(())
-}
 
 /// Validates that every declared input resolves to the artifact it names.
 /// Violations are reported together; the first one's code names the failure.
@@ -173,6 +119,42 @@ fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), Analysis
                 return Err(AnalysisFailure::new(
                     ErrorCode::InputChanged,
                     format!("query result hash mismatch: {query_id}"),
+                ));
+            }
+            Ok(())
+        }
+        DatasetRef::TransformResult {
+            transform_id,
+            semantic_hash,
+        } => {
+            // ADR-038: an upstream transform product is fixed by its semantic
+            // identity and must still be a succeeded record.
+            let record = match super::load_blocking(project_dir, transform_id) {
+                Ok(record) => record,
+                Err(error) => {
+                    let message = error.to_string();
+                    if message.contains("not found") {
+                        return Err(AnalysisFailure::new(
+                            ErrorCode::ResourceNotFound,
+                            format!("transform result not found: {transform_id}"),
+                        ));
+                    }
+                    return Err(AnalysisFailure::new(
+                        ErrorCode::Internal,
+                        format!("transform result {transform_id}: {error}"),
+                    ));
+                }
+            };
+            if record.status != AnalysisStatus::Succeeded {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("transform result {transform_id} did not succeed"),
+                ));
+            }
+            if record.semantic_hash.as_deref() != Some(semantic_hash.as_str()) {
+                return Err(AnalysisFailure::new(
+                    ErrorCode::InputChanged,
+                    format!("transform result hash mismatch: {transform_id}"),
                 ));
             }
             Ok(())
