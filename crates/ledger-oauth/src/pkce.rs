@@ -61,6 +61,16 @@ pub fn generate_state() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Generates a random OIDC `nonce` for id_token replay protection (ADR-039).
+///
+/// 与 `state` 同为高熵随机串。provider 把它写进 id_token 的 `nonce` claim，
+/// 回调时比对以确认该 id_token 确由本次授权请求产生（防重放）。
+pub fn generate_nonce() -> String {
+    let mut bytes = [0u8; STATE_ENTROPY_BYTES];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
 /// Builds the `/oauth/authorize` URL.
 ///
 /// `base` is the provider's origin (e.g. `https://nw.example.com`). The
@@ -72,6 +82,7 @@ pub fn build_authorize_url(
     scope: &str,
     pkce: &PkcePair,
     state: &str,
+    nonce: &str,
 ) -> String {
     let mut url = Url::parse(base).unwrap_or_else(|_| Url::parse("http://localhost").unwrap());
     url.set_path("/oauth/authorize");
@@ -84,6 +95,8 @@ pub fn build_authorize_url(
         query.append_pair("code_challenge", &pkce.challenge);
         query.append_pair("code_challenge_method", "S256");
         query.append_pair("state", state);
+        // OIDC nonce（ADR-039）：provider 会把它写进 id_token，回调时比对。
+        query.append_pair("nonce", nonce);
     }
     url.into()
 }

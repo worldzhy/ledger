@@ -12,12 +12,13 @@
 //! delegated there.
 
 use ledger_oauth::{
-    build_authorize_url, exchange_code, parse_callback, refresh_token, revoke, AuthConfig,
-    OAuthError, PkcePair, TokenSet,
+    build_authorize_url, exchange_code, generate_nonce, parse_callback, refresh_token, revoke,
+    AuthConfig, OAuthError, OidcVerifier, PkcePair, TokenSet,
 };
 use ledger_settings::credentials::{CredentialStore, KeychainStore};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{AppError, CommandResult};
@@ -54,6 +55,8 @@ const KEYCHAIN_ACCOUNT_ID: &str = "oauth-account-id";
 pub struct PendingAuth {
     pub state: String,
     pub verifier: String,
+    /// OIDC nonce：回调时比对 id_token 的 nonce claim（ADR-039）。
+    pub nonce: String,
 }
 
 /// In-process mirror of "a token set is stored".
@@ -118,11 +121,8 @@ pub struct StartLoginResult {
 /// configuration drift.
 const NW_BASE_URL: &str = "http://localhost:3000";
 const NW_CLIENT_ID: &str = "ledger";
-const NW_SCOPE: &str = "account.read";
-/// Path answering with the authenticated account. The access token is signed
-/// with a symmetric secret, so the client cannot verify it without also being
-/// able to forge one; verification therefore asks the signer.
-const NW_ACCOUNT_PATH: &str = "account/me";
+// ADR-039 阶段 3：请求 openid scope 以获得 id_token；身份改由验签 id_token 确立。
+const NW_SCOPE: &str = "openid account.read";
 
 fn auth_config() -> AuthConfig {
     AuthConfig {
@@ -138,6 +138,7 @@ fn auth_config() -> AuthConfig {
 pub async fn oauth_start_login(state: State<'_, AppState>) -> CommandResult<StartLoginResult> {
     let pkce = PkcePair::generate();
     let state_value = ledger_oauth::generate_state();
+    let nonce = generate_nonce();
     let config = auth_config();
     let url = build_authorize_url(
         &config.base_url,
@@ -146,13 +147,16 @@ pub async fn oauth_start_login(state: State<'_, AppState>) -> CommandResult<Star
         &config.scope,
         &pkce,
         &state_value,
+        &nonce,
     );
 
-    // Stash the verifier + state in memory. The deep-link handler must be
-    // able to retrieve both — this is what makes a forged callback useless.
+    // Stash the verifier + state + nonce in memory. The deep-link handler must
+    // be able to retrieve all three — this is what makes a forged callback and
+    // a replayed id_token useless.
     let pending = PendingAuth {
         state: state_value.clone(),
         verifier: pkce.verifier,
+        nonce,
     };
     *state
         .pending_oauth
@@ -199,10 +203,19 @@ pub async fn oauth_handle_callback(
         .await
         .map_err(map_oauth_error)?;
 
-    // 4. Ask the provider who owns this token. A 2xx answer is proof that the
-    //    token was signed by nw; the client never holds the signing secret, so
-    //    it must not decode the payload and call that identity verified.
-    let account_id = verify_access_token(&state.http, &config, &token_set.access_token).await?;
+    // 4. 身份唯一来源：验签 id_token 的 sub（ADR-039）。请求了 openid scope，
+    //    provider 必须返回 id_token；缺失或验签失败都 fail-closed，绝不退回
+    //    「解码 access token 或调 /account/me」的旧路径。
+    let id_token = token_set.id_token.as_deref().ok_or_else(|| {
+        AppError::new(
+            ledger_error_codes::ErrorCode::Unauthorized,
+            "provider did not return an id_token; cannot establish identity",
+        )
+    })?;
+    let account_id = oidc_verifier()
+        .verify_id_token(&config.base_url, id_token, Some(&pending.nonce))
+        .await
+        .map_err(map_oauth_error)?;
 
     // 5. Persist to keychain.
     persist_token_set(&token_set).map_err(AppError::internal)?;
@@ -309,62 +322,12 @@ fn persist_token_set(token_set: &TokenSet) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolves the account behind an access token by asking the provider.
-///
-/// `GET /account/me` sits behind the provider's JWT strategy, so a successful
-/// answer proves the signature was minted by nw. This is the only way the
-/// identity becomes trusted: the token is signed with a symmetric secret, and
-/// a client able to check it would also be able to forge it.
-async fn verify_access_token(
-    http: &reqwest::Client,
-    config: &AuthConfig,
-    access_token: &str,
-) -> Result<String, AppError> {
-    let url = account_url(&config.base_url);
-    let response = http
-        .get(&url)
-        .bearer_auth(access_token)
-        .send()
-        .await
-        .map_err(|error| {
-            AppError::new(
-                ledger_error_codes::ErrorCode::Unreachable,
-                format!("account verification failed: {error}"),
-            )
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(AppError::new(
-            ledger_error_codes::ErrorCode::Unauthorized,
-            format!("the account endpoint rejected the token (HTTP {status})"),
-        ));
-    }
-    let body: serde_json::Value = response.json().await.map_err(|error| {
-        AppError::new(
-            ledger_error_codes::ErrorCode::Unreachable,
-            format!("account verification returned unreadable JSON: {error}"),
-        )
-    })?;
-    account_id_from_me(&body).ok_or_else(|| {
-        AppError::new(
-            ledger_error_codes::ErrorCode::Unauthorized,
-            String::from("account verification returned no user id"),
-        )
-    })
-}
-
-fn account_url(base_url: &str) -> String {
-    format!("{}/{NW_ACCOUNT_PATH}", base_url.trim_end_matches('/'))
-}
-
-/// `GET /account/me` answers `{id, email, ...}`; `id` is the account key.
-fn account_id_from_me(body: &serde_json::Value) -> Option<String> {
-    let id = body.get("id")?.as_str()?.trim();
-    if id.is_empty() {
-        None
-    } else {
-        Some(id.to_string())
-    }
+/// 进程内共享的 OIDC 验签器：缓存 discovery 结果与 JWKS 公钥（含 kid 轮换时
+/// 重取）。base_url 是常量（NW_BASE_URL），缓存安全。身份只认验签过的
+/// id_token 的 sub（ADR-039）。
+fn oidc_verifier() -> &'static OidcVerifier {
+    static VERIFIER: OnceLock<OidcVerifier> = OnceLock::new();
+    VERIFIER.get_or_init(|| OidcVerifier::new(NW_CLIENT_ID))
 }
 
 fn persist_account_id(account_id: &str) {
@@ -402,7 +365,9 @@ fn map_oauth_error(error: OAuthError) -> AppError {
         OAuthError::StateMismatch { .. } => {
             AppError::new(ledger_error_codes::ErrorCode::Denied, error.to_string())
         }
-        OAuthError::CodeRejected(_) | OAuthError::TokenExchange { .. } => AppError::new(
+        OAuthError::CodeRejected(_)
+        | OAuthError::TokenExchange { .. }
+        | OAuthError::InvalidIdToken(_) => AppError::new(
             ledger_error_codes::ErrorCode::Unauthorized,
             error.to_string(),
         ),
@@ -455,15 +420,28 @@ pub fn spawn_refresher(app: AppHandle) {
                         let _ = app.emit(EVENT_AUTH_EXPIRED, "persist-failed");
                         return;
                     }
-                    // The identity is display-only and the token was minted by
-                    // nw, so a transient verification failure must not sign the
-                    // user out; only a successful answer replaces the stored id.
-                    match verify_access_token(&http, &config, &new_set.access_token).await {
-                        Ok(account_id) => persist_account_id(&account_id),
-                        Err(error) => tracing::warn!(
-                            "account verification failed during refresh: {}",
-                            error.message
-                        ),
+                    // 刷新时同样验签新 id_token 的 sub 并更新 keychain；验签失败
+                    // 只告警不登出（token 本身由 nw 签发，身份是展示态）。无
+                    // id_token 时保留已存 account id（ADR-039）。
+                    match new_set.id_token.as_deref() {
+                        Some(id_token) => {
+                            match oidc_verifier()
+                                .verify_id_token(&config.base_url, id_token, None)
+                                .await
+                            {
+                                Ok(account_id) => persist_account_id(&account_id),
+                                Err(error) => {
+                                    tracing::warn!(
+                                        "id_token verification failed during refresh: {error}"
+                                    )
+                                }
+                            }
+                        }
+                        None => {
+                            tracing::debug!(
+                                "refresh returned no id_token; keeping stored account id"
+                            )
+                        }
                     }
                 }
                 Err(error) => {
@@ -476,86 +454,4 @@ pub fn spawn_refresher(app: AppHandle) {
             }
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io::{Read, Write};
-
-    use super::*;
-
-    fn config_for(base_url: String) -> AuthConfig {
-        AuthConfig {
-            base_url,
-            client_id: String::from(NW_CLIENT_ID),
-            redirect_uri: String::from("ledger://oauth/callback"),
-            scope: String::from(NW_SCOPE),
-        }
-    }
-
-    /// Serves one canned HTTP response and returns the base URL to call.
-    fn serve_once(status: &'static str, body: &'static str) -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let base = format!("http://{}", listener.local_addr().expect("addr"));
-        std::thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let mut request = [0u8; 2048];
-                let _ = stream.read(&mut request);
-                let head = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(body.as_bytes());
-            }
-        });
-        base
-    }
-
-    #[test]
-    fn verification_accepts_the_identity_the_provider_returns() {
-        let base = serve_once("200 OK", r#"{"id":"user-1","email":"a@b.c"}"#);
-        let client = reqwest::Client::new();
-        let account = tauri::async_runtime::block_on(verify_access_token(
-            &client,
-            &config_for(base),
-            "access-token",
-        ))
-        .expect("verified");
-        assert_eq!(account, "user-1");
-    }
-
-    #[test]
-    fn verification_rejects_a_token_the_provider_refuses() {
-        let base = serve_once("401 Unauthorized", "{}");
-        let client = reqwest::Client::new();
-        let error = tauri::async_runtime::block_on(verify_access_token(
-            &client,
-            &config_for(base),
-            "forged",
-        ))
-        .expect_err("a token the provider refuses must not become an identity");
-        assert_eq!(error.code, ledger_error_codes::ErrorCode::Unauthorized);
-    }
-
-    #[test]
-    fn account_url_tolerates_a_trailing_slash() {
-        assert_eq!(
-            account_url("http://localhost:3000/"),
-            "http://localhost:3000/account/me"
-        );
-    }
-
-    #[test]
-    fn the_me_response_needs_a_non_empty_id() {
-        assert_eq!(
-            account_id_from_me(&serde_json::json!({"id": " user-1 "})),
-            Some(String::from("user-1"))
-        );
-        assert_eq!(account_id_from_me(&serde_json::json!({"id": "  "})), None);
-        assert_eq!(
-            account_id_from_me(&serde_json::json!({"email": "a@b.c"})),
-            None
-        );
-    }
 }

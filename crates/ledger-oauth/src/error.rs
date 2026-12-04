@@ -37,4 +37,9 @@ pub enum OAuthError {
     /// The authorization code is missing, expired or already used.
     #[error("authorization code rejected: {0}")]
     CodeRejected(String),
+
+    /// id_token 验签或 claims（iss/aud/exp/nonce）校验失败（ADR-039）。
+    /// 身份不可信，调用方必须 fail-closed：不得据此认定用户身份。
+    #[error("invalid id_token: {0}")]
+    InvalidIdToken(String),
 }

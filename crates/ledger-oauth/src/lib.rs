@@ -21,12 +21,14 @@
 //! - Any nightwatch-specific endpoint path beyond what RFC 6749 mandates.
 
 mod error;
+mod oidc;
 mod pkce;
 mod token;
 mod transport;
 
 pub use error::{OAuthError, OAuthResult};
-pub use pkce::{build_authorize_url, generate_state, parse_callback, PkcePair};
+pub use oidc::OidcVerifier;
+pub use pkce::{build_authorize_url, generate_nonce, generate_state, parse_callback, PkcePair};
 pub use token::{AuthConfig, TokenSet};
 pub use transport::{exchange_code, refresh_token, revoke};
 

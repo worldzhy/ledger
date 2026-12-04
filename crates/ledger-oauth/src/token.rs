@@ -31,6 +31,9 @@ pub struct TokenSet {
     pub access_token: String,
     pub refresh_token: String,
     pub scope: String,
+    /// OIDC id_token（ADR-039）。仅当授予 scope 含 `openid` 时由 provider 返回；
+    /// 身份唯一来源是验签后的 `sub`，因此必须保留原始 JWT 供验签。
+    pub id_token: Option<String>,
     /// Wall-clock time at which the access token stops being accepted.
     pub expires_at: SystemTime,
 }
@@ -41,6 +44,7 @@ impl TokenSet {
         access_token: String,
         refresh_token: String,
         scope: String,
+        id_token: Option<String>,
         expires_in_secs: u64,
     ) -> Self {
         let issued_at = SystemTime::now();
@@ -49,6 +53,7 @@ impl TokenSet {
             access_token,
             refresh_token,
             scope,
+            id_token,
             expires_at,
         }
     }

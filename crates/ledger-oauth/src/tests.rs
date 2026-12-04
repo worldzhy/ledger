@@ -4,7 +4,9 @@
 //! pins the S256 derivation so a future refactor cannot silently change the
 //! wire format.
 
-use crate::pkce::{build_authorize_url, parse_callback, s256_challenge_for_test, PkcePair};
+use crate::pkce::{
+    build_authorize_url, generate_nonce, parse_callback, s256_challenge_for_test, PkcePair,
+};
 
 #[test]
 fn pkce_rfc_7636_appendix_b_vector() {
@@ -43,6 +45,7 @@ fn build_authorize_url_includes_all_rfc_6749_params() {
         "account.read",
         &pkce,
         "state-abc",
+        "nonce-xyz",
     );
     assert!(url.starts_with("https://nw.example.com/oauth/authorize?"));
     assert!(url.contains("response_type=code"));
@@ -52,6 +55,19 @@ fn build_authorize_url_includes_all_rfc_6749_params() {
     assert!(url.contains("code_challenge=test-challenge"));
     assert!(url.contains("code_challenge_method=S256"));
     assert!(url.contains("state=state-abc"));
+    // OIDC（ADR-039）：authorize URL 必须携带 nonce。
+    assert!(url.contains("nonce=nonce-xyz"));
+}
+
+#[test]
+fn generate_nonce_is_high_entropy_and_url_safe() {
+    let nonce = generate_nonce();
+    assert!(!nonce.is_empty());
+    assert!(
+        !nonce.contains('='),
+        "nonce must be base64url without padding"
+    );
+    assert_ne!(nonce, generate_nonce(), "nonces must be random");
 }
 
 #[test]

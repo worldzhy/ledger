@@ -31,6 +31,9 @@ struct WireTokenResponse {
     scope: String,
     #[serde(default)]
     tokenType: Option<String>,
+    // OIDC id_token（ADR-039）：仅当授予 scope 含 openid 时由 provider 返回。
+    #[serde(default)]
+    idToken: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,6 +86,7 @@ pub async fn exchange_code(
             token.accessToken,
             refresh_token,
             token.scope,
+            token.idToken,
             token.expiresIn,
         ));
     }
@@ -133,6 +137,7 @@ pub async fn refresh_token(
             token.accessToken,
             refresh_token,
             token.scope,
+            token.idToken,
             token.expiresIn,
         ));
     }
