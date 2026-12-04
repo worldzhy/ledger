@@ -13,7 +13,7 @@ use crate::AppState;
 
 #[tauri::command]
 #[specta::specta]
-pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connection>> {
+pub async fn connection_list(state: State<'_, AppState>) -> CommandResult<Vec<Connection>> {
     let project_dir = project::resolve(&state)?;
     Ok(config::load_connections(&project_dir)
         .map_err(|error| error.to_string())?
@@ -22,7 +22,7 @@ pub async fn connections(state: State<'_, AppState>) -> CommandResult<Vec<Connec
 
 #[tauri::command]
 #[specta::specta]
-pub async fn save_connection(
+pub async fn connection_save(
     state: State<'_, AppState>,
     mut connection: Connection,
     credential: Option<String>,
@@ -110,7 +110,7 @@ pub async fn save_connection(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_connection(
+pub async fn connection_delete(
     state: State<'_, AppState>,
     id: String,
 ) -> CommandResult<Vec<Connection>> {
@@ -132,7 +132,7 @@ pub async fn delete_connection(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn test_connection(state: State<'_, AppState>, id: String) -> CommandResult<TestOutcome> {
+pub async fn connection_test(state: State<'_, AppState>, id: String) -> CommandResult<TestOutcome> {
     let project_dir = project::resolve(&state)?;
     let file = config::load_connections(&project_dir).map_err(|error| error.to_string())?;
     let connection = file

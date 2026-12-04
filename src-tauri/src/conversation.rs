@@ -15,13 +15,13 @@ use crate::AppState;
 
 #[tauri::command]
 #[specta::specta]
-pub async fn create_session(state: State<'_, AppState>) -> CommandResult<ConversationSession> {
+pub async fn conversation_create(state: State<'_, AppState>) -> CommandResult<ConversationSession> {
     session::create(&project::project(&state)?).map_err(AppError::from)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn load_session(
+pub async fn conversation_load(
     state: State<'_, AppState>,
     session_id: String,
 ) -> CommandResult<ConversationSession> {
@@ -31,7 +31,7 @@ pub async fn load_session(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn context_records(
+pub async fn conversation_list_context_records(
     state: State<'_, AppState>,
     session_id: String,
 ) -> CommandResult<Vec<ledger_types::ContextRecord>> {
@@ -55,7 +55,7 @@ fn capability_root(
 
 #[tauri::command]
 #[specta::specta]
-pub fn prompt_capabilities(
+pub fn policy_list_prompt_capabilities(
     app: AppHandle,
     state: State<'_, AppState>,
     source: Option<PromptCapabilitySource>,
@@ -71,7 +71,7 @@ pub fn prompt_capabilities(
 
 #[tauri::command]
 #[specta::specta]
-pub fn save_prompt_capability(
+pub fn policy_save_prompt_capability(
     app: AppHandle,
     state: State<'_, AppState>,
     input: ledger_types::PromptCapabilityInput,
@@ -84,7 +84,7 @@ pub fn save_prompt_capability(
 
 #[tauri::command]
 #[specta::specta]
-pub fn delete_prompt_capability(
+pub fn policy_delete_prompt_capability(
     app: AppHandle,
     state: State<'_, AppState>,
     kind: ledger_types::PromptCapabilityKind,
@@ -98,7 +98,7 @@ pub fn delete_prompt_capability(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn send_message(
+pub async fn conversation_send_message(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
@@ -118,7 +118,7 @@ pub async fn send_message(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn resolve_approval(
+pub async fn conversation_resolve_approval(
     state: State<'_, AppState>,
     session_id: String,
     call_id: String,
@@ -143,7 +143,7 @@ pub async fn resolve_approval(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn pending_approvals(
+pub async fn conversation_list_pending_approvals(
     state: State<'_, AppState>,
     session_id: String,
 ) -> CommandResult<Vec<ledger_types::ApprovalRequest>> {
@@ -162,7 +162,7 @@ pub async fn pending_approvals(
 /// loop, and always confirmed per call.
 #[tauri::command]
 #[specta::specta]
-pub async fn run_model_infer(
+pub async fn model_infer(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,

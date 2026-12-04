@@ -5,19 +5,19 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
-	appSnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_snapshot", undefined, options),
-	selectEngine: (kind: EngineKind, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("select_engine", { kind }, options),
-	prepareEnvironment: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("prepare_environment", undefined, options),
-	openProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("open_project", { projectDir }, options),
-	createProject: (projectDir: string, example: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("create_project", { projectDir, example }, options),
-	clearProject: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("clear_project", undefined, options),
-	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("remove_project", { path }, options),
-	importProjectFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("import_project_file", { source }, options),
-	listProjectFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("list_project_files", undefined, options),
+	appGetSnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_get_snapshot", undefined, options),
+	appSelectEngine: (kind: EngineKind, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_select_engine", { kind }, options),
+	appPrepareEnvironment: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_prepare_environment", undefined, options),
+	appOpenProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_open_project", { projectDir }, options),
+	projectCreate: (projectDir: string, example: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("project_create", { projectDir, example }, options),
+	appClearProject: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_clear_project", undefined, options),
+	appRemoveProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_remove_project", { path }, options),
+	projectImportFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_import_file", { source }, options),
+	projectListFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("project_list_files", undefined, options),
 	/**  Bounded preview of one artifact inside the session workspace. */
-	readArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("read_artifact", { path }, options),
+	projectReadArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("project_read_artifact", { path }, options),
 	/**  Read-only provenance graph derived from recorded calls and runs (ADR-005). */
-	traceGraph: (options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("trace_graph", undefined, options),
+	appGetTraceGraph: (options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("app_get_trace_graph", undefined, options),
 	/**  Lists transform result records newest first (ADR-016). */
 	transformList: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("transform_list", undefined, options),
 	/**
@@ -34,46 +34,46 @@ export const commands = {
 	 * 
 	 *  Restoring never needs the self-check: it only touches the workspace.
 	 */
-	restoreSnapshot: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("restore_snapshot", { runId }, options),
+	snapshotRestore: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("snapshot_restore", { runId }, options),
 	/**  Disk usage of the workspace snapshots kept under `.ledger/snapshots`. */
-	snapshotUsage: (options?: InvokeOptions) => __TAURI_INVOKE<SnapshotUsage>("snapshot_usage", undefined, options),
-	setLanguage: (preference: LanguagePreference, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("set_language", { preference }, options),
-	createSession: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("create_session", undefined, options),
-	loadSession: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("load_session", { sessionId }, options),
-	contextRecords: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ContextRecord[]>("context_records", { sessionId }, options),
-	promptCapabilities: (source: PromptCapabilitySource | null, options?: InvokeOptions) => __TAURI_INVOKE<PromptCapabilities>("prompt_capabilities", { source }, options),
-	savePromptCapability: (input: PromptCapabilityInput, options?: InvokeOptions) => __TAURI_INVOKE<PromptCapabilities>("save_prompt_capability", { input }, options),
-	deletePromptCapability: (kind: PromptCapabilityKind, source: PromptCapabilitySource, slug: string, options?: InvokeOptions) => __TAURI_INVOKE<PromptCapabilities>("delete_prompt_capability", { kind, source, slug }, options),
-	sendMessage: (sessionId: string, text: string, skillIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("send_message", { sessionId, text, skillIds }, options),
-	resolveApproval: (sessionId: string, callId: string, action: ApprovalAction, options?: InvokeOptions) => __TAURI_INVOKE<null>("resolve_approval", { sessionId, callId, action }, options),
-	pendingApprovals: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovalRequest[]>("pending_approvals", { sessionId }, options),
+	snapshotGetUsage: (options?: InvokeOptions) => __TAURI_INVOKE<SnapshotUsage>("snapshot_get_usage", undefined, options),
+	appSetLanguage: (preference: LanguagePreference, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_set_language", { preference }, options),
+	conversationCreate: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("conversation_create", undefined, options),
+	conversationLoad: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("conversation_load", { sessionId }, options),
+	conversationListContextRecords: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ContextRecord[]>("conversation_list_context_records", { sessionId }, options),
+	policyListPromptCapabilities: (source: PromptCapabilitySource | null, options?: InvokeOptions) => __TAURI_INVOKE<PromptCapabilities>("policy_list_prompt_capabilities", { source }, options),
+	policySavePromptCapability: (input: PromptCapabilityInput, options?: InvokeOptions) => __TAURI_INVOKE<PromptCapabilities>("policy_save_prompt_capability", { input }, options),
+	policyDeletePromptCapability: (kind: PromptCapabilityKind, source: PromptCapabilitySource, slug: string, options?: InvokeOptions) => __TAURI_INVOKE<PromptCapabilities>("policy_delete_prompt_capability", { kind, source, slug }, options),
+	conversationSendMessage: (sessionId: string, text: string, skillIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("conversation_send_message", { sessionId, text, skillIds }, options),
+	conversationResolveApproval: (sessionId: string, callId: string, action: ApprovalAction, options?: InvokeOptions) => __TAURI_INVOKE<null>("conversation_resolve_approval", { sessionId, callId, action }, options),
+	conversationListPendingApprovals: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApprovalRequest[]>("conversation_list_pending_approvals", { sessionId }, options),
 	/**
 	 *  Explicit `model.infer` entry point. Never callable from the conversation
 	 *  loop, and always confirmed per call.
 	 */
-	runModelInfer: (sessionId: string, endpointId: string | null, inputPath: string, instruction: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("run_model_infer", { sessionId, endpointId, inputPath, instruction }, options),
-	modelSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ModelSettings>("model_settings", undefined, options),
-	modelEndpointViews: (options?: InvokeOptions) => __TAURI_INVOKE<ModelEndpointView[]>("model_endpoint_views", undefined, options),
-	saveModelSettings: (settings: ModelSettings, options?: InvokeOptions) => __TAURI_INVOKE<ModelSettings>("save_model_settings", { settings }, options),
-	saveModelCredential: (endpointId: string, apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_model_credential", { endpointId, apiKey }, options),
+	modelInfer: (sessionId: string, endpointId: string | null, inputPath: string, instruction: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationSession>("model_infer", { sessionId, endpointId, inputPath, instruction }, options),
+	modelGetSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ModelSettings>("model_get_settings", undefined, options),
+	modelListEndpointViews: (options?: InvokeOptions) => __TAURI_INVOKE<ModelEndpointView[]>("model_list_endpoint_views", undefined, options),
+	modelSaveSettings: (settings: ModelSettings, options?: InvokeOptions) => __TAURI_INVOKE<ModelSettings>("model_save_settings", { settings }, options),
+	modelSaveCredential: (endpointId: string, apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("model_save_credential", { endpointId, apiKey }, options),
 	/**
 	 *  Masked hints for stored keys, so the interface can show that a credential
 	 *  already exists without revealing it.
 	 */
-	modelKeyHints: (options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: string }>("model_key_hints", undefined, options),
-	testModel: (endpointId: string, options?: InvokeOptions) => __TAURI_INVOKE<TestOutcome>("test_model", { endpointId }, options),
-	connections: (options?: InvokeOptions) => __TAURI_INVOKE<Connection[]>("connections", undefined, options),
-	saveConnection: (connection: Connection, credential: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Connection[]>("save_connection", { connection, credential }, options),
-	deleteConnection: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Connection[]>("delete_connection", { id }, options),
-	testConnection: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TestOutcome>("test_connection", { id }, options),
-	projectPolicy: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("project_policy", undefined, options),
+	modelListKeyHints: (options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: string }>("model_list_key_hints", undefined, options),
+	modelTest: (endpointId: string, options?: InvokeOptions) => __TAURI_INVOKE<TestOutcome>("model_test", { endpointId }, options),
+	connectionList: (options?: InvokeOptions) => __TAURI_INVOKE<Connection[]>("connection_list", undefined, options),
+	connectionSave: (connection: Connection, credential: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Connection[]>("connection_save", { connection, credential }, options),
+	connectionDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Connection[]>("connection_delete", { id }, options),
+	connectionTest: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TestOutcome>("connection_test", { id }, options),
+	policyGet: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("policy_get", undefined, options),
 	/**
 	 *  Replaces the context section while keeping every existing grant, so
 	 *  tightening or opening samples never silently resets approvals.
 	 */
-	saveContextPolicy: (context: ContextPolicy, options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("save_context_policy", { context }, options),
-	revokeGrant: (tool: string, target: string, category: ToolCategory, options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("revoke_grant", { tool, target, category }, options),
-	revokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction, options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("revoke_connection_grant", { connectionId, resource, action }, options),
+	policySaveContext: (context: ContextPolicy, options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("policy_save_context", { context }, options),
+	policyRevokeGrant: (tool: string, target: string, category: ToolCategory, options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("policy_revoke_grant", { tool, target, category }, options),
+	policyRevokeConnectionGrant: (connectionId: string, resource: string, action: PolicyAction, options?: InvokeOptions) => __TAURI_INVOKE<ProjectPolicy>("policy_revoke_connection_grant", { connectionId, resource, action }, options),
 	connectionGetCatalog: (connectionId: string, options?: InvokeOptions) => __TAURI_INVOKE<Catalog | null>("connection_get_catalog", { connectionId }, options),
 	connectionDiscover: (connectionId: string, options?: InvokeOptions) => __TAURI_INVOKE<Catalog>("connection_discover", { connectionId }, options),
 	connectionExtract: (connectionId: string, resource: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary>("connection_extract", { connectionId, resource }, options),
@@ -107,7 +107,7 @@ export const commands = {
 	 *  `None` when the task has no finalized graph yet; the panel then shows the
 	 *  empty state instead of calling the run commands.
 	 */
-	taskGraph: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<DagGraphDto | null>("task_graph", { taskId }, options),
+	taskGetGraph: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<DagGraphDto | null>("task_get_graph", { taskId }, options),
 	/**
 	 *  Starts one deliverable run for the task's finalized DAG.
 	 * 
@@ -181,7 +181,7 @@ export const commands = {
 	 *  Lists every task_run row for one task, newest first. Powers the task
 	 *  detail view's run history (both exploring and deliverable runs).
 	 */
-	listTaskRunsByTask: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto[]>("list_task_runs_by_task", { taskId }, options),
+	taskRunListByTask: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto[]>("task_run_list_by_task", { taskId }, options),
 	/**
 	 *  Restore template: turns a captured backup blob into a deliverable task.
 	 * 
@@ -196,7 +196,7 @@ export const commands = {
 	 *  The frontend then drives the existing `task_run_start(task_id)` flow for
 	 *  preview + second-gate approval.
 	 */
-	restoreCreateTask: (backupId: string, connectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("restore_create_task", { backupId, connectionId }, options),
+	taskCreateRestore: (backupId: string, connectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RestoreTaskDto>("task_create_restore", { backupId, connectionId }, options),
 	/**  Lists backup rows newest-first. Powers the restore picker UI. */
 	backupList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupRowDto[]>("backup_list", undefined, options),
 	/**
@@ -204,20 +204,20 @@ export const commands = {
 	 *  empty placeholder until the user fills it in later; `provenance`
 	 *  records which conversation session and restore template produced it.
 	 */
-	createTask: (name: string, sessionId: string, template: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("create_task", { name, sessionId, template }, options),
+	taskCreate: (name: string, sessionId: string, template: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_create", { name, sessionId, template }, options),
 	/**  Lists all task rows oldest-first. */
-	listTasks: (options?: InvokeOptions) => __TAURI_INVOKE<TaskDto[]>("list_tasks", undefined, options),
+	taskList: (options?: InvokeOptions) => __TAURI_INVOKE<TaskDto[]>("task_list", undefined, options),
 	/**
 	 *  Moves a task to a new status, enforcing the ADR-028 state machine:
 	 *  `exploring -> deliverable`, `exploring -> archived`,
 	 *  `deliverable -> archived`. Anything else is rejected before the write.
 	 */
-	updateTaskStatus: (taskId: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("update_task_status", { taskId, target }, options),
+	taskUpdateStatus: (taskId: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_update_status", { taskId, target }, options),
 	/**  Deletes a task row. Errors when the row does not exist. */
-	deleteTask: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_task", { taskId }, options),
+	taskDelete: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_delete", { taskId }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
 	oauthHandleCallback: (deepLinkUrl: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_handle_callback", { deepLinkUrl }, options),
-	oauthStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_status", undefined, options),
+	oauthGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AuthSnapshot>("oauth_get_status", undefined, options),
 	oauthLogout: (options?: InvokeOptions) => __TAURI_INVOKE<null>("oauth_logout", undefined, options),
 };
 

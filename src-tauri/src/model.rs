@@ -14,14 +14,14 @@ use crate::AppState;
 
 #[tauri::command]
 #[specta::specta]
-pub async fn model_settings(app: AppHandle) -> CommandResult<ModelSettings> {
+pub async fn model_get_settings(app: AppHandle) -> CommandResult<ModelSettings> {
     let path = crate::storage::model_path(&app)?;
     config::load_model_file(&path).map_err(AppError::from)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn model_endpoint_views(app: AppHandle) -> CommandResult<Vec<ModelEndpointView>> {
+pub async fn model_list_endpoint_views(app: AppHandle) -> CommandResult<Vec<ModelEndpointView>> {
     let path = crate::storage::model_path(&app)?;
     let settings = config::load_model_file(&path).map_err(AppError::from)?;
     Ok(settings
@@ -39,7 +39,7 @@ pub async fn model_endpoint_views(app: AppHandle) -> CommandResult<Vec<ModelEndp
 
 #[tauri::command]
 #[specta::specta]
-pub async fn save_model_settings(
+pub async fn model_save_settings(
     app: AppHandle,
     settings: ModelSettings,
 ) -> CommandResult<ModelSettings> {
@@ -105,7 +105,7 @@ pub async fn save_model_settings(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn save_model_credential(
+pub async fn model_save_credential(
     app: AppHandle,
     endpoint_id: String,
     api_key: String,
@@ -133,7 +133,7 @@ pub async fn save_model_credential(
 /// already exists without revealing it.
 #[tauri::command]
 #[specta::specta]
-pub async fn model_key_hints(
+pub async fn model_list_key_hints(
     app: AppHandle,
 ) -> CommandResult<std::collections::HashMap<String, String>> {
     let path = crate::storage::model_path(&app)?;
@@ -161,7 +161,7 @@ fn mask_key(key: &str) -> String {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn test_model(
+pub async fn model_test(
     app: AppHandle,
     state: State<'_, AppState>,
     endpoint_id: String,

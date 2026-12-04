@@ -209,7 +209,7 @@ pub async fn oauth_handle_callback(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn oauth_status(state: State<'_, AppState>) -> CommandResult<AuthSnapshot> {
+pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthSnapshot> {
     let store = KeychainStore::new();
     let access = store.get(KEYCHAIN_ACCESS_TOKEN).unwrap_or_default();
     // The keychain is the source of truth for the UI probe; mirror it into the

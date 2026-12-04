@@ -479,7 +479,7 @@ pub async fn task_run_list_pending(state: State<'_, AppState>) -> CommandResult<
 /// empty state instead of calling the run commands.
 #[tauri::command]
 #[specta::specta]
-pub async fn task_graph(
+pub async fn task_get_graph(
     state: State<'_, AppState>,
     task_id: String,
 ) -> CommandResult<Option<DagGraphDto>> {
@@ -1221,7 +1221,7 @@ fn get_task_run_row(
 /// detail view's run history (both exploring and deliverable runs).
 #[tauri::command]
 #[specta::specta]
-pub async fn list_task_runs_by_task(
+pub async fn task_run_list_by_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> CommandResult<Vec<TaskRunDto>> {
@@ -1493,7 +1493,7 @@ pub struct RestoreTaskDto {
 /// preview + second-gate approval.
 #[tauri::command]
 #[specta::specta]
-pub async fn restore_create_task(
+pub async fn task_create_restore(
     state: State<'_, AppState>,
     backup_id: String,
     connection_id: Option<String>,

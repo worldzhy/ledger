@@ -21,7 +21,7 @@ use crate::{storage, AppConfig, AppState};
 
 #[tauri::command]
 #[specta::specta]
-pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapshot> {
+pub async fn app_get_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapshot> {
     let config = read_config(&state)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
@@ -29,7 +29,7 @@ pub async fn app_snapshot(state: State<'_, AppState>) -> CommandResult<AppSnapsh
 
 #[tauri::command]
 #[specta::specta]
-pub async fn select_engine(
+pub async fn app_select_engine(
     kind: EngineKind,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -52,7 +52,7 @@ pub async fn select_engine(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn prepare_environment(
+pub async fn app_prepare_environment(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
@@ -87,7 +87,7 @@ pub async fn prepare_environment(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn open_project(
+pub async fn app_open_project(
     project_dir: String,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -119,7 +119,7 @@ pub async fn open_project(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn create_project(
+pub async fn project_create(
     project_dir: String,
     example: Option<String>,
     app: AppHandle,
@@ -191,7 +191,7 @@ fn initialize_project_skeleton(project_dir: &Path) -> CommandResult<()> {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn clear_project(
+pub async fn app_clear_project(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
@@ -203,7 +203,7 @@ pub async fn clear_project(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn remove_project(
+pub async fn app_remove_project(
     path: String,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -221,7 +221,7 @@ pub async fn remove_project(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn import_project_file(
+pub async fn project_import_file(
     source: String,
     state: State<'_, AppState>,
 ) -> CommandResult<String> {
@@ -234,7 +234,7 @@ pub async fn import_project_file(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn list_project_files(
+pub async fn project_list_files(
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<ledger_types::ProjectFile>> {
     let project_dir = crate::project::resolve(&state)?;
@@ -278,7 +278,7 @@ fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
 /// Bounded preview of one artifact inside the session workspace.
 #[tauri::command]
 #[specta::specta]
-pub async fn read_artifact(
+pub async fn project_read_artifact(
     path: String,
     state: State<'_, AppState>,
 ) -> CommandResult<ArtifactPreview> {
@@ -294,7 +294,7 @@ pub async fn read_artifact(
 /// Read-only provenance graph derived from recorded calls and runs (ADR-005).
 #[tauri::command]
 #[specta::specta]
-pub async fn trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph> {
+pub async fn app_get_trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph> {
     let config = read_config(&state)?;
     let project_dir = config
         .project_dir
@@ -395,7 +395,7 @@ pub async fn transform_list_review_entries(
 /// Restoring never needs the self-check: it only touches the workspace.
 #[tauri::command]
 #[specta::specta]
-pub async fn restore_snapshot(
+pub async fn snapshot_restore(
     run_id: String,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
@@ -414,7 +414,7 @@ pub async fn restore_snapshot(
 /// Disk usage of the workspace snapshots kept under `.ledger/snapshots`.
 #[tauri::command]
 #[specta::specta]
-pub async fn snapshot_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
+pub async fn snapshot_get_usage(state: State<'_, AppState>) -> CommandResult<SnapshotUsage> {
     let config = read_config(&state)?;
     Ok(snapshot_usage_fn(config.project_dir.as_deref().map(PathBuf::from)).await?)
 }
@@ -436,7 +436,7 @@ impl From<AppConfig> for SnapshotRequest {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn set_language(
+pub async fn app_set_language(
     preference: LanguagePreference,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -537,7 +537,7 @@ impl From<ledger_db::TaskRow> for TaskDto {
 /// records which conversation session and restore template produced it.
 #[tauri::command]
 #[specta::specta]
-pub async fn create_task(
+pub async fn task_create(
     state: State<'_, AppState>,
     name: String,
     session_id: String,
@@ -601,7 +601,7 @@ pub async fn create_task(
 /// Lists all task rows oldest-first.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<TaskDto>> {
+pub async fn task_list(state: State<'_, AppState>) -> CommandResult<Vec<TaskDto>> {
     let project_dir = project(&state)?;
     let rows = ledger_db::run_sync(&project_dir, move |pool| {
         Box::pin(async move {
@@ -624,7 +624,7 @@ pub async fn list_tasks(state: State<'_, AppState>) -> CommandResult<Vec<TaskDto
 /// `deliverable -> archived`. Anything else is rejected before the write.
 #[tauri::command]
 #[specta::specta]
-pub async fn update_task_status(
+pub async fn task_update_status(
     state: State<'_, AppState>,
     task_id: String,
     target: String,
@@ -697,7 +697,7 @@ pub async fn update_task_status(
 /// Deletes a task row. Errors when the row does not exist.
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_task(state: State<'_, AppState>, task_id: String) -> CommandResult<()> {
+pub async fn task_delete(state: State<'_, AppState>, task_id: String) -> CommandResult<()> {
     let project_dir = project(&state)?;
     let task_id_for_db = task_id.clone();
     let deleted = ledger_db::run_sync(&project_dir, move |pool| {
