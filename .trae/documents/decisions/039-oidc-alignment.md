@@ -152,9 +152,20 @@
 - 失败路径实测：用一把被 DeepSeek 判定无效（上游 401）的旧 key 时，流内发出 `failed`（`code=model_auth`），错误分类与终态事件正常；换成有效 key 后同一路径转绿。
 - 修复后 `format:check` / `lint` / `build` 全绿；全量 `npm test` 为 1488 通过 / 1 失败，唯一失败仍是预存的 penetration-testing ISO-8601 断言。
 
+**桌面壳（Tauri）原生链路**
+
+- 构建方式：`cargo build -p ledger --features tauri/custom-protocol` 生成内嵌前端资源的 debug 二进制（不带该 feature 时 `tauri` 处于 dev 模式，会去连 `devUrl`，本机表现为空白窗）；按 bundle 结构组装 `.app`，Info.plist 声明 `ledger` scheme 并放行本地网络。macOS 不对 `/tmp` 下的 app 解析 URL scheme（`open ledger://` 报 `kLSApplicationNotFoundErr`），因此落到 `~/Applications` 后再 `lsregister -f` 注册。
+- 真实 UI 点击：启动后真实登录页渲染“使用 nightwatch 登录”；验收脚本只在 DOM 层点击该按钮（等价用户点击），随后实际走 `oauth_start_login`。
+- 系统浏览器打开：nw 实际收到浏览器请求 `GET /oauth/authorize?response_type=code&client_id=ledger&redirect_uri=ledger%3A%2F%2Foauth%2Fcallback&scope=openid&code_challenge_method=S256&state=…&nonce=…`（请求 URL 由临时 `NODE_OPTIONS` 预加载日志捕获，只记录 method 与 url）。
+- 原生深链：`open "ledger://oauth/callback?code=…&state=…"` 由 LaunchServices 投递给运行中的同一进程（pid 未变），前端 `oauth://deep-link` 事件收到完整回调 URL，`state` 与 pending 一致。
+- 换 token 与验签：应用随后实际发出 `POST /oauth/token`；UI 从登录页切到主界面，说明 `exchange_code` + `OidcVerifier`（真实 discovery/JWKS/RS256/`aud=ledger`/nonce）全部通过。
+- keychain 写入与持久化：nw 侧 ledger OAuth 会话 +1；终止进程重启后应用直接就绪于主界面（`oauth_get_status` 从 OS keychain 读回 token），不再出现登录页。
+- 登出：应用调用真实 `oauth_logout`，nw 收到 `POST /oauth/revoke`；UI 回到登录页；会话行 -1 回到基线；`oauth-access-token`、`oauth-refresh-token`、`oauth-id-token`、`oauth-expires-at`、`oauth-account-id`、`oauth-scope` 六个 keychain 账户全部不存在；再次重启仍停在登录页。
+- 验收后清理：卸载并删除临时 app bundle、撤销 LaunchServices 注册、还原被临时移走的本地 `config.json` 与 `dist`、移除预加载与临时脚本；nw 恢复为不带预加载的运行参数。
+
 **未覆盖边界**
 
-- 未启动 Tauri 桌面壳，因此 OS keychain 写入、系统浏览器打开与 deep-link 原生事件尚未做端到端 UI 验收；本次覆盖的是 ledger 实际生产 OAuth transport 与 OIDC verifier。
+- 桌面壳验收只在 macOS 完成；Windows/Linux 的 scheme 注册与 keychain 后端差异、以及目标环境实际签名发布包未覆盖。
 - Copilot SSE 的浏览器层未重复点测：本次用与前端同一类 `aud=nw-web` Web 会话 token 直接打 `/copilot/chat` 验证事件流；前端自身的登录、刷新、`/account/me` 已在上一轮浏览器 UI 中验证过。
 
 ### 顺序依赖
