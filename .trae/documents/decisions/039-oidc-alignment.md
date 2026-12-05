@@ -125,7 +125,7 @@
 **部署注意**
 
 - 签发与校验在同一 commit 上线，不能单独先部署校验。存量无 `aud` 的 access token 会立即 401，客户端走既有 refresh 获取带 audience 的新 token；refresh token 的签名与存储未改，不因此强制全量重登。
-- nw 前端无代码改动；本地浏览器已完成登录、刷新与登出，SSE 因本地无 active Copilot model 未验证。部署环境仍需按下方清单做运行时回归，详见下一节。
+- nw 前端无代码改动；本地浏览器已完成登录、刷新与登出，Copilot SSE 已用真实模型在 API 层验证（见下一节）。部署环境仍需按下方清单做运行时回归。
 
 ### 本地真实链路验收（2026-12-05）
 
@@ -147,12 +147,15 @@
 - OAuth/OIDC：authorize、consent、state 回调、PKCE token exchange、`scope=openid`、raw userinfo、refresh_token 轮换和 revoke 全通过；OAuth access token 的 `aud=ledger`，`/account/me` 返回 403，revoke 后 refresh 返回 400、access 请求返回 401。
 - 用实时 JWKS 对本轮 4 个 access token 与 2 个 id_token 做了 RS256 验签；id_token 的 `iss`/`aud`/`sub`/`exp`/首次 nonce 及刷新时不带 nonce 均符合预期。
 - 直接调用 ledger 生产 `ledger-oauth` crate 对真实 nw 再跑一遍：`exchange_code` → `OidcVerifier`（真实 discovery/JWKS/RS256/nonce）→ `refresh_token` → 新 id_token 验签 → `/account/me` 403 / userinfo `sub` → `revoke` 全通过。
+- Copilot SSE：以 `aud=nw-web` 的 Web 会话 bearer 调用 `POST /copilot/chat` 返回 200，响应头为 `Content-Type: text/event-stream`、`Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no`、chunked；事件序列为 `run-started` → 2 个 `text-delta`（拼出 `pong`）→ `run-finished`（`finishReason=stop`，usage 7934/2/7936），全程无 401、无 409 `no_active_model`。同端点去掉 bearer 返回 401，鉴权未被旁路。
+- 模型侧前置：`POST /llm/connections/test` 对 DeepSeek 真实上游返回 `Connection successful.`；`PATCH /llm/scopes/copilot` 绑定后 `GET /llm/scopes` 显示 copilot → `deepseek-chat`。验收完成后连接与绑定已删除，本地库恢复 0 行。
+- 失败路径实测：用一把被 DeepSeek 判定无效（上游 401）的旧 key 时，流内发出 `failed`（`code=model_auth`），错误分类与终态事件正常；换成有效 key 后同一路径转绿。
 - 修复后 `format:check` / `lint` / `build` 全绿；全量 `npm test` 为 1488 通过 / 1 失败，唯一失败仍是预存的 penetration-testing ISO-8601 断言。
 
 **未覆盖边界**
 
-- SSE：本地没有 active Copilot model，`/copilot/chat` 在 preflight 返回 409 `no_active_model`，因此未进入事件流；这不是 401/aud 失败，但也不能据此宣称 SSE 验收通过。
 - 未启动 Tauri 桌面壳，因此 OS keychain 写入、系统浏览器打开与 deep-link 原生事件尚未做端到端 UI 验收；本次覆盖的是 ledger 实际生产 OAuth transport 与 OIDC verifier。
+- Copilot SSE 的浏览器层未重复点测：本次用与前端同一类 `aud=nw-web` Web 会话 token 直接打 `/copilot/chat` 验证事件流；前端自身的登录、刷新、`/account/me` 已在上一轮浏览器 UI 中验证过。
 
 ### 顺序依赖
 
