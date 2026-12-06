@@ -293,8 +293,6 @@ export interface AppCopy {
     /** Account menu placeholder */
     accountMenu: string;
     account: string;
-    /** Placeholder display name for the local (no-auth) user in the left footer */
-    localUser: string;
     systemSettings: string;
     /** Message list: empty state */
     emptySession: string;

@@ -1,4 +1,4 @@
-import { Globe } from "lucide-react";
+import { Cable, Camera, CircleUserRound, Container, Settings2, SquareTerminal, type LucideIcon } from "lucide-react";
 
 import { EngineCard } from "@/features/run/engine-card";
 import { EnvironmentCard } from "@/features/run/environment-card";
@@ -13,6 +13,15 @@ import { api } from "@/lib/api";
 import type { AppSnapshot, EngineKind, LanguagePreference } from "@/lib/generated";
 
 export type SystemSection = "general" | "endpoints" | "capabilities" | "environment" | "snapshot" | "account";
+
+export const SYSTEM_SECTION_ICONS: Record<SystemSection, LucideIcon> = {
+  general: Settings2,
+  endpoints: Cable,
+  capabilities: SquareTerminal,
+  environment: Container,
+  snapshot: Camera,
+  account: CircleUserRound,
+};
 
 type Props = {
   section: SystemSection;
@@ -42,11 +51,12 @@ export function SystemSettings({
 }: Props) {
   const dict = useDictionary();
   const settingsCopy = dict.settings;
+  const SectionIcon = SYSTEM_SECTION_ICONS[section];
 
   return (
     <SettingsPanel
       title={settingsCopy.tabs.system[section]}
-      icon={<Globe className="size-4" />}
+      icon={<SectionIcon className="size-4" />}
       closeLabel={settingsCopy.close}
       disabled={disabled}
       onClose={onClose}

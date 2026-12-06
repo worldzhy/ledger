@@ -95,12 +95,18 @@ export default function App() {
 
   return (
     <LocaleProvider locale={locale}>
-      <AppShell onLocaleChange={setLocale} />
+      <AppShell accountId={auth.accountId} onLocaleChange={setLocale} />
     </LocaleProvider>
   );
 }
 
-function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "english") => void }) {
+function AppShell({
+  accountId,
+  onLocaleChange,
+}: {
+  accountId: string | null;
+  onLocaleChange: (locale: "chinese" | "english") => void;
+}) {
   const dict = useDictionary().app;
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -227,6 +233,7 @@ function AppShell({ onLocaleChange }: { onLocaleChange: (locale: "chinese" | "en
           ) : (
             <ConversationView
               key={snapshot?.projectDir ?? "no-projectDir"}
+              accountId={accountId}
               snapshot={snapshot}
               projectDir={snapshot?.projectDir ?? null}
               projects={snapshot?.projects ?? []}

@@ -268,7 +268,6 @@ export const en: AppCopy = {
     toggleRightPanel: "Expand right panel",
     accountMenu: "Account management placeholder",
     account: "Account",
-    localUser: "Local User",
     systemSettings: "System settings",
     emptySession: "After creating a session, describe the data work you want to complete in natural language.",
     streamingRole: "Model",

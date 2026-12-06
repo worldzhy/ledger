@@ -252,7 +252,6 @@ export const zh: AppCopy = {
     toggleRightPanel: "展开右面板",
     accountMenu: "账户管理预留",
     account: "账户",
-    localUser: "本地用户",
     systemSettings: "系统设置",
     emptySession: "新建会话后，用自然语言描述你想完成的数据工作。",
     streamingRole: "模型",

@@ -1,4 +1,4 @@
-import { Database, ClipboardList, DatabaseZap, Plus } from "lucide-react";
+import { Database, ClipboardList, Plus, TableProperties } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export type ConversationSidePanelProps = {
 const TABS: { key: SidebarTabKey; icon: React.ReactNode }[] = [
   { key: "tasks", icon: <ClipboardList className="size-4" /> },
   { key: "dataSources", icon: <Database className="size-4" /> },
-  { key: "parquet", icon: <DatabaseZap className="size-4" /> },
+  { key: "parquet", icon: <TableProperties className="size-4" /> },
 ];
 
 export function ConversationSidePanel(props: ConversationSidePanelProps) {

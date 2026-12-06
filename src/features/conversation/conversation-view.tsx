@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Eye,
   GitBranch,
-  Globe,
   ListChecks,
   Network,
   PanelRight,
@@ -16,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ProjectSettings } from "@/features/settings/project-settings";
-import { SystemSettings } from "@/features/settings/system-settings";
+import { SYSTEM_SECTION_ICONS, SystemSettings } from "@/features/settings/system-settings";
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
@@ -36,6 +35,7 @@ export type SystemSection = "general" | "endpoints" | "capabilities" | "environm
 export type SettingsState = "project" | SystemSection | null;
 
 export function ConversationView({
+  accountId,
   snapshot,
   projectDir,
   projects,
@@ -53,6 +53,7 @@ export function ConversationView({
   onSelectEngine,
   onPrepareEnvironment,
 }: {
+  accountId: string | null;
   snapshot: AppSnapshot | null;
   projectDir: string | null;
   projects: string[];
@@ -204,6 +205,7 @@ export function ConversationView({
           </div>
           <SideFooter
             disabled={disabled}
+            accountId={accountId}
             activeSection={settingsState === "project" ? null : settingsState}
             onSelectSection={(section) => onSettingsStateChange(section)}
           />
@@ -356,27 +358,33 @@ const SYSTEM_SECTION_ORDER: SystemSection[] = [
 
 function SideFooter({
   disabled,
+  accountId,
   activeSection,
   onSelectSection,
 }: {
   disabled: boolean;
+  accountId: string | null;
   activeSection: SystemSection | null;
   onSelectSection: (section: SystemSection) => void;
 }) {
   const dict = useDictionary();
   const [open, setOpen] = useState(false);
   const settingsCopy = dict.settings;
+  const sections = [...SYSTEM_SECTION_ORDER].sort((left, right) =>
+    settingsCopy.tabs.system[left].localeCompare(settingsCopy.tabs.system[right]),
+  );
 
   return (
     <div className="shrink-0 bg-muted/40">
       {open && (
         <div className="space-y-0.5 p-1">
-          <p className="px-2 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="whitespace-nowrap px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">
             {dict.conversation.systemSettings}
           </p>
-          {SYSTEM_SECTION_ORDER.map((section) => {
+          {sections.map((section) => {
             const label = settingsCopy.tabs.system[section];
             const active = activeSection === section;
+            const SectionIcon = SYSTEM_SECTION_ICONS[section];
             return (
               <Button
                 key={section}
@@ -388,9 +396,7 @@ function SideFooter({
                   onSelectSection(section);
                 }}
               >
-                {section === "general" && <Globe className="size-3.5" />}
-                {section === "account" && <User className="size-3.5" />}
-                {section !== "general" && section !== "account" && <Settings2 className="size-3.5" />}
+                <SectionIcon className="size-3.5" />
                 {label}
               </Button>
             );
@@ -405,7 +411,9 @@ function SideFooter({
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
           <User className="size-3.5" />
         </span>
-        <span className="truncate text-foreground">{dict.conversation.localUser}</span>
+        <span className="truncate text-foreground" title={accountId ?? undefined}>
+          {accountId ?? dict.conversation.account}
+        </span>
       </button>
     </div>
   );
