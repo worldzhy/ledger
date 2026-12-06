@@ -1,11 +1,12 @@
-// Builds the two companion binaries and stages them where Tauri expects
-// external binaries: src-tauri/binaries/<name>-<target-triple>.
+// Cleans previous Rust build artifacts, builds the two companion binaries, and
+// stages them where Tauri expects external binaries:
+// src-tauri/binaries/<name>-<target-triple>.
 //
 // Tauri copies those files next to the app executable at dev and bundle time.
 // Run through `npm run sidecar:dev` or `npm run sidecar:release`.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -20,6 +21,8 @@ function tool(name) {
 
 const cargo = tool("cargo");
 const rustc = tool("rustc");
+
+execFileSync(cargo, ["clean"], { stdio: "inherit" });
 
 const hostTriple = execFileSync(rustc, ["-vV"], { encoding: "utf8" })
   .split("\n")
@@ -36,24 +39,9 @@ mkdirSync(destinationRoot, { recursive: true });
 
 const sidecarNames = ["ledger-tabular-engine", "ledger-connector-runtime"];
 
-// Skip cargo build if all staged binaries exist and are newer than their
-// source artifacts. This avoids re-triggering the expensive duckdb C++ build
-// on every `tauri dev` when nothing has changed.
-const stagedFresh = sidecarNames.every((name) => {
-  const source = join("target", profile, `${name}${suffix}`);
-  const destination = join(destinationRoot, `${name}-${hostTriple}${suffix}`);
-  try {
-    return existsSync(destination) && statSync(destination).mtimeMs >= statSync(source).mtimeMs;
-  } catch {
-    return false;
-  }
-});
-
-if (!stagedFresh) {
-  const args = ["build", "-p", "ledger-tabular-engine", "-p", "ledger-connector-runtime"];
-  if (release) args.push("--release");
-  execFileSync(cargo, args, { stdio: "inherit" });
-}
+const args = ["build", "-p", "ledger-tabular-engine", "-p", "ledger-connector-runtime"];
+if (release) args.push("--release");
+execFileSync(cargo, args, { stdio: "inherit" });
 
 for (const name of sidecarNames) {
   const source = join("target", profile, `${name}${suffix}`);
