@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.worldzhy.ledger",
   "build": {
-    "beforeDevCommand": "npm run sidecar:dev && npm run dev",
+    "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run sidecar:release && npm run build",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
   "app": {
