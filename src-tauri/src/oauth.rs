@@ -119,8 +119,8 @@ pub struct StartLoginResult {
 ///
 /// Switching between local dev and production nw is a code change, not a
 /// configuration drift.
-const NW_BASE_URL: &str = "http://localhost:3000";
-const NW_CLIENT_ID: &str = "ledger";
+const NW_BASE_URL: &str = "https://staging.nw.inceptionpad.com";
+const NW_CLIENT_ID: &str = "7dfSnGWb1VexrmR2xKk.zjg_1PUiVwn_D9lC.kN7imVuo8fI";
 // ADR-039 阶段 3：请求 openid scope 以获得 id_token；身份改由验签 id_token 确立。
 const NW_SCOPE: &str = "openid";
 
