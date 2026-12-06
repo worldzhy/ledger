@@ -13,6 +13,7 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use crate::error::{OAuthError, OAuthResult};
+use crate::append_url_path;
 
 /// discovery 文档中我们需要的字段（OpenID Connect Discovery §3）。
 #[derive(Debug, Clone, Deserialize)]
@@ -148,10 +149,7 @@ impl OidcVerifier {
     }
 
     async fn fetch_discovery(&self, base_url: &str) -> OAuthResult<DiscoveryDocument> {
-        let url = format!(
-            "{}/.well-known/openid-configuration",
-            base_url.trim_end_matches('/')
-        );
+        let url = append_url_path(base_url, ".well-known/openid-configuration").to_string();
         let resp = self
             .http
             .get(&url)

@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::error::{OAuthError, OAuthResult};
+use crate::append_url_path;
 
 const VERIFIER_ENTROPY_BYTES: usize = 32; // 256 bits, well above RFC 7636 minimum (128)
 const STATE_ENTROPY_BYTES: usize = 24;
@@ -84,8 +85,7 @@ pub fn build_authorize_url(
     state: &str,
     nonce: &str,
 ) -> String {
-    let mut url = Url::parse(base).unwrap_or_else(|_| Url::parse("http://localhost").unwrap());
-    url.set_path("/oauth/authorize");
+    let mut url = append_url_path(base, "/oauth/authorize");
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("response_type", "code");

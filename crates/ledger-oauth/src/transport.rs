@@ -5,9 +5,9 @@
 //! HTTP.
 
 use serde::Deserialize;
-use url::Url;
 
 use crate::error::{OAuthError, OAuthResult};
+use crate::append_url_path;
 use crate::token::{AuthConfig, TokenSet};
 
 /// The nw backend wraps every response in a unified envelope:
@@ -52,7 +52,7 @@ pub async fn exchange_code(
     code: &str,
     code_verifier: &str,
 ) -> OAuthResult<TokenSet> {
-    let url = join_token_url(&config.base_url);
+    let url = append_url_path(&config.base_url, "/oauth/token");
     // The nw token endpoint expects camelCase body fields (NestJS DTO),
     // not the RFC 6749 snake_case wire names. ValidationPipe strips
     // unknown fields, so snake_case would 400.
@@ -111,7 +111,7 @@ pub async fn refresh_token(
     config: &AuthConfig,
     refresh_token_value: &str,
 ) -> OAuthResult<TokenSet> {
-    let url = join_token_url(&config.base_url);
+    let url = append_url_path(&config.base_url, "/oauth/token");
     // Same camelCase contract as exchange_code.
     let form = [
         ("grantType", "refresh_token"),
@@ -162,7 +162,7 @@ pub async fn revoke(
     access_token: &str,
     refresh_token_value: &str,
 ) -> OAuthResult<()> {
-    let url = join_revoke_url(&config.base_url);
+    let url = append_url_path(&config.base_url, "/oauth/revoke");
     let response = http
         .post(url)
         .bearer_auth(access_token)
@@ -183,18 +183,4 @@ pub async fn revoke(
         )));
     }
     Ok(())
-}
-
-fn join_token_url(base: &str) -> String {
-    join_path(base, "/oauth/token")
-}
-
-fn join_revoke_url(base: &str) -> String {
-    join_path(base, "/oauth/revoke")
-}
-
-fn join_path(base: &str, path: &str) -> String {
-    let mut url = Url::parse(base).unwrap_or_else(|_| Url::parse("http://localhost").unwrap());
-    url.set_path(path);
-    url.into()
 }

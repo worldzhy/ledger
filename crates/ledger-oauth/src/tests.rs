@@ -60,6 +60,55 @@ fn build_authorize_url_includes_all_rfc_6749_params() {
 }
 
 #[test]
+fn build_authorize_url_preserves_a_base_path_prefix() {
+    // An issuer mounted under `/api` (e.g. staging nw) must keep that prefix
+    // on the authorize endpoint — `Url::set_path` would silently drop it.
+    let pkce = PkcePair {
+        verifier: "v".into(),
+        challenge: "c".into(),
+    };
+    let url = build_authorize_url(
+        "https://staging.nw.example.com/api",
+        "ledger",
+        "ledger://oauth/callback",
+        "openid",
+        &pkce,
+        "s",
+        "n",
+    );
+    assert!(
+        url.starts_with("https://staging.nw.example.com/api/oauth/authorize?"),
+        "authorize URL must keep the base path prefix, got: {url}"
+    );
+}
+
+#[test]
+fn append_url_path_keeps_prefix_and_normalizes_slashes() {
+    use crate::append_url_path;
+
+    // base path prefix is preserved
+    assert_eq!(
+        append_url_path("https://nw.example.com/api", "/oauth/token").as_str(),
+        "https://nw.example.com/api/oauth/token"
+    );
+    // trailing slash on the base does not produce a double slash
+    assert_eq!(
+        append_url_path("https://nw.example.com/api/", "oauth/token").as_str(),
+        "https://nw.example.com/api/oauth/token"
+    );
+    // a base with no path behaves exactly as before (backward compatible)
+    assert_eq!(
+        append_url_path("https://nw.example.com", "/oauth/authorize").as_str(),
+        "https://nw.example.com/oauth/authorize"
+    );
+    // discovery well-known path
+    assert_eq!(
+        append_url_path("https://nw.example.com/api", ".well-known/openid-configuration").as_str(),
+        "https://nw.example.com/api/.well-known/openid-configuration"
+    );
+}
+
+#[test]
 fn generate_nonce_is_high_entropy_and_url_safe() {
     let nonce = generate_nonce();
     assert!(!nonce.is_empty());

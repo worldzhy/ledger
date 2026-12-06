@@ -26,6 +26,21 @@ mod pkce;
 mod token;
 mod transport;
 
+use url::Url;
+
+/// Appends a provider-relative path to a base URL, preserving any path prefix
+/// the base already carries (for example an issuer mounted under `/api`).
+///
+/// `Url::set_path` would overwrite the base path and drop such a prefix, so
+/// every provider URL in this crate is assembled through this helper instead.
+pub(crate) fn append_url_path(base: &str, relative: &str) -> Url {
+    let mut url = Url::parse(base).unwrap_or_else(|_| Url::parse("http://localhost").unwrap());
+    let base_path = url.path().trim_end_matches('/');
+    let rel = relative.trim_start_matches('/');
+    url.set_path(&format!("{base_path}/{rel}"));
+    url
+}
+
 pub use error::{OAuthError, OAuthResult};
 pub use oidc::OidcVerifier;
 pub use pkce::{build_authorize_url, generate_nonce, generate_state, parse_callback, PkcePair};
