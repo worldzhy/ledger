@@ -27,8 +27,7 @@ export function ApprovalCard({
       <div className="flex flex-wrap items-center gap-2">
         <ShieldCheck className="size-4 text-amber-600" />
         <span className="font-medium">
-          {toolLabel(labels, request.tool)}
-          {dict.needsConfirmation}
+          {toolLabel(labels, request.tool)} {dict.needsConfirmation}
         </span>
         <Badge variant="outline">{categoryLabel(labels, request.category)}</Badge>
         <Badge variant="outline">{request.reversible ? dict.reversible : dict.irreversible}</Badge>
