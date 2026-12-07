@@ -551,6 +551,7 @@ export const zh: AppCopy = {
       actionResolve: "处理",
       actionRevert: "回退",
       resolveValuePlaceholder: "最终值",
+      resolveColumnPlaceholder: "列",
     },
   },
   workbench: {
@@ -614,6 +615,12 @@ export const zh: AppCopy = {
       statusArchived: "已归档",
       openSession: "打开会话",
       archive: "归档",
+      moreActions: "更多任务操作",
+      pinned: "置顶任务",
+      tasks: "任务",
+      pinnedEmpty: "暂无置顶任务",
+      pin: "置顶",
+      unpin: "取消置顶",
     },
     taskApproval: {
       title: "待审批回写",

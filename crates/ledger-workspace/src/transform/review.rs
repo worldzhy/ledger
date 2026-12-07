@@ -281,11 +281,13 @@ pub fn reviewed_subset(
     let entries: Vec<ReviewEntry> =
         store::read_jsonl(&target.join(REVIEWS_FILE)).unwrap_or_default();
     let mut last: HashMap<&str, &EntryAction> = HashMap::new();
-    let mut resolve_values: HashMap<&str, &str> = HashMap::new();
+    // Map row_id → (column, value) for rows whose current state is Resolved.
+    let mut resolve_overrides: HashMap<&str, (&str, &str)> = HashMap::new();
     for entry in &entries {
         last.insert(&entry.row_id, &entry.action);
-        if let EntryAction::Resolution(ResolutionAction::Resolve { value }) = &entry.action {
-            resolve_values.insert(&entry.row_id, value);
+        if let EntryAction::Resolution(ResolutionAction::Resolve { column, value }) = &entry.action
+        {
+            resolve_overrides.insert(&entry.row_id, (column, value));
         }
     }
 
@@ -307,6 +309,10 @@ pub fn reviewed_subset(
         } else {
             blocked += 1;
         }
+        // R21-03: remove stale overrides for rows that are no longer Resolved.
+        if state != RowState::Resolved {
+            resolve_overrides.remove(row_id);
+        }
     }
     if blocked > 0 {
         return Err(WorkspaceError::InvalidRequest(format!(
@@ -327,19 +333,18 @@ pub fn reviewed_subset(
         .collect();
     let subset_columns: Vec<_> = keep.iter().map(|index| columns[*index].clone()).collect();
 
-    // Identify the first non-reserved column as the resolve target.
-    // TODO: replace with explicit reviewable-columns declaration (ADR-040 decision six).
-    let resolve_target = keep.first().copied();
-
     let subset_rows: Vec<ledger_parquet_io::Row> = accepted
         .iter()
         .map(|row| {
             let row_id = row_id_of(row, id_index).unwrap_or_default();
             let mut cells: Vec<Option<ScalarValue>> =
                 keep.iter().map(|index| row[*index].clone()).collect();
-            // Apply resolve value to the target column for resolved rows.
-            if let (Some(target_idx), Some(value)) = (resolve_target, resolve_values.get(row_id)) {
-                if let Some(cell_position) = keep.iter().position(|i| *i == target_idx) {
+            // Apply resolve override only for rows whose current state is Resolved.
+            if let Some((column_name, value)) = resolve_overrides.get(row_id) {
+                if let Some(cell_position) = keep
+                    .iter()
+                    .position(|i| columns[*i].name == *column_name)
+                {
                     cells[cell_position] = Some(ScalarValue::String(value.to_string()));
                 }
             }

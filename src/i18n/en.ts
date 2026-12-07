@@ -572,6 +572,7 @@ export const en: AppCopy = {
       actionResolve: "Resolve",
       actionRevert: "Revert",
       resolveValuePlaceholder: "Final value",
+      resolveColumnPlaceholder: "Column",
     },
   },
   workbench: {
@@ -636,6 +637,12 @@ export const en: AppCopy = {
       statusArchived: "Archived",
       openSession: "Open session",
       archive: "Archive",
+      moreActions: "More task actions",
+      pinned: "Pinned tasks",
+      tasks: "Tasks",
+      pinnedEmpty: "No pinned tasks",
+      pin: "Pin",
+      unpin: "Unpin",
     },
     taskApproval: {
       title: "Pending write-back",

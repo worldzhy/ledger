@@ -3,4 +3,4 @@
 /**
  * Actions available within the resolution phase (ADR-040 decision three).
  */
-export type ResolutionAction = { "resolve": { value: string, } };
+export type ResolutionAction = { "resolve": { column: string, value: string, } };

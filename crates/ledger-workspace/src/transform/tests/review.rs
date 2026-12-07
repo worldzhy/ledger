@@ -297,6 +297,7 @@ fn takeover_transitions_to_resolution() {
         &record.transform_id,
         &[String::from("r1")],
         EntryAction::Resolution(ResolutionAction::Resolve {
+            column: "email".into(),
             value: "same_person".into(),
         }),
         None,
@@ -355,6 +356,7 @@ fn rejected_row_can_resolve_directly() {
         &record.transform_id,
         &[String::from("r1")],
         EntryAction::Resolution(ResolutionAction::Resolve {
+            column: "email".into(),
             value: "shared_email".into(),
         }),
         None,
@@ -393,6 +395,7 @@ fn reviewed_subset_applies_resolve_values() {
         &record.transform_id,
         &[String::from("r2")],
         EntryAction::Resolution(ResolutionAction::Resolve {
+            column: "email".into(),
             value: "corrected@x.com".into(),
         }),
         None,

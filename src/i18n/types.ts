@@ -610,6 +610,7 @@ export interface AppCopy {
       actionTakeover: string;
       actionResolve: string;
       actionRevert: string;
+      resolveColumnPlaceholder: string;
       resolveValuePlaceholder: string;
     };
   };
@@ -679,6 +680,12 @@ export interface AppCopy {
       statusArchived: string;
       openSession: string;
       archive: string;
+      moreActions: string;
+      pinned: string;
+      tasks: string;
+      pinnedEmpty: string;
+      pin: string;
+      unpin: string;
     };
     /** TaskApprovalPanel (deliverable write-back approval) */
     taskApproval: {

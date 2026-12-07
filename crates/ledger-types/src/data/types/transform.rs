@@ -140,7 +140,7 @@ pub enum ReviewAction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ResolutionAction {
-    Resolve { value: String },
+    Resolve { column: String, value: String },
 }
 
 /// Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).

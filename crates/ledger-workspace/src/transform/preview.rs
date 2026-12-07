@@ -87,7 +87,12 @@ pub fn preview(
                     _ => RowState::ReviewPending,
                 };
 
-                if row_state.label() == status_filter {
+                // "resolution_pending" filter also matches rejected rows
+                // (they belong in the resolution queue).
+                let matches_filter = row_state.label() == status_filter
+                    || (status_filter == "resolution_pending" && row_state == RowState::Rejected);
+
+                if matches_filter {
                     if matched.len() >= limit {
                         truncated = true;
                         break;

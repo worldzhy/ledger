@@ -46,6 +46,7 @@ fn entry_action_serializes_correctly() {
     let takeover = EntryAction::Takeover;
     let revert = EntryAction::Revert;
     let resolve = EntryAction::Resolution(ResolutionAction::Resolve {
+        column: "classification".into(),
         value: "same_person".into(),
     });
 

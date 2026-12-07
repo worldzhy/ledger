@@ -16,7 +16,7 @@ const DETERMINATION_COLUMN = "_determination";
 
 type Phase = "review" | "resolution";
 const REVIEW_FILTERS = ["pending", "accepted", "rejected"] as const;
-const RESOLUTION_FILTERS = ["pending", "resolved"] as const;
+const RESOLUTION_FILTERS = ["resolution_pending", "resolved"] as const;
 
 function countsLabel(
   record: TransformRecord,
@@ -54,6 +54,7 @@ export function ReviewPanel({
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [resolveValue, setResolveValue] = useState("");
+  const [resolveColumn, setResolveColumn] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,6 +84,15 @@ export function ReviewPanel({
     }
     return preview.rows.map((row) => row[rowIdIndex]).filter((id) => id.length > 0);
   }, [preview, rowIdIndex]);
+
+  const resolvableColumns = useMemo(() => {
+    if (!preview) {
+      return [];
+    }
+    return preview.headers.filter(
+      (h) => h !== ROW_ID_COLUMN && h !== STATUS_COLUMN && h !== DETERMINATION_COLUMN,
+    );
+  }, [preview]);
 
   const refresh = useCallback(async () => {
     try {
@@ -129,7 +139,7 @@ export function ReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [selectedId, filter, records]);
+  }, [selectedId, filter, records, phase]);
 
   async function apply(action: EntryAction) {
     if (!selectedId || selectedRows.size === 0) {
@@ -180,7 +190,7 @@ export function ReviewPanel({
 
   function switchPhase(next: Phase) {
     setPhase(next);
-    setFilter("pending");
+    setFilter(next === "review" ? "pending" : "resolution_pending");
     setSelectedRows(new Set());
   }
 
@@ -413,6 +423,19 @@ export function ReviewPanel({
                       </>
                     ) : (
                       <>
+                        <select
+                          value={resolveColumn}
+                          disabled={disabled || busy}
+                          className="h-6 rounded-md border border-input bg-background px-2 text-xs"
+                          onChange={(event) => setResolveColumn(event.target.value)}
+                        >
+                          <option value="">{dict.resolveColumnPlaceholder}</option>
+                          {resolvableColumns.map((column) => (
+                            <option key={column} value={column}>
+                              {column}
+                            </option>
+                          ))}
+                        </select>
                         <Input
                           value={resolveValue}
                           placeholder={dict.resolveValuePlaceholder}
@@ -424,10 +447,10 @@ export function ReviewPanel({
                           size="sm"
                           variant="outline"
                           className="h-6 text-xs"
-                          disabled={disabled || busy || selectedRows.size === 0 || !resolveValue.trim()}
+                          disabled={disabled || busy || selectedRows.size === 0 || !resolveValue.trim() || !resolveColumn}
                           onClick={() =>
                             void apply({
-                              resolution: { resolve: { value: resolveValue.trim() } },
+                              resolution: { resolve: { column: resolveColumn, value: resolveValue.trim() } },
                             } as EntryAction)
                           }
                         >

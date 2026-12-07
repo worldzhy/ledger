@@ -213,6 +213,11 @@ export const commands = {
 	 *  `deliverable -> archived`. Anything else is rejected before the write.
 	 */
 	taskUpdateStatus: (taskId: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_update_status", { taskId, target }, options),
+	/**
+	 *  Pins or unpins a task without changing its lifecycle status. Archived
+	 *  tasks cannot be pinned; archiving clears the flag in the same write.
+	 */
+	taskSetPinned: (taskId: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_set_pinned", { taskId, pinned }, options),
 	/**  Deletes a task row. Errors when the row does not exist. */
 	taskDelete: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_delete", { taskId }, options),
 	oauthStartLogin: (options?: InvokeOptions) => __TAURI_INVOKE<StartLoginResult>("oauth_start_login", undefined, options),
@@ -1006,6 +1011,7 @@ export type RecordRef = {
 
 /**  Actions available within the resolution phase (ADR-040 decision three). */
 export type ResolutionAction = { resolve: {
+	column: string,
 	value: string,
 } };
 
@@ -1255,6 +1261,7 @@ export type TaskDto = {
 	originRunId: string,
 	provenance: string | null,
 	status: string,
+	pinned: boolean,
 	createdAt: string,
 };
 
