@@ -12,7 +12,7 @@ use ledger_types::{
 use super::dir;
 use super::load_blocking;
 use super::preview::count_states;
-use super::register::{row_id_of, write_table};
+use super::register::row_id_of;
 use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
 
@@ -341,9 +341,8 @@ pub fn reviewed_subset(
                 keep.iter().map(|index| row[*index].clone()).collect();
             // Apply resolve override only for rows whose current state is Resolved.
             if let Some((column_name, value)) = resolve_overrides.get(row_id) {
-                if let Some(cell_position) = keep
-                    .iter()
-                    .position(|i| columns[*i].name == *column_name)
+                if let Some(cell_position) =
+                    keep.iter().position(|i| columns[*i].name == *column_name)
                 {
                     cells[cell_position] = Some(ScalarValue::String(value.to_string()));
                 }

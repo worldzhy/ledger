@@ -16,8 +16,6 @@ use crate::store;
 
 /// Rows returned by one review preview (ADR-006: bounded reads only).
 pub const PREVIEW_ROWS: usize = 200;
-/// Rows scanned when filtering a preview by review status.
-const PREVIEW_SCAN_ROWS: usize = 2_000;
 
 /// Bounded preview of one transform result, optionally filtered to a single
 /// derived row state (ADR-040).
@@ -51,9 +49,18 @@ pub fn preview(
                 last.insert(&entry.row_id, &entry.action);
             }
 
-            let id_idx = artifact.headers.iter().position(|h| h == REVIEW_ROW_ID_COLUMN);
-            let det_idx = artifact.headers.iter().position(|h| h == DETERMINATION_COLUMN);
-            let status_idx = artifact.headers.iter().position(|h| h == REVIEW_STATUS_COLUMN);
+            let id_idx = artifact
+                .headers
+                .iter()
+                .position(|h| h == REVIEW_ROW_ID_COLUMN);
+            let det_idx = artifact
+                .headers
+                .iter()
+                .position(|h| h == DETERMINATION_COLUMN);
+            let status_idx = artifact
+                .headers
+                .iter()
+                .position(|h| h == REVIEW_STATUS_COLUMN);
 
             if let (Some(id_idx), Some(status_idx)) = (id_idx, status_idx) {
                 for row in &mut artifact.rows {
@@ -106,7 +113,9 @@ pub fn preview(
                             .get(det_idx)
                             .and_then(|cell| cell.as_ref())
                             .and_then(|cell| match cell {
-                                ScalarValue::String(label) => Some(Determination::from_label(label)),
+                                ScalarValue::String(label) => {
+                                    Some(Determination::from_label(label))
+                                }
                                 _ => None,
                             })
                             .unwrap_or(Determination::Determined);
@@ -125,7 +134,7 @@ pub fn preview(
                         truncated = true;
                         break;
                     }
-                    let mut cells: Vec<String> = row.iter().map(|cell| cell_text(cell)).collect();
+                    let mut cells: Vec<String> = row.iter().map(cell_text).collect();
                     // Replace _review_status with the derived state label.
                     if let Some(idx) = status_column_index {
                         if idx < cells.len() {

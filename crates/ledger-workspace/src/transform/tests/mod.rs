@@ -1,9 +1,8 @@
 use super::*;
 use ledger_types::{
-    ColumnSchema, DatasetRef, Determination, EntryAction, Initiator, LogicalType, RecordKind,
-    RecordRef, ResolutionAction, ReviewAction, ScalarValue, TransformAttempt, TransformInput,
-    TransformRecord, TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
-    REVIEW_STATUS_COLUMN,
+    ColumnSchema, DatasetRef, EntryAction, Initiator, LogicalType, RecordKind, RecordRef,
+    ResolutionAction, ReviewAction, ScalarValue, TransformAttempt, TransformInput, TransformRecord,
+    TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -109,21 +108,6 @@ pub(super) fn write_positional_evidence(path: &Path, reasons: &[&str]) {
     let rows: Vec<Vec<Option<ScalarValue>>> =
         reasons.iter().map(|reason| vec![text(reason)]).collect();
     write_table_file(path, &columns, &rows);
-}
-
-pub(super) fn prepare_worker() {
-    if std::env::var_os("LEDGER_TABULAR_ENGINE_BIN").is_some() {
-        return;
-    }
-    let name = format!("ledger-tabular-engine{}", std::env::consts::EXE_SUFFIX);
-    let candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug")
-        .join(name);
-    assert!(
-        candidate.is_file(),
-        "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running transform preview tests"
-    );
-    std::env::set_var("LEDGER_TABULAR_ENGINE_BIN", candidate);
 }
 
 pub(super) fn register_reviewable(project_dir: &Path) -> TransformRecord {
