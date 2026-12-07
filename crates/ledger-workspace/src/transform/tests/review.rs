@@ -141,18 +141,12 @@ fn review_actions_update_counts_and_audit() {
     let entries = review_entries(project_dir, &record.transform_id).expect("entries");
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].row_id, "r1");
-    assert_eq!(
-        entries[0].action,
-        EntryAction::Review(ReviewAction::Accept)
-    );
+    assert_eq!(entries[0].action, EntryAction::Review(ReviewAction::Accept));
     assert_eq!(entries[0].actor, REVIEW_ACTOR);
     assert_eq!(entries[0].result_ref, RESULT_FILE);
     assert_eq!(entries[0].note.as_deref(), Some("duplicate email"));
     assert_eq!(entries[1].row_id, "r2");
-    assert_eq!(
-        entries[1].action,
-        EntryAction::Review(ReviewAction::Reject)
-    );
+    assert_eq!(entries[1].action, EntryAction::Review(ReviewAction::Reject));
 
     let reloaded = load(project_dir, &record.transform_id).expect("reload");
     assert_eq!(reloaded.review_counts.expect("counts").accepted, 1);
@@ -254,9 +248,11 @@ fn reviewed_subset_blocks_until_every_row_is_terminal() {
         .expect("reviewable transform");
     let (columns, rows) = ledger_parquet_io::read_table(&path).expect("read subset");
     assert_eq!(rows.len(), 2);
-    assert!(columns.iter().all(|column| column.name != REVIEW_ROW_ID_COLUMN
-        && column.name != REVIEW_STATUS_COLUMN
-        && column.name != DETERMINATION_COLUMN));
+    assert!(columns
+        .iter()
+        .all(|column| column.name != REVIEW_ROW_ID_COLUMN
+            && column.name != REVIEW_STATUS_COLUMN
+            && column.name != DETERMINATION_COLUMN));
 }
 
 #[test]
@@ -416,9 +412,8 @@ fn reviewed_subset_applies_resolve_values() {
     let r2_row = rows
         .iter()
         .find(|row| {
-            row.iter().any(|cell| {
-                matches!(cell, Some(ScalarValue::String(v)) if v == "corrected@x.com")
-            })
+            row.iter()
+                .any(|cell| matches!(cell, Some(ScalarValue::String(v)) if v == "corrected@x.com"))
         })
         .expect("resolved row with corrected value");
     assert!(

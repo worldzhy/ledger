@@ -11,8 +11,8 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use crate::error::{OAuthError, OAuthResult};
 use crate::append_url_path;
+use crate::error::{OAuthError, OAuthResult};
 
 const VERIFIER_ENTROPY_BYTES: usize = 32; // 256 bits, well above RFC 7636 minimum (128)
 const STATE_ENTROPY_BYTES: usize = 24;

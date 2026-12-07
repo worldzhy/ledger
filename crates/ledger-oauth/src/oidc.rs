@@ -12,8 +12,8 @@ use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::error::{OAuthError, OAuthResult};
 use crate::append_url_path;
+use crate::error::{OAuthError, OAuthResult};
 
 /// discovery 文档中我们需要的字段（OpenID Connect Discovery §3）。
 #[derive(Debug, Clone, Deserialize)]

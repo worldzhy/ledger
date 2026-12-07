@@ -103,7 +103,11 @@ fn append_url_path_keeps_prefix_and_normalizes_slashes() {
     );
     // discovery well-known path
     assert_eq!(
-        append_url_path("https://nw.example.com/api", ".well-known/openid-configuration").as_str(),
+        append_url_path(
+            "https://nw.example.com/api",
+            ".well-known/openid-configuration"
+        )
+        .as_str(),
         "https://nw.example.com/api/.well-known/openid-configuration"
     );
 }

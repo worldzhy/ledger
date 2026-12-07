@@ -5,8 +5,8 @@ use serde_json::json;
 
 use super::refs::{Initiator, RecordKind};
 use super::transform::{
-    Determination, EntryAction, ResolutionAction, ReviewAction, ReviewCounts, ReviewState,
-    ResolutionState, RowState, TransformInput, TransformKind, TransformRecord, TransformStatus,
+    Determination, EntryAction, ResolutionAction, ResolutionState, ReviewAction, ReviewCounts,
+    ReviewState, RowState, TransformInput, TransformKind, TransformRecord, TransformStatus,
 };
 
 #[test]

@@ -234,7 +234,10 @@ impl RowState {
 
 /// Derives the current row state from determination and the last review entry
 /// (ADR-040 decision four).
-pub fn derive_row_state(determination: Determination, last_action: Option<&EntryAction>) -> RowState {
+pub fn derive_row_state(
+    determination: Determination,
+    last_action: Option<&EntryAction>,
+) -> RowState {
     match last_action {
         None => match determination {
             Determination::Determined => RowState::ReviewPending,
