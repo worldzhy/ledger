@@ -8,11 +8,15 @@
           "properties": {
             "resolve": {
               "properties": {
+                "column": {
+                  "type": "string"
+                },
                 "value": {
                   "type": "string"
                 }
               },
               "required": [
+                "column",
                 "value"
               ],
               "type": "object"

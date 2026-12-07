@@ -82,6 +82,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::commands::task_create,
             crate::commands::task_list,
             crate::commands::task_update_status,
+            crate::commands::task_set_pinned,
             crate::commands::task_delete,
             crate::oauth::oauth_start_login,
             crate::oauth::oauth_handle_callback,
