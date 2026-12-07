@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use ledger_types::{
-    derive_row_state, Determination, EntryAction, ReviewEntry, RowState, ScalarValue,
-    TransformRecord, TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
+    derive_row_state, Determination, EntryAction, ResolutionAction, ReviewEntry, RowState,
+    ScalarValue, TransformRecord, TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
     REVIEW_STATUS_COLUMN,
 };
 
@@ -148,7 +148,7 @@ pub fn apply_entry_action(
 
     // Re-derive counts from full entry log.
     let all_entries: Vec<ReviewEntry> = store::read_jsonl(&reviews_path)?;
-    let counts = derive_counts(&rows, id_index, determination_index, &all_entries);
+    let counts = count_states(&rows, id_index, determination_index, &all_entries);
     record.review_counts = Some(counts);
     record.row_count = Some(rows.len() as u64);
     record.result_hash = Some(store::hash_file(&result_path)?);
@@ -182,40 +182,6 @@ fn validate_action(current: RowState, action: &EntryAction) -> Result<(), Worksp
         )));
     }
     Ok(())
-}
-
-/// Derives review counts from the full entry log (ADR-040 decision four).
-fn derive_counts(
-    rows: &[ledger_parquet_io::Row],
-    id_index: usize,
-    determination_index: usize,
-    entries: &[ReviewEntry],
-) -> ledger_types::ReviewCounts {
-    let mut last: HashMap<&str, &EntryAction> = HashMap::new();
-    for entry in entries {
-        last.insert(&entry.row_id, &entry.action);
-    }
-    let mut counts = ledger_types::ReviewCounts::default();
-    for row in rows {
-        let row_id = row_id_of(row, id_index).unwrap_or_default();
-        let determination = row
-            .get(determination_index)
-            .and_then(|cell| cell.as_ref())
-            .and_then(|cell| match cell {
-                ScalarValue::String(label) => Some(Determination::from_label(label)),
-                _ => None,
-            })
-            .unwrap_or(Determination::Determined);
-        let state = derive_row_state(determination, last.get(row_id).copied());
-        match state {
-            RowState::ReviewPending => counts.review_pending += 1,
-            RowState::Accepted => counts.accepted += 1,
-            RowState::Rejected => counts.rejected += 1,
-            RowState::ResolutionPending => counts.resolution_pending += 1,
-            RowState::Resolved => counts.resolved += 1,
-        }
-    }
-    counts
 }
 
 fn mirror_review_to_db(
@@ -311,12 +277,16 @@ pub fn reviewed_subset(
             WorkspaceError::InvalidRequest(String::from("result has no determination column"))
         })?;
 
-    // Derive current states from entry log.
+    // Derive current states and collect resolve values from entry log.
     let entries: Vec<ReviewEntry> =
         store::read_jsonl(&target.join(REVIEWS_FILE)).unwrap_or_default();
     let mut last: HashMap<&str, &EntryAction> = HashMap::new();
+    let mut resolve_values: HashMap<&str, &str> = HashMap::new();
     for entry in &entries {
         last.insert(&entry.row_id, &entry.action);
+        if let EntryAction::Resolution(ResolutionAction::Resolve { value }) = &entry.action {
+            resolve_values.insert(&entry.row_id, value);
+        }
     }
 
     let mut blocked = 0usize;
@@ -356,9 +326,25 @@ pub fn reviewed_subset(
         .map(|(index, _)| index)
         .collect();
     let subset_columns: Vec<_> = keep.iter().map(|index| columns[*index].clone()).collect();
+
+    // Identify the first non-reserved column as the resolve target.
+    // TODO: replace with explicit reviewable-columns declaration (ADR-040 decision six).
+    let resolve_target = keep.first().copied();
+
     let subset_rows: Vec<ledger_parquet_io::Row> = accepted
         .iter()
-        .map(|row| keep.iter().map(|index| row[*index].clone()).collect())
+        .map(|row| {
+            let row_id = row_id_of(row, id_index).unwrap_or_default();
+            let mut cells: Vec<Option<ScalarValue>> =
+                keep.iter().map(|index| row[*index].clone()).collect();
+            // Apply resolve value to the target column for resolved rows.
+            if let (Some(target_idx), Some(value)) = (resolve_target, resolve_values.get(row_id)) {
+                if let Some(cell_position) = keep.iter().position(|i| *i == target_idx) {
+                    cells[cell_position] = Some(ScalarValue::String(value.to_string()));
+                }
+            }
+            cells
+        })
         .collect();
 
     let hash = record.result_hash.as_deref().unwrap_or_default();

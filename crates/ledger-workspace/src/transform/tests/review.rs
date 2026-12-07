@@ -364,3 +364,62 @@ fn rejected_row_can_resolve_directly() {
     assert_eq!(counts.resolved, 1);
     assert_eq!(counts.review_pending, 1);
 }
+
+#[test]
+fn reviewed_subset_applies_resolve_values() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let record = register_reviewable(project_dir);
+
+    // Accept r1, reject r2, then resolve with a corrected value.
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Review(ReviewAction::Accept),
+        None,
+    )
+    .expect("accept r1");
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r2")],
+        EntryAction::Review(ReviewAction::Reject),
+        None,
+    )
+    .expect("reject r2");
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r2")],
+        EntryAction::Resolution(ResolutionAction::Resolve {
+            value: "corrected@x.com".into(),
+        }),
+        None,
+    )
+    .expect("resolve r2");
+
+    let path = reviewed_subset(project_dir, &record.transform_id)
+        .expect("gate clears")
+        .expect("reviewable transform");
+    let (columns, rows) = ledger_parquet_io::read_table(&path).expect("read subset");
+    assert_eq!(rows.len(), 2);
+
+    // The email column should contain the resolve value for r2.
+    let email_index = columns
+        .iter()
+        .position(|column| column.name == "email")
+        .expect("email column");
+    let r2_row = rows
+        .iter()
+        .find(|row| {
+            row.iter().any(|cell| {
+                matches!(cell, Some(ScalarValue::String(v)) if v == "corrected@x.com")
+            })
+        })
+        .expect("resolved row with corrected value");
+    assert!(
+        matches!(&r2_row[email_index], Some(ScalarValue::String(v)) if v == "corrected@x.com"),
+        "resolved row should have corrected email"
+    );
+}
