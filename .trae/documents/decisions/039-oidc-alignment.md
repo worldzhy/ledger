@@ -1,7 +1,8 @@
 # 039 登录对齐 OIDC 最小集：让 nw 成为 OP，ledger 只认验签过的 id_token
 
-- 状态：已接受（四阶段均已落地，阶段之间未保留兼容层）
+- 状态：已接受（四阶段均已落地；token wire 与派生传输口径已被部分取代，其余决策继续有效）
 - 日期：2026-12-04
+- Superseded by（部分）：ADR-041，仅取代第 5 项“不改 token 端点的 wire 格式”及派生 camelCase/envelope 实施口径
 - 承接：ADR-034（IPC 会话门禁）、ADR-026（OAuth keychain 与明文回环）
 - 相关：ledger `naming-registry.md` §1 `resource / oauth`、§4 事件表；nw `devbie ADR-040`（浏览器会话）、`devbie ADR-051`（`sid` claim）
 - 依据：对 nw 后端与前端逐点取证（见「背景与取证」），并对 ledger 侧现有登录链路逐一核对
