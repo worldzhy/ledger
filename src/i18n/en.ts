@@ -260,8 +260,6 @@ export const en: AppCopy = {
       "No container engine selected: choose an engine in system settings and complete environment self-check, otherwise tasks cannot run.",
     environmentNotReady:
       "Runtime environment has not passed self-check: complete preparation in system settings, otherwise tasks cannot run.",
-    sessionHealthy:
-      "Session runs under the current project; context only sends workspace metadata and whitelisted samples, and model requests and sessions go through approval cards.",
     noProject:
       "Create or select a project in project settings (gear icon at the top of the left pane) before starting a session.",
     noActiveTask: "No active task — pick or create one in the left pane.",

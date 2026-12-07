@@ -235,7 +235,7 @@ export function ConversationView({
                       ? dict.engineNotSelected
                       : !snapshot.selfCheck?.passed
                         ? dict.environmentNotReady
-                        : dict.sessionHealthy
+                        : ""
                     : ""}
                 </p>
               </div>

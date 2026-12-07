@@ -246,7 +246,6 @@ export const zh: AppCopy = {
     settingsClose: "关闭设置",
     engineNotSelected: "尚未选择容器引擎：请在系统设置里选择引擎并完成环境自检，否则任务无法执行。",
     environmentNotReady: "执行环境尚未通过自检：请在系统设置里完成准备，否则任务无法执行。",
-    sessionHealthy: "会话运行在当前项目下；上下文只上送工作区元数据与白名单样本，模型请求与会话都会经过审批卡片。",
     noProject: "请先在项目设置（左栏顶部齿轮图标）里创建或选择一个项目，再开始会话。",
     noActiveTask: "暂无活动任务 — 在左栏选择或新建一个。",
     toggleRightPanel: "展开右面板",

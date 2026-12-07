@@ -282,8 +282,6 @@ export interface AppCopy {
     engineNotSelected: string;
     /** Header status line when environment not ready */
     environmentNotReady: string;
-    /** Header status line when session is healthy */
-    sessionHealthy: string;
     /** Header status line when no project selected */
     noProject: string;
     /** Header title when project is selected but no active task */
