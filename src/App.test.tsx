@@ -44,6 +44,8 @@ describe("App authentication expiry", () => {
     vi.mocked(api.oauthStatus).mockResolvedValue({
       loggedIn: true,
       accountId: "account-1",
+      name: "Test User",
+      email: "test@example.com",
       scope: "account.read",
       accessExpired: false,
     });

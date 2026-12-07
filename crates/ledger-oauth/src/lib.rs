@@ -45,7 +45,7 @@ pub(crate) fn append_url_path(base: &str, relative: &str) -> Url {
 }
 
 pub use error::{OAuthError, OAuthResult};
-pub use oidc::OidcVerifier;
+pub use oidc::{OidcVerifier, UserInfo};
 pub use pkce::{build_authorize_url, generate_nonce, generate_state, parse_callback, PkcePair};
 pub use token::{AuthConfig, TokenSet};
 pub use transport::{exchange_code, refresh_token, revoke};

@@ -39,7 +39,7 @@ export default function App() {
         // Treat a probe failure as unauthenticated; the user can retry from
         // the login page.
         if (!cancelled) {
-          setAuth({ loggedIn: false, accountId: null, scope: null, accessExpired: false });
+          setAuth({ loggedIn: false, accountId: null, name: null, email: null, scope: null, accessExpired: false });
           setAuthChecked(true);
         }
       }
@@ -58,6 +58,8 @@ export default function App() {
       setAuth({
         loggedIn: false,
         accountId: null,
+        name: null,
+        email: null,
         scope: null,
         accessExpired: event.payload !== "logout",
       });
@@ -84,7 +86,14 @@ export default function App() {
               try {
                 setAuth(await api.oauthStatus());
               } catch {
-                setAuth({ loggedIn: false, accountId: null, scope: null, accessExpired: false });
+                setAuth({
+                  loggedIn: false,
+                  accountId: null,
+                  name: null,
+                  email: null,
+                  scope: null,
+                  accessExpired: false,
+                });
               }
             })();
           }}
@@ -95,16 +104,18 @@ export default function App() {
 
   return (
     <LocaleProvider locale={locale}>
-      <AppShell accountId={auth.accountId} onLocaleChange={setLocale} />
+      <AppShell name={auth.name} email={auth.email} onLocaleChange={setLocale} />
     </LocaleProvider>
   );
 }
 
 function AppShell({
-  accountId,
+  name,
+  email,
   onLocaleChange,
 }: {
-  accountId: string | null;
+  name: string | null;
+  email: string | null;
   onLocaleChange: (locale: "chinese" | "english") => void;
 }) {
   const dict = useDictionary().app;
@@ -233,7 +244,8 @@ function AppShell({
           ) : (
             <ConversationView
               key={snapshot?.projectDir ?? "no-projectDir"}
-              accountId={accountId}
+              name={name}
+              email={email}
               snapshot={snapshot}
               projectDir={snapshot?.projectDir ?? null}
               projects={snapshot?.projects ?? []}

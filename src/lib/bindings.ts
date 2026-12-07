@@ -310,6 +310,10 @@ export type AuthSnapshot = {
 	loggedIn: boolean,
 	/**  Present only when `logged_in` is true. */
 	accountId: string | null,
+	/**  Present when the provider returned a profile name. */
+	name: string | null,
+	/**  Present when the provider returned an email address. */
+	email: string | null,
 	/**  Present only when `logged_in` is true. */
 	scope: string | null,
 	/**

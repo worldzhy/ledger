@@ -25,7 +25,8 @@ export type SystemSection = "general" | "endpoints" | "capabilities" | "environm
 export type SettingsState = "project" | SystemSection | null;
 
 export function ConversationView({
-  accountId,
+  name,
+  email,
   snapshot,
   projectDir,
   projects,
@@ -43,7 +44,8 @@ export function ConversationView({
   onSelectEngine,
   onPrepareEnvironment,
 }: {
-  accountId: string | null;
+  name: string | null;
+  email: string | null;
   snapshot: AppSnapshot | null;
   projectDir: string | null;
   projects: string[];
@@ -195,7 +197,8 @@ export function ConversationView({
           </div>
           <SideFooter
             disabled={disabled}
-            accountId={accountId}
+            name={name}
+            email={email}
             activeSection={settingsState === "project" ? null : settingsState}
             onSelectSection={(section) => onSettingsStateChange(section)}
           />
@@ -346,14 +349,16 @@ const SYSTEM_SECTION_ORDER: SystemSection[] = [
   "account",
 ];
 
-function SideFooter({
+export function SideFooter({
   disabled,
-  accountId,
+  name,
+  email,
   activeSection,
   onSelectSection,
 }: {
   disabled: boolean;
-  accountId: string | null;
+  name: string | null;
+  email: string | null;
   activeSection: SystemSection | null;
   onSelectSection: (section: SystemSection) => void;
 }) {
@@ -401,8 +406,15 @@ function SideFooter({
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
           <User className="size-3.5" />
         </span>
-        <span className="truncate text-foreground" title={accountId ?? undefined}>
-          {accountId ?? dict.conversation.account}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-foreground" title={name ?? email ?? undefined}>
+            {name ?? email ?? dict.conversation.account}
+          </span>
+          {name && email && (
+            <span className="block truncate text-[11px] text-muted-foreground" title={email}>
+              {email}
+            </span>
+          )}
         </span>
       </button>
     </div>

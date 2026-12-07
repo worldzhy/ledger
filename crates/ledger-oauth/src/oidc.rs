@@ -20,6 +20,15 @@ use crate::error::{OAuthError, OAuthResult};
 struct DiscoveryDocument {
     issuer: String,
     jwks_uri: String,
+    userinfo_endpoint: String,
+}
+
+/// Standard OIDC userinfo claims used by the account display.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UserInfo {
+    pub sub: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
 }
 
 /// JWKS 中的一个 JWK。只支持 RSA（`kty = "RSA"`），`n`/`e` 为 base64url。
@@ -56,6 +65,7 @@ struct Cache {
     base_url: Option<String>,
     issuer: Option<String>,
     jwks_uri: Option<String>,
+    userinfo_endpoint: Option<String>,
     keys: Vec<Jwk>,
 }
 
@@ -110,6 +120,7 @@ impl OidcVerifier {
             cache.base_url = Some(base_url.to_string());
             cache.issuer = Some(doc.issuer);
             cache.jwks_uri = Some(doc.jwks_uri);
+            cache.userinfo_endpoint = Some(doc.userinfo_endpoint);
             cache.keys.clear();
         }
         let issuer = cache.issuer.clone().expect("issuer set above");
@@ -146,6 +157,46 @@ impl OidcVerifier {
             }
         }
         Ok(claims.sub)
+    }
+
+    /// Fetches profile claims from the discovered userinfo endpoint.
+    pub async fn fetch_userinfo(
+        &self,
+        base_url: &str,
+        access_token: &str,
+    ) -> OAuthResult<UserInfo> {
+        let userinfo_endpoint = {
+            let mut cache = self.cache.lock().await;
+            if cache.base_url.as_deref() != Some(base_url) || cache.issuer.is_none() {
+                let doc = self.fetch_discovery(base_url).await?;
+                cache.base_url = Some(base_url.to_string());
+                cache.issuer = Some(doc.issuer);
+                cache.jwks_uri = Some(doc.jwks_uri);
+                cache.userinfo_endpoint = Some(doc.userinfo_endpoint);
+                cache.keys.clear();
+            }
+            cache
+                .userinfo_endpoint
+                .clone()
+                .expect("userinfo_endpoint set above")
+        };
+
+        let resp = self
+            .http
+            .get(userinfo_endpoint)
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|e| OAuthError::Network(format!("userinfo: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(OAuthError::Network(format!(
+                "userinfo returned HTTP {}",
+                resp.status()
+            )));
+        }
+        resp.json::<UserInfo>()
+            .await
+            .map_err(|e| OAuthError::InvalidResponse(format!("userinfo body: {e}")))
     }
 
     async fn fetch_discovery(&self, base_url: &str) -> OAuthResult<DiscoveryDocument> {
@@ -269,11 +320,19 @@ mod tests {
                     serde_json::json!({
                         "issuer": base_for_thread,
                         "jwks_uri": format!("{base_for_thread}/jwks.json"),
+                        "userinfo_endpoint": format!("{base_for_thread}/userinfo"),
                     })
                     .to_string()
                 } else if path.starts_with("/jwks.json") {
                     serde_json::json!({"keys":[{"kty":"RSA","kid":KID,"n":JWK_N,"e":JWK_E}]})
                         .to_string()
+                } else if path.starts_with("/userinfo") {
+                    serde_json::json!({
+                        "sub": "user-1",
+                        "name": "Test User",
+                        "email": "test@example.com",
+                    })
+                    .to_string()
                 } else {
                     "{}".to_string()
                 };
@@ -395,5 +454,20 @@ mod tests {
         // 未知 kid：JWKS 只有 test-1，重取后仍无 → fail-closed。
         let token = sign(&base, "ledger", "user-1", Some("n-1"), 3600, "unknown-kid");
         assert!(v.verify_id_token(&base, &token, Some("n-1")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn fetches_profile_from_the_discovered_userinfo_endpoint() {
+        let base = serve_op();
+        let verifier = OidcVerifier::new("ledger");
+
+        let profile = verifier
+            .fetch_userinfo(&base, "access-token")
+            .await
+            .expect("fetch userinfo");
+
+        assert_eq!(profile.sub, "user-1");
+        assert_eq!(profile.name.as_deref(), Some("Test User"));
+        assert_eq!(profile.email.as_deref(), Some("test@example.com"));
     }
 }

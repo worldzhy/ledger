@@ -13,7 +13,7 @@
 
 use ledger_oauth::{
     build_authorize_url, exchange_code, generate_nonce, parse_callback, refresh_token, revoke,
-    AuthConfig, OAuthError, OidcVerifier, PkcePair, TokenSet,
+    AuthConfig, OAuthError, OidcVerifier, PkcePair, TokenSet, UserInfo,
 };
 use ledger_settings::credentials::{CredentialStore, KeychainStore};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,8 @@ const KEYCHAIN_REFRESH_TOKEN: &str = "oauth-refresh-token";
 const KEYCHAIN_SCOPE: &str = "oauth-scope";
 const KEYCHAIN_EXPIRES_AT: &str = "oauth-expires-at-ms";
 const KEYCHAIN_ACCOUNT_ID: &str = "oauth-account-id";
+const KEYCHAIN_NAME: &str = "oauth-name";
+const KEYCHAIN_EMAIL: &str = "oauth-email";
 
 /// The pending authorize flow held in memory (never persisted).
 ///
@@ -97,6 +99,10 @@ pub struct AuthSnapshot {
     pub logged_in: bool,
     /// Present only when `logged_in` is true.
     pub account_id: Option<String>,
+    /// Present when the provider returned a profile name.
+    pub name: Option<String>,
+    /// Present when the provider returned an email address.
+    pub email: Option<String>,
     /// Present only when `logged_in` is true.
     pub scope: Option<String>,
     /// True when the access token is already past expiry and a refresh has
@@ -226,7 +232,20 @@ pub async fn oauth_handle_callback(
         .await
         .map_err(map_oauth_error)?;
 
-    // 5. Persist to keychain.
+    // 5. Profile claims are optional and never replace the verified identity.
+    let (name, email) =
+        match fetch_user_profile(&config.base_url, &token_set.access_token, &account_id).await {
+            Some(profile) => {
+                persist_user_profile(&profile);
+                (profile.name, profile.email)
+            }
+            None => {
+                clear_user_profile();
+                (None, None)
+            }
+        };
+
+    // 6. Persist to keychain.
     persist_token_set(&token_set).map_err(AppError::internal)?;
     persist_account_id(&account_id);
     state.session.set_logged_in(true);
@@ -234,6 +253,8 @@ pub async fn oauth_handle_callback(
     Ok(AuthSnapshot {
         logged_in: true,
         account_id: Some(account_id),
+        name,
+        email,
         scope: Some(token_set.scope.clone()),
         access_expired: false,
     })
@@ -251,12 +272,16 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
         return Ok(AuthSnapshot {
             logged_in: false,
             account_id: None,
+            name: None,
+            email: None,
             scope: None,
             access_expired: false,
         });
     }
     let scope = store.get(KEYCHAIN_SCOPE).unwrap_or_default();
     let account_id = read_account_id();
+    let mut name = read_profile_value(KEYCHAIN_NAME);
+    let mut email = read_profile_value(KEYCHAIN_EMAIL);
     let expires_at_ms = store.get(KEYCHAIN_EXPIRES_AT).unwrap_or_default();
     let access_expired = expires_at_ms
         .parse::<u64>()
@@ -266,9 +291,25 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
         })
         .map(|expires_at| std::time::SystemTime::now() >= expires_at)
         .unwrap_or(true);
+
+    // Backfill profile fields for sessions created before they were persisted.
+    // An expired access token is left to the background refresher.
+    if !access_expired && (name.is_none() || email.is_none()) {
+        if let Some(account_id) = account_id.as_deref() {
+            let config = auth_config();
+            if let Some(profile) = fetch_user_profile(&config.base_url, &access, account_id).await {
+                persist_user_profile(&profile);
+                name = profile.name;
+                email = profile.email;
+            }
+        }
+    }
+
     Ok(AuthSnapshot {
         logged_in: true,
         account_id,
+        name,
+        email,
         scope: if scope.is_empty() { None } else { Some(scope) },
         access_expired,
     })
@@ -342,6 +383,48 @@ fn persist_account_id(account_id: &str) {
     let _ = KeychainStore::new().set(KEYCHAIN_ACCOUNT_ID, account_id);
 }
 
+async fn fetch_user_profile(
+    base_url: &str,
+    access_token: &str,
+    account_id: &str,
+) -> Option<UserInfo> {
+    match oidc_verifier().fetch_userinfo(base_url, access_token).await {
+        Ok(profile) if profile.sub == account_id => Some(profile),
+        Ok(_) => {
+            tracing::warn!("userinfo sub does not match the verified id_token; ignoring profile");
+            None
+        }
+        Err(error) => {
+            tracing::warn!("failed to fetch userinfo; keeping the session active: {error}");
+            None
+        }
+    }
+}
+
+fn persist_user_profile(profile: &UserInfo) {
+    let store = KeychainStore::new();
+    for (reference, value) in [
+        (KEYCHAIN_NAME, profile.name.as_deref()),
+        (KEYCHAIN_EMAIL, profile.email.as_deref()),
+    ] {
+        match value {
+            Some(value) if !value.is_empty() => {
+                let _ = store.set(reference, value);
+            }
+            _ => {
+                let _ = store.delete(reference);
+            }
+        }
+    }
+}
+
+fn clear_user_profile() {
+    let store = KeychainStore::new();
+    for reference in [KEYCHAIN_NAME, KEYCHAIN_EMAIL] {
+        let _ = store.delete(reference);
+    }
+}
+
 fn clear_token_store() {
     let store = KeychainStore::new();
     for reference in [
@@ -350,14 +433,19 @@ fn clear_token_store() {
         KEYCHAIN_SCOPE,
         KEYCHAIN_EXPIRES_AT,
         KEYCHAIN_ACCOUNT_ID,
+        KEYCHAIN_NAME,
+        KEYCHAIN_EMAIL,
     ] {
         let _ = store.delete(reference);
     }
 }
 
 fn read_account_id() -> Option<String> {
-    let store = KeychainStore::new();
-    let value = store.get(KEYCHAIN_ACCOUNT_ID).unwrap_or_default();
+    read_profile_value(KEYCHAIN_ACCOUNT_ID)
+}
+
+fn read_profile_value(reference: &str) -> Option<String> {
+    let value = KeychainStore::new().get(reference).unwrap_or_default();
     if value.is_empty() {
         None
     } else {
