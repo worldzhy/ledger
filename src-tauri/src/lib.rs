@@ -169,6 +169,7 @@ pub fn run() {
                 project_dir_lock: Arc::new(AsyncMutex::new(())),
                 http: reqwest::Client::builder()
                     .user_agent("ledger/0.1")
+                    .timeout(ledger_oauth::HTTP_TIMEOUT)
                     .redirect(reqwest::redirect::Policy::none())
                     .build()
                     .expect("failed to build http client"),

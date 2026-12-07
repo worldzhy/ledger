@@ -171,6 +171,21 @@ pub async fn oauth_start_login(state: State<'_, AppState>) -> CommandResult<Star
     })
 }
 
+fn take_pending_auth(
+    pending: &mut Option<PendingAuth>,
+    incoming_state: &str,
+) -> CommandResult<PendingAuth> {
+    match pending.as_ref() {
+        None => Err(AppError::invalid_input(
+            "no pending login flow; start a login before opening the callback",
+        )),
+        Some(pending_auth) if pending_auth.state.as_str() != incoming_state => Err(
+            AppError::invalid_input("oauth state mismatch; refusing to exchange code"),
+        ),
+        Some(_) => Ok(pending.take().expect("pending flow checked above")),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn oauth_handle_callback(
@@ -182,23 +197,15 @@ pub async fn oauth_handle_callback(
     let (code, incoming_state) =
         parse_callback(&deep_link_url, &config.redirect_uri).map_err(map_oauth_error)?;
 
-    // 2. State must match the pending in-memory flow.
+    // 2. Consume the pending flow only after state matches. The lock is released
+    // before any network await.
     let pending = {
         let mut guard = state
             .pending_oauth
             .lock()
             .map_err(|_| AppError::internal("pending oauth lock poisoned"))?;
-        guard.take().ok_or_else(|| {
-            AppError::invalid_input(
-                "no pending login flow; start a login before opening the callback",
-            )
-        })?
+        take_pending_auth(&mut guard, &incoming_state)?
     };
-    if pending.state != incoming_state {
-        return Err(AppError::invalid_input(
-            "oauth state mismatch; refusing to exchange code",
-        ));
-    }
 
     // 3. Exchange the code.
     let token_set = exchange_code(&state.http, &config, &code, &pending.verifier)
@@ -410,6 +417,7 @@ pub fn spawn_refresher(app: AppHandle) {
             let config = auth_config();
             let http = reqwest::Client::builder()
                 .user_agent("ledger/0.1")
+                .timeout(ledger_oauth::HTTP_TIMEOUT)
                 .build()
                 .expect("refresher http client");
             match refresh_token(&http, &config, &refresh_value).await {
@@ -455,4 +463,38 @@ pub fn spawn_refresher(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pending_auth() -> PendingAuth {
+        PendingAuth {
+            state: "expected-state".into(),
+            verifier: "verifier".into(),
+            nonce: "nonce".into(),
+        }
+    }
+
+    #[test]
+    fn forged_state_does_not_consume_pending_flow() {
+        let mut pending = Some(pending_auth());
+
+        let error = take_pending_auth(&mut pending, "forged-state")
+            .expect_err("forged state must be rejected");
+        assert_eq!(
+            error.message,
+            "oauth state mismatch; refusing to exchange code"
+        );
+
+        let retained = pending.as_ref().expect("forged callback consumed flow");
+        assert_eq!(retained.state, "expected-state");
+        assert_eq!(retained.verifier, "verifier");
+
+        let accepted = take_pending_auth(&mut pending, "expected-state")
+            .expect("legitimate callback must still consume the retained flow");
+        assert_eq!(accepted.verifier, "verifier");
+        assert!(pending.is_none());
+    }
 }

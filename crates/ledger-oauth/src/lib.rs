@@ -28,6 +28,9 @@ mod transport;
 
 use url::Url;
 
+/// Upper bound for OAuth HTTP requests, including token exchange, refresh and revoke.
+pub const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Appends a provider-relative path to a base URL, preserving any path prefix
 /// the base already carries (for example an issuer mounted under `/api`).
 ///

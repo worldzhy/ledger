@@ -77,6 +77,7 @@ pub async fn exchange_code(
     let response = http
         .post(url)
         .form(&form)
+        .timeout(crate::HTTP_TIMEOUT)
         .send()
         .await
         .map_err(|err| OAuthError::Network(err.to_string()))?;
@@ -111,6 +112,7 @@ pub async fn refresh_token(
     let response = http
         .post(url)
         .form(&form)
+        .timeout(crate::HTTP_TIMEOUT)
         .send()
         .await
         .map_err(|err| OAuthError::Network(err.to_string()))?;
@@ -142,6 +144,7 @@ pub async fn revoke(
     let response = http
         .post(url)
         .form(&form)
+        .timeout(crate::HTTP_TIMEOUT)
         .send()
         .await
         .map_err(|err| OAuthError::Network(err.to_string()))?;
