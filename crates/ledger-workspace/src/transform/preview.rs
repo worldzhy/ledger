@@ -6,6 +6,7 @@ use std::path::Path;
 use ledger_types::{
     cell_text, derive_row_state, ArtifactPreview, Determination, EntryAction, PreviewKind,
     ReviewCounts, ReviewEntry, RowState, ScalarValue, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
+    REVIEW_STATUS_COLUMN,
 };
 
 use super::register::row_id_of;
@@ -61,6 +62,10 @@ pub fn preview(
                 last.insert(&entry.row_id, &entry.action);
             }
 
+            let status_column_index = columns
+                .iter()
+                .position(|column| column.name == REVIEW_STATUS_COLUMN);
+
             let headers: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
             let mut matched: Vec<Vec<String>> = Vec::new();
             let mut truncated = false;
@@ -87,7 +92,14 @@ pub fn preview(
                         truncated = true;
                         break;
                     }
-                    matched.push(row.iter().map(|cell| cell_text(cell)).collect());
+                    let mut cells: Vec<String> = row.iter().map(|cell| cell_text(cell)).collect();
+                    // Replace _review_status with the derived state label.
+                    if let Some(idx) = status_column_index {
+                        if idx < cells.len() {
+                            cells[idx] = row_state.label().to_string();
+                        }
+                    }
+                    matched.push(cells);
                 }
             }
 

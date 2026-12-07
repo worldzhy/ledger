@@ -22,11 +22,11 @@ export const commands = {
 	transformList: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("transform_list", undefined, options),
 	/**
 	 *  Bounded preview of one transform result, optionally filtered by review state
-	 *  (ADR-016 decision four).
+	 *  (ADR-040).
 	 */
-	transformPreview: (transformId: string, status: ReviewStatus | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("transform_preview", { transformId, status, limit }, options),
-	/**  Applies one review action to a set of result rows (ADR-016 decision four). */
-	transformReviewRows: (transformId: string, rowIds: string[], action: ReviewStatus, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord>("transform_review_rows", { transformId, rowIds, action, note }, options),
+	transformPreview: (transformId: string, status: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("transform_preview", { transformId, status, limit }, options),
+	/**  Applies one entry action to a set of result rows (ADR-040 decision three). */
+	transformReviewRows: (transformId: string, rowIds: string[], action: EntryAction, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord>("transform_review_rows", { transformId, rowIds, action, note }, options),
 	/**  Audit log of review actions on one transform, oldest first. */
 	transformListReviewEntries: (transformId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewEntry[]>("transform_list_review_entries", { transformId }, options),
 	/**
@@ -768,6 +768,14 @@ export type EngineCandidate = {
 /**  Container engine that runs generated code. */
 export type EngineKind = "docker" | "podman";
 
+/**
+ *  Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).
+ * 
+ *  `Takeover` is an inter-phase transition (review → resolution), not an
+ *  internal action of either phase. `Revert` is universal.
+ */
+export type EntryAction = ({ review: ReviewAction }) & { resolution?: never } | ({ resolution: ResolutionAction }) & { review?: never } | "takeover" | "revert";
+
 /**  Failure code understood by every process of the ingestion pipeline. */
 export type ErrorCode = 
 /**  The request envelope or its payload is malformed. */
@@ -996,6 +1004,11 @@ export type RecordRef = {
 	id: string,
 };
 
+/**  Actions available within the resolution phase (ADR-040 decision three). */
+export type ResolutionAction = { resolve: {
+	value: string,
+} };
+
 /**  One declared resource of a connection (ADR-011). */
 export type Resource = {
 	resource: string,
@@ -1031,30 +1044,31 @@ export type RestoreTaskDto = {
 	targetTable: string,
 };
 
-/**  Row counts by review state; present only when the transform requires review. */
+/**  Actions available within the review phase (ADR-040 decision three). */
+export type ReviewAction = "accept" | "reject";
+
+/**  Row counts by derived state; present only when the transform requires review. */
 export type ReviewCounts = {
-	pending: number,
+	reviewPending: number,
 	accepted: number,
 	rejected: number,
-	deferred: number,
+	resolutionPending: number,
+	resolved: number,
 };
 
 /**
  *  One appended line of `reviews.jsonl`: an immutable audit entry for a
- *  row-level review action on one transform result (ADR-016 decision four).
+ *  row-level review action on one transform result (ADR-040 decision four).
  */
 export type ReviewEntry = {
 	/**  Result file the row belongs to, relative to the transform directory. */
 	resultRef: string,
 	rowId: string,
-	action: ReviewStatus,
+	action: EntryAction,
 	actor: string,
 	at: string,
 	note?: string | null,
 };
-
-/**  Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four). */
-export type ReviewStatus = "pending" | "accepted" | "rejected" | "deferred";
 
 /**
  *  Outcome of one dry-run pass against the target (2026-12-01 rename from
