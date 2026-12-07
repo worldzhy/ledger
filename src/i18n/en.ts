@@ -714,7 +714,7 @@ export const en: AppCopy = {
       outputsNone: "No registered artifacts",
       reviewFailed: "Run failed",
       reviewNoReview: "This transform does not require human review",
-      reviewCounts: "pending {pending} · accepted {accepted} · rejected {rejected} · deferred {deferred}",
+      reviewCounts: "pending {pending} · accepted {accepted} · rejected {rejected} · resolved {resolved}",
     },
     preview: {
       truncated: " · large content, showing only the head",

@@ -274,9 +274,9 @@ function reviewText(transform: TraceNode, record: TransformRecord | undefined, d
   }
   const counts = record.reviewCounts;
   return interpolate(dict.reviewCounts, {
-    pending: counts.pending,
+    pending: counts.reviewPending + counts.resolutionPending,
     accepted: counts.accepted,
     rejected: counts.rejected,
-    deferred: counts.deferred,
+    resolved: counts.resolved,
   });
 }

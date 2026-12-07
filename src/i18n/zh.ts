@@ -691,7 +691,7 @@ export const zh: AppCopy = {
       outputsNone: "未登记产物",
       reviewFailed: "执行失败",
       reviewNoReview: "该变换无需人工复核",
-      reviewCounts: "待复核 {pending} · 接受 {accepted} · 拒绝 {rejected} · 暂缓 {deferred}",
+      reviewCounts: "待处理 {pending} · 接受 {accepted} · 拒绝 {rejected} · 已处理 {resolved}",
     },
     preview: {
       truncated: "内容较大，仅显示开头部分",
