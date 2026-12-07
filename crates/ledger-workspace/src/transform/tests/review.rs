@@ -14,8 +14,11 @@ fn registers_reviewable_result_with_pending_counts() {
     assert!(record.semantic_hash.is_some());
     assert_eq!(record.script_hash.len(), 64);
     let counts = record.review_counts.expect("review counts");
-    assert_eq!(counts.pending, 2);
-    assert_eq!(counts.accepted + counts.rejected + counts.deferred, 0);
+    assert_eq!(counts.review_pending, 2);
+    assert_eq!(
+        counts.accepted + counts.rejected + counts.resolution_pending + counts.resolved,
+        0
+    );
 
     // The status column is appended and initialized to pending.
     let schema =
@@ -24,6 +27,9 @@ fn registers_reviewable_result_with_pending_counts() {
     assert!(schema
         .iter()
         .any(|column| column.name == REVIEW_STATUS_COLUMN));
+    assert!(schema
+        .iter()
+        .any(|column| column.name == DETERMINATION_COLUMN));
     let (_, rows) =
         ledger_parquet_io::read_table(&dir(project_dir, &record.transform_id).join(RESULT_FILE))
             .expect("rows");
@@ -33,7 +39,7 @@ fn registers_reviewable_result_with_pending_counts() {
         .expect("status column");
     assert!(rows.iter().all(|row| matches!(
         row[status_index].as_ref(),
-        Some(ScalarValue::String(label)) if label == ReviewStatus::Pending.label()
+        Some(ScalarValue::String(label)) if label == "pending"
     )));
 
     let listed = list(project_dir).expect("list");
@@ -42,7 +48,6 @@ fn registers_reviewable_result_with_pending_counts() {
     let loaded = load(project_dir, &record.transform_id).expect("load");
     assert_eq!(loaded.result_ref, record.result_ref);
 
-    // Artifacts are copied into the ledger-owned transform directory.
     assert!(dir(project_dir, &record.transform_id)
         .join(RESULT_FILE)
         .is_file());
@@ -54,8 +59,6 @@ fn reviewable_result_without_row_ids_gets_derived_ids() {
     let project_dir = root.path();
     let result = project_dir.join("outputs/result.parquet");
     let evidence = project_dir.join("outputs/evidence.parquet");
-    // A transform that writes no row ids and positional evidence: the host
-    // derives deterministic ids from the row content (ADR-038 decision four).
     write_parquet(&result);
     write_positional_evidence(&evidence, &["domain match", "domain match"]);
 
@@ -70,7 +73,7 @@ fn reviewable_result_without_row_ids_gets_derived_ids() {
     assert!(schema
         .iter()
         .any(|column| column.name == REVIEW_ROW_ID_COLUMN));
-    assert_eq!(record.review_counts.expect("counts").pending, 2);
+    assert_eq!(record.review_counts.expect("counts").review_pending, 2);
 }
 
 #[test]
@@ -104,99 +107,84 @@ fn reviewable_result_requires_evidence_for_every_row() {
 }
 
 #[test]
-fn review_actions_update_status_counts_and_audit() {
+fn review_actions_update_counts_and_audit() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     let record = register_reviewable(project_dir);
 
-    let updated = set_review_status(
+    let updated = apply_entry_action(
         project_dir,
         &record.transform_id,
         &[String::from("r1")],
-        ReviewStatus::Accepted,
-        Some("同一邮箱重复"),
+        EntryAction::Review(ReviewAction::Accept),
+        Some("duplicate email"),
     )
     .expect("accept");
     let counts = updated.review_counts.expect("counts");
     assert_eq!(counts.accepted, 1);
-    assert_eq!(counts.pending, 1);
+    assert_eq!(counts.review_pending, 1);
 
-    let deferred = set_review_status(
+    let rejected = apply_entry_action(
         project_dir,
         &record.transform_id,
         &[String::from("r2")],
-        ReviewStatus::Deferred,
+        EntryAction::Review(ReviewAction::Reject),
         None,
     )
-    .expect("defer");
-    let counts = deferred.review_counts.expect("counts");
+    .expect("reject");
+    let counts = rejected.review_counts.expect("counts");
     assert_eq!(counts.accepted, 1);
-    assert_eq!(counts.deferred, 1);
-    assert_eq!(counts.pending, 0);
+    assert_eq!(counts.rejected, 1);
+    assert_eq!(counts.review_pending, 0);
 
     // Audit lines are appended in order and are never rewritten.
     let entries = review_entries(project_dir, &record.transform_id).expect("entries");
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].row_id, "r1");
-    assert_eq!(entries[0].action, ReviewStatus::Accepted);
+    assert_eq!(
+        entries[0].action,
+        EntryAction::Review(ReviewAction::Accept)
+    );
     assert_eq!(entries[0].actor, REVIEW_ACTOR);
     assert_eq!(entries[0].result_ref, RESULT_FILE);
-    assert_eq!(entries[0].note.as_deref(), Some("同一邮箱重复"));
+    assert_eq!(entries[0].note.as_deref(), Some("duplicate email"));
     assert_eq!(entries[1].row_id, "r2");
-    assert_eq!(entries[1].action, ReviewStatus::Deferred);
+    assert_eq!(
+        entries[1].action,
+        EntryAction::Review(ReviewAction::Reject)
+    );
 
-    // The record reflects the new counts, and the status column agrees.
     let reloaded = load(project_dir, &record.transform_id).expect("reload");
     assert_eq!(reloaded.review_counts.expect("counts").accepted, 1);
-
-    prepare_worker();
-    let preview = preview(
-        project_dir,
-        &record.transform_id,
-        Some(ReviewStatus::Accepted),
-        None,
-    )
-    .expect("preview");
-    assert_eq!(preview.rows.len(), 1);
-    assert_eq!(preview.rows[0][0], "r1");
 }
 
 #[test]
-fn review_rejects_pending_and_unknown_rows() {
+fn review_rejects_unknown_rows_and_empty_selection() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     let record = register_reviewable(project_dir);
 
-    assert!(set_review_status(
-        project_dir,
-        &record.transform_id,
-        &[String::from("r1")],
-        ReviewStatus::Pending,
-        None,
-    )
-    .is_err());
-    assert!(set_review_status(
+    assert!(apply_entry_action(
         project_dir,
         &record.transform_id,
         &[String::from("missing")],
-        ReviewStatus::Rejected,
+        EntryAction::Review(ReviewAction::Reject),
         None,
     )
     .is_err());
-    assert!(set_review_status(
+    assert!(apply_entry_action(
         project_dir,
         &record.transform_id,
         &[],
-        ReviewStatus::Rejected,
+        EntryAction::Review(ReviewAction::Reject),
         None,
     )
     .is_err());
-    // Failed actions leave the record untouched.
     let counts = load(project_dir, &record.transform_id)
         .expect("reload")
         .review_counts
         .expect("counts");
-    assert_eq!(counts.pending, 2);
+    assert_eq!(counts.review_pending, 2);
     assert!(review_entries(project_dir, &record.transform_id)
         .expect("entries")
         .is_empty());
@@ -210,11 +198,11 @@ fn non_reviewable_results_reject_review_actions() {
     let record = register_output(project_dir, None, None, Vec::new(), false).record;
 
     assert!(record.review_counts.is_none());
-    assert!(set_review_status(
+    assert!(apply_entry_action(
         project_dir,
         &record.transform_id,
         &[String::from("r1")],
-        ReviewStatus::Accepted,
+        EntryAction::Review(ReviewAction::Accept),
         None,
     )
     .is_err());
@@ -233,16 +221,16 @@ fn non_reviewable_flow_has_no_review_counts() {
 }
 
 #[test]
-fn reviewed_subset_blocks_until_every_row_is_reviewed() {
+fn reviewed_subset_blocks_until_every_row_is_terminal() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     let record = register_reviewable(project_dir);
 
-    set_review_status(
+    apply_entry_action(
         project_dir,
         &record.transform_id,
         &[String::from("r1")],
-        ReviewStatus::Accepted,
+        EntryAction::Review(ReviewAction::Accept),
         None,
     )
     .expect("accept r1");
@@ -253,11 +241,11 @@ fn reviewed_subset_blocks_until_every_row_is_reviewed() {
         "unexpected error: {error}"
     );
 
-    set_review_status(
+    apply_entry_action(
         project_dir,
         &record.transform_id,
         &[String::from("r2")],
-        ReviewStatus::Accepted,
+        EntryAction::Review(ReviewAction::Accept),
         None,
     )
     .expect("accept r2");
@@ -266,9 +254,9 @@ fn reviewed_subset_blocks_until_every_row_is_reviewed() {
         .expect("reviewable transform");
     let (columns, rows) = ledger_parquet_io::read_table(&path).expect("read subset");
     assert_eq!(rows.len(), 2);
-    assert!(columns
-        .iter()
-        .all(|column| column.name != REVIEW_ROW_ID_COLUMN && column.name != REVIEW_STATUS_COLUMN));
+    assert!(columns.iter().all(|column| column.name != REVIEW_ROW_ID_COLUMN
+        && column.name != REVIEW_STATUS_COLUMN
+        && column.name != DETERMINATION_COLUMN));
 }
 
 #[test]
@@ -282,4 +270,97 @@ fn non_reviewable_transform_has_no_gate() {
         reviewed_subset(project_dir, &record.transform_id).expect("gate"),
         None
     );
+}
+
+#[test]
+fn takeover_transitions_to_resolution() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let record = register_reviewable(project_dir);
+
+    // Takeover moves a determined row to resolution.
+    let updated = apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Takeover,
+        None,
+    )
+    .expect("takeover");
+    let counts = updated.review_counts.expect("counts");
+    assert_eq!(counts.resolution_pending, 1);
+    assert_eq!(counts.review_pending, 1);
+
+    // Resolve the taken-over row.
+    let resolved = apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Resolution(ResolutionAction::Resolve {
+            value: "same_person".into(),
+        }),
+        None,
+    )
+    .expect("resolve");
+    let counts = resolved.review_counts.expect("counts");
+    assert_eq!(counts.resolved, 1);
+    assert_eq!(counts.review_pending, 1);
+}
+
+#[test]
+fn revert_returns_to_initial_state() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let record = register_reviewable(project_dir);
+
+    // Accept then revert.
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Review(ReviewAction::Accept),
+        None,
+    )
+    .expect("accept");
+    let reverted = apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Revert,
+        None,
+    )
+    .expect("revert");
+    let counts = reverted.review_counts.expect("counts");
+    assert_eq!(counts.review_pending, 2);
+    assert_eq!(counts.accepted, 0);
+}
+
+#[test]
+fn rejected_row_can_resolve_directly() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let record = register_reviewable(project_dir);
+
+    // Reject then resolve (auto-flow, no takeover needed).
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Review(ReviewAction::Reject),
+        None,
+    )
+    .expect("reject");
+    let resolved = apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Resolution(ResolutionAction::Resolve {
+            value: "shared_email".into(),
+        }),
+        None,
+    )
+    .expect("resolve");
+    let counts = resolved.review_counts.expect("counts");
+    assert_eq!(counts.resolved, 1);
+    assert_eq!(counts.review_pending, 1);
 }

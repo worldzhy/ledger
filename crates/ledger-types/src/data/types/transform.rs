@@ -1,9 +1,9 @@
-//! Project-defined transform run domain models (ADR-016).
+//! Project-defined transform run domain models (ADR-016, ADR-040).
 //!
 //! A [`TransformRecord`] is a sibling aggregate of [`crate::data::DiffRecord`],
 //! not a subtype: it owns a named, hashed implementation, content-fixed inputs,
-//! an optional review workflow (`ReviewStatus` / `ReviewCounts`), and a
-//! semantic hash that pins the result for replay.
+//! an optional two-phase review workflow (ADR-040), and a semantic hash that
+//! pins the result for replay.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,12 +16,19 @@ use super::logical::ColumnSchema;
 use super::refs::{Initiator, RecordRef};
 
 /// Result column carrying the per-row review state (ADR-016 decision four).
+///
+/// This column is the transform's immutable initial marker (always `"pending"`).
+/// The current row state is derived from `reviews.jsonl` (ADR-040 decision four).
 pub const REVIEW_STATUS_COLUMN: &str = "_review_status";
 
 /// Result column carrying the stable per-row identity that review actions
 /// reference. Reviewable transforms must write it into their result (ADR-016
 /// decision four: row order is not a reference).
 pub const REVIEW_ROW_ID_COLUMN: &str = "_row_id";
+
+/// Result column carrying the transform's per-row determination (ADR-040
+/// decision two). Written by the transform at output time; immutable.
+pub const DETERMINATION_COLUMN: &str = "_determination";
 
 /// Display name recorded for an ad-hoc transform, which has no DAG node id.
 pub const ADHOC_TRANSFORM_NAME: &str = "adhoc";
@@ -86,51 +93,186 @@ impl TransformStatus {
     }
 }
 
-/// Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).
+/// Transform's per-row determination (ADR-040 decision two).
+///
+/// Written by the transform at output time into [`DETERMINATION_COLUMN`].
+/// Immutable — reviewer actions never modify it.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "snake_case")]
-pub enum ReviewStatus {
-    Pending,
-    Accepted,
-    Rejected,
-    Deferred,
+pub enum Determination {
+    /// The transform produced a definitive result for this row.
+    Determined,
+    /// The transform could not produce a definitive result.
+    Undetermined,
 }
 
-impl ReviewStatus {
-    /// Value written into the reserved result column.
+impl Determination {
+    /// Value stored in the reserved column.
     pub fn label(self) -> &'static str {
         match self {
-            ReviewStatus::Pending => "pending",
-            ReviewStatus::Accepted => "accepted",
-            ReviewStatus::Rejected => "rejected",
-            ReviewStatus::Deferred => "deferred",
+            Determination::Determined => "determined",
+            Determination::Undetermined => "undetermined",
+        }
+    }
+
+    /// Decodes the stored column value.
+    pub fn from_label(value: &str) -> Self {
+        match value {
+            "undetermined" => Determination::Undetermined,
+            _ => Determination::Determined,
         }
     }
 }
 
-/// Row counts by review state; present only when the transform requires review.
+/// Actions available within the review phase (ADR-040 decision three).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewAction {
+    Accept,
+    Reject,
+}
+
+/// Actions available within the resolution phase (ADR-040 decision three).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ResolutionAction {
+    Resolve { value: String },
+}
+
+/// Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).
+///
+/// `Takeover` is an inter-phase transition (review → resolution), not an
+/// internal action of either phase. `Revert` is universal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum EntryAction {
+    Review(ReviewAction),
+    Resolution(ResolutionAction),
+    Takeover,
+    Revert,
+}
+
+/// Derived row state within the review phase (ADR-040 decision four).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewState {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+impl ReviewState {
+    pub fn label(self) -> &'static str {
+        match self {
+            ReviewState::Pending => "pending",
+            ReviewState::Accepted => "accepted",
+            ReviewState::Rejected => "rejected",
+        }
+    }
+}
+
+/// Derived row state within the resolution phase (ADR-040 decision four).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolutionState {
+    Pending,
+    Resolved,
+}
+
+impl ResolutionState {
+    pub fn label(self) -> &'static str {
+        match self {
+            ResolutionState::Pending => "pending",
+            ResolutionState::Resolved => "resolved",
+        }
+    }
+}
+
+/// Unified row state derived from `_determination` + `reviews.jsonl`
+/// (ADR-040 decision four).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RowState {
+    /// Review phase, awaiting reviewer action.
+    ReviewPending,
+    /// Review phase, accepted. Terminal.
+    Accepted,
+    /// Review phase, rejected. Eligible for resolution.
+    Rejected,
+    /// Resolution phase, awaiting reviewer value.
+    ResolutionPending,
+    /// Resolution phase, resolved. Terminal.
+    Resolved,
+}
+
+impl RowState {
+    pub fn label(self) -> &'static str {
+        match self {
+            RowState::ReviewPending => "pending",
+            RowState::Accepted => "accepted",
+            RowState::Rejected => "rejected",
+            RowState::ResolutionPending => "resolution_pending",
+            RowState::Resolved => "resolved",
+        }
+    }
+
+    /// Whether this state is terminal (accepted or resolved).
+    pub fn is_terminal(self) -> bool {
+        matches!(self, RowState::Accepted | RowState::Resolved)
+    }
+}
+
+/// Derives the current row state from determination and the last review entry
+/// (ADR-040 decision four).
+pub fn derive_row_state(determination: Determination, last_action: Option<&EntryAction>) -> RowState {
+    match last_action {
+        None => match determination {
+            Determination::Determined => RowState::ReviewPending,
+            Determination::Undetermined => RowState::ResolutionPending,
+        },
+        Some(EntryAction::Revert) => match determination {
+            Determination::Determined => RowState::ReviewPending,
+            Determination::Undetermined => RowState::ResolutionPending,
+        },
+        Some(EntryAction::Review(ReviewAction::Accept)) => RowState::Accepted,
+        Some(EntryAction::Review(ReviewAction::Reject)) => RowState::Rejected,
+        Some(EntryAction::Takeover) => RowState::ResolutionPending,
+        Some(EntryAction::Resolution(ResolutionAction::Resolve { .. })) => RowState::Resolved,
+    }
+}
+
+/// Row counts by derived state; present only when the transform requires review.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
 )]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewCounts {
-    pub pending: u64,
+    pub review_pending: u64,
     pub accepted: u64,
     pub rejected: u64,
-    pub deferred: u64,
+    pub resolution_pending: u64,
+    pub resolved: u64,
 }
 
 /// One appended line of `reviews.jsonl`: an immutable audit entry for a
-/// row-level review action on one transform result (ADR-016 decision four).
+/// row-level review action on one transform result (ADR-040 decision four).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewEntry {
     /// Result file the row belongs to, relative to the transform directory.
     pub result_ref: String,
     pub row_id: String,
-    pub action: ReviewStatus,
+    pub action: EntryAction,
     pub actor: String,
     pub at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

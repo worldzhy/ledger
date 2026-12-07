@@ -585,7 +585,7 @@ export interface AppCopy {
         pending: string;
         accepted: string;
         rejected: string;
-        deferred: string;
+        resolved: string;
       };
       nameLabel: string;
       scriptLabel: string;
@@ -603,6 +603,14 @@ export interface AppCopy {
       rowsSuffix: string;
       failedNotice: string;
       failedNoticeSuffix: string;
+      phaseReview: string;
+      phaseResolution: string;
+      actionAccept: string;
+      actionReject: string;
+      actionTakeover: string;
+      actionResolve: string;
+      actionRevert: string;
+      resolveValuePlaceholder: string;
     };
   };
   /** useDatasetWorkbench busy/error status strings */
@@ -843,7 +851,8 @@ export interface AppCopy {
     writeMode: Record<"replace" | "append", string>;
     extractionStatus: Record<"committed" | "failed", string>;
     diffStatus: Record<"succeeded" | "failed", string>;
-    reviewStatus: Record<"pending" | "accepted" | "rejected" | "deferred", string>;
+    reviewState: Record<"pending" | "accepted" | "rejected", string>;
+    resolutionState: Record<"pending" | "resolved", string>;
     tableRefTransformResult: string;
     tableRefBackup: string;
     checkStatus: Record<"passed" | "failed" | "error", string>;

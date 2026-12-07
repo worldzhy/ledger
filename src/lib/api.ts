@@ -35,8 +35,8 @@ import type {
   PromptCapabilityInput,
   PromptCapabilityKind,
   PromptCapabilitySource,
+  EntryAction,
   ReviewEntry,
-  ReviewStatus,
   SnapshotUsage,
   DatasetRef,
   TestOutcome,
@@ -114,9 +114,9 @@ export const api = {
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.taskUpdateStatus(taskId, target)),
   listTaskRunsByTask: (taskId: string) => same<TaskRunDto[]>(commands.taskRunListByTask(taskId)),
   listTransforms: () => same<TransformRecord[]>(commands.transformList()),
-  previewTransform: (transformId: string, status?: ReviewStatus | null, limit?: number) =>
+  previewTransform: (transformId: string, status?: string | null, limit?: number) =>
     same<ArtifactPreview>(commands.transformPreview(transformId, status ?? null, limit ?? null)),
-  reviewTransformRows: (transformId: string, rowIds: string[], action: ReviewStatus, note?: string) =>
+  reviewTransformRows: (transformId: string, rowIds: string[], action: EntryAction, note?: string) =>
     same<TransformRecord>(commands.transformReviewRows(transformId, rowIds, action, note ?? null)),
   listReviewEntries: (transformId: string) => same<ReviewEntry[]>(commands.transformListReviewEntries(transformId)),
   deleteTask: (id: string) => same<void>(commands.taskDelete(id)),

@@ -2941,11 +2941,11 @@ mod tests {
             })
             .collect();
         assert_eq!(ids.len(), 2);
-        crate::transform::set_review_status(
+        crate::transform::apply_entry_action(
             project_dir,
             &transform_id,
             &ids,
-            ledger_types::ReviewStatus::Accepted,
+            ledger_types::EntryAction::Review(ledger_types::ReviewAction::Accept),
             Some("reviewed"),
         )
         .expect("accept rows");

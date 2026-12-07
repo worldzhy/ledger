@@ -256,8 +256,14 @@ fn transform_detail(transform: &TransformRecord) -> String {
     if let Some(rows) = transform.row_count {
         detail.push_str(&format!(" · {rows} 行"));
     }
-    if let Some(counts) = transform.review_counts.filter(|counts| counts.pending > 0) {
-        detail.push_str(&format!(" · 待复核 {}", counts.pending));
+    if let Some(counts) = transform
+        .review_counts
+        .filter(|counts| counts.review_pending + counts.resolution_pending > 0)
+    {
+        detail.push_str(&format!(
+            " · 待复核 {}",
+            counts.review_pending + counts.resolution_pending
+        ));
     }
     detail.push_str(&format!(" · {}", transform.started_at));
     detail

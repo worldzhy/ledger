@@ -1,8 +1,9 @@
 use super::*;
 use ledger_types::{
-    ColumnSchema, DatasetRef, Initiator, LogicalType, RecordKind, RecordRef, ReviewStatus,
-    ScalarValue, TransformAttempt, TransformInput, TransformRecord, TransformStatus,
-    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    ColumnSchema, DatasetRef, Determination, EntryAction, Initiator, LogicalType, RecordKind,
+    RecordRef, ResolutionAction, ReviewAction, ScalarValue, TransformAttempt, TransformInput,
+    TransformRecord, TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
+    REVIEW_STATUS_COLUMN,
 };
 use std::fs;
 use std::path::{Path, PathBuf};

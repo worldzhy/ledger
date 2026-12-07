@@ -78,10 +78,12 @@ To register the run as a transform result, save the task with:
 | Implementation file | `scripts/resolve_accounts.py` |
 | Requires review | yes |
 
-The result resolves to "needs human review", so reviewable rows start as
-`pending`. Accepting every row is the sign-off for this run; rejecting a row
-means the classification is wrong and the flow needs a rule change, which the
-review surface flags as "stale" after the next run.
+The result resolves to "needs human review". Each row carries a `_determination`
+column (ADR-040): `determined` rows enter the **review phase** (accept or
+reject), `undetermined` rows enter the **resolution phase** (reviewer provides
+the final classification via `resolve`). Rejected rows can be resolved directly
+or taken over into the resolution queue. All rows must reach a terminal state
+(`accepted` or `resolved`) before the result can be delivered downstream.
 
 ## Privacy
 

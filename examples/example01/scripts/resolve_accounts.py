@@ -235,6 +235,9 @@ def resolve(
             rows.append(
                 {
                     "_row_id": account["_row_id"],
+                    "_determination": (
+                        "undetermined" if classification == CLASS_UNDETERMINED else "determined"
+                    ),
                     "source": account["source"],
                     "name": account["name"],
                     "email": account["email"],

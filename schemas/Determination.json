@@ -1,0 +1,18 @@
+{
+  "$id": "/schemas/Determination.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Transform's per-row determination (ADR-040 decision two).\n\nWritten by the transform at output time into [`DETERMINATION_COLUMN`].\nImmutable — reviewer actions never modify it.",
+  "oneOf": [
+    {
+      "const": "determined",
+      "description": "The transform produced a definitive result for this row.",
+      "type": "string"
+    },
+    {
+      "const": "undetermined",
+      "description": "The transform could not produce a definitive result.",
+      "type": "string"
+    }
+  ],
+  "title": "Determination"
+}

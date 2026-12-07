@@ -1,31 +1,94 @@
 //! Round-trip tests for the cross-module types (serde contracts, snake_case
-//! review labels, camelCase transform record keys).
+//! labels, camelCase transform record keys).
 
 use serde_json::json;
 
 use super::refs::{Initiator, RecordKind};
 use super::transform::{
-    ReviewCounts, ReviewStatus, TransformInput, TransformKind, TransformRecord, TransformStatus,
+    Determination, EntryAction, ResolutionAction, ReviewAction, ReviewCounts, ReviewState,
+    ResolutionState, RowState, TransformInput, TransformKind, TransformRecord, TransformStatus,
 };
 
 #[test]
-fn review_status_labels_are_snake_case() {
-    assert_eq!(ReviewStatus::Pending.label(), "pending");
-    assert_eq!(ReviewStatus::Accepted.label(), "accepted");
-    assert_eq!(ReviewStatus::Rejected.label(), "rejected");
-    assert_eq!(ReviewStatus::Deferred.label(), "deferred");
+fn review_state_labels_are_snake_case() {
+    assert_eq!(ReviewState::Pending.label(), "pending");
+    assert_eq!(ReviewState::Accepted.label(), "accepted");
+    assert_eq!(ReviewState::Rejected.label(), "rejected");
 }
 
 #[test]
-fn review_status_serializes_to_its_label() {
-    for (status, label) in [
-        (ReviewStatus::Pending, "pending"),
-        (ReviewStatus::Accepted, "accepted"),
-        (ReviewStatus::Rejected, "rejected"),
-        (ReviewStatus::Deferred, "deferred"),
+fn resolution_state_labels_are_snake_case() {
+    assert_eq!(ResolutionState::Pending.label(), "pending");
+    assert_eq!(ResolutionState::Resolved.label(), "resolved");
+}
+
+#[test]
+fn determination_labels_are_snake_case() {
+    assert_eq!(Determination::Determined.label(), "determined");
+    assert_eq!(Determination::Undetermined.label(), "undetermined");
+}
+
+#[test]
+fn review_state_serializes_to_its_label() {
+    for (state, label) in [
+        (ReviewState::Pending, "pending"),
+        (ReviewState::Accepted, "accepted"),
+        (ReviewState::Rejected, "rejected"),
     ] {
-        assert_eq!(serde_json::to_value(status).unwrap(), json!(label));
+        assert_eq!(serde_json::to_value(state).unwrap(), json!(label));
     }
+}
+
+#[test]
+fn entry_action_serializes_correctly() {
+    let accept = EntryAction::Review(ReviewAction::Accept);
+    let reject = EntryAction::Review(ReviewAction::Reject);
+    let takeover = EntryAction::Takeover;
+    let revert = EntryAction::Revert;
+    let resolve = EntryAction::Resolution(ResolutionAction::Resolve {
+        value: "same_person".into(),
+    });
+
+    assert!(serde_json::to_value(&accept).is_ok());
+    assert!(serde_json::to_value(&reject).is_ok());
+    assert!(serde_json::to_value(&takeover).is_ok());
+    assert!(serde_json::to_value(&revert).is_ok());
+    assert!(serde_json::to_value(&resolve).is_ok());
+}
+
+#[test]
+fn row_state_terminal_check() {
+    assert!(!RowState::ReviewPending.is_terminal());
+    assert!(RowState::Accepted.is_terminal());
+    assert!(!RowState::Rejected.is_terminal());
+    assert!(!RowState::ResolutionPending.is_terminal());
+    assert!(RowState::Resolved.is_terminal());
+}
+
+#[test]
+fn derive_row_state_initial() {
+    use super::transform::derive_row_state;
+    assert_eq!(
+        derive_row_state(Determination::Determined, None),
+        RowState::ReviewPending
+    );
+    assert_eq!(
+        derive_row_state(Determination::Undetermined, None),
+        RowState::ResolutionPending
+    );
+}
+
+#[test]
+fn derive_row_state_revert() {
+    use super::transform::derive_row_state;
+    assert_eq!(
+        derive_row_state(Determination::Determined, Some(&EntryAction::Revert)),
+        RowState::ReviewPending
+    );
+    assert_eq!(
+        derive_row_state(Determination::Undetermined, Some(&EntryAction::Revert)),
+        RowState::ResolutionPending
+    );
 }
 
 #[test]
@@ -62,10 +125,11 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
         semantic_hash: Some("lh".into()),
         evidence_ref: Some("evidence.parquet".into()),
         review_counts: Some(ReviewCounts {
-            pending: 2,
+            review_pending: 2,
             accepted: 0,
             rejected: 0,
-            deferred: 0,
+            resolution_pending: 0,
+            resolved: 0,
         }),
         status: TransformStatus::Succeeded,
         error_code: None,
@@ -85,9 +149,8 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
     assert_eq!(value["parentRunId"], "run1");
     assert_eq!(value["requiresReview"], true);
     assert_eq!(value["inputs"][0]["table"]["kind"], "transformResult");
-    assert_eq!(value["reviewCounts"]["pending"], 2);
+    assert_eq!(value["reviewCounts"]["reviewPending"], 2);
     assert_eq!(value["status"], "succeeded");
-    // Optional fields serialize as null or are absent; round-trip must still restore None.
     assert!(value.get("schema").is_none_or(|v| v.is_null()));
 
     let decoded: TransformRecord = serde_json::from_value(value.clone()).unwrap();

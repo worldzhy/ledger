@@ -1,0 +1,11 @@
+{
+  "$id": "/schemas/ReviewAction.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Actions available within the review phase (ADR-040 decision three).",
+  "enum": [
+    "accept",
+    "reject"
+  ],
+  "title": "ReviewAction",
+  "type": "string"
+}

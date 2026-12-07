@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use ledger_types::{
-    ArtifactPreview, ReviewCounts, ReviewStatus, ScalarValue, REVIEW_STATUS_COLUMN,
+    ArtifactPreview, ReviewCounts, RowState, ScalarValue, DETERMINATION_COLUMN,
+    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 
 use super::{dir, load_blocking};
@@ -20,7 +21,7 @@ const PREVIEW_SCAN_ROWS: usize = 2_000;
 pub fn preview(
     project_dir: &Path,
     transform_id: &str,
-    status: Option<ReviewStatus>,
+    status: Option<String>,
     limit: Option<usize>,
 ) -> Result<ArtifactPreview, WorkspaceError> {
     let record = load_blocking(project_dir, transform_id)?;
@@ -40,19 +41,16 @@ pub fn preview(
         scan,
     )?;
 
-    if let Some(status) = status {
-        // A non-reviewable flow carries no status column; the unfiltered view
-        // is then the honest answer.
+    if let Some(status_filter) = status {
         if let Some(index) = preview
             .headers
             .iter()
             .position(|header| header == REVIEW_STATUS_COLUMN)
         {
-            let label = status.label();
             let mut matched: Vec<Vec<String>> = preview
                 .rows
                 .into_iter()
-                .filter(|row| row.get(index).map(String::as_str) == Some(label))
+                .filter(|row| row.get(index).map(String::as_str) == Some(&status_filter))
                 .collect();
             let more = matched.len() > limit;
             matched.truncate(limit);
@@ -63,20 +61,38 @@ pub fn preview(
     Ok(preview)
 }
 
-pub(super) fn count_statuses(rows: &[ledger_parquet_io::Row], status_index: usize) -> ReviewCounts {
+/// Derives review counts from row states (ADR-040 decision four).
+pub(super) fn count_states(
+    rows: &[ledger_parquet_io::Row],
+    id_index: usize,
+    determination_index: usize,
+    entries: &[ledger_types::ReviewEntry],
+) -> ReviewCounts {
+    use ledger_types::{derive_row_state, Determination, EntryAction};
+    use std::collections::HashMap;
+
+    let mut last: HashMap<&str, &EntryAction> = HashMap::new();
+    for entry in entries {
+        last.insert(&entry.row_id, &entry.action);
+    }
     let mut counts = ReviewCounts::default();
     for row in rows {
-        match row.get(status_index).and_then(|cell| cell.as_ref()) {
-            Some(ScalarValue::String(label)) if label == ReviewStatus::Accepted.label() => {
-                counts.accepted += 1;
-            }
-            Some(ScalarValue::String(label)) if label == ReviewStatus::Rejected.label() => {
-                counts.rejected += 1;
-            }
-            Some(ScalarValue::String(label)) if label == ReviewStatus::Deferred.label() => {
-                counts.deferred += 1;
-            }
-            _ => counts.pending += 1,
+        let row_id = super::register::row_id_of(row, id_index).unwrap_or_default();
+        let determination = row
+            .get(determination_index)
+            .and_then(|cell| cell.as_ref())
+            .and_then(|cell| match cell {
+                ScalarValue::String(label) => Some(Determination::from_label(label)),
+                _ => None,
+            })
+            .unwrap_or(Determination::Determined);
+        let state = derive_row_state(determination, last.get(row_id).copied());
+        match state {
+            RowState::ReviewPending => counts.review_pending += 1,
+            RowState::Accepted => counts.accepted += 1,
+            RowState::Rejected => counts.rejected += 1,
+            RowState::ResolutionPending => counts.resolution_pending += 1,
+            RowState::Resolved => counts.resolved += 1,
         }
     }
     counts

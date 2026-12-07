@@ -9,7 +9,7 @@ use ledger_agent_runtime::snapshot_lifecycle::{
 use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    AppSnapshot, ArtifactPreview, EngineKind, LanguagePreference, ReviewEntry, ReviewStatus,
+    AppSnapshot, ArtifactPreview, EngineKind, EntryAction, LanguagePreference, ReviewEntry,
     SelfCheckReport, SnapshotUsage, TraceGraph, TransformRecord,
 };
 use ledger_workspace::store;
@@ -329,12 +329,12 @@ pub async fn transform_list(state: State<'_, AppState>) -> CommandResult<Vec<Tra
 }
 
 /// Bounded preview of one transform result, optionally filtered by review state
-/// (ADR-016 decision four).
+/// (ADR-040).
 #[tauri::command]
 #[specta::specta]
 pub async fn transform_preview(
     transform_id: String,
-    status: Option<ReviewStatus>,
+    status: Option<String>,
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> CommandResult<ArtifactPreview> {
@@ -347,13 +347,13 @@ pub async fn transform_preview(
     .map_err(AppError::from)
 }
 
-/// Applies one review action to a set of result rows (ADR-016 decision four).
+/// Applies one entry action to a set of result rows (ADR-040 decision three).
 #[tauri::command]
 #[specta::specta]
 pub async fn transform_review_rows(
     transform_id: String,
     row_ids: Vec<String>,
-    action: ReviewStatus,
+    action: EntryAction,
     note: Option<String>,
     state: State<'_, AppState>,
 ) -> CommandResult<TransformRecord> {
@@ -361,7 +361,7 @@ pub async fn transform_review_rows(
     let project_dir_lock = state.project_dir_lock.clone();
     let _project_dir = project_dir_lock.lock().await;
     blocking(move || {
-        ledger_workspace::transform::set_review_status(
+        ledger_workspace::transform::apply_entry_action(
             Path::new(&project_dir),
             &transform_id,
             &row_ids,

@@ -1,42 +1,39 @@
-//! Row-level review actions and their audit log.
+//! Row-level review actions and their audit log (ADR-040).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use ledger_types::{
-    ReviewEntry, ReviewStatus, ScalarValue, TransformRecord, TransformStatus, REVIEW_ROW_ID_COLUMN,
+    derive_row_state, Determination, EntryAction, ReviewEntry, RowState, ScalarValue,
+    TransformRecord, TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
     REVIEW_STATUS_COLUMN,
 };
 
 use super::dir;
 use super::load_blocking;
-use super::preview::count_statuses;
+use super::preview::count_states;
 use super::register::{row_id_of, write_table};
 use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
 
-/// Append-only audit log of row-level review actions (ADR-016 decision four).
+/// Append-only audit log of row-level review actions (ADR-040 decision four).
 pub const REVIEWS_FILE: &str = "reviews.jsonl";
 /// Reviewer identity recorded in the audit log. Accounts are not modeled yet.
 pub const REVIEW_ACTOR: &str = "local";
 
-/// Applies one review action to a set of rows: rewrites the status column,
-/// appends audit lines and refreshes counts (ADR-016 decision four).
+/// Applies one entry action to a set of rows: appends audit lines and
+/// refreshes derived counts (ADR-040 decision four).
 ///
-/// Rows keep `pending` until the action succeeds in full; the audit log is
-/// append-only and never rewritten.
-pub fn set_review_status(
+/// The `_review_status` column in the result parquet is the transform's
+/// immutable initial marker. Current state is derived from `reviews.jsonl`.
+/// The audit log is append-only and never rewritten.
+pub fn apply_entry_action(
     project_dir: &Path,
     transform_id: &str,
     row_ids: &[String],
-    action: ReviewStatus,
+    action: EntryAction,
     note: Option<&str>,
 ) -> Result<TransformRecord, WorkspaceError> {
-    if action == ReviewStatus::Pending {
-        return Err(WorkspaceError::InvalidRequest(String::from(
-            "pending is not a review action",
-        )));
-    }
     if row_ids.is_empty() {
         return Err(WorkspaceError::InvalidRequest(String::from(
             "select at least one row",
@@ -61,18 +58,19 @@ pub fn set_review_status(
         )));
     }
     let result_path = target.join(&result_ref);
-    let (columns, mut rows) = ledger_parquet_io::read_table(&result_path)?;
+    let (columns, rows) = ledger_parquet_io::read_table(&result_path)?;
     let id_index = columns
         .iter()
         .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
         .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("result has no row ids")))?;
-    let status_index = columns
+    let determination_index = columns
         .iter()
-        .position(|column| column.name == REVIEW_STATUS_COLUMN)
+        .position(|column| column.name == DETERMINATION_COLUMN)
         .ok_or_else(|| {
-            WorkspaceError::InvalidRequest(String::from("result has no review status"))
+            WorkspaceError::InvalidRequest(String::from("result has no determination column"))
         })?;
 
+    // Build row-id → position map.
     let positions: HashMap<&str, usize> = rows
         .iter()
         .enumerate()
@@ -88,7 +86,7 @@ pub fn set_review_status(
         }
     }
 
-    // Decision six: a row without locatable evidence never leaves `pending`.
+    // Validate evidence coverage (ADR-016 decision six).
     let (evidence_columns, evidence_rows) =
         ledger_parquet_io::read_table(&target.join(&evidence_ref))?;
     let evidence_index = evidence_columns
@@ -108,13 +106,30 @@ pub fn set_review_status(
         }
     }
 
-    let label = action.label().to_string();
-    for position in &targets {
-        rows[*position][status_index] = Some(ScalarValue::String(label.clone()));
-    }
-    write_table(&result_path, &columns, &rows).map_err(WorkspaceError::InvalidRequest)?;
-
+    // Load existing entries for state derivation.
     let reviews_path = target.join(REVIEWS_FILE);
+    let existing: Vec<ReviewEntry> = store::read_jsonl(&reviews_path).unwrap_or_default();
+    let mut last_entries: HashMap<&str, &EntryAction> = HashMap::new();
+    for entry in &existing {
+        last_entries.insert(&entry.row_id, &entry.action);
+    }
+
+    // Validate action against current state for each target row.
+    for position in &targets {
+        let row_id = row_id_of(&rows[*position], id_index).unwrap_or_default();
+        let determination = rows[*position]
+            .get(determination_index)
+            .and_then(|cell| cell.as_ref())
+            .and_then(|cell| match cell {
+                ScalarValue::String(label) => Some(Determination::from_label(label)),
+                _ => None,
+            })
+            .unwrap_or(Determination::Determined);
+        let current = derive_row_state(determination, last_entries.get(row_id).copied());
+        validate_action(current, &action)?;
+    }
+
+    // Append audit entries.
     let at = store::now();
     for position in &targets {
         let row_id = row_id_of(&rows[*position], id_index).unwrap_or_default();
@@ -123,7 +138,7 @@ pub fn set_review_status(
             &ReviewEntry {
                 result_ref: result_ref.clone(),
                 row_id: row_id.to_string(),
-                action,
+                action: action.clone(),
                 actor: REVIEW_ACTOR.to_string(),
                 at: at.clone(),
                 note: note.map(str::to_string),
@@ -131,14 +146,76 @@ pub fn set_review_status(
         )?;
     }
 
-    record.review_counts = Some(count_statuses(&rows, status_index));
+    // Re-derive counts from full entry log.
+    let all_entries: Vec<ReviewEntry> = store::read_jsonl(&reviews_path)?;
+    let counts = derive_counts(&rows, id_index, determination_index, &all_entries);
+    record.review_counts = Some(counts);
     record.row_count = Some(rows.len() as u64);
     record.result_hash = Some(store::hash_file(&result_path)?);
 
-    // ADR-029: DB is the source of truth. Mutation must succeed or the call
-    // returns an error — no best-effort shadow writes.
     mirror_review_to_db(project_dir, &record)?;
     Ok(record)
+}
+
+/// Validates that an action is legal in the current row state (ADR-040
+/// decision five).
+fn validate_action(current: RowState, action: &EntryAction) -> Result<(), WorkspaceError> {
+    let legal = matches!(
+        (current, action),
+        // Review phase: determined rows
+        (RowState::ReviewPending, EntryAction::Review(_))
+            | (RowState::ReviewPending, EntryAction::Takeover)
+            // Rejected rows can go to resolution
+            | (RowState::Rejected, EntryAction::Resolution(_))
+            | (RowState::Rejected, EntryAction::Takeover)
+            // Resolution phase
+            | (RowState::ResolutionPending, EntryAction::Resolution(_))
+            // Revert from any non-pending state
+            | (RowState::Accepted, EntryAction::Revert)
+            | (RowState::Rejected, EntryAction::Revert)
+            | (RowState::Resolved, EntryAction::Revert)
+    );
+    if !legal {
+        return Err(WorkspaceError::InvalidRequest(format!(
+            "action is not legal in state `{}`",
+            current.label()
+        )));
+    }
+    Ok(())
+}
+
+/// Derives review counts from the full entry log (ADR-040 decision four).
+fn derive_counts(
+    rows: &[ledger_parquet_io::Row],
+    id_index: usize,
+    determination_index: usize,
+    entries: &[ReviewEntry],
+) -> ledger_types::ReviewCounts {
+    let mut last: HashMap<&str, &EntryAction> = HashMap::new();
+    for entry in entries {
+        last.insert(&entry.row_id, &entry.action);
+    }
+    let mut counts = ledger_types::ReviewCounts::default();
+    for row in rows {
+        let row_id = row_id_of(row, id_index).unwrap_or_default();
+        let determination = row
+            .get(determination_index)
+            .and_then(|cell| cell.as_ref())
+            .and_then(|cell| match cell {
+                ScalarValue::String(label) => Some(Determination::from_label(label)),
+                _ => None,
+            })
+            .unwrap_or(Determination::Determined);
+        let state = derive_row_state(determination, last.get(row_id).copied());
+        match state {
+            RowState::ReviewPending => counts.review_pending += 1,
+            RowState::Accepted => counts.accepted += 1,
+            RowState::Rejected => counts.rejected += 1,
+            RowState::ResolutionPending => counts.resolution_pending += 1,
+            RowState::Resolved => counts.resolved += 1,
+        }
+    }
+    counts
 }
 
 fn mirror_review_to_db(
@@ -161,8 +238,6 @@ fn mirror_review_to_db(
         let target = target.clone();
         let project_dir_owned = project_dir_owned.clone();
         Box::pin(async move {
-            // Review rewrites the result parquet, so the blob index row must
-            // exist before transform_run.result_hash can reference it.
             if let (Some(hash), Some(rows)) = (&result_hash, row_count) {
                 let size = std::fs::metadata(target.join("result.parquet"))
                     .map(|m| m.len() as i64)
@@ -199,14 +274,11 @@ pub fn review_entries(
     store::read_jsonl(&dir(project_dir, transform_id).join(REVIEWS_FILE))
 }
 
-/// Load-side review gate (ADR-038 decision four).
+/// Load-side review gate (ADR-038 decision four, ADR-040 decision seven).
 ///
-/// A reviewable transform may not be delivered until every row has left
-/// `pending`/`deferred`; otherwise the caller is told how many rows still
-/// await review. Once clear, the accepted subset is materialized to a
-/// deterministic file under `.ledger/tmp/reviewed/` with the reserved
-/// `_row_id` / `_review_status` columns stripped, so preview and execute both
-/// read exactly the same rows.
+/// A reviewable transform may not be delivered until every row has reached a
+/// terminal state (`accepted` or `resolved`). Returns the materialized subset
+/// with review bookkeeping columns stripped.
 ///
 /// Returns `None` when the transform does not require review.
 pub fn reviewed_subset(
@@ -225,30 +297,45 @@ pub fn reviewed_subset(
     let result_ref = record.result_ref.clone().ok_or_else(|| {
         WorkspaceError::InvalidRequest(format!("transform `{transform_id}` has no result"))
     })?;
-    let result_path = dir(project_dir, transform_id).join(&result_ref);
+    let target = dir(project_dir, transform_id);
+    let result_path = target.join(&result_ref);
     let (columns, rows) = ledger_parquet_io::read_table(&result_path)?;
-    let status_index = columns
+    let id_index = columns
         .iter()
-        .position(|column| column.name == REVIEW_STATUS_COLUMN)
+        .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
+        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("result has no row ids")))?;
+    let determination_index = columns
+        .iter()
+        .position(|column| column.name == DETERMINATION_COLUMN)
         .ok_or_else(|| {
-            WorkspaceError::InvalidRequest(String::from("result has no review status"))
+            WorkspaceError::InvalidRequest(String::from("result has no determination column"))
         })?;
+
+    // Derive current states from entry log.
+    let entries: Vec<ReviewEntry> =
+        store::read_jsonl(&target.join(REVIEWS_FILE)).unwrap_or_default();
+    let mut last: HashMap<&str, &EntryAction> = HashMap::new();
+    for entry in &entries {
+        last.insert(&entry.row_id, &entry.action);
+    }
 
     let mut blocked = 0usize;
     let mut accepted: Vec<&ledger_parquet_io::Row> = Vec::new();
     for row in &rows {
-        match row
-            .get(status_index)
+        let row_id = row_id_of(row, id_index).unwrap_or_default();
+        let determination = row
+            .get(determination_index)
             .and_then(|cell| cell.as_ref())
             .and_then(|cell| match cell {
-                ScalarValue::String(label) => Some(label.as_str()),
+                ScalarValue::String(label) => Some(Determination::from_label(label)),
                 _ => None,
             })
-            .unwrap_or(ReviewStatus::Pending.label())
-        {
-            label if label == ReviewStatus::Accepted.label() => accepted.push(row),
-            label if label == ReviewStatus::Rejected.label() => {}
-            _ => blocked += 1,
+            .unwrap_or(Determination::Determined);
+        let state = derive_row_state(determination, last.get(row_id).copied());
+        if state.is_terminal() {
+            accepted.push(row);
+        } else {
+            blocked += 1;
         }
     }
     if blocked > 0 {
@@ -257,12 +344,14 @@ pub fn reviewed_subset(
         )));
     }
 
-    // Deliver only the effective rows, without the review bookkeeping columns.
+    // Deliver only terminal rows, without review bookkeeping columns.
     let keep: Vec<usize> = columns
         .iter()
         .enumerate()
         .filter(|(_, column)| {
-            column.name != REVIEW_ROW_ID_COLUMN && column.name != REVIEW_STATUS_COLUMN
+            column.name != REVIEW_ROW_ID_COLUMN
+                && column.name != REVIEW_STATUS_COLUMN
+                && column.name != DETERMINATION_COLUMN
         })
         .map(|(index, _)| index)
         .collect();

@@ -4,9 +4,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use ledger_types::{
-    cell_text, ColumnSchema, Initiator, LogicalType, RecordRef, ReviewCounts, ReviewStatus,
+    cell_text, ColumnSchema, Determination, Initiator, LogicalType, RecordRef, ReviewCounts,
     ScalarValue, TransformAttempt, TransformInput, TransformKind, TransformRecord, TransformStatus,
-    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
 
@@ -282,6 +282,7 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, TransformFailure> {
         }
     }
 
+    // Write _review_status initial marker (always "pending").
     let status_index = match columns
         .iter()
         .position(|column| column.name == REVIEW_STATUS_COLUMN)
@@ -300,19 +301,54 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, TransformFailure> {
             index
         }
     };
-    let label = ReviewStatus::Pending.label().to_string();
     for row in &mut rows {
-        row[status_index] = Some(ScalarValue::String(label.clone()));
+        row[status_index] = Some(ScalarValue::String(String::from("pending")));
     }
+
+    // Write _determination column if not already present (ADR-040 decision two).
+    let determination_index = match columns
+        .iter()
+        .position(|column| column.name == DETERMINATION_COLUMN)
+    {
+        Some(index) => index,
+        None => {
+            columns.push(ColumnSchema {
+                name: DETERMINATION_COLUMN.to_string(),
+                logical_type: LogicalType::String,
+                nullable: false,
+            });
+            let index = columns.len() - 1;
+            for row in &mut rows {
+                row.push(Some(ScalarValue::String(
+                    Determination::Determined.label().to_string(),
+                )));
+            }
+            index
+        }
+    };
+    let _ = determination_index;
+
     write_table(&result_path, &columns, &rows)
         .map_err(|error| TransformFailure::new(ErrorCode::Internal, error))?;
 
-    Ok(ReviewCounts {
-        pending: rows.len() as u64,
-        accepted: 0,
-        rejected: 0,
-        deferred: 0,
-    })
+    // Count initial states: determined rows are review_pending, undetermined
+    // rows are resolution_pending.
+    let mut counts = ReviewCounts::default();
+    for row in &rows {
+        let determination = row
+            .get(determination_index)
+            .and_then(|cell| cell.as_ref())
+            .and_then(|cell| match cell {
+                ScalarValue::String(label) => Some(Determination::from_label(label)),
+                _ => None,
+            })
+            .unwrap_or(Determination::Determined);
+        match determination {
+            Determination::Determined => counts.review_pending += 1,
+            Determination::Undetermined => counts.resolution_pending += 1,
+        }
+    }
+    Ok(counts)
 }
 
 /// Deterministic row identity derived from the row's content: column names
@@ -320,7 +356,10 @@ fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, TransformFailure> {
 fn derived_row_id(columns: &[ColumnSchema], row: &[Option<ScalarValue>]) -> String {
     let mut hasher = Sha256::new();
     for (index, column) in columns.iter().enumerate() {
-        if column.name == REVIEW_ROW_ID_COLUMN || column.name == REVIEW_STATUS_COLUMN {
+        if column.name == REVIEW_ROW_ID_COLUMN
+            || column.name == REVIEW_STATUS_COLUMN
+            || column.name == DETERMINATION_COLUMN
+        {
             continue;
         }
         hasher.update(column.name.as_bytes());

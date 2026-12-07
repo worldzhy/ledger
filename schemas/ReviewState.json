@@ -1,0 +1,12 @@
+{
+  "$id": "/schemas/ReviewState.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Derived row state within the review phase (ADR-040 decision four).",
+  "enum": [
+    "pending",
+    "accepted",
+    "rejected"
+  ],
+  "title": "ReviewState",
+  "type": "string"
+}

@@ -1,22 +1,81 @@
 {
   "$defs": {
-    "ReviewStatus": {
-      "description": "Per-row review state written to [`REVIEW_STATUS_COLUMN`] (ADR-016 decision four).",
+    "EntryAction": {
+      "description": "Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).\n\n`Takeover` is an inter-phase transition (review → resolution), not an\ninternal action of either phase. `Revert` is universal.",
+      "oneOf": [
+        {
+          "enum": [
+            "takeover",
+            "revert"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "review": {
+              "$ref": "#/$defs/ReviewAction"
+            }
+          },
+          "required": [
+            "review"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "resolution": {
+              "$ref": "#/$defs/ResolutionAction"
+            }
+          },
+          "required": [
+            "resolution"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ResolutionAction": {
+      "description": "Actions available within the resolution phase (ADR-040 decision three).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "resolve": {
+              "properties": {
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "resolve"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReviewAction": {
+      "description": "Actions available within the review phase (ADR-040 decision three).",
       "enum": [
-        "pending",
-        "accepted",
-        "rejected",
-        "deferred"
+        "accept",
+        "reject"
       ],
       "type": "string"
     }
   },
   "$id": "/schemas/ReviewEntry.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One appended line of `reviews.jsonl`: an immutable audit entry for a\nrow-level review action on one transform result (ADR-016 decision four).",
+  "description": "One appended line of `reviews.jsonl`: an immutable audit entry for a\nrow-level review action on one transform result (ADR-040 decision four).",
   "properties": {
     "action": {
-      "$ref": "#/$defs/ReviewStatus"
+      "$ref": "#/$defs/EntryAction"
     },
     "actor": {
       "type": "string"

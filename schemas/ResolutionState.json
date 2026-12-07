@@ -1,0 +1,11 @@
+{
+  "$id": "/schemas/ResolutionState.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Derived row state within the resolution phase (ADR-040 decision four).",
+  "enum": [
+    "pending",
+    "resolved"
+  ],
+  "title": "ResolutionState",
+  "type": "string"
+}

@@ -26,7 +26,7 @@ pub use ledger_parquet_catalog::{
 };
 pub use preview::{preview, PREVIEW_ROWS};
 pub use register::{register_adhoc, register_transform, RegisterTransform};
-pub use review::{review_entries, reviewed_subset, set_review_status, REVIEWS_FILE, REVIEW_ACTOR};
+pub use review::{apply_entry_action, review_entries, reviewed_subset, REVIEWS_FILE, REVIEW_ACTOR};
 
 /// Failure detail of one transform attempt. The stable code is persisted in the
 /// manifest; the message stays in memory for the workbench (ADR-016).

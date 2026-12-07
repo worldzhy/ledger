@@ -6,15 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { ArtifactPreview, ReviewStatus, TransformRecord } from "@/lib/generated";
-import { reviewStatusLabel } from "@/lib/labels";
+import type { ArtifactPreview, EntryAction, TransformRecord } from "@/lib/generated";
+import { resolutionStateLabel, reviewStateLabel } from "@/lib/labels";
 
-/** Columns the control plane reserves on reviewable results (ADR-016). */
+/** Columns the control plane reserves on reviewable results (ADR-040). */
 const ROW_ID_COLUMN = "_row_id";
 const STATUS_COLUMN = "_review_status";
+const DETERMINATION_COLUMN = "_determination";
 
-const FILTERS: ReviewStatus[] = ["pending", "accepted", "rejected", "deferred"];
-const ACTIONS: ReviewStatus[] = ["accepted", "rejected", "deferred"];
+type Phase = "review" | "resolution";
+const REVIEW_FILTERS = ["pending", "accepted", "rejected"] as const;
+const RESOLUTION_FILTERS = ["pending", "resolved"] as const;
 
 function countsLabel(
   record: TransformRecord,
@@ -24,12 +26,13 @@ function countsLabel(
   if (!counts) {
     return "—";
   }
-  return `${dict.pending} ${counts.pending} · ${dict.accepted} ${counts.accepted} · ${dict.rejected} ${counts.rejected} · ${dict.deferred} ${counts.deferred}`;
+  return `${dict.pending} ${counts.reviewPending + counts.resolutionPending} · ${dict.accepted} ${counts.accepted} · ${dict.rejected} ${counts.rejected} · ${dict.resolved} ${counts.resolved}`;
 }
 
 /**
- * Review view: a status-filtered view over one transform result plus row-level
- * write-back (ADR-016 decision four). It is not a queue or a task system.
+ * Two-phase review view (ADR-040): review phase for determined rows
+ * (accept/reject/takeover), resolution phase for undetermined and rejected
+ * rows (resolve with a final value).
  */
 export function ReviewPanel({
   disabled,
@@ -45,21 +48,18 @@ export function ReviewPanel({
   const formatTime = useFormatTime();
   const [records, setRecords] = useState<TransformRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ReviewStatus>("pending");
+  const [phase, setPhase] = useState<Phase>("review");
+  const [filter, setFilter] = useState<string>("pending");
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
+  const [resolveValue, setResolveValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The list tracks runs of reviewable transforms, including failed attempts,
-  // so a failure can be retried; only succeeded results carry reviewable rows.
   const tracked = useMemo(() => records.filter((record) => record.requiresReview), [records]);
   const active = tracked.find((record) => record.transformId === selectedId) ?? null;
 
-  // Impact analysis (ADR-016): the transform's newest run fixes the current
-  // version. A record produced by an older script hash predates a rule change,
-  // so its review decisions may no longer hold. Nothing is recomputed here.
   const currentVersions = useMemo(() => {
     const latest = new Map<string, TransformRecord>();
     for (const record of records) {
@@ -131,7 +131,7 @@ export function ReviewPanel({
     };
   }, [selectedId, filter, records]);
 
-  async function apply(action: ReviewStatus) {
+  async function apply(action: EntryAction) {
     if (!selectedId || selectedRows.size === 0) {
       return;
     }
@@ -141,6 +141,7 @@ export function ReviewPanel({
       const updated = await api.reviewTransformRows(selectedId, [...selectedRows], action, note.trim() || undefined);
       setRecords((current) => current.map((record) => (record.transformId === updated.transformId ? updated : record)));
       setNote("");
+      setResolveValue("");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -177,7 +178,14 @@ export function ReviewPanel({
     });
   }
 
+  function switchPhase(next: Phase) {
+    setPhase(next);
+    setFilter("pending");
+    setSelectedRows(new Set());
+  }
+
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedRows.has(id));
+  const filters = phase === "review" ? REVIEW_FILTERS : RESOLUTION_FILTERS;
 
   if (tracked.length === 0) {
     return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.empty}</p>;
@@ -253,8 +261,31 @@ export function ReviewPanel({
 
           {active.status === "succeeded" ? (
             <>
+              {/* Phase selector */}
+              <div className="flex gap-1 border-b pb-2">
+                <Button
+                  size="sm"
+                  variant={phase === "review" ? "secondary" : "ghost"}
+                  className="h-6 text-xs"
+                  disabled={disabled || busy}
+                  onClick={() => switchPhase("review")}
+                >
+                  {dict.phaseReview}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={phase === "resolution" ? "secondary" : "ghost"}
+                  className="h-6 text-xs"
+                  disabled={disabled || busy}
+                  onClick={() => switchPhase("resolution")}
+                >
+                  {dict.phaseResolution}
+                </Button>
+              </div>
+
+              {/* State filters */}
               <div className="flex flex-wrap gap-1">
-                {FILTERS.map((status) => (
+                {filters.map((status) => (
                   <Button
                     key={status}
                     size="sm"
@@ -263,7 +294,9 @@ export function ReviewPanel({
                     disabled={disabled || busy}
                     onClick={() => setFilter(status)}
                   >
-                    {reviewStatusLabel(labels, status)}
+                    {phase === "review"
+                      ? reviewStateLabel(labels, status as "pending" | "accepted" | "rejected")
+                      : resolutionStateLabel(labels, status as "pending" | "resolved")}
                   </Button>
                 ))}
               </div>
@@ -297,7 +330,7 @@ export function ReviewPanel({
                       <tbody>
                         {preview.rows.map((row, index) => {
                           const rowId = rowIdIndex >= 0 ? row[rowIdIndex] : String(index);
-                          const status = row[preview.headers.indexOf(STATUS_COLUMN)] as ReviewStatus;
+                          const determination = row[preview.headers.indexOf(DETERMINATION_COLUMN)];
                           return (
                             <tr key={rowId} className="border-t">
                               <td className="px-2 py-1.5">
@@ -312,8 +345,12 @@ export function ReviewPanel({
                               {row.map((cell, cellIndex) => (
                                 <td key={cellIndex} className="whitespace-nowrap px-2 py-1.5">
                                   {preview.headers[cellIndex] === STATUS_COLUMN ? (
-                                    <Badge variant={status === "accepted" ? "success" : "outline"}>
-                                      {reviewStatusLabel(labels, status)}
+                                    <Badge variant={cell === "accepted" || cell === "resolved" ? "success" : "outline"}>
+                                      {cell}
+                                    </Badge>
+                                  ) : preview.headers[cellIndex] === DETERMINATION_COLUMN ? (
+                                    <Badge variant={determination === "undetermined" ? "destructive" : "outline"}>
+                                      {cell}
                                     </Badge>
                                   ) : (
                                     <span className="font-mono">{cell}</span>
@@ -338,20 +375,76 @@ export function ReviewPanel({
                     disabled={disabled || busy}
                     onChange={(event) => setNote(event.target.value)}
                   />
-                  <div className="flex items-center gap-1">
-                    {ACTIONS.map((action) => (
-                      <Button
-                        key={action}
-                        size="sm"
-                        variant="outline"
-                        className="h-6 text-xs"
-                        disabled={disabled || busy || selectedRows.size === 0}
-                        onClick={() => void apply(action)}
-                      >
-                        {reviewStatusLabel(labels, action)}
-                        {selectedRows.size > 0 ? ` ${selectedRows.size} ${dict.rowsSuffix}` : ""}
-                      </Button>
-                    ))}
+
+                  {/* Action buttons */}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {phase === "review" ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-xs"
+                          disabled={disabled || busy || selectedRows.size === 0}
+                          onClick={() => void apply({ review: "accept" } as EntryAction)}
+                        >
+                          {dict.actionAccept}
+                          {selectedRows.size > 0 ? ` ${selectedRows.size}` : ""}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-xs"
+                          disabled={disabled || busy || selectedRows.size === 0}
+                          onClick={() => void apply({ review: "reject" } as EntryAction)}
+                        >
+                          {dict.actionReject}
+                          {selectedRows.size > 0 ? ` ${selectedRows.size}` : ""}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-xs"
+                          disabled={disabled || busy || selectedRows.size === 0}
+                          onClick={() => void apply("takeover" as EntryAction)}
+                        >
+                          {dict.actionTakeover}
+                          {selectedRows.size > 0 ? ` ${selectedRows.size}` : ""}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Input
+                          value={resolveValue}
+                          placeholder={dict.resolveValuePlaceholder}
+                          disabled={disabled || busy}
+                          className="h-6 w-40 text-xs"
+                          onChange={(event) => setResolveValue(event.target.value)}
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-xs"
+                          disabled={disabled || busy || selectedRows.size === 0 || !resolveValue.trim()}
+                          onClick={() =>
+                            void apply({
+                              resolution: { resolve: { value: resolveValue.trim() } },
+                            } as EntryAction)
+                          }
+                        >
+                          {dict.actionResolve}
+                          {selectedRows.size > 0 ? ` ${selectedRows.size}` : ""}
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 text-xs"
+                      disabled={disabled || busy || selectedRows.size === 0}
+                      onClick={() => void apply("revert" as EntryAction)}
+                    >
+                      {dict.actionRevert}
+                    </Button>
                   </div>
                 </>
               )}

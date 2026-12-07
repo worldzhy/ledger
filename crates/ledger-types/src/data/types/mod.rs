@@ -41,9 +41,10 @@ pub use extraction::{
 pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use refs::{Initiator, RecordKind, RecordRef};
 pub use transform::{
-    ReviewCounts, ReviewEntry, ReviewStatus, TransformAttempt, TransformInput, TransformKind,
-    TransformRecord, TransformStatus, ADHOC_TRANSFORM_NAME, REVIEW_ROW_ID_COLUMN,
-    REVIEW_STATUS_COLUMN,
+    derive_row_state, Determination, EntryAction, ResolutionAction, ResolutionState, ReviewAction,
+    ReviewCounts, ReviewEntry, ReviewState, RowState, TransformAttempt, TransformInput,
+    TransformKind, TransformRecord, TransformStatus, ADHOC_TRANSFORM_NAME, DETERMINATION_COLUMN,
+    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 
 #[cfg(test)]

@@ -11,9 +11,10 @@ import type {
   NetworkPolicy,
   PolicyAction,
   PreviewKind,
+  ResolutionState,
   ResourceKind,
   ResourceLimits,
-  ReviewStatus,
+  ReviewState,
   SnapshotGranularity,
   DatasetRef,
   ToolCategory,
@@ -136,8 +137,12 @@ export function extractionStatusLabel(dict: Dict, status: ExtractionStatus): str
   return dict.extractionStatus[status];
 }
 
-export function reviewStatusLabel(dict: Dict, status: ReviewStatus): string {
-  return dict.reviewStatus[status];
+export function reviewStateLabel(dict: Dict, state: ReviewState): string {
+  return dict.reviewState[state];
+}
+
+export function resolutionStateLabel(dict: Dict, state: ResolutionState): string {
+  return dict.resolutionState[state];
 }
 
 export function diffStatusLabel(dict: Dict, status: DiffStatus): string {

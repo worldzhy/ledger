@@ -1,0 +1,33 @@
+{
+  "$id": "/schemas/RowState.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Unified row state derived from `_determination` + `reviews.jsonl`\n(ADR-040 decision four).",
+  "oneOf": [
+    {
+      "const": "review_pending",
+      "description": "Review phase, awaiting reviewer action.",
+      "type": "string"
+    },
+    {
+      "const": "accepted",
+      "description": "Review phase, accepted. Terminal.",
+      "type": "string"
+    },
+    {
+      "const": "rejected",
+      "description": "Review phase, rejected. Eligible for resolution.",
+      "type": "string"
+    },
+    {
+      "const": "resolution_pending",
+      "description": "Resolution phase, awaiting reviewer value.",
+      "type": "string"
+    },
+    {
+      "const": "resolved",
+      "description": "Resolution phase, resolved. Terminal.",
+      "type": "string"
+    }
+  ],
+  "title": "RowState"
+}

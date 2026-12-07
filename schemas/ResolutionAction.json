@@ -1,0 +1,28 @@
+{
+  "$id": "/schemas/ResolutionAction.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Actions available within the resolution phase (ADR-040 decision three).",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "resolve": {
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "resolve"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "ResolutionAction"
+}
