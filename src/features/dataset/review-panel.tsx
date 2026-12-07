@@ -89,9 +89,7 @@ export function ReviewPanel({
     if (!preview) {
       return [];
     }
-    return preview.headers.filter(
-      (h) => h !== ROW_ID_COLUMN && h !== STATUS_COLUMN && h !== DETERMINATION_COLUMN,
-    );
+    return preview.headers.filter((h) => h !== ROW_ID_COLUMN && h !== STATUS_COLUMN && h !== DETERMINATION_COLUMN);
   }, [preview]);
 
   const refresh = useCallback(async () => {
@@ -447,7 +445,9 @@ export function ReviewPanel({
                           size="sm"
                           variant="outline"
                           className="h-6 text-xs"
-                          disabled={disabled || busy || selectedRows.size === 0 || !resolveValue.trim() || !resolveColumn}
+                          disabled={
+                            disabled || busy || selectedRows.size === 0 || !resolveValue.trim() || !resolveColumn
+                          }
                           onClick={() =>
                             void apply({
                               resolution: { resolve: { column: resolveColumn, value: resolveValue.trim() } },
