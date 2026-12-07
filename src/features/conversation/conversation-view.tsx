@@ -389,6 +389,7 @@ export function SideFooter({
                 disabled={disabled}
                 onClick={() => {
                   onSelectSection(section);
+                  setOpen(false);
                 }}
               >
                 <SectionIcon className="size-3.5" />
