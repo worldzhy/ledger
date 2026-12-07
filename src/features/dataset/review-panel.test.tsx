@@ -29,7 +29,7 @@ function record(overrides: Partial<TransformRecord> = {}): TransformRecord {
     scriptHash: "11111111aaaa",
     requiresReview: true,
     inputs: [],
-    reviewCounts: { pending: 1, accepted: 0, rejected: 0, deferred: 0 },
+    reviewCounts: { reviewPending: 1, accepted: 0, rejected: 0, resolutionPending: 0, resolved: 0 },
     status: "succeeded",
     initiatedBy: { kind: "manual" },
     startedAt: "2026-01-01T00:00:00Z",
@@ -45,8 +45,8 @@ function preview(): ArtifactPreview {
     bytes: 100,
     truncated: false,
     text: null,
-    headers: ["_row_id", "_review_status", "order_id"],
-    rows: [["r1", "pending", "A-1"]],
+    headers: ["_row_id", "_review_status", "_determination", "order_id"],
+    rows: [["r1", "pending", "determined", "A-1"]],
   };
 }
 
@@ -69,16 +69,16 @@ describe("ReviewPanel", () => {
     vi.mocked(api.listTransforms).mockResolvedValue([record()]);
     vi.mocked(api.previewTransform).mockResolvedValue(preview());
     vi.mocked(api.reviewTransformRows).mockResolvedValue(
-      record({ reviewCounts: { pending: 0, accepted: 1, rejected: 0, deferred: 0 } }),
+      record({ reviewCounts: { reviewPending: 0, accepted: 1, rejected: 0, resolutionPending: 0, resolved: 0 } }),
     );
     const user = userEvent.setup();
 
     renderPanel();
 
     await user.click(await screen.findByLabelText("选择行 r1"));
-    await user.click(screen.getByRole("button", { name: "已接受 1 行" }));
+    await user.click(screen.getByRole("button", { name: "接受 1" }));
 
-    expect(api.reviewTransformRows).toHaveBeenCalledWith("a1", ["r1"], "accepted", undefined);
+    expect(api.reviewTransformRows).toHaveBeenCalledWith("a1", ["r1"], { review: "accept" }, undefined);
   });
 
   it("refetches the pending view after switching the status filter", async () => {
@@ -104,7 +104,7 @@ describe("ReviewPanel", () => {
     renderPanel();
 
     await user.click(await screen.findByLabelText("选择行 r1"));
-    await user.click(screen.getByRole("button", { name: "已接受 1 行" }));
+    await user.click(screen.getByRole("button", { name: "接受 1" }));
 
     expect(await screen.findByText("workspace is locked")).toBeInTheDocument();
     expect(screen.getByText("sales")).toBeInTheDocument();

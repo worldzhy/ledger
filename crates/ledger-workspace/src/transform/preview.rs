@@ -36,12 +36,40 @@ pub fn preview(
 
     match status {
         None => {
-            // No filter: return a simple bounded preview.
-            crate::preview::read_parquet(
+            // No filter: bounded preview, then replace _review_status with
+            // derived state labels.
+            let mut artifact = crate::preview::read_parquet(
                 &path,
                 format!("transforms/{transform_id}/{result_ref}"),
                 limit,
-            )
+            )?;
+
+            let reviews_path = dir(project_dir, transform_id).join(super::review::REVIEWS_FILE);
+            let entries: Vec<ReviewEntry> = store::read_jsonl(&reviews_path).unwrap_or_default();
+            let mut last: HashMap<&str, &EntryAction> = HashMap::new();
+            for entry in &entries {
+                last.insert(&entry.row_id, &entry.action);
+            }
+
+            let id_idx = artifact.headers.iter().position(|h| h == REVIEW_ROW_ID_COLUMN);
+            let det_idx = artifact.headers.iter().position(|h| h == DETERMINATION_COLUMN);
+            let status_idx = artifact.headers.iter().position(|h| h == REVIEW_STATUS_COLUMN);
+
+            if let (Some(id_idx), Some(status_idx)) = (id_idx, status_idx) {
+                for row in &mut artifact.rows {
+                    let row_id = row.get(id_idx).map(|s| s.as_str()).unwrap_or("");
+                    let determination = det_idx
+                        .and_then(|idx| row.get(idx))
+                        .map(|label| Determination::from_label(label))
+                        .unwrap_or(Determination::Determined);
+                    let state = derive_row_state(determination, last.get(row_id).copied());
+                    if status_idx < row.len() {
+                        row[status_idx] = state.label().to_string();
+                    }
+                }
+            }
+
+            Ok(artifact)
         }
         Some(status_filter) => {
             // Filter by derived state: read the full table, derive states from
