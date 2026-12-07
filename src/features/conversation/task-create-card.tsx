@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { CheckCircle2, ListPlus, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -89,7 +89,7 @@ export function TaskCreateCard({
   return (
     <div className="mx-auto max-w-lg rounded-md border bg-card/80 p-4 text-sm shadow-sm" data-testid="task-create-card">
       <div className="mb-3 flex items-center gap-2">
-        <Sparkles className="size-4 text-primary" />
+        <ListPlus className="size-4 text-primary" />
         <h3 className="font-medium">{dict.title}</h3>
       </div>
 

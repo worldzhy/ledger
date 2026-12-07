@@ -1,15 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Eye,
-  GitBranch,
-  ListChecks,
-  Network,
-  PanelRight,
-  ShieldCheck,
-  ClipboardList,
-  Settings2,
-  User,
-} from "lucide-react";
+import { Eye, GitBranch, History, ListChecks, Network, PanelRight, Settings2, ShieldCheck, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -155,7 +145,7 @@ export function ConversationView({
     { key: "dag", label: dict.tabs.dag, icon: <Network className="size-4" /> },
     { key: "review", label: dict.tabs.review, icon: <ListChecks className="size-4" /> },
     { key: "preview", label: dict.tabs.preview, icon: <Eye className="size-4" /> },
-    { key: "runs", label: dict.tabs.runs, icon: <ClipboardList className="size-4" />, count: runs.length },
+    { key: "runs", label: dict.tabs.runs, icon: <History className="size-4" />, count: runs.length },
   ];
 
   /** Roll the projectDir back to the snapshot recorded for a run. */

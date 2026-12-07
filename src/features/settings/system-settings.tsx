@@ -1,4 +1,4 @@
-import { Cable, Camera, CircleUserRound, Container, Settings2, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Blocks, Cable, Camera, CircleUserRound, Container, Settings2, type LucideIcon } from "lucide-react";
 
 import { EngineCard } from "@/features/run/engine-card";
 import { EnvironmentCard } from "@/features/run/environment-card";
@@ -17,7 +17,7 @@ export type SystemSection = "general" | "endpoints" | "capabilities" | "environm
 export const SYSTEM_SECTION_ICONS: Record<SystemSection, LucideIcon> = {
   general: Settings2,
   endpoints: Cable,
-  capabilities: SquareTerminal,
+  capabilities: Blocks,
   environment: Container,
   snapshot: Camera,
   account: CircleUserRound,

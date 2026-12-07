@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import { Archive, CheckCircle2, ChevronRight, Database, FolderOpen, Globe, Plus } from "lucide-react";
+import { Archive, CheckCircle2, ChevronRight, Database, FolderOpen, Globe, Plus, Upload } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -83,7 +83,7 @@ export function DataSources({
             )}
           </div>
           <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={onImport}>
-            <Plus className="size-3" />
+            <Upload className="size-3" />
             {dict.import}
           </Button>
         </div>

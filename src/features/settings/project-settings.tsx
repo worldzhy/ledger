@@ -1,4 +1,4 @@
-import { Database } from "lucide-react";
+import { Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ConnectionsCard } from "@/features/settings/connections-card";
@@ -61,7 +61,7 @@ export function ProjectSettings({ disabled, hasProject, capabilitiesRevision, on
   return (
     <SettingsPanel
       title={settingsCopy.title.project}
-      icon={<Database className="size-4" />}
+      icon={<Settings2 className="size-4" />}
       closeLabel={settingsCopy.close}
       disabled={disabled}
       onClose={onClose}

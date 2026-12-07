@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FlaskConical, History, Loader2 } from "lucide-react";
+import { History, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
@@ -73,7 +73,7 @@ export function RestorePage() {
           {dict.title}
         </h2>
         <Button size="sm" variant="outline" onClick={() => void reload()} disabled={loading}>
-          {loading ? <Loader2 className="size-3 animate-spin" /> : <FlaskConical className="size-3" />}
+          {loading ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
           {dict.refresh}
         </Button>
       </div>
