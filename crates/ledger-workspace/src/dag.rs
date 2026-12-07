@@ -432,6 +432,7 @@ mod tests {
                         provenance: None,
                         dag: None,
                         status: String::from("exploring"),
+                        pinned: false,
                         created_at: String::from("2026-12-01T00:00:00Z"),
                     },
                 )

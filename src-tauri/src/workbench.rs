@@ -1611,6 +1611,7 @@ pub async fn task_create_restore(
                     provenance: Some(provenance),
                     dag: None,
                     status: String::from("exploring"),
+                    pinned: false,
                     created_at: now,
                 };
                 ledger_db::insert_task(&pool, &row)

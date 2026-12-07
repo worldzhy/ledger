@@ -50,26 +50,30 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
               size="sm"
               variant={activeTab === t.key ? "secondary" : "ghost"}
               className="relative h-7 w-7 p-0"
+              aria-label={dict.sections[t.key]}
+              aria-pressed={activeTab === t.key}
               onClick={() => setActiveTab(t.key)}
             >
               {t.icon}
             </Button>
           </Tooltip>
         ))}
-        {activeTab === "tasks" && (
-          <Tooltip label={dict.newTask}>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ml-auto h-7 w-7 p-0"
-              disabled={locked}
-              onClick={() => props.tasks.onNewTask()}
-            >
-              <Plus className="size-4" />
-            </Button>
-          </Tooltip>
-        )}
       </header>
+
+      {activeTab === "tasks" && (
+        <div className="flex h-9 shrink-0 items-center border-b border-border/60 px-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 w-full justify-start px-2 text-xs"
+            disabled={locked}
+            onClick={() => props.tasks.onNewTask()}
+          >
+            <Plus className="size-3.5" />
+            {dict.newTask}
+          </Button>
+        </div>
+      )}
 
       {/* Active tab content */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2">

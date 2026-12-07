@@ -114,6 +114,7 @@ fn seed_task_referencing(project_dir: &Path, dataset: serde_json::Value) {
                     provenance: None,
                     dag: Some(dag),
                     status: String::from("deliverable"),
+                    pinned: false,
                     created_at: String::from("2026-01-01T00:00:00Z"),
                 },
             )

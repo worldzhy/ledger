@@ -112,6 +112,7 @@ export const api = {
   createTask: (name: string, sessionId: string, template: string) =>
     same<TaskDto>(commands.taskCreate(name, sessionId, template)),
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.taskUpdateStatus(taskId, target)),
+  setTaskPinned: (taskId: string, pinned: boolean) => same<TaskDto>(commands.taskSetPinned(taskId, pinned)),
   listTaskRunsByTask: (taskId: string) => same<TaskRunDto[]>(commands.taskRunListByTask(taskId)),
   listTransforms: () => same<TransformRecord[]>(commands.transformList()),
   previewTransform: (transformId: string, status?: string | null, limit?: number) =>

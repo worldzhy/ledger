@@ -285,6 +285,7 @@ fn session_gated_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + 
         commands::task_create,
         commands::task_list,
         commands::task_update_status,
+        commands::task_set_pinned,
         commands::task_delete,
         commands::app_set_language,
         oauth::oauth_start_login,

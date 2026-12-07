@@ -26,14 +26,15 @@ pub struct TaskRow {
     /// still exploring candidate DAGs in-session (user must select exactly one).
     pub dag: Option<Value>,
     pub status: String,
+    pub pinned: bool,
     pub created_at: String,
 }
 
 /// Inserts a task row. Defaults `status` to `exploring`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, dag, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, dag, status, pinned, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.task_id)
     .bind(&row.name)
@@ -43,6 +44,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     .bind(&row.provenance)
     .bind(&row.dag)
     .bind(&row.status)
+    .bind(row.pinned)
     .bind(&row.created_at)
     .execute(pool)
     .await?;
@@ -52,7 +54,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
 /// Fetches one task row by id.
 pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
     let row = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, created_at
+        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, pinned, created_at
          FROM task WHERE task_id = ?",
     )
     .bind(task_id)
@@ -68,6 +70,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
             provenance: r.try_get("provenance")?,
             dag: r.try_get("dag")?,
             status: r.try_get("status")?,
+            pinned: r.try_get("pinned")?,
             created_at: r.try_get("created_at")?,
         }),
         None => None,
@@ -77,7 +80,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
 /// Lists all task rows, ordered by created_at.
 pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
     let rows = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, created_at
+        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, pinned, created_at
          FROM task ORDER BY created_at",
     )
     .fetch_all(pool)
@@ -93,6 +96,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
             provenance: r.try_get("provenance")?,
             dag: r.try_get("dag")?,
             status: r.try_get("status")?,
+            pinned: r.try_get("pinned")?,
             created_at: r.try_get("created_at")?,
         });
     }
@@ -113,12 +117,28 @@ pub async fn update_dag(pool: &SqlitePool, task_id: &str, dag: Value) -> Result<
 
 /// Updates the task's status (exploring -> deliverable -> archived).
 pub async fn update_status(pool: &SqlitePool, task_id: &str, status: &str) -> Result<()> {
-    sqlx::query("UPDATE task SET status = ? WHERE task_id = ?")
-        .bind(status)
-        .bind(task_id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE task SET status = ?, pinned = CASE WHEN ? = 'archived' THEN 0 ELSE pinned END WHERE task_id = ?",
+    )
+    .bind(status)
+    .bind(status)
+    .bind(task_id)
+    .execute(pool)
+    .await?;
     Ok(())
+}
+
+/// Sets the task's pinned flag independently of its lifecycle status.
+pub async fn set_pinned(pool: &SqlitePool, task_id: &str, pinned: bool) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE task SET pinned = ? WHERE task_id = ? AND (status != 'archived' OR ? = 0)",
+    )
+    .bind(pinned)
+    .bind(task_id)
+    .bind(pinned)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
 }
 
 /// Freezes the finalized DAG and completes the exploring -> deliverable
@@ -194,6 +214,7 @@ mod tests {
             provenance: None,
             dag: None,
             status: "exploring".to_string(),
+            pinned: false,
             created_at: "2026-12-01T00:00:00Z".to_string(),
         };
         insert(&pool, &row).await.expect("insert");
@@ -202,13 +223,33 @@ mod tests {
         let fetched = fetched.unwrap();
         assert_eq!(fetched.command, "python3 report.py");
         assert_eq!(fetched.status, "exploring");
+        assert!(!fetched.pinned);
 
-        // Status transition: exploring -> deliverable.
+        assert!(set_pinned(&pool, "task-001", true).await.expect("pin"));
+        assert!(set_pinned(&pool, "task-001", true)
+            .await
+            .expect("idempotent pin"));
+        assert!(!set_pinned(&pool, "missing", true)
+            .await
+            .expect("missing task"));
+
+        pool.close().await;
+        let pool = crate::open(dir.path()).await.expect("reopen");
+        let pinned = get(&pool, "task-001").await.expect("get").expect("present");
+        assert!(pinned.pinned, "pinned must survive reopening the database");
+
         update_status(&pool, "task-001", "deliverable")
             .await
             .expect("update status");
+        update_status(&pool, "task-001", "archived")
+            .await
+            .expect("archive");
         let after = get(&pool, "task-001").await.expect("get").expect("present");
-        assert_eq!(after.status, "deliverable");
+        assert_eq!(after.status, "archived");
+        assert!(!after.pinned, "archiving must clear pinned atomically");
+        assert!(!set_pinned(&pool, "task-001", true)
+            .await
+            .expect("reject archived pin"));
 
         let all = list(&pool).await.expect("list");
         assert_eq!(all.len(), 1);
@@ -234,6 +275,7 @@ mod tests {
                 provenance: None,
                 dag: None,
                 status: "exploring".to_string(),
+                pinned: false,
                 created_at: "2026-12-01T00:00:00Z".to_string(),
             },
         )

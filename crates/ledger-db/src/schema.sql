@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS task (
     provenance      TEXT,               -- JSON: task provenance (session/template); never an execution spec
     dag             TEXT,               -- JSON: the single finalized {nodes, edges} DAG; NULL while exploring candidate DAGs in-session
     status          TEXT NOT NULL DEFAULT 'exploring',
+    pinned          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL
 );
 

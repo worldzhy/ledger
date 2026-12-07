@@ -512,6 +512,7 @@ pub struct TaskDto {
     pub origin_run_id: String,
     pub provenance: Option<String>,
     pub status: String,
+    pub pinned: bool,
     pub created_at: String,
 }
 
@@ -527,6 +528,7 @@ impl From<ledger_db::TaskRow> for TaskDto {
                 .provenance
                 .map(|v| serde_json::to_string(&v).unwrap_or_default()),
             status: row.status,
+            pinned: row.pinned,
             created_at: row.created_at,
         }
     }
@@ -572,6 +574,7 @@ pub async fn task_create(
                 provenance: Some(provenance),
                 dag: None,
                 status: String::from("exploring"),
+                pinned: false,
                 created_at: now,
             };
             ledger_db::insert_task(&pool, &row)
@@ -689,6 +692,81 @@ pub async fn task_update_status(
         AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::Internal,
             "task row missing after status update",
+        ))
+    })?;
+    Ok(row.into())
+}
+
+/// Pins or unpins a task without changing its lifecycle status. Archived
+/// tasks cannot be pinned; archiving clears the flag in the same write.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_set_pinned(
+    state: State<'_, AppState>,
+    task_id: String,
+    pinned: bool,
+) -> CommandResult<TaskDto> {
+    let project_dir = project(&state)?;
+    let current = {
+        let project_dir_owned = project_dir.clone();
+        let task_id_owned = task_id.clone();
+        ledger_db::run_sync(&project_dir_owned, move |pool| {
+            let task_id = task_id_owned.clone();
+            Box::pin(async move {
+                ledger_db::get_task(&pool, &task_id)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            })
+        })
+        .map_err(|e| {
+            AppError::from(ledger_workspace::error::workspace_error(
+                ledger_workspace::error::ErrorCode::Internal,
+                format!("ledger.db: {e}"),
+            ))
+        })?
+        .ok_or_else(|| {
+            AppError::from(ledger_workspace::error::workspace_error(
+                ledger_workspace::error::ErrorCode::InvalidRequest,
+                format!("task `{task_id}` not found"),
+            ))
+        })?
+    };
+    if pinned && current.status == "archived" {
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("archived task `{task_id}` cannot be pinned"),
+        )));
+    }
+
+    let task_id_owned = task_id.clone();
+    let (updated, row) = ledger_db::run_sync(&project_dir, move |pool| {
+        let task_id = task_id_owned.clone();
+        Box::pin(async move {
+            let updated = ledger_db::set_task_pinned(&pool, &task_id, pinned)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            let row = ledger_db::get_task(&pool, &task_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            Ok((updated, row))
+        })
+    })
+    .map_err(|e| {
+        AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            format!("ledger.db: {e}"),
+        ))
+    })?;
+    if !updated {
+        return Err(AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task `{task_id}` pin state could not be updated"),
+        )));
+    }
+    let row = row.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::Internal,
+            "task row missing after pin update",
         ))
     })?;
     Ok(row.into())

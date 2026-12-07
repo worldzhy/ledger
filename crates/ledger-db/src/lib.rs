@@ -47,8 +47,8 @@ pub use extraction_watermark::{
 pub use parquet_store::ParquetStore;
 pub use task::{
     can_transition as task_can_transition, delete as delete_task, finalize as finalize_task,
-    get as get_task, insert as insert_task, list as list_tasks, update_dag as update_task_dag,
-    update_status as update_task_status, TaskRow,
+    get as get_task, insert as insert_task, list as list_tasks, set_pinned as set_task_pinned,
+    update_dag as update_task_dag, update_status as update_task_status, TaskRow,
 };
 pub use task_run::{
     delete as delete_task_run, get as get_task_run, insert as insert_task_run,
@@ -96,7 +96,7 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

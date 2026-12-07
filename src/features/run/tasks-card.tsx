@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, MessagesSquare, Play, Trash2 } from "lucide-react";
-
-import { Badge } from "@/components/ui/badge";
+import { Archive, ClipboardList, MoreHorizontal, Pin, PinOff, Play, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
@@ -13,9 +11,9 @@ import type { TaskDto } from "@/lib/bindings";
 /**
  * Left-pane task list after the ADR-028 task-model migration.
  *
- * Renders `TaskDto` rows with a status badge and createdAt short stamp; rows
- * expose "open session" (reads sessionId out of the JSON `provenance`)
- * and an archive action for non-archived tasks. Delete is kept as trash.
+ * Renders `TaskDto` rows as session navigation with compact status metadata.
+ * Execution expands in place; pin, archive and delete stay in the row's
+ * secondary action disclosure. Session ids are read from the JSON `provenance`.
  */
 export function TasksCard({
   projectDir,
@@ -30,9 +28,9 @@ export function TasksCard({
 }) {
   const dict = useDictionary().run.tasks;
   const approvalDict = useDictionary().run.taskApproval;
-  const badgeDict = useDictionary().run.tasks;
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [actionsTaskId, setActionsTaskId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +76,21 @@ export function TasksCard({
     try {
       await api.updateTaskStatus(task.taskId, "archived");
       await refresh();
+      setActionsTaskId(null);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function togglePinned(task: TaskDto) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setTaskPinned(task.taskId, !task.pinned);
+      await refresh();
+      setActionsTaskId(null);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -91,6 +104,7 @@ export function TasksCard({
     try {
       await api.deleteTask(id);
       await refresh();
+      setActionsTaskId(null);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -110,124 +124,174 @@ export function TasksCard({
     }
   }
 
+  const renderTask = (task: TaskDto) => {
+    const sessionId = sessionIdOf(task);
+    const archived = task.status === "archived";
+    const executionOpen = openTaskId === task.taskId && task.status === "deliverable";
+    const actionsOpen = actionsTaskId === task.taskId;
+    const statusLabel =
+      task.status === "deliverable"
+        ? dict.statusDeliverable
+        : task.status === "archived"
+          ? dict.statusArchived
+          : dict.statusExploring;
+    const statusTone =
+      task.status === "deliverable"
+        ? "bg-success"
+        : task.status === "archived"
+          ? "bg-muted-foreground/40"
+          : "bg-primary";
+    const content = (
+      <>
+        <span className="block truncate text-sm font-medium" title={task.name}>
+          {task.name}
+        </span>
+        <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className={`size-1.5 shrink-0 rounded-full ${statusTone}`} aria-hidden="true" />
+          <span>{statusLabel}</span>
+          <span aria-hidden="true">·</span>
+          <time dateTime={task.createdAt}>{shortCreatedAt(task.createdAt)}</time>
+        </span>
+      </>
+    );
+
+    return (
+      <li
+        key={task.taskId}
+        className={`rounded-md ${executionOpen || actionsOpen ? "bg-accent/40" : "hover:bg-accent/40"}`}
+      >
+        <div className="flex min-w-0 items-center">
+          {sessionId ? (
+            <button
+              type="button"
+              className="min-w-0 flex-1 rounded-md px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={disabled || busy}
+              onClick={() => onOpenSession(sessionId)}
+            >
+              {content}
+            </button>
+          ) : (
+            <div className="min-w-0 flex-1 px-2 py-2">{content}</div>
+          )}
+          <div className="flex shrink-0 items-center pr-1">
+            {task.status === "deliverable" && (
+              <Button
+                size="icon"
+                variant={executionOpen ? "secondary" : "ghost"}
+                className="size-6 text-muted-foreground"
+                title={`${approvalDict.execute}「${task.name}」`}
+                aria-label={`${approvalDict.execute}「${task.name}」`}
+                aria-expanded={executionOpen}
+                aria-controls={`task-execution-${task.taskId}`}
+                disabled={disabled || busy}
+                onClick={() => {
+                  setOpenTaskId((current) => (current === task.taskId ? null : task.taskId));
+                  setActionsTaskId(null);
+                }}
+              >
+                <Play className="size-3" />
+              </Button>
+            )}
+            <Button
+              size="icon"
+              variant={actionsOpen ? "secondary" : "ghost"}
+              className="size-6 text-muted-foreground"
+              title={`${dict.moreActions}「${task.name}」`}
+              aria-label={`${dict.moreActions}「${task.name}」`}
+              aria-expanded={actionsOpen}
+              aria-controls={`task-actions-${task.taskId}`}
+              disabled={disabled || busy}
+              onClick={() => {
+                setActionsTaskId((current) => (current === task.taskId ? null : task.taskId));
+                setOpenTaskId(null);
+              }}
+            >
+              <MoreHorizontal className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+
+        {actionsOpen && (
+          <div
+            id={`task-actions-${task.taskId}`}
+            className="flex flex-wrap gap-1 border-t border-border/60 px-2 py-1.5"
+          >
+            {!archived && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px]"
+                  disabled={disabled || busy}
+                  onClick={() => void togglePinned(task)}
+                >
+                  {task.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
+                  {task.pinned ? dict.unpin : dict.pin}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px]"
+                  disabled={disabled || busy}
+                  onClick={() => void archive(task)}
+                >
+                  <Archive className="size-3" />
+                  {dict.archive}
+                </Button>
+              </>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-[11px] text-destructive"
+              disabled={disabled || busy}
+              onClick={() => void remove(task.taskId)}
+            >
+              <Trash2 className="size-3" />
+              {dict.deleteAria}
+            </Button>
+          </div>
+        )}
+
+        {executionOpen && (
+          <div id={`task-execution-${task.taskId}`} className="border-t border-border/60 px-1 pb-1">
+            <TaskApprovalPanel taskId={task.taskId} disabled={disabled || busy} onDone={() => void refresh()} />
+            <DagPanel taskId={task.taskId} disabled={disabled || busy} onDone={() => void refresh()} />
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  const pinnedTasks = tasks.filter((task) => task.pinned);
+  const unpinnedTasks = tasks.filter((task) => !task.pinned);
+
   return (
-    <div className="space-y-3 px-1 pb-1">
+    <div className="space-y-3 pb-1">
       {error && <ErrorNotice variant="compact" message={error} />}
 
-      {tasks.length === 0 ? (
-        <p className="rounded-md border border-dashed px-3 py-4 text-center text-[11px] text-muted-foreground">
-          {dict.empty}
-        </p>
-      ) : (
-        <div className="space-y-1">
-          <p className="text-[11px] text-muted-foreground">
-            {dict.savedCount.replace("{count}", String(tasks.length))}
-          </p>
-          <ul className="divide-y divide-border/70">
-            {tasks.map((task) => {
-              const sessionId = sessionIdOf(task);
-              const archived = task.status === "archived";
-              return (
-                <li key={task.taskId} className="space-y-1.5 py-2 first:pt-1 last:pb-0">
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium" title={task.name}>
-                          {task.name}
-                        </span>
-                        <StatusBadge status={task.status} />
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">{shortCreatedAt(task.createdAt)}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {sessionId && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 gap-1 px-2 text-[11px]"
-                          disabled={disabled || busy}
-                          onClick={() => onOpenSession(sessionId)}
-                        >
-                          <MessagesSquare className="size-3" />
-                          {dict.openSession}
-                        </Button>
-                      )}
-                      {task.status === "deliverable" && (
-                        <Button
-                          size="sm"
-                          variant={openTaskId === task.taskId ? "secondary" : "outline"}
-                          className="h-6 gap-1 px-2 text-[11px]"
-                          disabled={disabled || busy}
-                          onClick={() => setOpenTaskId((current) => (current === task.taskId ? null : task.taskId))}
-                        >
-                          <Play className="size-3" />
-                          {approvalDict.execute}
-                        </Button>
-                      )}
-                      {!archived && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 gap-1 px-2 text-[11px]"
-                          disabled={disabled || busy}
-                          title={`${dict.archive}「${task.name}」`}
-                          onClick={() => void archive(task)}
-                        >
-                          <Archive className="size-3" />
-                          {dict.archive}
-                        </Button>
-                      )}
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-6 text-muted-foreground"
-                        title={`${dict.deleteAria}「${task.name}」`}
-                        aria-label={`${dict.deleteAria}「${task.name}」`}
-                        disabled={disabled || busy}
-                        onClick={() => void remove(task.taskId)}
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
-                    </div>
-                  </div>
-                  {openTaskId === task.taskId && task.status === "deliverable" && (
-                    <>
-                      <TaskApprovalPanel
-                        taskId={task.taskId}
-                        disabled={disabled || busy}
-                        onDone={() => void refresh()}
-                      />
-                      <DagPanel taskId={task.taskId} disabled={disabled || busy} onDone={() => void refresh()} />
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+      <section aria-label={dict.pinned}>
+        <h2 className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{dict.pinned}</h2>
+        {pinnedTasks.length === 0 ? (
+          <p className="px-2 py-2 text-xs text-muted-foreground">{dict.pinnedEmpty}</p>
+        ) : (
+          <ul className="space-y-0.5">{pinnedTasks.map(renderTask)}</ul>
+        )}
+      </section>
+
+      <section aria-label={dict.tasks} className="border-t border-border/60 pt-3">
+        <h2 className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{dict.tasks}</h2>
+        {unpinnedTasks.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-3 py-6 text-center text-muted-foreground">
+            <ClipboardList className="size-5" aria-hidden="true" />
+            <p className="text-xs">{dict.empty}</p>
+          </div>
+        ) : (
+          <ul className="space-y-0.5">{unpinnedTasks.map(renderTask)}</ul>
+        )}
+      </section>
     </div>
   );
-
-  function StatusBadge({ status }: { status: string }) {
-    const tone =
-      status === "deliverable"
-        ? "border-success/50 bg-success/10 text-success"
-        : status === "archived"
-          ? "border-border bg-muted/40 text-muted-foreground"
-          : "border-primary/30 bg-primary/10 text-primary";
-    const label =
-      status === "deliverable"
-        ? badgeDict.statusDeliverable
-        : status === "archived"
-          ? badgeDict.statusArchived
-          : badgeDict.statusExploring;
-    return (
-      <Badge variant="secondary" className={`shrink-0 border px-1.5 text-[10px] ${tone}`}>
-        {label}
-      </Badge>
-    );
-  }
 }
 
 function shortCreatedAt(value: string): string {
