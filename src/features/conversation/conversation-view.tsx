@@ -108,6 +108,16 @@ export function ConversationView({
     }
   }, [activeRunId, runs]);
 
+  useEffect(() => {
+    if (settingsState === null || settingsState === "project") return;
+    function handleClickOutside(event: MouseEvent) {
+      if (event.target instanceof Element && event.target.closest("[data-system-settings]")) return;
+      onSettingsStateChange(null);
+    }
+    document.addEventListener("click", handleClickOutside, true);
+    return () => document.removeEventListener("click", handleClickOutside, true);
+  }, [settingsState, onSettingsStateChange]);
+
   const sidebar = useConversationSidebar({
     projectDir,
     locked,
@@ -214,16 +224,18 @@ export function ConversationView({
               onClose={() => onSettingsStateChange(null)}
             />
           ) : (
-            <SystemSettings
-              section={settingsState}
-              snapshot={snapshot}
-              disabled={disabled}
-              capabilitiesRevision={capabilitiesRevision}
-              onRefresh={onRefreshSnapshot}
-              onSelectEngine={onSelectEngine}
-              onPrepareEnvironment={onPrepareEnvironment}
-              onClose={() => onSettingsStateChange(null)}
-            />
+            <div className="contents" data-system-settings>
+              <SystemSettings
+                section={settingsState}
+                snapshot={snapshot}
+                disabled={disabled}
+                capabilitiesRevision={capabilitiesRevision}
+                onRefresh={onRefreshSnapshot}
+                onSelectEngine={onSelectEngine}
+                onPrepareEnvironment={onPrepareEnvironment}
+                onClose={() => onSettingsStateChange(null)}
+              />
+            </div>
           )
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
