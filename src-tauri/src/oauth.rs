@@ -271,14 +271,13 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
 #[specta::specta]
 pub async fn oauth_logout(app: AppHandle, state: State<'_, AppState>) -> CommandResult<()> {
     let store = KeychainStore::new();
-    let access = store.get(KEYCHAIN_ACCESS_TOKEN).unwrap_or_default();
     let refresh = store.get(KEYCHAIN_REFRESH_TOKEN).unwrap_or_default();
-    if !access.is_empty() && !refresh.is_empty() {
+    if !refresh.is_empty() {
         let config = auth_config();
         // Best-effort revoke: a network failure here must not block the local
         // cleanup, otherwise a flaky network leaves the user unable to log
         // back in. We log and continue.
-        if let Err(error) = revoke(&state.http, &config, &access, &refresh).await {
+        if let Err(error) = revoke(&state.http, &config, &refresh).await {
             tracing::warn!(
                 ?error,
                 "oauth revoke failed during logout; continuing with local cleanup"
