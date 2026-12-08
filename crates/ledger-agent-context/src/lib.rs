@@ -17,7 +17,7 @@ use std::collections::HashSet;
 #[cfg(test)]
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ledger_types::{ContextFileDetail, SamplePolicy};
 use walkdir::WalkDir;
@@ -45,34 +45,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
         out.push_str(&format!("{byte:02x}"));
     }
     out
-}
-
-/// Joins a project_dir-relative path, rejecting absolute paths and parent
-/// traversal.
-fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, ContextError> {
-    let path = Path::new(relative);
-    if path.is_absolute() {
-        return Err(ContextError::InvalidRequest(String::from(
-            "absolute paths are not allowed",
-        )));
-    }
-    let mut resolved = root.to_path_buf();
-    for component in path.components() {
-        use std::path::Component;
-        match component {
-            Component::Normal(part) => resolved.push(part),
-            Component::ParentDir => {
-                resolved.pop();
-            }
-            Component::CurDir => {}
-            Component::RootDir | Component::Prefix(_) => {
-                return Err(ContextError::InvalidRequest(format!(
-                    "path `{relative}` escapes the project_dir"
-                )));
-            }
-        }
-    }
-    Ok(resolved)
 }
 
 fn relative_path(root: &Path, path: &Path) -> String {
@@ -436,7 +408,8 @@ pub fn read_explicit_file(
     relative: &str,
     max_bytes: u64,
 ) -> Result<(String, u64), ContextError> {
-    let path = resolve_within(project_dir, relative)?;
+    let path = ledger_types::path::resolve_within(project_dir, relative)
+        .map_err(|error| ContextError::InvalidRequest(error.to_string()))?;
     let metadata = std::fs::metadata(&path)?;
     if !metadata.is_file() {
         return Err(ContextError::InvalidRequest(String::from(

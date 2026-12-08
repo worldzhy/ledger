@@ -1,10 +1,9 @@
 //! Resolves a `DatasetRef` to a concrete file with hash verification, and
 //! tracks cross-kind references.
 
+use ledger_types::DatasetRef;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-
-use ledger_types::DatasetRef;
 
 use super::paths::parquet_file;
 use super::CatalogError;
@@ -21,21 +20,6 @@ fn hex_lower(digest: impl AsRef<[u8]>) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, CatalogError> {
-    let mut path = root.to_path_buf();
-    for component in Path::new(relative).components() {
-        match component {
-            Component::Normal(name) => path.push(name),
-            Component::ParentDir => {
-                path.pop();
-            }
-            Component::CurDir => {}
-            _ => return Err(CatalogError::InvalidId(relative.to_string())),
-        }
-    }
-    Ok(path)
 }
 
 /// Resolves an input to a concrete file, checking that its content still
@@ -97,7 +81,8 @@ pub fn resolve_dataset_ref(
                     "project_dir file must not live under .ledger or .git".to_string(),
                 ));
             }
-            let path = resolve_within(project_dir, path)?;
+            let path = ledger_types::path::resolve_within(project_dir, path)
+                .map_err(|_| CatalogError::InvalidId(path.clone()))?;
             if !path.is_file() || path.symlink_metadata()?.file_type().is_symlink() {
                 return Err(CatalogError::NotFound);
             }
@@ -292,4 +277,33 @@ pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf,
         ));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_file_refs_reject_direct_and_nested_parent_traversal() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let project_dir = directory.path().join("project");
+        fs::create_dir(&project_dir).expect("project dir");
+        let outside = directory.path().join("outside.txt");
+        fs::write(&outside, "outside-secret").expect("outside file");
+        let sha256 = hash_file(&outside).expect("hash outside file");
+
+        for path in ["../outside.txt", "a/../../outside.txt"] {
+            let result = resolve_dataset_ref(
+                &project_dir,
+                &DatasetRef::ProjectFile {
+                    path: path.to_string(),
+                    sha256: sha256.clone(),
+                },
+            );
+            assert!(
+                matches!(result, Err(CatalogError::InvalidId(_))),
+                "{path} must be rejected before reading the outside file"
+            );
+        }
+    }
 }

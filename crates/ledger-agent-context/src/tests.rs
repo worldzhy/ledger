@@ -447,7 +447,15 @@ fn sample_rows_are_clamped_to_five() {
 #[test]
 fn explicit_file_reads_reject_traversal() {
     let directory = tempfile::tempdir().expect("temp dir");
-    assert!(read_explicit_file(directory.path(), "../escape", 1024).is_err());
+    let project_dir = directory.path().join("project");
+    fs::create_dir(&project_dir).expect("project dir");
+    fs::write(directory.path().join("outside.txt"), "outside-secret").expect("outside file");
+    for relative in ["../outside.txt", "a/../../outside.txt"] {
+        assert!(
+            read_explicit_file(&project_dir, relative, 1024).is_err(),
+            "{relative} must not read the outside file"
+        );
+    }
 }
 
 #[test]

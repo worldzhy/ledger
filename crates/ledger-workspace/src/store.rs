@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use ledger_types::ProjectFile;
@@ -229,34 +229,8 @@ pub fn validate_id(id: &str) -> Result<(), WorkspaceError> {
 /// Joins a project_dir-relative path, rejecting absolute paths and parent
 /// traversal.
 pub fn resolve_within(root: &Path, relative: &str) -> Result<PathBuf, WorkspaceError> {
-    let path = Path::new(relative);
-    if path.is_absolute() {
-        return Err(WorkspaceError::InvalidRequest(String::from(
-            "absolute paths are not allowed",
-        )));
-    }
-    let mut resolved = root.to_path_buf();
-    let mut components = 0usize;
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => {
-                resolved.push(part);
-                components += 1;
-            }
-            Component::CurDir => {}
-            _ => {
-                return Err(WorkspaceError::InvalidRequest(String::from(
-                    "path escapes the project_dir",
-                )))
-            }
-        }
-    }
-    if components == 0 {
-        return Err(WorkspaceError::InvalidRequest(String::from(
-            "path must point to a file",
-        )));
-    }
-    Ok(resolved)
+    ledger_types::path::resolve_within(root, relative)
+        .map_err(|error| WorkspaceError::InvalidRequest(error.to_string()))
 }
 
 /// Workspace-relative path with forward slashes, safe to persist and send.
@@ -307,6 +281,7 @@ mod tests {
         let root = Path::new("/tmp/project_dir");
         assert!(resolve_within(root, "data/a.csv").is_ok());
         assert!(resolve_within(root, "../escape").is_err());
+        assert!(resolve_within(root, "a/../../escape").is_err());
         assert!(resolve_within(root, "/etc/passwd").is_err());
         assert!(resolve_within(root, ".").is_err());
     }
