@@ -433,10 +433,10 @@ export const zh: AppCopy = {
         adhocLabel: "临时",
       },
       parquet: {
-        extractionsTitle: "已抽取批次",
-        noExtractions: "还没有已抽取的批次。",
-        backupsTitle: "快照备份",
-        noBackups: "还没有快照备份。",
+        extractionsTitle: "抽取批次",
+        noExtractions: "还没有抽取批次。",
+        backupsTitle: "备份快照",
+        noBackups: "还没有备份快照。",
         rowsUnit: "行",
       },
       dataSources: {
@@ -452,7 +452,7 @@ export const zh: AppCopy = {
         connect: "连接",
         noConnections:
           "还没有数据连接。在项目设置（左栏顶部齿轮图标）里添加 PostgreSQL / Snowflake / S3 / HTTP / SQLite 连接，保存后自动出现在这里。",
-        batchesTitle: "已抽取批次",
+        batchesTitle: "抽取批次",
         rowsSuffix: "行",
         diffsTitle: "对比结果",
         statusUntested: "未测试",

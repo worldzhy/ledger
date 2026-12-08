@@ -449,10 +449,10 @@ export const en: AppCopy = {
         adhocLabel: "Ad hoc",
       },
       parquet: {
-        extractionsTitle: "Extracted batches",
-        noExtractions: "No extracted batches yet.",
-        backupsTitle: "Backups",
-        noBackups: "No backups yet.",
+        extractionsTitle: "Extraction batches",
+        noExtractions: "No extraction batches yet.",
+        backupsTitle: "Backup snapshots",
+        noBackups: "No backup snapshots yet.",
         rowsUnit: "rows",
       },
       dataSources: {
@@ -468,7 +468,7 @@ export const en: AppCopy = {
         connect: "Connect",
         noConnections:
           "No data connections yet. Add PostgreSQL / Snowflake / S3 / HTTP / SQLite connections in project settings (gear icon at the top of the left pane); they appear here after saving.",
-        batchesTitle: "Extracted batches",
+        batchesTitle: "Extraction batches",
         rowsSuffix: "rows",
         diffsTitle: "Diff results",
         statusUntested: "Untested",

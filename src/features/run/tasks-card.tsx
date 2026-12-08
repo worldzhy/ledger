@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, ClipboardList, MoreHorizontal, Pin, PinOff, Play, Trash2 } from "lucide-react";
+import { Archive, ClipboardList, MoreVertical, Pin, PinOff, Play, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
@@ -167,6 +167,24 @@ export function TasksCard({
         className={`rounded-md ${executionOpen || actionsOpen ? "bg-accent/40" : "hover:bg-accent/40"}`}
       >
         <div className="flex min-w-0 items-center">
+          <div className="flex shrink-0 items-center pl-1">
+            <Button
+              size="icon"
+              variant={actionsOpen ? "secondary" : "ghost"}
+              className="size-6 text-muted-foreground"
+              title={`${dict.moreActions}「${task.name}」`}
+              aria-label={`${dict.moreActions}「${task.name}」`}
+              aria-expanded={actionsOpen}
+              aria-controls={`task-actions-${task.taskId}`}
+              disabled={disabled || busy}
+              onClick={() => {
+                setActionsTaskId((current) => (current === task.taskId ? null : task.taskId));
+                setOpenTaskId(null);
+              }}
+            >
+              <MoreVertical className="size-3.5" />
+            </Button>
+          </div>
           {sessionId ? (
             <button
               type="button"
@@ -198,22 +216,6 @@ export function TasksCard({
                 <Play className="size-3" />
               </Button>
             )}
-            <Button
-              size="icon"
-              variant={actionsOpen ? "secondary" : "ghost"}
-              className="size-6 text-muted-foreground"
-              title={`${dict.moreActions}「${task.name}」`}
-              aria-label={`${dict.moreActions}「${task.name}」`}
-              aria-expanded={actionsOpen}
-              aria-controls={`task-actions-${task.taskId}`}
-              disabled={disabled || busy}
-              onClick={() => {
-                setActionsTaskId((current) => (current === task.taskId ? null : task.taskId));
-                setOpenTaskId(null);
-              }}
-            >
-              <MoreHorizontal className="size-3.5" />
-            </Button>
           </div>
         </div>
 
