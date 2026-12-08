@@ -50,22 +50,30 @@ extractions and query results.
 ## Repository layout
 
 ```
-crates/ledger-core/          Domain types and the TypeScript/JSON Schema exporter
-crates/ledger-codes/         Shared tool error codes
-crates/ledger-batch/         Parquet batch writer, reader and logical hash
-crates/ledger-table/         Local table reader (CSV/TSV/XLSX/XLS/JSON/JSONL/Parquet) and profiling
-crates/ledger-connector-protocol/ Wire protocol shared by the control plane and the connector host
-crates/ledger-connector-host/ Companion process hosting the PostgreSQL, SQLite, S3, HTTP and Snowflake connectors
-crates/ledger-engine/        Engine probing, image bootstrap, self-check, execution
-crates/ledger-query-protocol/ Wire protocol shared by the control plane and the query worker
-crates/ledger-query-worker/  Query worker built on DuckDB
-crates/ledger-tools/         Host-side tools, approvals, sessions, audit, previews
-crates/ledger-app/           Application services: run orchestration, run gate, analysis registration
-crates/ledger-agent/         Conversation loop, tool orchestration, turn locks
-src/                         React workbench
-src-tauri/                   Tauri command layer and persisted configuration
-images/base/Dockerfile       Bootstrap toolchain image
-.trae/documents/             ADRs, review notes, specs and design references
+crates/ledger-types/              Domain types and the TypeScript/JSON Schema exporters
+crates/ledger-error-codes/        Shared error vocabulary and retry semantics
+crates/ledger-db/                 Per-project SQLite metadata and blob indexes
+crates/ledger-parquet-io/         Parquet encoding, logical types and content hashes
+crates/ledger-parquet-catalog/    Content-addressed dataset catalog and retention
+crates/ledger-file-reader/        CSV/TSV/XLSX/XLS/JSON/JSONL/Parquet readers
+crates/ledger-workspace/          DAG, extraction, diff, transform, deliver and restore services
+crates/ledger-connector-protocol/ Connector host wire protocol
+crates/ledger-connector-runtime/  Connector companion process and connector implementations
+crates/ledger-connector-client/   Control-plane client for the connector companion
+crates/ledger-tabular-protocol/   Query worker wire protocol and build handshake
+crates/ledger-tabular-engine/     DuckDB query, diff and preview worker
+crates/ledger-tabular-client/     One-shot query worker process client
+crates/ledger-agent-context/      Project context and file access for the agent
+crates/ledger-agent-runtime/      Container engine, execution and conversation runtime
+crates/ledger-agent-tools/        Host-side agent tools, approvals and orchestration
+crates/ledger-settings/           Persisted application settings
+crates/ledger-oauth/              OAuth/OIDC transport and account sessions
+src/                              React workbench
+src-tauri/                        Tauri commands, IPC projection and application assembly
+images/base/Dockerfile            Bootstrap toolchain image
+.trae/documents/                  ADRs, review notes, specs and design references
 ```
+
+The authoritative crate membership is the workspace `members` list in `Cargo.toml`; ADR-024 and ADR-029 record the process and storage boundaries.
 
 Documents under `.trae/` are written in Chinese by project convention.
