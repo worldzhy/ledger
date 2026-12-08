@@ -3,6 +3,7 @@
 - 状态：已接受（已实施；#17 `ledger-app` 已被 ADR-018 决策三 2026-12-02 修订移除）
 - 日期：2026-11-28
 - 取代：ADR-023 的最终状态（orchestration 作为单一 crate 存在）
+- **修订（2026-12-08）**：ADR-029 显式取代本文“主进程不链接 sqlx”的禁令，仅允许 `ledger-db` 在主进程使用 SQLx SQLite；`aws-sdk` / `duckdb` 以及 SQLx 的 MySQL/PostgreSQL 后端仍禁止进入主进程依赖树。
 
 ## 背景
 
@@ -17,7 +18,7 @@ ADR-023（commit `d8b3dc1`）把 `ledger-data` 重命名为 `ledger-orchestratio
 
 expert-review-2026-11-28-round7 逐项取证发现：这些域的依赖方向、消费者、读写模式各不相同，单 crate 让"谁依赖谁"变得不透明。
 
-同时取证确认核心架构约束不变：**主进程不链接 sqlx / aws-sdk / duckdb**。重依赖只存在于被 spawn 的独立进程（connector-runtime / tabular-engine）。
+同时取证确认当时的核心架构约束：**主进程不链接 sqlx / aws-sdk / duckdb**。重依赖只存在于被 spawn 的独立进程（connector-runtime / tabular-engine）。2026-12-08 起，SQLx SQLite 例外以 ADR-029 的显式修订为准；其余重依赖边界不变。
 
 ## 拆分原则
 

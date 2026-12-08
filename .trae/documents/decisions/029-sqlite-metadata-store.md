@@ -2,6 +2,7 @@
 
 - 状态：已实施（2026-12-01）
 - 日期：2026-11-29
+- 取代：ADR-024 的“主进程不链接 sqlx”禁令（2026-12-08 显式修订，仅限 `ledger-db` 的 SQLx SQLite；其余重依赖禁令不变）
 - **修订（2026-11-30）**：表名 `apply_run` 已改名为 `deliver_run`（ADR-030），对应字段 `apply_run_id` 改为 `deliver_run_id`，Rust 类型 `ApplyRunRow` 改为 `DeliverRunRow`。本文正文涉及 `apply_run` / `Apply` 的命名均为旧称，以 ADR-030 为准。
 - **修订（2026-12-01）**：`analysis_run` + `deliver_run` 两表合并为 `task_run` 单表（phase 字段区分 exploring / deliverable）；`task` 表加 `status` 列（exploring / deliverable / archived）；`DeliverPreview` → `RowImpact`；审批状态从 pending JSON 文件收敛进 `task_run` 行（`status = awaiting_confirmation`）。本文表清单与状态行已同步为当前口径。
 - 相关：ADR-028（任务单向性、数据产物与 snapshot 的区分）、ADR-014（事件/聚合/记录）、ADR-006（运行留痕）、ADR-030（Deliver 系统层命令名）、ADR-032（parquet 统一存储）
@@ -32,13 +33,14 @@
 ### 决策一：每项目一个 SQLite
 
 ```
-~/.ledger/projects/<project_name>/
+~/.ledger/projects/<project_path_hash>/
   ├── ledger.db              ← SQLite：所有元数据
   └── parquet/               ← 文件系统：所有 parquet blob（内容寻址）
 ```
 
 - **全局根目录**：`~/.ledger/`（隐藏目录，与 `.git` / `.npm` / `.cargo` 惯例一致）
-- **项目自动创建**：用户输入项目名，系统自动在 `~/.ledger/projects/<name>/` 下建目录，不手动选路径
+- **项目自动创建**：打开用户选择的项目目录后，系统按 canonical project path 的 SHA-256 建立存储目录；显示名不参与存储身份，同名目录不会共享数据库
+- **身份校验**：存储目录的 `project-path` sidecar 记录 canonical path；再次打开时必须匹配，避免哈希配置错误时静默串库
 - **范围修正**（2026-11-30 用户拍板）：只有 `ledger.db` + parquet blob store 走全局根；policy.json / connections.json / model.json / runs / sessions / skills 仍留在 `project_dir/.ledger/`
 
 ### 决策二：parquet 文件按内容寻址统一存放
@@ -70,6 +72,16 @@
 ### 决策五：表名单数
 
 表名 = 领域实体名，与 Rust struct 单数风格一一对应（`ExtractionRecord` → `extraction`），不用复数。单数不是 SQL 规定，是"表名 = 领域实体名、无翻译成本"的最标准方式。
+
+### 决策六：主进程 SQLx SQLite 例外（2026-12-08）
+
+ADR-029 的每项目元数据库需要事务、外键与跨表引用查询；其实现天然位于 Tauri 控制平面。为嵌入式本地 SQLite 再引入 sidecar/IPC 只会增加进程生命周期与失败模式，并不能带来远端 connector 或 DuckDB 那种重计算/外部服务隔离收益。因此显式取代 ADR-024 的 SQLx 全面禁令，允许主进程通过 `ledger-db` 链接 SQLx SQLite。
+
+例外边界：
+
+- 只允许 SQLx 的 SQLite 后端；MySQL/PostgreSQL 仍归 connector runtime。
+- `aws-sdk` 与 `duckdb` 禁令不变，不得进入 `ledger` 主进程依赖树。
+- `.github/workflows/verify.yml` 对 `cargo tree -p ledger --prefix none` 执行依赖白名单门禁，防止例外扩散。
 
 ## 表清单（11 张，全部单数）
 

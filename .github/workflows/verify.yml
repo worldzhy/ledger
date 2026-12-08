@@ -21,5 +21,14 @@ jobs:
       - run: npm run sidecar:dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Verify main-process dependency boundary
+        shell: bash
+        run: |
+          tree="$(cargo tree -p ledger --prefix none)"
+          forbidden="$(grep -E '^(duckdb|aws-sdk-[^ ]+|sqlx-(mysql|postgres)) ' <<<"$tree" || true)"
+          if [[ -n "$forbidden" ]]; then
+            printf 'Forbidden main-process dependencies:\n%s\n' "$forbidden"
+            exit 1
+          fi
       - run: cargo test --workspace
       - run: npm run verify
