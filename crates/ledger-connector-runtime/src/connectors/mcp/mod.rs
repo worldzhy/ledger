@@ -26,6 +26,7 @@
 //! request carrying bind parameters fails closed because an MCP call has
 //! nowhere to bind them.
 
+mod error;
 mod mutate;
 mod query;
 mod rows;
@@ -44,6 +45,7 @@ use ledger_types::{
 };
 use serde_json::json;
 
+use error::invalid;
 use mutate::dispatch;
 use query::validate_read_only_statement;
 use rows::{convert, extract_rows, infer_columns, rows_of};
@@ -288,8 +290,4 @@ impl Connector for McpSource {
         )
         .await
     }
-}
-
-fn invalid(message: impl Into<String>) -> ConnectorError {
-    ConnectorError::new(ErrorCode::InvalidRequest, message)
 }

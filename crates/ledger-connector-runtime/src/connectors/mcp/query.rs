@@ -3,7 +3,7 @@ use sqlparser::ast::{Query, SetExpr, Statement};
 use sqlparser::dialect::GenericDialect;
 use sqlparser::parser::Parser;
 
-use super::invalid;
+use super::error::invalid;
 
 /// Admits exactly one read-only SQL query.
 ///

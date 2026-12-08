@@ -3,7 +3,7 @@ use serde_json::Value;
 
 #[cfg(test)]
 use super::transport::ToolAnnotations;
-use super::{invalid, transport::ToolDescription};
+use super::{error::invalid, transport::ToolDescription};
 
 /// Whether a tool returns rows (data) or a one-shot result (action).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

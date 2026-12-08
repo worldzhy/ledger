@@ -5,7 +5,7 @@ use ledger_parquet_io::{record_batch, BatchSink, Row};
 use ledger_types::{DeliverPlan, WriteStrategy};
 
 use super::{
-    invalid,
+    error::invalid,
     rows::{convert, infer_columns, rows_of},
     session::SqlSession,
     sql,

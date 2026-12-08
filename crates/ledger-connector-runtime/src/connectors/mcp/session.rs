@@ -2,7 +2,7 @@ use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use serde_json::{json, Value};
 
 use super::{
-    invalid,
+    error::invalid,
     rows::rows_of,
     transport::{CallToolResult, Transport},
 };

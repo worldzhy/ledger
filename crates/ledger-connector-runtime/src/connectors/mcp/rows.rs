@@ -2,7 +2,7 @@ use ledger_connector_protocol::{ConnectorError, ErrorCode};
 use ledger_types::{ColumnSchema, LogicalType, ScalarValue};
 use serde_json::Value;
 
-use super::{invalid, transport::CallToolResult};
+use super::{error::invalid, transport::CallToolResult};
 
 /// Pulls the tabular payload out of a data tool's content blocks.
 ///

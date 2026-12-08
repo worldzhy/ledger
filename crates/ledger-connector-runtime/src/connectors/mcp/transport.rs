@@ -6,7 +6,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::invalid;
+use super::error::invalid;
 use crate::connector::ResolvedAuth;
 
 /// Request budget for one JSON-RPC call; a slow action server must not hold
