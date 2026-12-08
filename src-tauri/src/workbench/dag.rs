@@ -1,7 +1,11 @@
 use ledger_types::{ConnectorSource, DatasetRef, GraphNode, InputPort, TaskGraph, TransformSpec};
 use serde::Serialize;
+use tauri::State;
 
 use super::dataset_label;
+use crate::error::CommandResult;
+use crate::project::project;
+use crate::AppState;
 
 /// One node of the task's finalized DAG, flattened for the graph panel.
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -219,6 +223,32 @@ impl From<&TaskGraph> for DagGraphDto {
             },
         }
     }
+}
+
+/// Starts one deliverable task_run for a finalized task and runs its DAG
+/// write-back step end-to-end (2026-12-01 spec, `task_run_start`).
+///
+/// When the approval page already previewed the task there is an
+/// `awaiting_confirmation` row carrying the upstream node outputs. We resume
+/// that row so the producers do not run a second time — extract is
+/// incremental, so a second extraction would hand the second gate a different
+/// batch and block the write. Otherwise a fresh run executes the whole graph.
+///
+/// Returns the task's finalized DAG in the shape the graph panel renders.
+///
+/// `None` when the task has no finalized graph yet; the panel then shows the
+/// empty state instead of calling the run commands.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_get_graph(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> CommandResult<Option<DagGraphDto>> {
+    let project_dir = project(&state)?;
+    Ok(
+        ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
+            .map(|graph| DagGraphDto::from(&graph)),
+    )
 }
 
 /// First line of a multi-line script, shortened for a node label.

@@ -1,7 +1,11 @@
 //! Conversation orchestration: the model loop, approval gating and per-session
 //! serialization. External capabilities come from `ledger-agent-tools`.
 
-use std::collections::{HashMap, HashSet};
+mod grants;
+mod history;
+mod prompt;
+
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -9,8 +13,8 @@ use std::time::Instant;
 use async_trait::async_trait;
 use ledger_types::{
     AgentEvent, ApprovalAction, ApprovalDecision, ApprovalRequest, AuthorizationSource,
-    ChatMessage, ChatRole, Connection, Locale, ProjectPolicy, ToolCallRecord, ToolCategory,
-    ToolResult, ToolStatus,
+    ChatMessage, ChatRole, Locale, ProjectPolicy, ToolCallRecord, ToolCategory, ToolResult,
+    ToolStatus,
 };
 
 use ledger_agent_context as context;
@@ -23,7 +27,11 @@ use ledger_workspace::credentials::{self, CredentialStore};
 use ledger_workspace::policy;
 use ledger_workspace::store;
 
-use ledger_types::policy::{is_connection_granted, is_granted, ConnectionKey};
+use ledger_types::policy::{is_connection_granted, is_granted};
+
+use grants::{connection_key, remember};
+use history::repair_dangling_tool_calls;
+use prompt::system_prompt;
 
 /// Asks the user for a decision. The implementation is responsible for
 /// showing the card (Tauri emits an event; tests record it).
@@ -93,55 +101,6 @@ impl TurnLocks {
 struct Authorized {
     decision: Option<ApprovalDecision>,
     source: AuthorizationSource,
-}
-
-/// Ensures every assistant tool call has a matching tool message.
-fn repair_dangling_tool_calls(session: &mut ledger_types::ConversationSession) -> bool {
-    let mut changed = false;
-    let mut index = 0;
-    while index < session.messages.len() {
-        let calls = if session.messages[index].role == ChatRole::Assistant {
-            session.messages[index].tool_calls.clone()
-        } else {
-            Vec::new()
-        };
-        if calls.is_empty() {
-            index += 1;
-            continue;
-        }
-
-        let mut end = index + 1;
-        while end < session.messages.len() && session.messages[end].role == ChatRole::Tool {
-            end += 1;
-        }
-        let answered: HashSet<String> = session.messages[index + 1..end]
-            .iter()
-            .filter_map(|message| message.tool_call_id.clone())
-            .collect();
-
-        let mut insert_at = end;
-        for call in calls {
-            if answered.contains(&call.id) {
-                continue;
-            }
-            let mut message = session::new_message(
-                ChatRole::Tool,
-                format!("工具调用 {} 被中断，没有返回结果。", call.tool),
-            );
-            message.tool_call_id = Some(call.id.clone());
-            message.tool_name = Some(call.tool.clone());
-            message.tool_result = Some(ToolResult::failed(
-                ledger_agent_tools::error::ErrorCode::Cancelled,
-                String::from("会话中断，工具没有返回结果"),
-                0,
-            ));
-            session.messages.insert(insert_at, message);
-            insert_at += 1;
-            changed = true;
-        }
-        index = insert_at;
-    }
-    changed
 }
 
 impl AgentRuntime {
@@ -863,305 +822,5 @@ fn tool_message(call: &ledger_types::ModelToolCall, result: ToolResult) -> ChatM
         tool_call_id: Some(call.id.clone()),
         tool_name: Some(call.tool.clone()),
         tool_result: Some(result),
-    }
-}
-
-fn extraction_status_label(status: ledger_types::ExtractionStatus) -> &'static str {
-    match status {
-        ledger_types::ExtractionStatus::Committed => "committed",
-        ledger_types::ExtractionStatus::Failed => "failed",
-    }
-}
-
-fn transform_status_label(status: ledger_types::TransformStatus) -> &'static str {
-    status.as_str()
-}
-
-fn diff_status_label(status: ledger_types::DiffStatus) -> &'static str {
-    match status {
-        ledger_types::DiffStatus::Succeeded => "succeeded",
-        ledger_types::DiffStatus::Failed => "failed",
-    }
-}
-
-fn system_prompt(
-    context: &str,
-    connections: &[Connection],
-    extraction_batches: &[ledger_types::ExtractionBatchSummary],
-    transforms: &[ledger_types::TransformRecord],
-    diff_runs: &[ledger_types::DiffRecord],
-    locale: Locale,
-) -> String {
-    let mut text = context.to_string();
-    match locale {
-        Locale::Chinese => {
-            text.push_str("\n\n## 可用数据连接\n");
-            if connections.is_empty() {
-                text.push_str("（未配置；需要外部数据时可提示用户先在会话设置中添加只读连接）\n");
-            } else {
-                for connection in connections {
-                    text.push_str(&format!(
-                        "- {} | {} | {}\n",
-                        connection.connection_id,
-                        connection.label,
-                        connection.kind.label()
-                    ));
-                }
-            }
-            text.push_str("\n## 本地已提交数据\n");
-            let any =
-                !extraction_batches.is_empty() || !transforms.is_empty() || !diff_runs.is_empty();
-            if !any {
-                text.push_str("（无；先用 connection_discover / connection_extract / http_fetch 建立数据集，然后用 dataset_transform 做变换）\n");
-            } else {
-                for batch in extraction_batches {
-                    text.push_str(&format!(
-                        "- 抽取批次 {} | 连接 {} | 资源 {} | {} 行 | {}\n",
-                        batch.extraction_id,
-                        batch.connection_id,
-                        batch.resource,
-                        batch.row_count,
-                        extraction_status_label(batch.status)
-                    ));
-                }
-                for transform in transforms {
-                    let row_count = transform.row_count.unwrap_or(0);
-                    text.push_str(&format!(
-                        "- 变换 {}（{}）| {} 行 | {} | 语义 {}\n",
-                        transform.transform_id,
-                        transform.kind.as_str(),
-                        row_count,
-                        transform_status_label(transform.status),
-                        transform.semantic_hash.as_deref().unwrap_or("-")
-                    ));
-                }
-                for diff in diff_runs {
-                    text.push_str(&format!(
-                        "- 对比 {} | {} | 发起于 {}\n",
-                        diff.diff_id,
-                        diff_status_label(diff.status),
-                        diff.started_at
-                    ));
-                }
-            }
-            text.push_str(
-                "\n## 可用工具\n\
-                 - project_read / project_write：读写项目目录内 UTF-8 文本，路径必须相对项目目录；不可访问 .ledger 与 .git。\n\
-                 - connection_preview：对外部连接执行只读 SQL 探针，产物 CSV 写入会话目录；不产生 TransformRecord，数据行不会进入对话。\n\
-                 - connection_discover：读取连接的 catalog，写入 .ledger/connections/<id>/catalog.json。\n\
-                 - connection_call：在 MCP 连接上调用一个 action。\n\
-                 - connection_extract：对已发现的 catalog 抽取批次，产生 ExtractionRecord + watermark + Parquet。\n\
-                 - dataset_transform：对本地已提交数据（抽取批次 / 之前的变换结果 / 项目文件）执行 DuckDB SQL，产生 TransformRecord（kind=adhoc）与内容寻址 parquet 结果；结果可以作为后续 DAG 的输入。\n\
-                 - dataset_diff：对比两个文件或数据集，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它。\n\
-                 - http_fetch：HTTP/HTTPS 任意方法请求，响应写入项目目录。\n\
-                 - compute_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
-                 - skill_create：仅在用户明确要求创建技能时使用；global 表示全局技能，project 表示项目技能。\n\
-                 - task_finalize：仅在用户确认探索期 dry-run 预览后调用，把定稿的回写定义冻结为任务的 deliverable DAG。\n\
-                 - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n先用 project_read 查看现状；对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取；对本地已提交数据用 dataset.transform 做 SQL 变换。\n\
-                 工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。",
-            );
-        }
-        Locale::English => {
-            text.push_str("\n\n## Available data connections\n");
-            if connections.is_empty() {
-                text.push_str("(none configured; when external data is needed, ask the user to add a read-only connection in session settings)\n");
-            } else {
-                for connection in connections {
-                    text.push_str(&format!(
-                        "- {} | {} | {}\n",
-                        connection.connection_id,
-                        connection.label,
-                        connection.kind.label()
-                    ));
-                }
-            }
-            text.push_str("\n## Available local data\n");
-            let any =
-                !extraction_batches.is_empty() || !transforms.is_empty() || !diff_runs.is_empty();
-            if !any {
-                text.push_str("(none yet; use connection_discover / connection_extract / http_fetch to create datasets, then dataset.transform to derive new ones)\n");
-            } else {
-                for batch in extraction_batches {
-                    text.push_str(&format!(
-                        "- Extraction {} | connection {} | resource {} | {} rows | {}\n",
-                        batch.extraction_id,
-                        batch.connection_id,
-                        batch.resource,
-                        batch.row_count,
-                        extraction_status_label(batch.status)
-                    ));
-                }
-                for transform in transforms {
-                    let row_count = transform.row_count.unwrap_or(0);
-                    text.push_str(&format!(
-                        "- Transform {} ({}) | {} rows | {} | semantic {}\n",
-                        transform.transform_id,
-                        transform.kind.as_str(),
-                        row_count,
-                        transform_status_label(transform.status),
-                        transform.semantic_hash.as_deref().unwrap_or("-")
-                    ));
-                }
-                for diff in diff_runs {
-                    text.push_str(&format!(
-                        "- Diff {} | {} | started {}\n",
-                        diff.diff_id,
-                        diff_status_label(diff.status),
-                        diff.started_at
-                    ));
-                }
-            }
-            text.push_str(
-                "\n## Available tools\n\
-                 - project_read / project_write: read/write UTF-8 text inside the project directory; paths must be relative; .ledger and .git are off-limits.\n\
-                 - connection_preview: read-only SQL probe against an external connection; result written as CSV artifact, no TransformRecord produced, no data rows returned.\n\
-                 - connection_discover: read a connection's catalog and write it to .ledger/connections/<id>/catalog.json.\n\
-                 - connection_call: invoke an action on an MCP connection.\n\
-                 - connection_extract: extract a batch from a discovered catalog; produces ExtractionRecord + watermark + Parquet.\n\
-                 - dataset_transform: DuckDB SQL over locally-committed data (extraction batches / prior transform results / workspace files); produces an ad-hoc TransformRecord plus its parquet result; the result can be piped into downstream DAG nodes.\n\
-                 - dataset_diff: compare two files or datasets; results under .ledger/parquet, shown in the UI Diff results view.\n\
-                 - http_fetch: arbitrary HTTP/HTTPS request, response written to project files.\n\
-                 - compute_run: run commands inside the project container; project dir writable, .ledger read-only, no networking by default.\n\
-                 - skill_create: use only when the user explicitly asks to create a skill.\n\
-                 - task_finalize: use only after the user confirms the exploring-phase dry-run preview; freeze the accepted write-back plan as the deliverable DAG.\n\
-                 - model_infer is not available inside the conversation.\n\
-                 \nStart with project_read to inspect state; probe external data with connection_preview or extract with connection_discover / connection_extract; derive new local data with dataset.transform.\n\
-                 Tool results return only paths, row counts and column metadata—data rows never enter the conversation.",
-            );
-        }
-    }
-    text
-}
-
-fn connection_key(prepared: &PreparedCall) -> Option<ConnectionKey> {
-    prepared.policy.as_ref().map(|scope| ConnectionKey {
-        connection_id: scope.connection_id.clone(),
-        resource: scope.resource.clone(),
-        action: scope.action,
-        fingerprint: scope.fingerprint.clone(),
-    })
-}
-
-/// Adds the permanent grant matching the approved call. Connection tools are
-/// granted per (connection, resource, action); everything else keeps the
-/// legacy tool triple (ADR-007, ADR-011).
-fn remember(
-    project_policy: &mut ProjectPolicy,
-    prepared: &PreparedCall,
-    key: Option<&ConnectionKey>,
-) -> bool {
-    match key {
-        Some(key) => policy::grant_connection(project_policy, key),
-        None => policy::grant(
-            project_policy,
-            &prepared.tool,
-            &prepared.target,
-            prepared.category,
-        ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ledger_agent_tools::tools::PolicyScope;
-    use ledger_types::{ModelToolCall, PolicyAction};
-
-    #[test]
-    fn system_prompt_excludes_unregistered_task_create() {
-        for locale in [Locale::Chinese, Locale::English] {
-            let prompt = system_prompt("", &[], &[], &[], &[], locale);
-            assert!(!prompt.contains("task_create"));
-            assert!(prompt.contains("task_finalize"));
-        }
-    }
-
-    #[test]
-    fn repairs_missing_tool_responses() {
-        let mut conversation = ledger_types::ConversationSession {
-            id: String::from("s"),
-            title: String::from("t"),
-            created_at: String::from("a"),
-            updated_at: String::from("a"),
-            pinned: false,
-            messages: Vec::new(),
-        };
-        let mut assistant = session::new_message(ChatRole::Assistant, "");
-        assistant.tool_calls = vec![
-            ModelToolCall {
-                id: String::from("c1"),
-                tool: String::from("project.read"),
-                arguments: String::from("{}"),
-            },
-            ModelToolCall {
-                id: String::from("c2"),
-                tool: String::from("compute.run"),
-                arguments: String::from("{}"),
-            },
-        ];
-        conversation.messages.push(assistant);
-        let mut answered = session::new_message(ChatRole::Tool, "{}");
-        answered.tool_call_id = Some(String::from("c1"));
-        conversation.messages.push(answered);
-
-        assert!(repair_dangling_tool_calls(&mut conversation));
-        assert_eq!(conversation.messages.len(), 3);
-        assert_eq!(conversation.messages[2].tool_call_id.as_deref(), Some("c2"));
-        assert_eq!(conversation.messages[2].role, ChatRole::Tool);
-        assert!(!repair_dangling_tool_calls(&mut conversation));
-    }
-
-    fn prepared(tool: &str, scope: Option<PolicyScope>) -> PreparedCall {
-        PreparedCall {
-            tool: tool.to_string(),
-            target: String::from("sqlite-abc123#abcd"),
-            category: ToolCategory::InboundRead,
-            summary: String::new(),
-            impact: String::new(),
-            reversible: true,
-            fields: Vec::new(),
-            permanent_allowed: true,
-            request_hash: String::new(),
-            policy: scope,
-        }
-    }
-
-    fn scope() -> PolicyScope {
-        PolicyScope {
-            connection_id: String::from("sqlite-abc123"),
-            resource: String::from("orders"),
-            action: PolicyAction::Read,
-            fingerprint: String::from("sqlite-abc123#abcd"),
-        }
-    }
-
-    #[test]
-    fn a_permanent_connection_approval_writes_a_connection_grant() {
-        let mut project_policy = ProjectPolicy::default();
-        let prepared = prepared("connection.extract", Some(scope()));
-        let key = connection_key(&prepared);
-        assert!(remember(&mut project_policy, &prepared, key.as_ref()));
-        assert!(project_policy.grants.is_empty());
-        assert_eq!(project_policy.connection_grants.len(), 1);
-        assert!(is_connection_granted(
-            &project_policy,
-            key.as_ref().expect("key")
-        ));
-        assert!(!remember(&mut project_policy, &prepared, key.as_ref()));
-    }
-
-    #[test]
-    fn a_permanent_approval_without_a_connection_keeps_the_tool_triple() {
-        let mut project_policy = ProjectPolicy::default();
-        let prepared = prepared("http.fetch", None);
-        assert!(remember(&mut project_policy, &prepared, None));
-        assert!(project_policy.connection_grants.is_empty());
-        assert!(is_granted(
-            &project_policy,
-            "http.fetch",
-            "sqlite-abc123#abcd",
-            ToolCategory::InboundRead
-        ));
     }
 }
