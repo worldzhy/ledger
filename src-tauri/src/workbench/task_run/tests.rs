@@ -1,16 +1,16 @@
-use ledger_db::TaskRunRow;
+use ledger_db::{TaskRunPhase, TaskRunRow, TaskRunStatus};
 
 use super::status::settle_run_status;
 use super::store::get_task_run_row;
 
 /// Seeds a deliverable run row without a task (keeps the FK to `task` out
 /// of the picture).
-fn seed_run(project_dir: &std::path::Path, task_run_id: &str, status: &str) {
+fn seed_run(project_dir: &std::path::Path, task_run_id: &str, status: TaskRunStatus) {
     let row = TaskRunRow {
         task_run_id: task_run_id.to_string(),
         task_id: None,
-        phase: String::from("deliverable"),
-        status: status.to_string(),
+        phase: TaskRunPhase::Deliverable,
+        status,
         inputs: None,
         initiated_by: serde_json::json!({"kind": "user"}),
         retry_of: None,
@@ -101,7 +101,7 @@ fn temp_project(label: &str) -> std::path::PathBuf {
     dir
 }
 
-fn run_status(project_dir: &std::path::Path, task_run_id: &str) -> String {
+fn run_status(project_dir: &std::path::Path, task_run_id: &str) -> TaskRunStatus {
     get_task_run_row(project_dir, task_run_id)
         .expect("read run")
         .expect("run row")
@@ -113,7 +113,7 @@ fn run_status(project_dir: &std::path::Path, task_run_id: &str) -> String {
 #[test]
 fn one_failed_sink_fails_the_run() {
     let project_dir = temp_project("settle-failed");
-    seed_run(&project_dir, "run-1", "awaiting_confirmation");
+    seed_run(&project_dir, "run-1", TaskRunStatus::AwaitingConfirmation);
     seed_sink(
         &project_dir,
         "run-1",
@@ -136,7 +136,7 @@ fn one_failed_sink_fails_the_run() {
     let row = get_task_run_row(&project_dir, "run-1")
         .expect("read")
         .expect("row");
-    assert_eq!(row.status, "failed");
+    assert_eq!(row.status, TaskRunStatus::Failed);
     assert!(row.finished_at.is_some());
     let _ = std::fs::remove_dir_all(&project_dir);
 }
@@ -145,7 +145,7 @@ fn one_failed_sink_fails_the_run() {
 #[test]
 fn every_sink_completed_completes_the_run() {
     let project_dir = temp_project("settle-completed");
-    seed_run(&project_dir, "run-2", "running");
+    seed_run(&project_dir, "run-2", TaskRunStatus::Running);
     seed_sink(
         &project_dir,
         "run-2",
@@ -168,7 +168,7 @@ fn every_sink_completed_completes_the_run() {
     let row = get_task_run_row(&project_dir, "run-2")
         .expect("read")
         .expect("row");
-    assert_eq!(row.status, "completed");
+    assert_eq!(row.status, TaskRunStatus::Completed);
     assert_eq!(row.written_rows, Some(42));
     let _ = std::fs::remove_dir_all(&project_dir);
 }
@@ -178,7 +178,7 @@ fn every_sink_completed_completes_the_run() {
 #[test]
 fn approving_every_sink_leaves_the_run_awaiting_execution() {
     let project_dir = temp_project("settle-approved");
-    seed_run(&project_dir, "run-3", "awaiting_confirmation");
+    seed_run(&project_dir, "run-3", TaskRunStatus::AwaitingConfirmation);
     seed_sink(
         &project_dir,
         "run-3",
@@ -197,7 +197,10 @@ fn approving_every_sink_leaves_the_run_awaiting_execution() {
     );
 
     settle_run_status(&project_dir, "run-3", None, None).expect("settle");
-    assert_eq!(run_status(&project_dir, "run-3"), "awaiting_confirmation");
+    assert_eq!(
+        run_status(&project_dir, "run-3"),
+        TaskRunStatus::AwaitingConfirmation
+    );
 
     seed_sink(
         &project_dir,
@@ -208,6 +211,9 @@ fn approving_every_sink_leaves_the_run_awaiting_execution() {
         None,
     );
     settle_run_status(&project_dir, "run-3", None, None).expect("settle");
-    assert_eq!(run_status(&project_dir, "run-3"), "awaiting_confirmation");
+    assert_eq!(
+        run_status(&project_dir, "run-3"),
+        TaskRunStatus::AwaitingConfirmation
+    );
     let _ = std::fs::remove_dir_all(&project_dir);
 }

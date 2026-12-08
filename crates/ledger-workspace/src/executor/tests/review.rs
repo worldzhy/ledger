@@ -138,7 +138,12 @@ fn seed_review_connections(project_dir: &Path) {
 async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
     let dir = tempfile::tempdir().expect("temp dir");
     let project_dir = dir.path();
-    seed_task_run_with_status(project_dir, "run-review-1", "awaiting_confirmation").await;
+    seed_task_run_with_status(
+        project_dir,
+        "run-review-1",
+        ledger_db::TaskRunStatus::AwaitingConfirmation,
+    )
+    .await;
     seed_review_connections(project_dir);
 
     let graph = TaskGraph {

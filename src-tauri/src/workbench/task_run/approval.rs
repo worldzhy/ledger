@@ -1,3 +1,4 @@
+use ledger_types::TaskRunStatus;
 use tauri::State;
 
 use super::deliverables::cancel_sinks;
@@ -53,7 +54,7 @@ pub async fn task_run_preview(
                 &project_dir,
                 &task_id,
                 &task_run_id,
-                "awaiting_confirmation",
+                TaskRunStatus::AwaitingConfirmation,
             )?;
             (task_run_id, None)
         }
@@ -145,7 +146,7 @@ pub async fn task_run_cancel(
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
-    if row.status != "awaiting_confirmation" {
+    if row.status != TaskRunStatus::AwaitingConfirmation {
         return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
@@ -165,7 +166,7 @@ pub async fn task_run_cancel(
             ledger_db::update_task_run_status(
                 &pool,
                 &task_run_id,
-                "cancelled",
+                TaskRunStatus::Cancelled,
                 Some(&finished_at),
                 None,
                 None,

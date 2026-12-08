@@ -1,5 +1,7 @@
 use ledger_db::TaskRunRow;
-use ledger_types::{DagState, DatasetRef, DeliverPlan, ExecutionMode, RowImpact};
+use ledger_types::{
+    DagState, DatasetRef, DeliverPlan, ExecutionMode, RowImpact, TaskRunPhase, TaskRunStatus,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 use tauri::State;
@@ -76,8 +78,8 @@ impl From<TaskRunRow> for TaskRunDto {
         Self {
             task_run_id: row.task_run_id,
             task_id: row.task_id,
-            phase: row.phase,
-            status: row.status,
+            phase: row.phase.to_string(),
+            status: row.status.to_string(),
             started_at: row.started_at,
             finished_at: row.finished_at,
             error_code: row.error_code,
@@ -166,7 +168,7 @@ pub async fn task_run_list_pending(state: State<'_, AppState>) -> CommandResult<
     let project_dir_owned = project_dir.clone();
     let rows = ledger_db::run_sync(&project_dir_owned, move |pool| {
         Box::pin(async move {
-            ledger_db::list_task_runs_by_phase(&pool, "deliverable", LIST_LIMIT)
+            ledger_db::list_task_runs_by_phase(&pool, TaskRunPhase::Deliverable, LIST_LIMIT)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
@@ -179,7 +181,7 @@ pub async fn task_run_list_pending(state: State<'_, AppState>) -> CommandResult<
     })?;
     let pending: Vec<TaskRunRow> = rows
         .into_iter()
-        .filter(|row| row.status == "awaiting_confirmation")
+        .filter(|row| row.status == TaskRunStatus::AwaitingConfirmation)
         .collect();
     with_deliverables(&project_dir, pending)
 }

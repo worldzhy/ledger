@@ -20,24 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{Row, SqlitePool};
 
-use crate::error::Result;
+use crate::error::{DbError, Result};
 
-/// `task_run.phase`: whether this run is exploring or delivering.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TaskRunPhase {
-    Exploring,
-    Deliverable,
-}
-
-impl TaskRunPhase {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            TaskRunPhase::Exploring => "exploring",
-            TaskRunPhase::Deliverable => "deliverable",
-        }
-    }
-}
+pub use ledger_types::{TaskRunPhase, TaskRunStatus};
 
 /// One row of the `task_run` table.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,9 +31,8 @@ pub struct TaskRunRow {
     /// The task this run belongs to; `None` while an exploring run is not yet
     /// tied to a finalized task row.
     pub task_id: Option<String>,
-    /// `exploring` or `deliverable`.
-    pub phase: String,
-    pub status: String,
+    pub phase: TaskRunPhase,
+    pub status: TaskRunStatus,
     // Generic run audit.
     pub inputs: Option<Value>,
     pub initiated_by: Value,
@@ -77,11 +61,17 @@ const SELECT_COLS: &str = concat!(
 );
 
 fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
+    let phase: String = r.try_get("phase")?;
+    let phase = TaskRunPhase::from_stored(&phase)
+        .map_err(|error| DbError::Decode(format!("task_run.phase: {error}")))?;
+    let status: String = r.try_get("status")?;
+    let status = TaskRunStatus::from_stored(&status)
+        .map_err(|error| DbError::Decode(format!("task_run.status: {error}")))?;
     Ok(TaskRunRow {
         task_run_id: r.try_get("task_run_id")?,
         task_id: r.try_get("task_id")?,
-        phase: r.try_get("phase")?,
-        status: r.try_get("status")?,
+        phase,
+        status,
         inputs: r.try_get("inputs")?,
         initiated_by: r.try_get("initiated_by")?,
         retry_of: r.try_get("retry_of")?,
@@ -107,8 +97,8 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     ))
     .bind(&row.task_run_id)
     .bind(&row.task_id)
-    .bind(&row.phase)
-    .bind(&row.status)
+    .bind(row.phase.as_str())
+    .bind(row.status.as_str())
     .bind(&row.inputs)
     .bind(&row.initiated_by)
     .bind(&row.retry_of)
@@ -143,13 +133,13 @@ pub async fn get(pool: &SqlitePool, task_run_id: &str) -> Result<Option<TaskRunR
 /// find deliverable runs awaiting confirmation.
 pub async fn list_by_phase(
     pool: &SqlitePool,
-    phase: &str,
+    phase: TaskRunPhase,
     limit: usize,
 ) -> Result<Vec<TaskRunRow>> {
     let rows = sqlx::query(&format!(
         "SELECT {SELECT_COLS} FROM task_run WHERE phase = ? ORDER BY started_at DESC LIMIT ?"
     ))
-    .bind(phase)
+    .bind(phase.as_str())
     .bind(limit as i64)
     .fetch_all(pool)
     .await?;
@@ -163,11 +153,11 @@ pub async fn list_by_phase(
 /// Lists task_run rows in one lifecycle state, newest first.
 ///
 /// Startup recovery uses this to find runs a dead process left `running`.
-pub async fn list_by_status(pool: &SqlitePool, status: &str) -> Result<Vec<TaskRunRow>> {
+pub async fn list_by_status(pool: &SqlitePool, status: TaskRunStatus) -> Result<Vec<TaskRunRow>> {
     let rows = sqlx::query(&format!(
         "SELECT {SELECT_COLS} FROM task_run WHERE status = ? ORDER BY started_at DESC"
     ))
-    .bind(status)
+    .bind(status.as_str())
     .fetch_all(pool)
     .await?;
     let mut out = Vec::with_capacity(rows.len());
@@ -200,7 +190,7 @@ pub async fn list_by_task_id(pool: &SqlitePool, task_id: &str) -> Result<Vec<Tas
 pub async fn update_status(
     pool: &SqlitePool,
     task_run_id: &str,
-    status: &str,
+    status: TaskRunStatus,
     finished_at: Option<&str>,
     error_code: Option<&str>,
     approved_row_impact: Option<&Value>,
@@ -221,7 +211,7 @@ pub async fn update_status(
             reconciliation = COALESCE(?, reconciliation)
          WHERE task_run_id = ?",
     )
-    .bind(status)
+    .bind(status.as_str())
     .bind(finished_at)
     .bind(error_code)
     .bind(approved_row_impact)
@@ -310,8 +300,8 @@ mod tests {
         let row = TaskRunRow {
             task_run_id: "tr-1".to_string(),
             task_id: Some("task-1".to_string()),
-            phase: "exploring".to_string(),
-            status: "ready".to_string(),
+            phase: TaskRunPhase::Exploring,
+            status: TaskRunStatus::Ready,
             inputs: Some(serde_json::json!([])),
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
@@ -329,11 +319,13 @@ mod tests {
         };
         insert(&pool, &row).await.expect("insert");
         let fetched = get(&pool, "tr-1").await.expect("get").expect("present");
-        assert_eq!(fetched.phase, "exploring");
-        assert_eq!(fetched.status, "ready");
+        assert_eq!(fetched.phase, TaskRunPhase::Exploring);
+        assert_eq!(fetched.status, TaskRunStatus::Ready);
         assert_eq!(fetched.inputs, Some(serde_json::json!([])));
 
-        let list = list_by_phase(&pool, "exploring", 10).await.expect("list");
+        let list = list_by_phase(&pool, TaskRunPhase::Exploring, 10)
+            .await
+            .expect("list");
         assert_eq!(list.len(), 1);
     }
 
@@ -358,8 +350,8 @@ mod tests {
         let row = TaskRunRow {
             task_run_id: "tr-2".to_string(),
             task_id: Some("task-2".to_string()),
-            phase: "deliverable".to_string(),
-            status: "completed".to_string(),
+            phase: TaskRunPhase::Deliverable,
+            status: TaskRunStatus::Completed,
             inputs: None,
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
@@ -377,7 +369,7 @@ mod tests {
         };
         insert(&pool, &row).await.expect("insert");
         let fetched = get(&pool, "tr-2").await.expect("get").expect("present");
-        assert_eq!(fetched.phase, "deliverable");
+        assert_eq!(fetched.phase, TaskRunPhase::Deliverable);
         assert_eq!(fetched.written_rows, Some(100));
         assert!(fetched.second_gate_passed.unwrap());
 
@@ -385,7 +377,7 @@ mod tests {
         update_status(
             &pool,
             "tr-2",
-            "cancelled",
+            TaskRunStatus::Cancelled,
             Some("2026-12-01T00:20:00Z"),
             None,
             None,
@@ -397,9 +389,44 @@ mod tests {
         .await
         .expect("update");
         let after = get(&pool, "tr-2").await.expect("get").expect("present");
-        assert_eq!(after.status, "cancelled");
+        assert_eq!(after.status, TaskRunStatus::Cancelled);
         // Artifacts preserved by COALESCE.
         assert_eq!(after.written_rows, Some(100));
         assert!(after.second_gate_passed.unwrap());
+    }
+
+    #[tokio::test]
+    async fn unknown_persisted_phase_or_status_is_a_decode_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        for (task_run_id, phase, status, column) in [
+            ("bad-phase", "future-phase", "ready", "task_run.phase"),
+            (
+                "bad-status",
+                "deliverable",
+                "future-status",
+                "task_run.status",
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO task_run
+                    (task_run_id, task_id, phase, status, initiated_by, started_at)
+                 VALUES (?, NULL, ?, ?, '{}', '2026-12-01T00:00:00Z')",
+            )
+            .bind(task_run_id)
+            .bind(phase)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .expect("insert invalid stored value");
+
+            let error = get(&pool, task_run_id)
+                .await
+                .expect_err("invalid stored value must fail decoding");
+            assert!(
+                matches!(&error, DbError::Decode(message) if message.contains(column)),
+                "unexpected error: {error}"
+            );
+        }
     }
 }

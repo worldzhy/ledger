@@ -1,4 +1,4 @@
-use ledger_types::{DagState, ExecutionMode, TaskGraph};
+use ledger_types::{DagState, ExecutionMode, TaskGraph, TaskRunStatus};
 use tauri::State;
 
 use super::deliverables::{approve_measured_sinks, cancel_sinks, require_sinks_ready};
@@ -92,7 +92,7 @@ async fn start_unattended_run(
     graph: &TaskGraph,
 ) -> Result<(String, Option<DagState>), AppError> {
     let task_run_id = ledger_parquet_catalog::new_record_id();
-    insert_deliverable_run(project_dir, task_id, &task_run_id, "running")?;
+    insert_deliverable_run(project_dir, task_id, &task_run_id, TaskRunStatus::Running)?;
 
     let preview = ledger_workspace::executor::preview_graph(
         state.connector.as_ref(),
@@ -134,7 +134,7 @@ pub async fn task_run_next(
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
-    if row.status != "running" {
+    if row.status != TaskRunStatus::Running {
         return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
@@ -204,7 +204,10 @@ pub async fn task_run_abort(
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
-    if row.status != "running" && row.status != "awaiting_confirmation" {
+    if !matches!(
+        row.status,
+        TaskRunStatus::Running | TaskRunStatus::AwaitingConfirmation
+    ) {
         return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
@@ -224,7 +227,7 @@ pub async fn task_run_abort(
             ledger_db::update_task_run_status(
                 &pool,
                 &task_run_id,
-                "cancelled",
+                TaskRunStatus::Cancelled,
                 Some(&finished_at),
                 None,
                 None,

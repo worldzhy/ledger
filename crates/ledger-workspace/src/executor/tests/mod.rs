@@ -236,17 +236,21 @@ pub(super) fn seed_connection(project_dir: &Path) {
 
 /// Seeds a running task_run row so dag_state persistence has a target.
 pub(super) async fn seed_task_run(project_dir: &Path, task_run_id: &str) {
-    seed_task_run_with_status(project_dir, task_run_id, "running").await;
+    seed_task_run_with_status(project_dir, task_run_id, ledger_db::TaskRunStatus::Running).await;
 }
 
-pub(super) async fn seed_task_run_with_status(project_dir: &Path, task_run_id: &str, status: &str) {
+pub(super) async fn seed_task_run_with_status(
+    project_dir: &Path,
+    task_run_id: &str,
+    status: ledger_db::TaskRunStatus,
+) {
     let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
     let row = TaskRunRow {
         task_run_id: task_run_id.to_string(),
         // Unbound run: keeps the FK to `task` out of the picture.
         task_id: None,
-        phase: String::from("deliverable"),
-        status: status.to_string(),
+        phase: ledger_db::TaskRunPhase::Deliverable,
+        status,
         inputs: None,
         initiated_by: serde_json::json!({"kind": "user"}),
         retry_of: None,

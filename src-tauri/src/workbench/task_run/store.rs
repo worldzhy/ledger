@@ -1,5 +1,5 @@
 use ledger_db::TaskRunRow;
-use ledger_types::DagState;
+use ledger_types::{DagState, TaskRunPhase, TaskRunStatus};
 
 use crate::error::AppError;
 
@@ -27,13 +27,13 @@ pub(super) fn insert_deliverable_run(
     project_dir: &std::path::Path,
     task_id: &str,
     task_run_id: &str,
-    status: &str,
+    status: TaskRunStatus,
 ) -> Result<(), AppError> {
     let row = TaskRunRow {
         task_run_id: task_run_id.to_string(),
         task_id: Some(task_id.to_string()),
-        phase: "deliverable".to_string(),
-        status: status.to_string(),
+        phase: TaskRunPhase::Deliverable,
+        status,
         inputs: None,
         initiated_by: serde_json::json!({"kind": "user"}),
         retry_of: None,
@@ -94,8 +94,11 @@ pub(super) fn find_preview_run(
         ))
     })?;
     Ok(rows.into_iter().find(|row| {
-        row.phase == "deliverable"
-            && (row.status == "awaiting_confirmation" || row.status == "failed")
+        row.phase == TaskRunPhase::Deliverable
+            && matches!(
+                row.status,
+                TaskRunStatus::AwaitingConfirmation | TaskRunStatus::Failed
+            )
     }))
 }
 
@@ -112,7 +115,7 @@ pub(super) fn mark_task_run_running(
             ledger_db::update_task_run_status(
                 &pool,
                 &task_run_id,
-                "running",
+                TaskRunStatus::Running,
                 None,
                 None,
                 None,
@@ -168,7 +171,7 @@ pub(super) fn fail_task_run(project_dir: &std::path::Path, task_run_id: &str, me
             ledger_db::update_task_run_status(
                 &pool,
                 &task_run_id,
-                "failed",
+                TaskRunStatus::Failed,
                 Some(&ledger_workspace::store::now()),
                 Some(&message),
                 None,

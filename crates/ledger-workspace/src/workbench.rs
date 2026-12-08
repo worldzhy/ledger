@@ -166,7 +166,7 @@ pub fn query(
 pub fn settle_interrupted_runs(project_dir: &Path) -> Result<Vec<String>, WorkspaceError> {
     let running = ledger_db::run_sync(project_dir, |pool| {
         Box::pin(async move {
-            ledger_db::list_task_runs_by_status(&pool, "running")
+            ledger_db::list_task_runs_by_status(&pool, ledger_db::TaskRunStatus::Running)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
@@ -189,7 +189,7 @@ pub fn settle_interrupted_runs(project_dir: &Path) -> Result<Vec<String>, Worksp
                 ledger_db::update_task_run_status(
                     &pool,
                     &run_id,
-                    "cancelled",
+                    ledger_db::TaskRunStatus::Cancelled,
                     Some(&finished),
                     None,
                     None,

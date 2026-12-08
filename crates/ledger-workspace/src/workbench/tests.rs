@@ -437,8 +437,8 @@ fn settle_interrupted_runs_cancels_a_stale_running_row() {
     let run = ledger_db::TaskRunRow {
         task_run_id: String::from("run-1"),
         task_id: None,
-        phase: String::from("deliverable"),
-        status: String::from("running"),
+        phase: ledger_db::TaskRunPhase::Deliverable,
+        status: ledger_db::TaskRunStatus::Running,
         inputs: Some(json!([])),
         initiated_by: json!({ "kind": "manual" }),
         retry_of: None,
@@ -477,7 +477,7 @@ fn settle_interrupted_runs_cancels_a_stale_running_row() {
     })
     .expect("read back")
     .expect("row");
-    assert_eq!(settled.status, "cancelled");
+    assert_eq!(settled.status, ledger_db::TaskRunStatus::Cancelled);
     assert!(settled.finished_at.is_some());
 
     assert!(

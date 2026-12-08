@@ -15,7 +15,12 @@ use ledger_types::{
 async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
     let dir = tempfile::tempdir().expect("temp dir");
     let project_dir = dir.path();
-    seed_task_run_with_status(project_dir, "run-preview-1", "awaiting_confirmation").await;
+    seed_task_run_with_status(
+        project_dir,
+        "run-preview-1",
+        ledger_db::TaskRunStatus::AwaitingConfirmation,
+    )
+    .await;
     seed_connection(project_dir);
 
     // A real one-row parquet stands in for the extracted input.
@@ -289,7 +294,12 @@ impl ConnectorClient for SinkStub {
 async fn preview_measures_each_sink_and_retries_only_the_failed_one() {
     let dir = tempfile::tempdir().expect("temp dir");
     let project_dir = dir.path();
-    seed_task_run_with_status(project_dir, "run-sinks-1", "awaiting_confirmation").await;
+    seed_task_run_with_status(
+        project_dir,
+        "run-sinks-1",
+        ledger_db::TaskRunStatus::AwaitingConfirmation,
+    )
+    .await;
     seed_connection(project_dir);
 
     let input_path = project_dir.join("input.parquet");
@@ -438,7 +448,12 @@ async fn preview_measures_each_sink_and_retries_only_the_failed_one() {
 async fn local_extract_can_feed_load_directly() {
     let dir = tempfile::tempdir().expect("temp dir");
     let project_dir = dir.path();
-    seed_task_run_with_status(project_dir, "run-local-load", "awaiting_confirmation").await;
+    seed_task_run_with_status(
+        project_dir,
+        "run-local-load",
+        ledger_db::TaskRunStatus::AwaitingConfirmation,
+    )
+    .await;
     seed_connection(project_dir);
 
     let input_path = project_dir.join("input.parquet");

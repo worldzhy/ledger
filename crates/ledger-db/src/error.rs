@@ -21,6 +21,9 @@ pub enum DbError {
     #[error("serialization error: {0}")]
     Serde(String),
 
+    #[error("stored value decode failed: {0}")]
+    Decode(String),
+
     #[error("not found: {0}")]
     NotFound(String),
 

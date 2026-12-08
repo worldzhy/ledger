@@ -1,4 +1,6 @@
-use ledger_types::{DagState, TaskGraph};
+use ledger_types::{
+    settle_task_run, DagState, DeliverableState, DeliverableStatus, TaskGraph, TaskRunStatus,
+};
 
 use super::deliverables::list_deliverable_rows;
 use super::store::get_task_run_row;
@@ -36,7 +38,7 @@ fn complete_when_graph_finished(
             ledger_db::update_task_run_status(
                 &pool,
                 &task_run_id,
-                "completed",
+                TaskRunStatus::Completed,
                 Some(&finished_at),
                 None,
                 None,
@@ -81,53 +83,36 @@ pub(super) fn settle_run_status(
         };
     }
 
-    let (status, error_code, written_rows) = match failure {
-        Some(message) => ("failed", Some(message), None),
-        None if sinks
+    let states = sinks
+        .iter()
+        .map(|sink| {
+            Ok(DeliverableState {
+                status: DeliverableStatus::from_stored(&sink.status).map_err(|error| {
+                    AppError::from(ledger_workspace::error::workspace_error(
+                        ledger_workspace::error::ErrorCode::Internal,
+                        format!(
+                            "decode status for load node `{}` of task_run `{task_run_id}`: {error}",
+                            sink.node_id
+                        ),
+                    ))
+                })?,
+                written_rows: sink.written_rows,
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    let settlement = settle_task_run(failure.is_some(), &states);
+    let status = settlement.status;
+    let error_code = match failure {
+        Some(message) => Some(message),
+        None if status == TaskRunStatus::Failed => sinks
             .iter()
-            .any(|sink| sink.status == ledger_db::DELIVERABLE_FAILED) =>
-        {
-            (
-                "failed",
-                sinks
-                    .iter()
-                    .find(|sink| sink.status == ledger_db::DELIVERABLE_FAILED)
-                    .and_then(|sink| sink.error_code.clone()),
-                None,
-            )
-        }
-        None if sinks
-            .iter()
-            .all(|sink| sink.status == ledger_db::DELIVERABLE_COMPLETED) =>
-        {
-            (
-                "completed",
-                None,
-                Some(
-                    sinks
-                        .iter()
-                        .filter_map(|sink| sink.written_rows)
-                        .sum::<i64>(),
-                ),
-            )
-        }
-        None if sinks
-            .iter()
-            .any(|sink| sink.status == ledger_db::DELIVERABLE_RUNNING) =>
-        {
-            ("running", None, None)
-        }
-        None if sinks
-            .iter()
-            .all(|sink| sink.status == ledger_db::DELIVERABLE_CANCELLED) =>
-        {
-            ("cancelled", None, None)
-        }
-        None => ("awaiting_confirmation", None, None),
+            .zip(&states)
+            .find(|(_, state)| state.status == DeliverableStatus::Failed)
+            .and_then(|(sink, _)| sink.error_code.clone()),
+        None => None,
     };
 
-    let finished_at =
-        matches!(status, "completed" | "failed" | "cancelled").then(ledger_workspace::store::now);
+    let finished_at = status.is_finished().then(ledger_workspace::store::now);
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -144,7 +129,7 @@ pub(super) fn settle_run_status(
                 None,
                 None,
                 None,
-                written_rows,
+                settlement.written_rows,
                 None,
             )
             .await

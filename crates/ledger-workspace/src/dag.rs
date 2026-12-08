@@ -1042,8 +1042,8 @@ mod tests {
         let row = ledger_db::TaskRunRow {
             task_run_id: task_run_id.clone(),
             task_id: Some(String::from("task-1")),
-            phase: String::from("deliverable"),
-            status: String::from("running"),
+            phase: ledger_db::TaskRunPhase::Deliverable,
+            status: ledger_db::TaskRunStatus::Running,
             inputs: None,
             initiated_by: serde_json::json!({"kind": "user"}),
             retry_of: None,
