@@ -283,6 +283,8 @@ export interface AppCopy {
       copyFailed: string;
       taskLabel: string;
       nodeLabel: string;
+      pathLabel: string;
+      loadFailed: string;
       kindLabel: string;
       adhocLabel: string;
       hashLabel: string;

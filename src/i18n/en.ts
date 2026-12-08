@@ -262,6 +262,8 @@ export const en: AppCopy = {
       copyFailed: "Failed to copy the script.",
       taskLabel: "Task",
       nodeLabel: "DAG node",
+      pathLabel: "Workspace file",
+      loadFailed: "Failed to load the script file",
       kindLabel: "Origin",
       adhocLabel: "Ad hoc transform",
       hashLabel: "Script hash",

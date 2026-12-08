@@ -15,7 +15,8 @@ use std::path::Path;
 use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
 use ledger_types::{
-    DatasetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact, TaskGraph,
+    ConnectorSource, DatasetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact,
+    TaskGraph, TransformSpec,
 };
 
 use crate::credentials::KeychainStore;
@@ -51,6 +52,7 @@ pub fn finalize(
     // node to exist and produce data (its dataset_ref is bound at execution
     // time, so requiring it here would reject every freshly-authored graph).
     validate_load_nodes_for_finalize(graph)?;
+    validate_workspace_files_for_finalize(project_dir, graph)?;
 
     let task_id_owned = task_id.to_string();
     let project_dir_owned = project_dir.to_path_buf();
@@ -107,6 +109,72 @@ fn validate_delivery_dataset(dataset: &DatasetRef) -> Result<(), WorkspaceError>
     }
 }
 
+/// Verifies every workspace-file Extract source and script-file Transform at
+/// freeze time. Execution repeats the same hash check so edits after finalize
+/// cannot silently change a task's meaning.
+fn validate_workspace_files_for_finalize(
+    project_dir: &Path,
+    graph: &TaskGraph,
+) -> Result<(), WorkspaceError> {
+    for node in &graph.nodes {
+        match node {
+            GraphNode::Extract(config) => {
+                if let ConnectorSource::ProjectFile { path, sha256 } = &config.connector {
+                    resolve_workspace_file(project_dir, path, sha256)?;
+                    let expected = DatasetRef::ProjectFile {
+                        path: path.clone(),
+                        sha256: sha256.clone(),
+                    };
+                    if config
+                        .output
+                        .dataset_ref
+                        .as_ref()
+                        .is_some_and(|dataset| dataset != &expected)
+                    {
+                        return Err(workspace_error(
+                            ErrorCode::InvalidRequest,
+                            format!(
+                                "extract node `{}` output does not match its workspace file source",
+                                config.id
+                            ),
+                        ));
+                    }
+                }
+            }
+            GraphNode::Transform(config) => {
+                if let TransformSpec::PythonScriptFile { path, sha256 } = &config.transform {
+                    resolve_workspace_file(project_dir, path, sha256)?;
+                }
+            }
+            GraphNode::Load(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Resolves a workspace-relative file and verifies its content hash.
+pub(crate) fn resolve_workspace_file(
+    project_dir: &Path,
+    path: &str,
+    sha256: &str,
+) -> Result<std::path::PathBuf, WorkspaceError> {
+    let resolved = crate::store::resolve_within(project_dir, path)?;
+    if !resolved.is_file() {
+        return Err(workspace_error(
+            ErrorCode::ResourceNotFound,
+            format!("workspace file not found: {path}"),
+        ));
+    }
+    let actual = crate::store::hash_file(&resolved)?;
+    if actual != sha256 {
+        return Err(workspace_error(
+            ErrorCode::InputChanged,
+            format!("workspace file hash mismatch: {path}"),
+        ));
+    }
+    Ok(resolved)
+}
+
 /// Freeze-time structural check for the load nodes.
 ///
 /// The agent-facing `task.finalize` tool calls this too, so freeze-time
@@ -130,13 +198,6 @@ pub fn validate_load_nodes_for_finalize(graph: &TaskGraph) -> Result<(), Workspa
             _ => None,
         })
         .collect();
-    if loads.is_empty() {
-        return Err(workspace_error(
-            ErrorCode::InvalidRequest,
-            "graph has no load node".to_string(),
-        ));
-    }
-
     let mut targets: Vec<(&str, &str, &str)> = Vec::new();
     for load in &loads {
         let target = (
@@ -410,8 +471,8 @@ mod tests {
     use super::*;
     use crate::dataset;
     use ledger_types::{
-        ConnectorSource, DeliverColumnMap, GraphEdge, OutputPort, TransformNodeConfig,
-        TransformSpec, WriteStrategy,
+        ConnectorSource, DeliverColumnMap, GraphEdge, OutputPort, TransformInput,
+        TransformNodeConfig, TransformSpec, WriteStrategy,
     };
 
     /// Seeds an exploring-phase task row directly in ledger.db, bypassing the
@@ -542,6 +603,94 @@ mod tests {
         assert!(finalize(project_dir, "missing", &sample_graph()).is_err());
     }
 
+    #[test]
+    fn finalize_accepts_extract_transform_and_load_only_graphs() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        std::fs::write(project_dir.join("input.csv"), "id\n1\n").expect("input");
+        let sha256 = crate::store::sha256_hex(b"id\n1\n");
+        let dataset = DatasetRef::ProjectFile {
+            path: String::from("input.csv"),
+            sha256: sha256.clone(),
+        };
+        let extract = GraphNode::Extract(ledger_types::ExtractNodeConfig {
+            id: String::from("extract-1"),
+            connector: ConnectorSource::ProjectFile {
+                path: String::from("input.csv"),
+                sha256,
+            },
+            output: OutputPort {
+                name: String::from("input"),
+                dataset_ref: Some(dataset),
+            },
+        });
+
+        seed_task(project_dir, "extract-only");
+        finalize(
+            project_dir,
+            "extract-only",
+            &TaskGraph {
+                nodes: vec![extract],
+                edges: Vec::new(),
+            },
+        )
+        .expect("extract-only graph finalizes");
+
+        seed_task(project_dir, "transform-only");
+        finalize(
+            project_dir,
+            "transform-only",
+            &TaskGraph {
+                nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::Backup {
+                            backup_id: String::from("backup-1"),
+                            sha256: String::from("fixed"),
+                        },
+                        alias: Some(String::from("input")),
+                    }],
+                    transform: TransformSpec::PythonScript {
+                        script: String::from("pass"),
+                    },
+                    requires_review: true,
+                    output: OutputPort {
+                        name: String::from("output"),
+                        dataset_ref: None,
+                    },
+                })],
+                edges: Vec::new(),
+            },
+        )
+        .expect("transform-only graph finalizes");
+
+        // The single-node restore test below covers the load-only shape.
+    }
+
+    #[test]
+    fn finalize_rejects_workspace_file_drift() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        std::fs::write(project_dir.join("input.csv"), "changed").expect("input");
+        seed_task(project_dir, "drifted");
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Extract(ledger_types::ExtractNodeConfig {
+                id: String::from("extract-1"),
+                connector: ConnectorSource::ProjectFile {
+                    path: String::from("input.csv"),
+                    sha256: crate::store::sha256_hex(b"original"),
+                },
+                output: OutputPort {
+                    name: String::from("input"),
+                    dataset_ref: None,
+                },
+            })],
+            edges: Vec::new(),
+        };
+        let error = finalize(project_dir, "drifted", &graph).expect_err("drift is rejected");
+        assert!(error.to_string().contains("hash mismatch"));
+    }
+
     /// Regression: a freshly-authored extract → transform → load graph has no
     /// bound `dataset_ref` anywhere (they are bound at execution time), so
     /// finalize must validate structure only.
@@ -563,7 +712,7 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
-                    input: InputPort::Upstream { from_node: String::from("extract-1") },
+                    inputs: Vec::new(),
                     transform: TransformSpec::Sql {
                         query: String::from(
                             "COPY (SELECT * FROM read_parquet('in.parquet')) TO 'out.parquet' (FORMAT PARQUET)",

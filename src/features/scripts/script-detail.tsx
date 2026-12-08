@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
+import { api, errorMessage } from "@/lib/api";
 
 import { scriptSelectionKey, type ScriptSelection } from "./script-selection";
 
@@ -11,16 +12,39 @@ export function ScriptDetail({ selection, onClose }: { selection: ScriptSelectio
   const dict = useDictionary().inspector.script;
   const formatTime = useFormatTime();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [fileCode, setFileCode] = useState("");
+  const [fileError, setFileError] = useState<string | null>(null);
   const selectionKey = scriptSelectionKey(selection);
+  const declared = selection.kind === "declared";
+  const filePath = declared ? selection.script.path : null;
 
   useEffect(() => {
+    let cancelled = false;
     setCopyState("idle");
-  }, [selectionKey]);
+    setFileCode("");
+    setFileError(null);
+    if (filePath) {
+      void api
+        .readArtifact(filePath)
+        .then((preview) => {
+          if (!cancelled) {
+            setFileCode(preview.text ?? "");
+          }
+        })
+        .catch((caught) => {
+          if (!cancelled) {
+            setFileError(errorMessage(caught));
+          }
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [selectionKey, filePath]);
 
-  const declared = selection.kind === "declared";
   const name = declared ? selection.script.name : selection.record.name;
   const language = declared ? selection.script.language : "sql";
-  const code = declared ? selection.script.code : selection.record.implementation;
+  const code = filePath ? fileCode : declared ? selection.script.code : selection.record.implementation;
 
   async function copyCode() {
     if (!navigator.clipboard) {
@@ -64,6 +88,7 @@ export function ScriptDetail({ selection, onClose }: { selection: ScriptSelectio
           <>
             <DetailField label={dict.taskLabel} value={selection.taskName} />
             <DetailField label={dict.nodeLabel} value={selection.script.nodeId} mono />
+            {filePath && <DetailField label={dict.pathLabel} value={filePath} mono />}
           </>
         ) : (
           <>
@@ -80,6 +105,12 @@ export function ScriptDetail({ selection, onClose }: { selection: ScriptSelectio
           className={`shrink-0 text-[11px] ${copyState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
         >
           {copyState === "copied" ? dict.copied : dict.copyFailed}
+        </p>
+      )}
+
+      {fileError && (
+        <p role="alert" className="shrink-0 text-[11px] text-destructive">
+          {dict.loadFailed}: {fileError}
         </p>
       )}
 

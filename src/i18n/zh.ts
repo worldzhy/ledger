@@ -250,6 +250,8 @@ export const zh: AppCopy = {
       copyFailed: "脚本复制失败。",
       taskLabel: "所属任务",
       nodeLabel: "DAG 节点",
+      pathLabel: "工作区文件",
+      loadFailed: "脚本文件加载失败",
       kindLabel: "来源",
       adhocLabel: "临时变换",
       hashLabel: "脚本哈希",

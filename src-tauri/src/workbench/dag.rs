@@ -32,6 +32,8 @@ pub struct DagScriptDto {
     pub name: String,
     pub language: String,
     pub code: String,
+    /// Workspace-relative path for a file-backed script; inline scripts omit it.
+    pub path: Option<String>,
 }
 
 /// One dataset declaration associated with a DAG node. `dataset_ref` is absent
@@ -88,31 +90,37 @@ impl From<&TaskGraph> for DagGraphDto {
                         role: String::from("output"),
                         dataset_ref: config.output.dataset_ref.clone(),
                     });
-                    let (connection_id, resource) = match &config.connector {
+                    let connection = match &config.connector {
                         ConnectorSource::Connector {
                             connection_id,
                             resource,
-                        } => (connection_id.clone(), resource.clone()),
+                        } => Some((connection_id.clone(), resource.clone())),
                         ConnectorSource::Mcp {
                             connection_id,
                             tool,
                             ..
-                        } => (connection_id.clone(), tool.clone()),
+                        } => Some((connection_id.clone(), tool.clone())),
+                        ConnectorSource::ProjectFile { .. } => None,
                     };
-                    connections.push(DagConnectionDto {
-                        node_id: config.id.clone(),
-                        role: String::from("source"),
-                        connection_id,
-                        resource,
-                    });
+                    if let Some((connection_id, resource)) = connection {
+                        connections.push(DagConnectionDto {
+                            node_id: config.id.clone(),
+                            role: String::from("source"),
+                            connection_id,
+                            resource,
+                        });
+                    }
                 }
                 GraphNode::Transform(config) => {
-                    if let InputPort::Dataset { dataset } = &config.input {
+                    for input in &config.inputs {
                         datasets.push(DagDatasetDto {
                             node_id: config.id.clone(),
-                            name: dataset_label(dataset),
+                            name: input
+                                .alias
+                                .clone()
+                                .unwrap_or_else(|| dataset_label(&input.table)),
                             role: String::from("input"),
-                            dataset_ref: Some(dataset.clone()),
+                            dataset_ref: Some(input.table.clone()),
                         });
                     }
                     datasets.push(DagDatasetDto {
@@ -121,10 +129,13 @@ impl From<&TaskGraph> for DagGraphDto {
                         role: String::from("output"),
                         dataset_ref: config.output.dataset_ref.clone(),
                     });
-                    let (language, code) = match &config.transform {
-                        TransformSpec::Sql { query } => (String::from("sql"), query.clone()),
+                    let (language, code, path) = match &config.transform {
+                        TransformSpec::Sql { query } => (String::from("sql"), query.clone(), None),
                         TransformSpec::PythonScript { script } => {
-                            (String::from("python"), script.clone())
+                            (String::from("python"), script.clone(), None)
+                        }
+                        TransformSpec::PythonScriptFile { path, .. } => {
+                            (String::from("python"), String::new(), Some(path.clone()))
                         }
                     };
                     scripts.push(DagScriptDto {
@@ -132,6 +143,7 @@ impl From<&TaskGraph> for DagGraphDto {
                         name: config.id.clone(),
                         language,
                         code,
+                        path,
                     });
                 }
                 GraphNode::Load(config) => {
@@ -171,6 +183,7 @@ impl From<&TaskGraph> for DagGraphDto {
                                 tool,
                                 ..
                             } => format!("{connection_id} · {tool}"),
+                            ConnectorSource::ProjectFile { path, .. } => path.clone(),
                         },
                     },
                     GraphNode::Transform(config) => DagNodeDto {
@@ -179,6 +192,9 @@ impl From<&TaskGraph> for DagGraphDto {
                         label: match &config.transform {
                             TransformSpec::Sql { query } => format!("sql · {}", first_line(query)),
                             TransformSpec::PythonScript { .. } => String::from("python"),
+                            TransformSpec::PythonScriptFile { path, .. } => {
+                                format!("python · {path}")
+                            }
                         },
                     },
                     GraphNode::Load(config) => DagNodeDto {
@@ -220,8 +236,8 @@ fn first_line(text: &str) -> String {
 mod tests {
     use super::*;
     use ledger_types::{
-        DeliverPlan, ExtractNodeConfig, LoadNodeConfig, OutputPort, TransformNodeConfig,
-        WriteStrategy,
+        DeliverPlan, ExtractNodeConfig, GraphEdge, LoadNodeConfig, OutputPort, TransformInput,
+        TransformNodeConfig, WriteStrategy,
     };
 
     #[test]
@@ -243,11 +259,23 @@ mod tests {
                         dataset_ref: None,
                     },
                 }),
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("local-extract"),
+                    connector: ConnectorSource::ProjectFile {
+                        path: String::from("input.csv"),
+                        sha256: String::from("input-hash"),
+                    },
+                    output: OutputPort {
+                        name: String::from("input"),
+                        dataset_ref: Some(input.clone()),
+                    },
+                }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("sql-transform"),
-                    input: InputPort::Dataset {
-                        dataset: input.clone(),
-                    },
+                    inputs: vec![TransformInput {
+                        table: input.clone(),
+                        alias: Some(String::from("orders")),
+                    }],
                     transform: TransformSpec::Sql {
                         query: String::from("SELECT * FROM input"),
                     },
@@ -259,9 +287,7 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("python-transform"),
-                    input: InputPort::Upstream {
-                        from_node: String::from("sql-transform"),
-                    },
+                    inputs: Vec::new(),
                     transform: TransformSpec::PythonScript {
                         script: String::from("print('complete source')"),
                     },
@@ -285,7 +311,20 @@ mod tests {
                     },
                 }),
             ],
-            edges: Vec::new(),
+            edges: vec![
+                GraphEdge {
+                    from_node: String::from("local-extract"),
+                    to_node: String::from("sql-transform"),
+                },
+                GraphEdge {
+                    from_node: String::from("sql-transform"),
+                    to_node: String::from("python-transform"),
+                },
+                GraphEdge {
+                    from_node: String::from("python-transform"),
+                    to_node: String::from("load"),
+                },
+            ],
         };
 
         let projection = DagGraphDto::from(&graph);
@@ -317,6 +356,33 @@ mod tests {
         assert_eq!(
             projection.resources.connections[1].resource,
             "public.result"
+        );
+    }
+
+    #[test]
+    fn dag_projection_exposes_workspace_script_paths() {
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                id: String::from("transform"),
+                inputs: Vec::new(),
+                transform: TransformSpec::PythonScriptFile {
+                    path: String::from("scripts/resolve.py"),
+                    sha256: String::from("hash"),
+                },
+                requires_review: false,
+                output: OutputPort {
+                    name: String::from("output"),
+                    dataset_ref: None,
+                },
+            })],
+            edges: Vec::new(),
+        };
+        let projection = DagGraphDto::from(&graph);
+        assert_eq!(projection.nodes[0].label, "python · scripts/resolve.py");
+        assert_eq!(projection.resources.scripts[0].code, "");
+        assert_eq!(
+            projection.resources.scripts[0].path.as_deref(),
+            Some("scripts/resolve.py")
         );
     }
 }

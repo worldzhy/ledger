@@ -12,6 +12,23 @@ use ledger_types::ResourceLimits;
 use crate::error::{workspace_error, WorkspaceError};
 use ledger_error_codes::ErrorCode;
 
+/// Container location for one declared input. Parquet retains the original
+/// `/work/inputs/<index>.parquet` contract; other workspace formats keep their
+/// basename under an indexed directory so scripts can consume CSV/XLSX files.
+pub fn container_input_path(index: usize, host_path: &std::path::Path) -> String {
+    if host_path
+        .extension()
+        .is_some_and(|extension| extension == "parquet")
+    {
+        return format!("/work/inputs/{index}.parquet");
+    }
+    let name = host_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("input");
+    format!("/work/inputs/{index}/{name}")
+}
+
 /// What kind of agent-generated transform a container run executes.
 #[derive(Debug, Clone)]
 pub enum TransformKind {

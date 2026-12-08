@@ -71,7 +71,13 @@ export function ScriptsPanel({
     return scripts.filter((selection) => {
       const searchable =
         selection.kind === "declared"
-          ? [selection.taskName, selection.script.name, selection.script.language, selection.script.code]
+          ? [
+              selection.taskName,
+              selection.script.name,
+              selection.script.language,
+              selection.script.code,
+              selection.script.path ?? "",
+            ]
           : [selection.record.name, selection.record.transformId, selection.record.implementation];
       return searchable.some((value) => value.toLocaleLowerCase().includes(needle));
     });
@@ -141,7 +147,7 @@ function ScriptGroup({
           const name = declared ? selection.script.name : selection.record.name;
           const language = declared ? selection.script.language : "sql";
           const context = declared
-            ? `${selection.taskName} · ${selection.script.nodeId}`
+            ? `${selection.taskName} · ${selection.script.path ?? selection.script.nodeId}`
             : `${formatTime(selection.record.startedAt)} · ${selection.record.scriptHash.slice(0, 8)}`;
           return (
             <li key={scriptSelectionKey(selection)}>

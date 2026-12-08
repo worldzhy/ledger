@@ -8,12 +8,13 @@
 //! tagged union, so an extract node can never carry a load config.
 //!
 //! Three node kinds, each with exactly the fields it needs:
-//! * Extract — pulls data from an external connector or MCP tool. Has no input
-//!   port (it is a graph source). Fields: `connector: ConnectorSource`, `output`.
-//! * Transform — converts one upstream dataset into a downstream dataset. Input
-//!   is either a graph edge (`InputPort::Upstream`) or a directly referenced
-//!   dataset (`InputPort::Dataset`). Fields: `input`, `transform: TransformSpec`,
-//!   `output`.
+//! * Extract — pulls data from an external connector, MCP tool, or workspace
+//!   file. Has no input port (it is a graph source). Fields: `connector:
+//!   ConnectorSource`, `output`.
+//! * Transform — converts upstream and previously materialized datasets into a
+//!   downstream dataset. `inputs` declares content-fixed inputs in binding
+//!   order; incoming edges bind their upstream node outputs at execution time.
+//!   Fields: `inputs`, `transform: TransformSpec`, `output`.
 //! * Load — writes a dataset back to a target system. Input is either upstream
 //!   or direct. The delivery plan carries everything the executor needs
 //!   (connection, table, strategy, column map) — there is no separate payload
@@ -30,12 +31,13 @@ use ts_rs::TS;
 
 use super::deliver::DeliverPlan;
 use super::extraction::DatasetRef;
+use super::transform::TransformInput;
 
 /// A finalized task DAG: an explicit directed graph of typed nodes.
 ///
 /// Stored in `task.dag`. The graph is valid when: every edge references
 /// existing nodes, node ids are unique, the edges form a DAG (no cycle), and
-/// every InputPort is consistent with the edge set (see
+/// every input declaration is consistent with the edge set (see
 /// [`TaskGraph::validate`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -47,9 +49,10 @@ pub struct TaskGraph {
 impl TaskGraph {
     /// Validates structural soundness: unique node ids, edges reference real
     /// nodes, the edge relation is acyclic (topological sort succeeds), and
-    /// every [`InputPort`] is consistent with the edge set — nodes with an
-    /// `Upstream` input must have an incoming edge from `from_node`, and
-    /// nodes with a `Dataset` input must have no incoming edge.
+    /// every input declaration is consistent with the edge set. Load nodes
+    /// retain one [`InputPort`]. Transform inputs bind positionally to incoming
+    /// edges, followed by any direct dataset inputs; an empty declaration means
+    /// that every input comes from an incoming edge and is bound at execution.
     ///
     /// Called once at finalization — not as a per-run runtime gate.
     pub fn validate(&self) -> Result<(), GraphValidationError> {
@@ -116,11 +119,67 @@ impl TaskGraph {
             Ok(())
         }
 
+        fn check_transform_inputs(
+            graph: &TaskGraph,
+            config: &TransformNodeConfig,
+            incoming: &HashMap<&str, Vec<&str>>,
+        ) -> Result<(), GraphValidationError> {
+            let in_edges = incoming
+                .get(config.id.as_str())
+                .cloned()
+                .unwrap_or_default();
+            if !config.inputs.is_empty() && config.inputs.len() < in_edges.len() {
+                return Err(GraphValidationError::MissingTransformInputs {
+                    node: config.id.clone(),
+                    expected: in_edges.len(),
+                    declared: config.inputs.len(),
+                });
+            }
+            for (index, from_node) in in_edges.iter().enumerate() {
+                let upstream = graph
+                    .nodes
+                    .iter()
+                    .find(|node| node.node_id() == *from_node)
+                    .expect("edge endpoints were checked above");
+                let output = match upstream {
+                    GraphNode::Extract(c) => &c.output,
+                    GraphNode::Transform(c) => &c.output,
+                    GraphNode::Load(_) => {
+                        return Err(GraphValidationError::InvalidTransformUpstream {
+                            node: config.id.clone(),
+                            from_node: (*from_node).to_string(),
+                        });
+                    }
+                };
+                if let (Some(declared), Some(bound)) =
+                    (config.inputs.get(index), output.dataset_ref.as_ref())
+                {
+                    if &declared.table != bound {
+                        return Err(GraphValidationError::TransformInputMismatch {
+                            node: config.id.clone(),
+                            from_node: (*from_node).to_string(),
+                        });
+                    }
+                }
+            }
+            if config
+                .inputs
+                .iter()
+                .skip(in_edges.len())
+                .any(|input| matches!(input.table, DatasetRef::ProjectFile { .. }))
+            {
+                return Err(GraphValidationError::DirectProjectFileInput(
+                    config.id.clone(),
+                ));
+            }
+            Ok(())
+        }
+
         for node in &self.nodes {
             match node {
                 GraphNode::Extract(_) => {} // no input port, nothing to check
                 GraphNode::Transform(c) => {
-                    check_input_port(node.node_id(), &c.input, &incoming)?;
+                    check_transform_inputs(self, c, &incoming)?;
                 }
                 GraphNode::Load(c) => {
                     check_input_port(node.node_id(), &c.input, &incoming)?;
@@ -180,6 +239,20 @@ pub enum GraphValidationError {
     UnexpectedIncomingEdge { node: String },
     #[error("node `{node}` declares Upstream input from `{expected_from}` but has multiple incoming edges")]
     TooManyIncomingEdges { node: String, expected_from: String },
+    #[error(
+        "transform node `{node}` has {expected} incoming edges but only {declared} declared inputs"
+    )]
+    MissingTransformInputs {
+        node: String,
+        expected: usize,
+        declared: usize,
+    },
+    #[error("transform node `{node}` input for upstream `{from_node}` does not match that node's declared output")]
+    TransformInputMismatch { node: String, from_node: String },
+    #[error("transform node `{node}` cannot consume load node `{from_node}`")]
+    InvalidTransformUpstream { node: String, from_node: String },
+    #[error("transform node `{0}` cannot directly consume a workspace file; use an Extract node")]
+    DirectProjectFileInput(String),
 }
 
 /// One directed edge: the `from` node's output feeds the `to` node's input.
@@ -250,6 +323,9 @@ pub enum ConnectorSource {
         #[ts(type = "Record<string, unknown>")]
         arguments: serde_json::Value,
     },
+    /// A content-fixed workspace file. Local files enter a graph only through
+    /// this Extract source; transforms consume the resulting dataset.
+    ProjectFile { path: String, sha256: String },
 }
 
 /// Default for an omitted argument object.
@@ -267,9 +343,11 @@ fn is_empty_object(value: &serde_json::Value) -> bool {
 
 /// Config for a transform node (middle).
 ///
-/// A transform node converts one upstream dataset into a downstream dataset.
-/// Two execution paths — both Agent-generated; performance wins pick the
-/// primary:
+/// A transform node converts upstream and previously materialized datasets
+/// into a downstream dataset. Incoming edges bind in declaration order to the
+/// first `inputs` entries; an empty `inputs` list defers every binding to the
+/// incoming edges. Additional entries are direct dataset references. Workspace
+/// files must arrive through Extract nodes rather than direct entries.
 /// * [`TransformSpec::Sql`] (primary): DuckDB SQL executed in-process via the
 ///   Rust FFI — reads its upstream parquet with `read_parquet(...)`, writes
 ///   its output parquet with `COPY TO ... (FORMAT PARQUET)`. Declarative,
@@ -283,9 +361,9 @@ fn is_empty_object(value: &serde_json::Value) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct TransformNodeConfig {
     pub id: String,
-    /// Where this node's input dataset comes from: an upstream graph node, or
-    /// a directly referenced dataset (e.g. a prior extraction batch).
-    pub input: InputPort,
+    /// Content-fixed inputs in binding order. Upstream entries are rebound to
+    /// the executing nodes' actual outputs; direct entries remain unchanged.
+    pub inputs: Vec<TransformInput>,
     /// The transform's implementation — DuckDB SQL (primary) or Python script
     /// (fallback).
     pub transform: TransformSpec,
@@ -316,6 +394,9 @@ pub enum TransformSpec {
     /// cannot express (custom aggregations, UDFs, ML pipelines, external API
     /// calls). Read/write paths are supplied by the executor.
     PythonScript { script: String },
+    /// A content-fixed Python script stored in the workspace. The executor
+    /// verifies `sha256` before reading and running the file.
+    PythonScriptFile { path: String, sha256: String },
 }
 
 /// Config for a load node (graph sink).
@@ -430,7 +511,7 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: "transform-1".into(),
-                    input: InputPort::Upstream { from_node: "extract-1".into() },
+                    inputs: Vec::new(),
                     transform: TransformSpec::Sql { query: "COPY (SELECT * FROM read_parquet('input.parquet') WHERE id IS NOT NULL) TO 'output.parquet' (FORMAT PARQUET)".into() },
                     requires_review: false,
                     output: OutputPort { name: "main".into(), dataset_ref: None },
@@ -485,9 +566,7 @@ mod tests {
         let mut g = sample_graph();
         g.nodes.push(GraphNode::Transform(TransformNodeConfig {
             id: "transform-2".into(),
-            input: InputPort::Upstream {
-                from_node: "transform-2".into(),
-            },
+            inputs: Vec::new(),
             transform: TransformSpec::PythonScript {
                 script: String::from("pass"),
             },
@@ -505,13 +584,17 @@ mod tests {
     }
 
     #[test]
-    fn validate_rejects_missing_upstream_edge() {
+    fn validate_rejects_direct_workspace_file_transform_input() {
         let mut g = sample_graph();
         g.nodes[1] = GraphNode::Transform(TransformNodeConfig {
             id: "transform-1".into(),
-            input: InputPort::Upstream {
-                from_node: "extract-1".into(),
-            },
+            inputs: vec![TransformInput {
+                table: DatasetRef::ProjectFile {
+                    path: "input.csv".into(),
+                    sha256: "hash".into(),
+                },
+                alias: None,
+            }],
             transform: TransformSpec::Sql {
                 query: "SELECT 1".into(),
             },
@@ -522,24 +605,35 @@ mod tests {
             },
         });
         g.edges.clear();
-        assert!(matches!(
+        assert_eq!(
             g.validate(),
-            Err(GraphValidationError::MissingIncomingEdge { .. })
-        ));
+            Err(GraphValidationError::DirectProjectFileInput(
+                "transform-1".into()
+            ))
+        );
     }
 
     #[test]
-    fn validate_rejects_dataset_with_incoming_edge() {
+    fn validate_rejects_transform_input_that_disagrees_with_upstream_output() {
         let mut g = sample_graph();
+        let upstream = DatasetRef::ExtractionBatch {
+            connection_id: "conn".into(),
+            resource: "public.customers".into(),
+            extraction_id: "ext-1".into(),
+        };
+        if let GraphNode::Extract(config) = &mut g.nodes[0] {
+            config.output.dataset_ref = Some(upstream);
+        }
         g.nodes[1] = GraphNode::Transform(TransformNodeConfig {
             id: "transform-1".into(),
-            input: InputPort::Dataset {
-                dataset: DatasetRef::ExtractionBatch {
+            inputs: vec![TransformInput {
+                table: DatasetRef::ExtractionBatch {
                     connection_id: "conn".into(),
                     resource: "public.customers".into(),
-                    extraction_id: "ext-1".into(),
+                    extraction_id: "other".into(),
                 },
-            },
+                alias: None,
+            }],
             transform: TransformSpec::Sql {
                 query: "SELECT 1".into(),
             },
@@ -551,7 +645,7 @@ mod tests {
         });
         assert!(matches!(
             g.validate(),
-            Err(GraphValidationError::UnexpectedIncomingEdge { .. })
+            Err(GraphValidationError::TransformInputMismatch { .. })
         ));
     }
 

@@ -1,8 +1,8 @@
 # 042 本地工作区任务图：多输入变换、脚本文件引用与无 Load 变换图
 
-- 状态：提案（方向已拍板：扩展 DAG 模型；子决策待审）
+- 状态：已实施
 - 日期：2026-12-08
-- 修订：2026-12-08 原则澄清后修订决策一/三/四——图合法性无节点类型配额；数据入图唯一入口为 E 节点
+- 修订：2026-12-08 原则澄清后修订决策一/三/四——图合法性无节点类型配额；数据入图唯一入口为 E 节点；实施时明确上游边的多输入绑定规则
 - 相关：ADR-016/040（变换结果与两阶段复核）、ADR-038（变换产物是一等数据集、`TransformInput` 多输入）、ADR-033（变换沙箱）、ADR-028（任务状态机）
 
 ## 原则
@@ -37,7 +37,7 @@
 数据获取（E）与变换（T）职责分离：所有外部数据——数据库、API、工作区文件——统一经 E 节点入图，T 只消费上游节点产物。依据：Beam/Flink/dbt 均以 Source 为图起点（dbt seeds 也是独立数据源节点）；且只有此形态能表达"本地文件 → L 直接入库"的无 T 图，T 直消方案对此必须伪造恒等 T 节点。
 
 - Extract 节点来源泛化，新增工作区文件源：每文件一个 E 节点，输出 `DatasetRef::ProjectFile`（含 sha256，读取时校验漂移）。
-- transform 节点单输入扩展为 `inputs: Vec<TransformInput>`（`{ alias, dataset: DatasetRef }`），复用 ADR-038 变换域结构，输入来自上游 E/T 节点产物；`Upstream` 依赖仍由 edges 表达。
+- transform 节点单输入扩展为 `inputs: Vec<TransformInput>`（`{ alias, table: DatasetRef }`），复用 ADR-038 变换域结构。声明顺序先逐一对应该节点的入边，再跟直接引用的一等数据集；上游项在执行时重绑定为本次节点产物，空 `inputs` 表示全部输入由入边在执行期绑定，从而保留外部 Extract 产物尚未哈希定稿时的既有语义。工作区 `ProjectFile` 不允许作为额外直接输入，只能匹配上游本地 E 节点的声明产物；`Upstream` 依赖仍由 edges 表达。
 
 示例图由此为：四个本地 E 节点（billing_accounts、booking_accounts、email_aliases、device_fingerprints）→ 一个四输入 transform 节点，无 load。
 

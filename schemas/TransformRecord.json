@@ -410,7 +410,7 @@
       "type": "object"
     },
     "TransformInput": {
-      "description": "One content-fixed input of a transform run: a tabular artifact referenced\nthrough the shared [`DatasetRef`] contract, so an extraction batch, a project\nfile, a backup and a prior transform product are all the same shape of input\n(ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc\ntransform; a declared DAG node binds its single input positionally instead.",
+      "description": "One content-fixed input of a transform run: a tabular artifact referenced\nthrough the shared [`DatasetRef`] contract, so an extraction batch, a project\nfile, a backup and a prior transform product are all the same shape of input\n(ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc\ntransform; a declared DAG node uses the same entries in edge binding order.",
       "properties": {
         "alias": {
           "type": [

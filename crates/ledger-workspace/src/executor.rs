@@ -103,6 +103,49 @@ fn resolve_input_dataset(
     }
 }
 
+fn resolve_transform_inputs(
+    project_dir: &Path,
+    graph: &TaskGraph,
+    config: &TransformNodeConfig,
+    registry: &HashMap<String, NodeRuntime>,
+) -> Result<Vec<(TransformInput, PathBuf)>, WorkspaceError> {
+    let incoming: Vec<&str> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.to_node == config.id)
+        .map(|edge| edge.from_node.as_str())
+        .collect();
+    let mut resolved = Vec::with_capacity(incoming.len().max(config.inputs.len()));
+    for (index, from_node) in incoming.iter().enumerate() {
+        let runtime = registry.get(*from_node).ok_or_else(|| {
+            workspace_error(
+                ErrorCode::Internal,
+                format!("upstream node `{from_node}` not yet executed"),
+            )
+        })?;
+        resolved.push((
+            TransformInput {
+                table: runtime.dataset.clone(),
+                alias: config
+                    .inputs
+                    .get(index)
+                    .and_then(|input| input.alias.clone()),
+            },
+            runtime.output_path.clone(),
+        ));
+    }
+    for input in config.inputs.iter().skip(incoming.len()) {
+        let path = dataset::resolve_dataset_ref(project_dir, &input.table).map_err(|error| {
+            workspace_error(
+                ErrorCode::Internal,
+                format!("resolve dataset path: {error}"),
+            )
+        })?;
+        resolved.push((input.clone(), path));
+    }
+    Ok(resolved)
+}
+
 /// Resolve a Load node's input, applying the review gate (ADR-038 decision
 /// four): a reviewable transform may only be delivered as its accepted subset;
 /// pending or deferred rows block the load with a counted reason.
@@ -262,7 +305,7 @@ pub async fn execute_graph(
                     registry.insert(c.id.clone(), runtime);
                 }),
             GraphNode::Transform(c) => {
-                execute_transform(project_dir, runner, c, &registry, task_run_id)
+                execute_transform(project_dir, runner, graph, c, &registry, task_run_id)
                     .await
                     .map(|runtime| {
                         registry.insert(c.id.clone(), runtime);
@@ -425,7 +468,7 @@ pub async fn preview_graph(
                     registry.insert(c.id.clone(), runtime);
                 }),
             GraphNode::Transform(c) => {
-                execute_transform(project_dir, runner, c, &registry, task_run_id)
+                execute_transform(project_dir, runner, graph, c, &registry, task_run_id)
                     .await
                     .map(|runtime| {
                         registry.insert(c.id.clone(), runtime);
@@ -461,10 +504,12 @@ pub async fn preview_graph(
         })
         .collect();
     if loads.is_empty() {
-        return Err(workspace_error(
-            ErrorCode::InvalidRequest,
-            "graph has no load node; nothing to preview".to_string(),
-        ));
+        state.current_node = None;
+        persist_dag_state(project_dir, task_run_id, &state)?;
+        return Ok(PreviewOutcome {
+            sinks: Vec::new(),
+            state,
+        });
     }
 
     let already_measured = measured_sinks(project_dir, task_run_id)?;
@@ -633,6 +678,18 @@ async fn execute_extract(
     config: &ledger_types::ExtractNodeConfig,
     task_run_id: &str,
 ) -> Result<NodeRuntime, WorkspaceError> {
+    if let ConnectorSource::ProjectFile { path, sha256 } = &config.connector {
+        let output_path = crate::dag::resolve_workspace_file(project_dir, path, sha256)?;
+        let dataset = DatasetRef::ProjectFile {
+            path: path.clone(),
+            sha256: sha256.clone(),
+        };
+        return Ok(NodeRuntime {
+            dataset,
+            output_path,
+        });
+    }
+
     let (connection_id, resource, arguments) = match &config.connector {
         ConnectorSource::Connector {
             connection_id,
@@ -643,6 +700,7 @@ async fn execute_extract(
             tool,
             arguments,
         } => (connection_id, tool, Some(arguments.clone())),
+        ConnectorSource::ProjectFile { .. } => unreachable!("handled above"),
     };
 
     let batch = crate::workbench::extract_for_task_run(
@@ -691,11 +749,21 @@ async fn execute_extract(
 async fn execute_transform(
     project_dir: &Path,
     runner: &dyn TransformRunner,
+    graph: &TaskGraph,
     config: &TransformNodeConfig,
     registry: &HashMap<String, NodeRuntime>,
     task_run_id: &str,
 ) -> Result<NodeRuntime, WorkspaceError> {
-    let (input_dataset, input_path) = resolve_input_dataset(project_dir, &config.input, registry)?;
+    let resolved_inputs = resolve_transform_inputs(project_dir, graph, config, registry)?;
+    let input_paths: Vec<PathBuf> = resolved_inputs
+        .iter()
+        .map(|(_, path)| path.clone())
+        .collect();
+    let container_inputs: Vec<String> = input_paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| crate::transform_runner::container_input_path(index, path))
+        .collect();
     let started_at = crate::store::now();
 
     // Per-node work dir: mounted read-write at /work inside the container,
@@ -712,10 +780,22 @@ async fn execute_transform(
             format!("create work dir for transform {}: {e}", config.id),
         )
     })?;
+    for container in &container_inputs {
+        let relative = container
+            .strip_prefix("/work/")
+            .expect("container inputs live under /work");
+        if let Some(parent) = Path::new(relative).parent() {
+            std::fs::create_dir_all(work_dir.join(parent)).map_err(|error| {
+                workspace_error(
+                    ErrorCode::Internal,
+                    format!("prepare input mount for transform {}: {error}", config.id),
+                )
+            })?;
+        }
+    }
     let output_path = work_dir.join("output.parquet");
 
     // Container paths the translated agent code is rewritten to reference.
-    let container_input = "/work/inputs/0.parquet";
     let container_output = "/work/output.parquet";
 
     // The agent embeds real host absolute-path literals: the resolved input
@@ -733,12 +813,31 @@ async fn execute_transform(
         .join(task_run_id)
         .join(format!("{}.parquet", config.id));
     let output_host = agent_output_path.to_string_lossy().into_owned();
-    let input_host = input_path.to_string_lossy().into_owned();
+    let input_hosts: Vec<String> = input_paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
     let translate = |code: &str| -> String {
         let mut out = code.to_string();
         out = out.replace(&output_host, container_output);
-        out = out.replace(&input_host, container_input);
+        for (host, container) in input_hosts.iter().zip(&container_inputs) {
+            out = out.replace(host, container);
+        }
         out
+    };
+
+    let python_script = match &config.transform {
+        TransformSpec::PythonScript { script } => Some(script.clone()),
+        TransformSpec::PythonScriptFile { path, sha256 } => {
+            let script_path = crate::dag::resolve_workspace_file(project_dir, path, sha256)?;
+            Some(std::fs::read_to_string(&script_path).map_err(|error| {
+                workspace_error(
+                    ErrorCode::InvalidRequest,
+                    format!("read Python script file {path}: {error}"),
+                )
+            })?)
+        }
+        TransformSpec::Sql { .. } => None,
     };
 
     let kind = match &config.transform {
@@ -753,7 +852,10 @@ async fn execute_transform(
                     format!("transform {} AST whitelist violation: {e}", config.id),
                 )
             })?;
-            let upstream_cols = upstream_column_names(&input_path).unwrap_or_default();
+            let upstream_cols: Vec<String> = input_paths
+                .iter()
+                .flat_map(|path| upstream_column_names(path).unwrap_or_default())
+                .collect();
             if let Err(unknown) =
                 crate::sql_safety::validate_columns_against_upstream(query, &upstream_cols)
             {
@@ -772,7 +874,7 @@ async fn execute_transform(
             let manifest = json!({
                 "kind": "sql",
                 "query_file": "/work/query.sql",
-                "inputs": [container_input],
+                "inputs": container_inputs,
                 "output": container_output,
             });
             write_work_file(
@@ -785,13 +887,16 @@ async fn execute_transform(
                 query: query.clone(),
             }
         }
-        TransformSpec::PythonScript { script } => {
+        TransformSpec::PythonScript { .. } | TransformSpec::PythonScriptFile { .. } => {
+            let script = python_script
+                .as_deref()
+                .expect("Python variants have a loaded script");
             let translated = translate(script);
             write_work_file(&config.id, &work_dir, "script.py", &translated)?;
             let manifest = json!({
                 "kind": "python",
                 "script_file": "/work/script.py",
-                "inputs": [container_input],
+                "inputs": container_inputs,
                 "output": container_output,
             });
             write_work_file(
@@ -801,14 +906,14 @@ async fn execute_transform(
                 &manifest.to_string(),
             )?;
             TransformKind::Python {
-                script: script.clone(),
+                script: script.to_string(),
             }
         }
     };
 
     let outcome = runner
         .run(TransformRunRequest {
-            input_paths: vec![input_path.clone()],
+            input_paths: input_paths.clone(),
             work_dir: work_dir.clone(),
             output_path: output_path.clone(),
             kind,
@@ -837,8 +942,10 @@ async fn execute_transform(
     // row ids and marks every row pending. A reviewable transform without
     // evidence is registered as failed (fail-closed).
     let implementation = match &config.transform {
-        TransformSpec::Sql { query } => query.as_str(),
-        TransformSpec::PythonScript { script } => script.as_str(),
+        TransformSpec::Sql { query } => query.clone(),
+        TransformSpec::PythonScript { .. } | TransformSpec::PythonScriptFile { .. } => {
+            python_script.expect("Python variants have a loaded script")
+        }
     };
     let evidence_path = work_dir.join("evidence.parquet");
     let attempt = register_transform(
@@ -848,11 +955,11 @@ async fn execute_transform(
             task_run_id,
             result_path: &output_path,
             evidence_path: evidence_path.is_file().then_some(evidence_path.as_path()),
-            implementation,
-            inputs: vec![TransformInput {
-                table: input_dataset,
-                alias: None,
-            }],
+            implementation: &implementation,
+            inputs: resolved_inputs
+                .into_iter()
+                .map(|(input, _)| input)
+                .collect(),
             requires_review: config.requires_review,
             retry_of: None,
             started_at: &started_at,
@@ -1712,6 +1819,23 @@ mod tests {
         assert!(state.current_node.is_none());
     }
 
+    fn project_file_extract(id: &str, path: &str, sha256: &str) -> GraphNode {
+        GraphNode::Extract(ExtractNodeConfig {
+            id: id.to_string(),
+            connector: ConnectorSource::ProjectFile {
+                path: path.to_string(),
+                sha256: sha256.to_string(),
+            },
+            output: OutputPort {
+                name: id.to_string(),
+                dataset_ref: Some(DatasetRef::ProjectFile {
+                    path: path.to_string(),
+                    sha256: sha256.to_string(),
+                }),
+            },
+        })
+    }
+
     fn extract_node_for_topology(id: &str) -> GraphNode {
         GraphNode::Extract(ExtractNodeConfig {
             id: id.to_string(),
@@ -1745,12 +1869,13 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: "transform-1".into(),
-                    input: InputPort::Dataset {
-                        dataset: DatasetRef::Backup {
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::Backup {
                             backup_id: "bak-1".into(),
                             sha256: "abc".into(),
                         },
-                    },
+                        alias: None,
+                    }],
                     transform: TransformSpec::Sql {
                         query: "SELECT 1".into(),
                     },
@@ -1776,9 +1901,7 @@ mod tests {
             nodes: vec![
                 GraphNode::Transform(TransformNodeConfig {
                     id: "t".into(),
-                    input: InputPort::Upstream {
-                        from_node: "e".into(),
-                    },
+                    inputs: Vec::new(),
                     transform: TransformSpec::Sql {
                         query: "SELECT 1".into(),
                     },
@@ -1967,14 +2090,16 @@ mod tests {
         };
         let graph = TaskGraph {
             nodes: vec![
+                project_file_extract("extract-1", "input.parquet", &sha256),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
-                    input: InputPort::Dataset {
-                        dataset: DatasetRef::ProjectFile {
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::ProjectFile {
                             path: String::from("input.parquet"),
-                            sha256,
+                            sha256: sha256.clone(),
                         },
-                    },
+                        alias: None,
+                    }],
                     transform: TransformSpec::Sql {
                         query: format!(
                             "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
@@ -1996,10 +2121,16 @@ mod tests {
                     delivery: plan.clone(),
                 }),
             ],
-            edges: vec![GraphEdge {
-                from_node: String::from("transform-1"),
-                to_node: String::from("load-1"),
-            }],
+            edges: vec![
+                GraphEdge {
+                    from_node: String::from("extract-1"),
+                    to_node: String::from("transform-1"),
+                },
+                GraphEdge {
+                    from_node: String::from("transform-1"),
+                    to_node: String::from("load-1"),
+                },
+            ],
         };
 
         let client = DeliverStub;
@@ -2022,16 +2153,17 @@ mod tests {
         );
         assert_eq!(
             preview.state.completed_nodes,
-            vec![String::from("transform-1")]
+            vec![String::from("extract-1"), String::from("transform-1")]
         );
         assert!(
             expected_output.is_file(),
             "transform output written during preview"
         );
-        assert_eq!(preview.state.node_outputs.len(), 1);
-        assert_eq!(preview.state.node_outputs[0].node_id, "transform-1");
+        assert_eq!(preview.state.node_outputs.len(), 2);
+        assert_eq!(preview.state.node_outputs[0].node_id, "extract-1");
+        assert_eq!(preview.state.node_outputs[1].node_id, "transform-1");
         assert!(matches!(
-            preview.state.node_outputs[0].dataset,
+            preview.state.node_outputs[1].dataset,
             DatasetRef::TransformResult { .. }
         ));
 
@@ -2063,7 +2195,11 @@ mod tests {
         .expect("execute resumes at the load node and passes the second gate");
         assert_eq!(
             state.completed_nodes,
-            vec![String::from("transform-1"), String::from("load-1")]
+            vec![
+                String::from("extract-1"),
+                String::from("transform-1"),
+                String::from("load-1")
+            ]
         );
 
         let sink = ledger_db::get_deliverable(&pool, "run-preview-1", "load-1")
@@ -2340,6 +2476,107 @@ mod tests {
         }
     }
 
+    /// A workspace file can flow straight from Extract to Load without a
+    /// synthetic Transform node.
+    #[tokio::test]
+    async fn local_extract_can_feed_load_directly() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run_with_status(project_dir, "run-local-load", "awaiting_confirmation").await;
+        seed_connection(project_dir);
+
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+        let graph = TaskGraph {
+            nodes: vec![
+                project_file_extract("extract-local", "input.parquet", &sha256),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load-local"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("extract-local"),
+                    },
+                    delivery: ledger_types::DeliverPlan {
+                        connection_id: String::from("conn"),
+                        target_table: String::from("public.local"),
+                        strategy: WriteStrategy::UpdateListed,
+                        match_keys: vec![String::from("id")],
+                        column_map: vec![ledger_types::DeliverColumnMap {
+                            source: String::from("id"),
+                            target: String::from("id"),
+                        }],
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-local"),
+                to_node: String::from("load-local"),
+            }],
+        };
+
+        let client = SinkStub::new(&[]);
+        let preview = preview_graph(
+            &client,
+            project_dir,
+            &MockTransformRunner,
+            &graph,
+            "run-local-load",
+            None,
+        )
+        .await
+        .expect("preview local Extract to Load");
+        assert_eq!(
+            preview.state.completed_nodes,
+            vec![String::from("extract-local")]
+        );
+        assert_eq!(preview.sinks.len(), 1);
+        assert!(preview.sinks[0].error.is_none());
+
+        let pool = ledger_db::open(project_dir)
+            .await
+            .expect("reopen ledger.db");
+        let sink = &preview.sinks[0];
+        assert!(ledger_db::approve_deliverable(
+            &pool,
+            "run-local-load",
+            "load-local",
+            &serde_json::to_value(&sink.plan).expect("plan json"),
+            &serde_json::to_value(sink.impact.as_ref().expect("impact")).expect("impact json"),
+        )
+        .await
+        .expect("approve local load"));
+
+        let state = execute_graph(
+            &client,
+            project_dir,
+            &MockTransformRunner,
+            &graph,
+            ExecutionMode::Full,
+            "run-local-load",
+            Some(preview.state),
+        )
+        .await
+        .expect("execute local Extract to Load");
+        assert_eq!(
+            state.completed_nodes,
+            vec![String::from("extract-local"), String::from("load-local")]
+        );
+        let delivered = ledger_db::get_deliverable(&pool, "run-local-load", "load-local")
+            .await
+            .expect("read local load")
+            .expect("local load present");
+        assert_eq!(delivered.status, ledger_db::DELIVERABLE_COMPLETED);
+        assert_eq!(delivered.written_rows, Some(42));
+    }
+
     /// `python3` is an external runtime, so a machine without it would turn
     /// these checks into environment failures rather than code failures.
     fn python_available() -> bool {
@@ -2379,23 +2616,35 @@ mod tests {
             "import os, shutil\n\
              shutil.copyfile(os.environ[\"LEDGER_INPUT_PATH\"], os.environ[\"LEDGER_OUTPUT_PATH\"])\n",
         );
+        std::fs::write(project_dir.join("script.py"), &script).expect("script file");
+        let script_hash = crate::store::sha256_hex(script.as_bytes());
         let graph = TaskGraph {
-            nodes: vec![GraphNode::Transform(TransformNodeConfig {
-                id: String::from("transform-py"),
-                input: InputPort::Dataset {
-                    dataset: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256,
+            nodes: vec![
+                project_file_extract("extract-1", "input.parquet", &sha256),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-py"),
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::ProjectFile {
+                            path: String::from("input.parquet"),
+                            sha256: sha256.clone(),
+                        },
+                        alias: None,
+                    }],
+                    transform: TransformSpec::PythonScriptFile {
+                        path: String::from("script.py"),
+                        sha256: script_hash,
                     },
-                },
-                transform: TransformSpec::PythonScript { script },
-                requires_review: false,
-                output: OutputPort {
-                    name: String::from("main"),
-                    dataset_ref: None,
-                },
-            })],
-            edges: vec![],
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("transform-py"),
+            }],
         };
 
         let client = UnavailableConnectorClient::new();
@@ -2410,7 +2659,10 @@ mod tests {
         )
         .await
         .expect("python transform runs");
-        assert_eq!(state.completed_nodes, vec![String::from("transform-py")]);
+        assert_eq!(
+            state.completed_nodes,
+            vec![String::from("extract-1"), String::from("transform-py")]
+        );
 
         let output_path = project_dir
             .join("tmp")
@@ -2449,24 +2701,31 @@ mod tests {
         let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
 
         let graph = TaskGraph {
-            nodes: vec![GraphNode::Transform(TransformNodeConfig {
-                id: String::from("transform-py"),
-                input: InputPort::Dataset {
-                    dataset: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256,
+            nodes: vec![
+                project_file_extract("extract-1", "input.parquet", &sha256),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-py"),
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::ProjectFile {
+                            path: String::from("input.parquet"),
+                            sha256: sha256.clone(),
+                        },
+                        alias: None,
+                    }],
+                    transform: TransformSpec::PythonScript {
+                        script: String::from("import sys; sys.exit(\"boom\")\n"),
                     },
-                },
-                transform: TransformSpec::PythonScript {
-                    script: String::from("import sys; sys.exit(\"boom\")\n"),
-                },
-                requires_review: false,
-                output: OutputPort {
-                    name: String::from("main"),
-                    dataset_ref: None,
-                },
-            })],
-            edges: vec![],
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("transform-py"),
+            }],
         };
 
         let client = UnavailableConnectorClient::new();
@@ -2525,28 +2784,35 @@ mod tests {
             last: capture.clone(),
         };
         let graph = TaskGraph {
-            nodes: vec![GraphNode::Transform(TransformNodeConfig {
-                id: String::from("transform-1"),
-                input: InputPort::Dataset {
-                    dataset: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256,
+            nodes: vec![
+                project_file_extract("extract-1", "input.parquet", &sha256),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::ProjectFile {
+                            path: String::from("input.parquet"),
+                            sha256: sha256.clone(),
+                        },
+                        alias: None,
+                    }],
+                    transform: TransformSpec::Sql {
+                        query: format!(
+                            "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
+                            input_path.display(),
+                            agent_output.display()
+                        ),
                     },
-                },
-                transform: TransformSpec::Sql {
-                    query: format!(
-                        "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
-                        input_path.display(),
-                        agent_output.display()
-                    ),
-                },
-                requires_review: false,
-                output: OutputPort {
-                    name: String::from("main"),
-                    dataset_ref: None,
-                },
-            })],
-            edges: vec![],
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("transform-1"),
+            }],
         };
 
         execute_graph(
@@ -2597,6 +2863,206 @@ mod tests {
         assert_eq!(manifest["query_file"], "/work/query.sql");
     }
 
+    #[tokio::test]
+    async fn multi_input_transform_binds_edges_and_completes_without_load() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-multi-input").await;
+        let mut datasets = Vec::new();
+        let mut paths = Vec::new();
+        for (name, value) in [("first", 1), ("second", 2)] {
+            let path = project_dir.join(format!("{name}.parquet"));
+            ledger_tabular_engine::sql::run_executor_sql(
+                &format!(
+                    "COPY (SELECT {value} AS id) TO '{}' (FORMAT PARQUET)",
+                    path.display()
+                ),
+                &[path.as_path()],
+                &path,
+            )
+            .expect("write input parquet");
+            let sha256 = sha256_hex(&std::fs::read(&path).expect("read input"));
+            datasets.push(DatasetRef::ProjectFile {
+                path: format!("{name}.parquet"),
+                sha256,
+            });
+            paths.push(path);
+        }
+
+        struct FirstInputRunner {
+            seen: Arc<Mutex<Option<TransformRunRequest>>>,
+        }
+        #[::async_trait::async_trait]
+        impl TransformRunner for FirstInputRunner {
+            async fn run(
+                &self,
+                request: TransformRunRequest,
+            ) -> Result<TransformRunOutcome, TransformRunError> {
+                std::fs::copy(&request.input_paths[0], &request.output_path)
+                    .map_err(|error| TransformRunError::new(error.to_string()))?;
+                *self.seen.lock().expect("capture") = Some(request);
+                Ok(TransformRunOutcome {
+                    exit_code: Some(0),
+                    timed_out: false,
+                    stderr_tail: String::new(),
+                })
+            }
+        }
+        let seen = Arc::new(Mutex::new(None));
+        let runner = FirstInputRunner { seen: seen.clone() };
+        let extract = |id: &str, dataset: &DatasetRef| {
+            let DatasetRef::ProjectFile { path, sha256 } = dataset else {
+                unreachable!()
+            };
+            project_file_extract(id, path, sha256)
+        };
+        let graph = TaskGraph {
+            nodes: vec![
+                extract("extract-first", &datasets[0]),
+                extract("extract-second", &datasets[1]),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    inputs: vec![
+                        TransformInput {
+                            table: datasets[0].clone(),
+                            alias: Some(String::from("left")),
+                        },
+                        TransformInput {
+                            table: datasets[1].clone(),
+                            alias: Some(String::from("right")),
+                        },
+                    ],
+                    transform: TransformSpec::PythonScript {
+                        script: String::from("runner is mocked"),
+                    },
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("output"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![
+                GraphEdge {
+                    from_node: String::from("extract-first"),
+                    to_node: String::from("transform-1"),
+                },
+                GraphEdge {
+                    from_node: String::from("extract-second"),
+                    to_node: String::from("transform-1"),
+                },
+            ],
+        };
+
+        let preview = preview_graph(
+            &UnavailableConnectorClient::new(),
+            project_dir,
+            &runner,
+            &graph,
+            "run-multi-input",
+            None,
+        )
+        .await
+        .expect("no-load preview executes all producers");
+        assert!(preview.sinks.is_empty());
+        assert_eq!(preview.state.completed_nodes.len(), 3);
+        assert_eq!(preview.state.paused_reason, None);
+        let request = seen.lock().expect("capture").clone().expect("runner ran");
+        assert_eq!(request.input_paths, paths);
+        let manifest: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(request.work_dir.join("manifest.json")).expect("manifest"),
+        )
+        .expect("manifest json");
+        assert_eq!(
+            manifest["inputs"],
+            serde_json::json!(["/work/inputs/0.parquet", "/work/inputs/1.parquet"])
+        );
+        let output = preview
+            .state
+            .node_outputs
+            .iter()
+            .find(|output| output.node_id == "transform-1")
+            .expect("transform output");
+        let DatasetRef::TransformResult { transform_id, .. } = &output.dataset else {
+            panic!("transform product must be a TransformResult")
+        };
+        let record = crate::transform::load_blocking(project_dir, transform_id).expect("record");
+        assert_eq!(
+            record.inputs,
+            graph
+                .nodes
+                .iter()
+                .find_map(|node| match node {
+                    GraphNode::Transform(config) => Some(config.inputs.clone()),
+                    _ => None,
+                })
+                .expect("declared inputs")
+        );
+    }
+
+    #[tokio::test]
+    async fn python_script_file_drift_refuses_execution() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task_run(project_dir, "run-script-drift").await;
+        let input_path = project_dir.join("input.parquet");
+        ledger_tabular_engine::sql::run_executor_sql(
+            &format!(
+                "COPY (SELECT 1 AS id) TO '{}' (FORMAT PARQUET)",
+                input_path.display()
+            ),
+            &[input_path.as_path()],
+            &input_path,
+        )
+        .expect("write input parquet");
+        let input_hash = sha256_hex(&std::fs::read(&input_path).expect("read input"));
+        std::fs::write(project_dir.join("script.py"), "original").expect("script");
+        let script_hash = crate::store::sha256_hex(b"original");
+        let dataset = DatasetRef::ProjectFile {
+            path: String::from("input.parquet"),
+            sha256: input_hash.clone(),
+        };
+        let graph = TaskGraph {
+            nodes: vec![
+                project_file_extract("extract-1", "input.parquet", &input_hash),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    inputs: vec![TransformInput {
+                        table: dataset,
+                        alias: None,
+                    }],
+                    transform: TransformSpec::PythonScriptFile {
+                        path: String::from("script.py"),
+                        sha256: script_hash,
+                    },
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("output"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("transform-1"),
+            }],
+        };
+        std::fs::write(project_dir.join("script.py"), "changed").expect("modify script");
+        let error = execute_graph(
+            &UnavailableConnectorClient::new(),
+            project_dir,
+            &MockTransformRunner,
+            &graph,
+            ExecutionMode::Full,
+            "run-script-drift",
+            None,
+        )
+        .await
+        .expect_err("modified script must not run");
+        assert!(error.to_string().contains("script.py"));
+        assert!(error.to_string().contains("hash mismatch"));
+    }
+
     /// A reference to a path the agent did NOT declare must not be translated:
     /// it stays in the translated code, is never mounted, and the run fails
     /// closed. The declared input, by contrast, is translated away.
@@ -2634,30 +3100,37 @@ mod tests {
             last: capture.clone(),
         };
         let graph = TaskGraph {
-            nodes: vec![GraphNode::Transform(TransformNodeConfig {
-                id: String::from("transform-1"),
-                input: InputPort::Dataset {
-                    dataset: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256,
-                    },
-                },
-                transform: TransformSpec::Sql {
-                    query: format!(
-                        "COPY (SELECT id FROM read_parquet('{}') \
+            nodes: vec![
+                project_file_extract("extract-1", "input.parquet", &sha256),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("transform-1"),
+                    inputs: vec![TransformInput {
+                        table: DatasetRef::ProjectFile {
+                            path: String::from("input.parquet"),
+                            sha256: sha256.clone(),
+                        },
+                        alias: None,
+                    }],
+                    transform: TransformSpec::Sql {
+                        query: format!(
+                            "COPY (SELECT id FROM read_parquet('{}') \
                          UNION ALL SELECT id FROM read_csv('{}')) TO '{}' (FORMAT PARQUET)",
-                        input_path.display(),
-                        undeclared.display(),
-                        agent_output.display()
-                    ),
-                },
-                requires_review: false,
-                output: OutputPort {
-                    name: String::from("main"),
-                    dataset_ref: None,
-                },
-            })],
-            edges: vec![],
+                            input_path.display(),
+                            undeclared.display(),
+                            agent_output.display()
+                        ),
+                    },
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-1"),
+                to_node: String::from("transform-1"),
+            }],
         };
 
         let err = execute_graph(
@@ -2843,9 +3316,7 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
-                    input: InputPort::Upstream {
-                        from_node: String::from("extract-1"),
-                    },
+                    inputs: Vec::new(),
                     transform: TransformSpec::PythonScript {
                         script: String::from("raise SystemExit('runner is mocked')"),
                     },

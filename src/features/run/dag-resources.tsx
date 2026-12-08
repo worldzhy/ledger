@@ -81,7 +81,7 @@ export function DagResources({
                   </Badge>
                 </span>
                 <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
-                  {script.nodeId}
+                  {script.path ?? script.nodeId}
                 </span>
               </button>
             ))}

@@ -37,14 +37,14 @@ enum DeliverySource {
 /// graph. Acceptance rules live in
 /// [`ledger_workspace::dag::validate_load_nodes_for_finalize`]; this helper is
 /// summary-only and therefore tolerates an unbound upstream node.
-fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DeliverySource), ToolError> {
+fn graph_delivery(graph: &TaskGraph) -> Result<Option<(&DeliverPlan, DeliverySource)>, ToolError> {
     let mut loads = graph.nodes.iter().filter_map(|n| match n {
         ledger_types::GraphNode::Load(c) => Some(c),
         _ => None,
     });
-    let load = loads
-        .next()
-        .ok_or_else(|| ToolError::InvalidRequest("graph has no load node".to_string()))?;
+    let Some(load) = loads.next() else {
+        return Ok(None);
+    };
     if loads.next().is_some() {
         return Err(ToolError::InvalidRequest(
             "graph has more than one load node; multi-load graphs are not supported yet"
@@ -74,7 +74,7 @@ fn graph_delivery(graph: &TaskGraph) -> Result<(&DeliverPlan, DeliverySource), T
             }
         }
     };
-    Ok((&load.delivery, source))
+    Ok(Some((&load.delivery, source)))
 }
 
 pub struct TaskFinalizeTool;
@@ -126,40 +126,51 @@ impl Tool for TaskFinalizeTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let (plan, source) = graph_delivery(&input.dag)?;
-        // The frozen target must resolve to a configured connection so the
-        // prepare-time approval card can show where the delivery lands.
-        ctx.connection(&plan.connection_id)?;
-        // Freeze-time acceptance is defined once, in the workspace: a direct
-        // dataset must be deliver-capable (extraction batch, transform result
-        // or backup), while an `Upstream` input only needs a producing node.
+        let delivery = graph_delivery(&input.dag)?;
         ledger_workspace::dag::validate_load_nodes_for_finalize(&input.dag)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
+        let (target, summary, fields) = match &delivery {
+            Some((plan, source)) => {
+                // A sink target must resolve to a configured connection so the
+                // prepare-time approval card can show where delivery lands.
+                ctx.connection(&plan.connection_id)?;
+                (
+                    format!("{}::{}", plan.connection_id, plan.target_table),
+                    format!(
+                        "定稿任务「{}」的交付定义：{} → {}.{}",
+                        input.task_id,
+                        describe_source(source),
+                        plan.connection_id,
+                        plan.target_table
+                    ),
+                    vec![
+                        format!("任务：{}", input.task_id),
+                        format!("数据集：{}", describe_source(source)),
+                        format!("目标连接：{}", plan.connection_id),
+                        format!("目标表：{}", plan.target_table),
+                        format!("策略：{:?}", plan.strategy),
+                    ],
+                )
+            }
+            None => (
+                input.task_id.clone(),
+                format!("定稿任务「{}」的 DAG（无交付节点）", input.task_id),
+                vec![
+                    format!("任务：{}", input.task_id),
+                    String::from("图形态：无 load，产物由 extract/transform 节点承载"),
+                ],
+            ),
+        };
         Ok(PreparedCall {
             tool: String::from("task.finalize"),
-            target: format!(
-                "{}::{}",
-                plan.connection_id, plan.target_table
-            ),
+            target,
             category: ToolCategory::LocalWrite,
-            summary: format!(
-                "定稿任务「{}」的交付定义：{} → {}.{}",
-                input.task_id,
-                describe_source(&source),
-                plan.connection_id,
-                plan.target_table
-            ),
+            summary,
             impact: String::from(
-                "将探索期通过的交付定义冻结为任务的定稿 DAG，任务状态由 exploring 迁移为 deliverable；不写入目标表",
+                "将探索期通过的 DAG 冻结为任务定稿，任务状态由 exploring 迁移为 deliverable；不写入外部目标表",
             ),
             reversible: true,
-            fields: vec![
-                format!("任务：{}", input.task_id),
-                format!("数据集：{}", describe_source(&source)),
-                format!("目标连接：{}", plan.connection_id),
-                format!("目标表：{}", plan.target_table),
-                format!("策略：{:?}", plan.strategy),
-            ],
+            fields,
             permanent_allowed: false,
             request_hash: String::new(),
             policy: None,
@@ -173,9 +184,22 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
-        let (plan, source) = graph_delivery(&input.dag)?;
+        let delivery = graph_delivery(&input.dag)?;
         ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
+        let message = match &delivery {
+            Some((plan, source)) => format!(
+                "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
+                input.task_id,
+                describe_source(source),
+                plan.connection_id,
+                plan.target_table
+            ),
+            None => format!(
+                "任务「{}」已定稿为 deliverable；该图无 load 节点，运行产物由 extract/transform 节点承载。",
+                input.task_id
+            ),
+        };
         Ok(ToolResult {
             protocol: String::from(ledger_types::TOOL_PROTOCOL),
             status: ToolStatus::Succeeded,
@@ -189,13 +213,7 @@ impl Tool for TaskFinalizeTool {
             columns: Vec::new(),
             truncated: false,
             status_code: None,
-            text: Some(format!(
-                "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
-                input.task_id,
-                describe_source(&source),
-                plan.connection_id,
-                plan.target_table
-            )),
+            text: Some(message),
             run: None,
             duration_ms: 0,
         })
@@ -394,6 +412,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn finalize_accepts_a_graph_without_load() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-no-load");
+        let ctx = context(project_dir);
+        let registry = crate::tools::Registry::builtin();
+        let mut graph = sample_graph();
+        graph.nodes.pop();
+        graph.edges.clear();
+
+        let plan = registry
+            .plan("task.finalize", &arguments("task-no-load", &graph), &ctx)
+            .expect("no-load graph prepares");
+        assert!(plan.prepared().summary.contains("无交付节点"));
+        let result = plan.execute(&ctx, "call-no-load").await;
+        assert_eq!(result.status, ToolStatus::Succeeded);
+        assert_eq!(
+            ledger_workspace::dag::load_finalized(project_dir, "task-no-load")
+                .expect("load")
+                .expect("DAG"),
+            graph
+        );
+    }
+
+    #[tokio::test]
     async fn finalize_rejects_unknown_task_and_non_deliver_dataset() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
@@ -455,9 +498,7 @@ mod tests {
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
-                    input: InputPort::Upstream {
-                        from_node: String::from("extract-1"),
-                    },
+                    inputs: Vec::new(),
                     transform: TransformSpec::Sql {
                         query: String::from("SELECT 1"),
                     },
@@ -543,9 +584,7 @@ mod tests {
     fn transform_constructs_compile() {
         let _t = TransformNodeConfig {
             id: "t".into(),
-            input: InputPort::Upstream {
-                from_node: "e".into(),
-            },
+            inputs: Vec::new(),
             transform: TransformSpec::Sql {
                 query: "SELECT 1".into(),
             },

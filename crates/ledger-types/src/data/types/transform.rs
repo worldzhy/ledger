@@ -286,7 +286,7 @@ pub struct ReviewEntry {
 /// through the shared [`DatasetRef`] contract, so an extraction batch, a project
 /// file, a backup and a prior transform product are all the same shape of input
 /// (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
-/// transform; a declared DAG node binds its single input positionally instead.
+/// transform; a declared DAG node uses the same entries in edge binding order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformInput {

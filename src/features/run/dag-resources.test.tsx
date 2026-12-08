@@ -33,6 +33,7 @@ const resources: DagResourcesDto = {
       name: "summarize-orders",
       language: "python",
       code: "print('summary')",
+      path: null,
     },
   ],
   connections: [
