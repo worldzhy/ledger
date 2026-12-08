@@ -1,12 +1,11 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use chrono::{SecondsFormat, Utc};
 use ledger_types::{EngineKind, SelfCheckReport, SelfCheckStep};
 use uuid::Uuid;
 
-use crate::command::tail;
+use crate::command::{self, tail};
 use crate::image::image_exists;
 
 const PROBE_MEMORY_BYTES: u64 = 256 * 1024 * 1024;
@@ -228,7 +227,7 @@ fn run_step(
     args.push(String::from("-c"));
     args.push(script.to_string());
 
-    let out = Command::new(engine.binary())
+    let out = command::engine_command(engine)
         .args(&args)
         .output()
         .map_err(|error| error.to_string())?;

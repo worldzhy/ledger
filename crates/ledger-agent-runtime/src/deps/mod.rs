@@ -435,10 +435,10 @@ fn image_platform(engine: EngineKind, image: &str) -> Result<String, AgentRuntim
     .iter()
     .map(|value| value.to_string())
     .collect();
-    let output = command::output(engine.binary(), &args)?;
+    let output = command::output(command::engine_program(engine), &args)?;
     if !output.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &args),
+            command: format_command(command::engine_program(engine), &args),
             detail: command::text(&output.stderr),
         });
     }

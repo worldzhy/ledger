@@ -10,10 +10,9 @@
 //! run of its own is indistinguishable from an orphan. One instance at a time
 //! is already the assumption everywhere else (one workspace, one app config).
 
-use std::process::Command;
-
 use ledger_types::EngineKind;
 
+use crate::command;
 use crate::error::{format_command, AgentRuntimeError};
 
 /// Label key applied to every container this application starts.
@@ -38,16 +37,16 @@ pub fn reclaim_orphans(engine: EngineKind) -> Result<Vec<String>, AgentRuntimeEr
         String::from("--filter"),
         format!("label={}", owner_label()),
     ];
-    let listing = Command::new(engine.binary())
+    let listing = command::engine_command(engine)
         .args(&listing_args)
         .output()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &listing_args),
+            command: format_command(command::engine_program(engine), &listing_args),
             detail: error.to_string(),
         })?;
     if !listing.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &listing_args),
+            command: format_command(command::engine_program(engine), &listing_args),
             detail: String::from_utf8_lossy(&listing.stderr).trim().to_string(),
         });
     }
@@ -62,16 +61,16 @@ pub fn reclaim_orphans(engine: EngineKind) -> Result<Vec<String>, AgentRuntimeEr
 
     let mut remove_args = vec![String::from("rm"), String::from("--force")];
     remove_args.extend(ids.iter().cloned());
-    let removal = Command::new(engine.binary())
+    let removal = command::engine_command(engine)
         .args(&remove_args)
         .output()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &remove_args),
+            command: format_command(command::engine_program(engine), &remove_args),
             detail: error.to_string(),
         })?;
     if !removal.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &remove_args),
+            command: format_command(command::engine_program(engine), &remove_args),
             detail: String::from_utf8_lossy(&removal.stderr).trim().to_string(),
         });
     }

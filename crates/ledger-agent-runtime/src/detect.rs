@@ -1,8 +1,6 @@
-use std::process::Command;
-
 use ledger_types::{EngineCandidate, EngineKind};
 
-use crate::command::text;
+use crate::command::{self, text};
 use crate::error::AgentRuntimeError;
 
 /// Probes both supported engines. Probing never panics: a missing binary is a
@@ -12,8 +10,7 @@ pub fn detect_engines() -> Vec<EngineCandidate> {
 }
 
 pub fn probe(kind: EngineKind) -> EngineCandidate {
-    let binary = kind.binary();
-    let version_probe = Command::new(binary).arg("--version").output();
+    let version_probe = command::engine_command(kind).arg("--version").output();
 
     match version_probe {
         Err(error) => EngineCandidate {
@@ -60,7 +57,7 @@ fn server_version(kind: EngineKind) -> Result<String, String> {
         EngineKind::Docker => "{{.ServerVersion}}",
         EngineKind::Podman => "{{.Version.Version}}",
     };
-    let out = Command::new(kind.binary())
+    let out = command::engine_command(kind)
         .args(["info", "--format", template])
         .output()
         .map_err(|error| error.to_string())?;

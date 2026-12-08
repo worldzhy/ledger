@@ -21,8 +21,8 @@ pub enum AgentRuntimeError {
 }
 
 /// Joins a command line for error messages.
-pub fn format_command(binary: &str, args: &[String]) -> String {
-    let mut line = String::from(binary);
+pub fn format_command(binary: impl AsRef<std::ffi::OsStr>, args: &[String]) -> String {
+    let mut line = binary.as_ref().to_string_lossy().into_owned();
     for arg in args {
         line.push(' ');
         if arg.contains(' ') {

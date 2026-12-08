@@ -1,12 +1,13 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use ledger_types::{EngineKind, OutputStream};
 
+use crate::command;
 use crate::error::{format_command, AgentRuntimeError};
 
 /// Outputs above this size stay on disk and only the path is returned.
@@ -33,14 +34,14 @@ pub fn run(
     stderr_path: &Path,
 ) -> Result<Outcome, AgentRuntimeError> {
     let start = Instant::now();
-    let mut child = Command::new(engine.binary())
+    let mut child = command::engine_command(engine)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::from(File::create(stdout_path)?))
         .stderr(Stdio::from(File::create(stderr_path)?))
         .spawn()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), args),
+            command: format_command(command::engine_program(engine), args),
             detail: error.to_string(),
         })?;
 
@@ -52,7 +53,7 @@ pub fn run(
         }
         if start.elapsed() >= time_limit {
             timed_out = true;
-            let _ = Command::new(engine.binary())
+            let _ = command::engine_command(engine)
                 .args(["stop", "--time", "1", container_name])
                 .output();
             let deadline = Instant::now() + Duration::from_secs(5);

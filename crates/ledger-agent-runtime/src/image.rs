@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -8,7 +8,7 @@ use ledger_types::EngineKind;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::command::{tail, text};
+use crate::command::{self, tail, text};
 use crate::error::{format_command, AgentRuntimeError};
 
 /// Name under which the bootstrap image is built locally.
@@ -39,7 +39,7 @@ pub struct ImageOutcome {
 }
 
 pub fn image_exists(engine: EngineKind) -> bool {
-    Command::new(engine.binary())
+    command::engine_command(engine)
         .args(["image", "inspect", BASE_IMAGE])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -56,16 +56,16 @@ pub fn image_digest(engine: EngineKind) -> Result<String, AgentRuntimeError> {
         String::from("{{.Id}}"),
         String::from(BASE_IMAGE),
     ];
-    let out = Command::new(engine.binary())
+    let out = command::engine_command(engine)
         .args(&args)
         .output()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &args),
+            command: format_command(command::engine_program(engine), &args),
             detail: error.to_string(),
         })?;
     if !out.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &args),
+            command: format_command(command::engine_program(engine), &args),
             detail: text(&out.stderr),
         });
     }
@@ -107,7 +107,7 @@ pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, AgentRuntimeErro
     let (success, log) = result?;
     if !success {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), &args),
+            command: format_command(command::engine_program(engine), &args),
             detail: tail(&log, 4000),
         });
     }
@@ -128,14 +128,14 @@ fn run_build(
 ) -> Result<(bool, String), AgentRuntimeError> {
     let stdout_path = context.join("build.stdout.log");
     let stderr_path = context.join("build.stderr.log");
-    let mut child = Command::new(engine.binary())
+    let mut child = command::engine_command(engine)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::from(File::create(&stdout_path)?))
         .stderr(Stdio::from(File::create(&stderr_path)?))
         .spawn()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(engine.binary(), args),
+            command: format_command(command::engine_program(engine), args),
             detail: error.to_string(),
         })?;
 
@@ -148,7 +148,7 @@ fn run_build(
             let _ = child.kill();
             let _ = child.wait();
             return Err(AgentRuntimeError::CommandFailed {
-                command: format_command(engine.binary(), args),
+                command: format_command(command::engine_program(engine), args),
                 detail: String::from("image build timed out after 40 minutes"),
             });
         }
@@ -174,7 +174,7 @@ fn source_revision() -> String {
 /// Docker nests labels under `Config`, Podman exposes them at the top level, so
 /// both shapes are checked against the parsed inspect output.
 fn image_revision(engine: EngineKind) -> Option<String> {
-    let out = Command::new(engine.binary())
+    let out = command::engine_command(engine)
         .args(["image", "inspect", BASE_IMAGE])
         .output()
         .ok()?;
