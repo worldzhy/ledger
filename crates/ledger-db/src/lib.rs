@@ -143,7 +143,7 @@ fn validate_project_identity(root: &Path, canonical_project_dir: &Path) -> Resul
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

@@ -503,6 +503,7 @@ mod tests {
                         query: String::from("SELECT 1"),
                     },
                     requires_review: false,
+                    reviewable_columns: Vec::new(),
                     output: OutputPort {
                         name: String::from("main"),
                         dataset_ref: None,
@@ -589,6 +590,7 @@ mod tests {
                 query: "SELECT 1".into(),
             },
             requires_review: false,
+            reviewable_columns: Vec::new(),
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,

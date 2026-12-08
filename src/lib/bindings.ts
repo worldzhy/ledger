@@ -1507,6 +1507,8 @@ export type TransformRecord = {
 	scriptHash: string,
 	/**  Whether result rows require human review (ADR-016 decision three). */
 	requiresReview: boolean,
+	/**  Columns a reviewer may modify through Resolve (ADR-040 decision six). */
+	reviewableColumns?: string[],
 	/**  Content-fixed inputs in declaration order. */
 	inputs: TransformInput[],
 	schema?: ColumnSchema[] | null,

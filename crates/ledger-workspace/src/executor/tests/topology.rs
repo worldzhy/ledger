@@ -49,6 +49,7 @@ fn topo_order_handles_simple_two_node_graph() {
                     query: "SELECT 1".into(),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: ledger_types::OutputPort {
                     name: "main".into(),
                     dataset_ref: None,
@@ -75,6 +76,7 @@ fn topo_order_handles_three_node_with_edges() {
                     query: "SELECT 1".into(),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: ledger_types::OutputPort {
                     name: "main".into(),
                     dataset_ref: None,

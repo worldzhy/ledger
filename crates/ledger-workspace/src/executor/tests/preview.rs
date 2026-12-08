@@ -75,6 +75,7 @@ async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
                     ),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,

@@ -60,6 +60,7 @@ const adhoc: TransformRecord = {
   inputs: [],
   semanticHash: "semantic-hash",
   requiresReview: false,
+  reviewableColumns: [],
   status: "succeeded",
   errorCode: null,
   rowCount: 1,

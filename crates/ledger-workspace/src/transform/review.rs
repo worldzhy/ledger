@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use ledger_types::{
-    derive_row_state, Determination, EntryAction, ResolutionAction, ReviewEntry, RowState,
-    ScalarValue, TransformRecord, TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
-    REVIEW_STATUS_COLUMN,
+    derive_row_state, ColumnSchema, Determination, EntryAction, ResolutionAction, ReviewEntry,
+    RowState, ScalarValue, TransformRecord, TransformStatus, DETERMINATION_COLUMN,
+    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 
 use super::dir;
@@ -69,6 +69,9 @@ pub fn apply_entry_action(
         .ok_or_else(|| {
             WorkspaceError::InvalidRequest(String::from("result has no determination column"))
         })?;
+    if let EntryAction::Resolution(ResolutionAction::Resolve { column, .. }) = &action {
+        validate_resolve_target(&record, &columns, column)?;
+    }
 
     // Build row-id → position map.
     let positions: HashMap<&str, usize> = rows
@@ -155,6 +158,24 @@ pub fn apply_entry_action(
 
     mirror_review_to_db(project_dir, &record)?;
     Ok(record)
+}
+
+fn validate_resolve_target(
+    record: &TransformRecord,
+    columns: &[ColumnSchema],
+    column: &str,
+) -> Result<(), WorkspaceError> {
+    if !record.reviewable_columns.iter().any(|name| name == column) {
+        return Err(WorkspaceError::InvalidRequest(format!(
+            "column `{column}` is not declared as reviewable"
+        )));
+    }
+    if !columns.iter().any(|candidate| candidate.name == column) {
+        return Err(WorkspaceError::InvalidRequest(format!(
+            "reviewable column `{column}` does not exist in the result"
+        )));
+    }
+    Ok(())
 }
 
 /// Validates that an action is legal in the current row state (ADR-040
@@ -287,6 +308,7 @@ pub fn reviewed_subset(
         last.insert(&entry.row_id, &entry.action);
         if let EntryAction::Resolution(ResolutionAction::Resolve { column, value }) = &entry.action
         {
+            validate_resolve_target(&record, &columns, column)?;
             resolve_overrides.insert(&entry.row_id, (column, value));
         }
     }
@@ -341,15 +363,19 @@ pub fn reviewed_subset(
                 keep.iter().map(|index| row[*index].clone()).collect();
             // Apply resolve override only for rows whose current state is Resolved.
             if let Some((column_name, value)) = resolve_overrides.get(row_id) {
-                if let Some(cell_position) =
-                    keep.iter().position(|i| columns[*i].name == *column_name)
-                {
-                    cells[cell_position] = Some(ScalarValue::String(value.to_string()));
-                }
+                let cell_position = keep
+                    .iter()
+                    .position(|i| columns[*i].name == *column_name)
+                    .ok_or_else(|| {
+                        WorkspaceError::InvalidRequest(format!(
+                            "reviewable column `{column_name}` does not exist in the result"
+                        ))
+                    })?;
+                cells[cell_position] = Some(ScalarValue::String(value.to_string()));
             }
-            cells
+            Ok(cells)
         })
-        .collect();
+        .collect::<Result<_, WorkspaceError>>()?;
 
     let hash = record.result_hash.as_deref().unwrap_or_default();
     let prefix = &hash[..hash.len().min(12)];

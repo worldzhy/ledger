@@ -21,6 +21,7 @@ pub struct TransformRunRow {
     pub script_hash: String,
     pub inputs: Value,
     pub requires_review: bool,
+    pub reviewable_columns: Value,
     pub status: String,
     pub error_code: Option<String>,
     pub initiated_by: Value,
@@ -39,7 +40,7 @@ pub struct TransformRunRow {
 }
 
 const SELECT_COLS: &str = "transform_id, kind, node_id, parent_run_id, name, implementation,
-    script_hash, inputs, requires_review, status, error_code, initiated_by, retry_of, schema,
+    script_hash, inputs, requires_review, reviewable_columns, status, error_code, initiated_by, retry_of, schema,
     row_count, bytes, result_ref, result_hash, semantic_hash, evidence_ref, review_counts,
     max_rows, started_at, finished_at";
 
@@ -49,10 +50,10 @@ pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO transform_run (
             transform_id, kind, node_id, parent_run_id, name, implementation, script_hash,
-            inputs, requires_review, status, error_code, initiated_by, retry_of, schema,
+            inputs, requires_review, reviewable_columns, status, error_code, initiated_by, retry_of, schema,
             row_count, bytes, result_ref, result_hash, semantic_hash, evidence_ref,
             review_counts, max_rows, started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.transform_id)
     .bind(&row.kind)
@@ -63,6 +64,7 @@ pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
     .bind(&row.script_hash)
     .bind(&row.inputs)
     .bind(row.requires_review)
+    .bind(&row.reviewable_columns)
     .bind(&row.status)
     .bind(&row.error_code)
     .bind(&row.initiated_by)
@@ -94,6 +96,7 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TransformRunRow> {
         script_hash: r.try_get("script_hash")?,
         inputs: r.try_get("inputs")?,
         requires_review: r.try_get("requires_review")?,
+        reviewable_columns: r.try_get("reviewable_columns")?,
         status: r.try_get("status")?,
         error_code: r.try_get("error_code")?,
         initiated_by: r.try_get("initiated_by")?,

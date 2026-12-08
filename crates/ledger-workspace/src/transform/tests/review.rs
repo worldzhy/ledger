@@ -45,12 +45,51 @@ fn registers_reviewable_result_with_pending_counts() {
     let listed = list(project_dir).expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].transform_id, record.transform_id);
+    assert_eq!(record.reviewable_columns, ["email"]);
     let loaded = load(project_dir, &record.transform_id).expect("load");
     assert_eq!(loaded.result_ref, record.result_ref);
+    assert_eq!(loaded.reviewable_columns, ["email"]);
 
     assert!(dir(project_dir, &record.transform_id)
         .join(RESULT_FILE)
         .is_file());
+}
+
+#[test]
+fn registration_rejects_a_reviewable_column_missing_from_the_result() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let result = project_dir.join("outputs/result.parquet");
+    let evidence = project_dir.join("outputs/evidence.parquet");
+    write_reviewable_result(&result);
+    write_evidence(&evidence, &["r1", "r2"]);
+
+    let attempt = register_transform(
+        project_dir,
+        RegisterTransform {
+            node_id: "transform-1",
+            task_run_id: "run-1",
+            result_path: &result,
+            evidence_path: Some(&evidence),
+            implementation: "SELECT 1",
+            inputs: Vec::new(),
+            requires_review: true,
+            reviewable_columns: vec![String::from("missing")],
+            retry_of: None,
+            started_at: "2026-01-01T00:00:00Z",
+            finished_at: "2026-01-01T00:00:01Z",
+        },
+    )
+    .expect("registration returns a failed attempt");
+
+    assert_eq!(attempt.record.status, TransformStatus::Failed);
+    assert_eq!(attempt.record.error_code, Some(ErrorCode::InvalidRequest));
+    assert!(attempt.record.result_ref.is_none());
+    assert!(attempt
+        .message
+        .as_deref()
+        .unwrap_or_default()
+        .contains("does not exist"));
 }
 
 #[test]
@@ -305,6 +344,65 @@ fn takeover_transitions_to_resolution() {
 }
 
 #[test]
+fn resolve_rejects_undeclared_and_missing_columns_without_appending_audit() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let result = project_dir.join("outputs/result.parquet");
+    let evidence = project_dir.join("outputs/evidence.parquet");
+    write_table_file(
+        &result,
+        &[
+            text_column(REVIEW_ROW_ID_COLUMN),
+            text_column("email"),
+            text_column("name"),
+        ],
+        &[
+            vec![text("r1"), text("a@x.com"), text("Alice")],
+            vec![text("r2"), text("a@x.com"), text("Alicia")],
+        ],
+    );
+    write_evidence(&evidence, &["r1", "r2"]);
+    let record =
+        register_output(project_dir, Some(result), Some(evidence), Vec::new(), true).record;
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Takeover,
+        None,
+    )
+    .expect("takeover");
+
+    for column in ["name", "missing"] {
+        let error = apply_entry_action(
+            project_dir,
+            &record.transform_id,
+            &[String::from("r1")],
+            EntryAction::Resolution(ResolutionAction::Resolve {
+                column: String::from(column),
+                value: String::from("corrected"),
+            }),
+            None,
+        )
+        .expect_err("Resolve target must be declared and present");
+        assert!(
+            error.to_string().contains("column"),
+            "unexpected error: {error}"
+        );
+    }
+
+    let entries = review_entries(project_dir, &record.transform_id).expect("entries");
+    assert_eq!(entries.len(), 1, "only the takeover may be audited");
+    assert_eq!(entries[0].action, EntryAction::Takeover);
+    let counts = load(project_dir, &record.transform_id)
+        .expect("reload")
+        .review_counts
+        .expect("counts");
+    assert_eq!(counts.resolved, 0);
+    assert_eq!(counts.resolution_pending, 1);
+}
+
+#[test]
 fn revert_returns_to_initial_state() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
@@ -419,5 +517,50 @@ fn reviewed_subset_applies_resolve_values() {
     assert!(
         matches!(&r2_row[email_index], Some(ScalarValue::String(v)) if v == "corrected@x.com"),
         "resolved row should have corrected email"
+    );
+}
+
+#[test]
+fn reviewed_subset_rejects_a_historical_invalid_resolve_target() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let record = register_reviewable(project_dir);
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r1")],
+        EntryAction::Takeover,
+        None,
+    )
+    .expect("takeover");
+    apply_entry_action(
+        project_dir,
+        &record.transform_id,
+        &[String::from("r2")],
+        EntryAction::Review(ReviewAction::Accept),
+        None,
+    )
+    .expect("accept r2");
+    store::append_jsonl(
+        &dir(project_dir, &record.transform_id).join(REVIEWS_FILE),
+        &ledger_types::ReviewEntry {
+            result_ref: String::from(RESULT_FILE),
+            row_id: String::from("r1"),
+            action: EntryAction::Resolution(ResolutionAction::Resolve {
+                column: String::from("missing"),
+                value: String::from("corrected"),
+            }),
+            actor: String::from(REVIEW_ACTOR),
+            at: String::from("2026-01-01T00:00:02Z"),
+            note: None,
+        },
+    )
+    .expect("seed historical invalid entry");
+
+    let error = reviewed_subset(project_dir, &record.transform_id)
+        .expect_err("an invalid historical override must fail closed");
+    assert!(
+        error.to_string().contains("not declared as reviewable"),
+        "unexpected error: {error}"
     );
 }

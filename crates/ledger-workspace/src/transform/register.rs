@@ -47,7 +47,7 @@ fn register(
     // violates the contract yields no reviewable record at all.
     let mut message = None;
     if record.status == TransformStatus::Succeeded && record.requires_review {
-        match prepare_reviewable(&target) {
+        match prepare_reviewable(&target, &record.reviewable_columns) {
             Ok(counts) => record.review_counts = Some(counts),
             Err(failure) => {
                 record.status = TransformStatus::Failed;
@@ -127,6 +127,8 @@ fn mirror_to_db(
                 inputs: serde_json::to_value(&record.inputs)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 requires_review: record.requires_review,
+                reviewable_columns: serde_json::to_value(&record.reviewable_columns)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 status: record.status.as_str().to_string(),
                 error_code: record.error_code.map(|c| c.as_str().to_string()),
                 initiated_by: serde_json::to_value(&record.initiated_by)
@@ -162,6 +164,43 @@ fn mirror_to_db(
     .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
 }
 
+fn validate_reviewable_columns(
+    columns: &[ColumnSchema],
+    reviewable_columns: &[String],
+) -> Result<(), TransformFailure> {
+    let mut declared = HashSet::new();
+    for name in reviewable_columns {
+        if name.is_empty() {
+            return Err(TransformFailure::new(
+                ErrorCode::InvalidRequest,
+                "reviewable column names must not be empty",
+            ));
+        }
+        if matches!(
+            name.as_str(),
+            REVIEW_ROW_ID_COLUMN | REVIEW_STATUS_COLUMN | DETERMINATION_COLUMN
+        ) {
+            return Err(TransformFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("reserved column `{name}` cannot be reviewable"),
+            ));
+        }
+        if !declared.insert(name) {
+            return Err(TransformFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("duplicate reviewable column `{name}`"),
+            ));
+        }
+        if !columns.iter().any(|column| &column.name == name) {
+            return Err(TransformFailure::new(
+                ErrorCode::InvalidRequest,
+                format!("reviewable column `{name}` does not exist in the result"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Enforces the reviewable-result contract on the copied files.
 ///
 /// A transform produced by the DAG executor may omit the reserved row-id
@@ -169,10 +208,14 @@ fn mirror_to_db(
 /// (ADR-038 decision four), and the same ids are attached to the evidence
 /// table when it omits them and has one row per result row. The status column
 /// is appended (or reset) to `pending` before any row may leave that state.
-fn prepare_reviewable(target: &Path) -> Result<ReviewCounts, TransformFailure> {
+fn prepare_reviewable(
+    target: &Path,
+    reviewable_columns: &[String],
+) -> Result<ReviewCounts, TransformFailure> {
     let result_path = target.join(RESULT_FILE);
     let (mut columns, mut rows) = ledger_parquet_io::read_table(&result_path)
         .map_err(|error| TransformFailure::new(ErrorCode::InvalidRequest, error.to_string()))?;
+    validate_reviewable_columns(&columns, reviewable_columns)?;
 
     let id_index = match columns
         .iter()
@@ -410,6 +453,7 @@ pub struct RegisterTransform<'a> {
     /// Content-fixed inputs the transform consumed.
     pub inputs: Vec<TransformInput>,
     pub requires_review: bool,
+    pub reviewable_columns: Vec<String>,
     pub retry_of: Option<RecordRef>,
     pub started_at: &'a str,
     pub finished_at: &'a str,
@@ -468,6 +512,7 @@ pub fn register_transform(
         implementation: params.implementation.to_string(),
         script_hash,
         requires_review: params.requires_review,
+        reviewable_columns: params.reviewable_columns,
         inputs: inputs.clone(),
         schema: None,
         row_count: None,

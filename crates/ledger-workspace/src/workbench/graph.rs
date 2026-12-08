@@ -436,6 +436,7 @@ mod tests {
             implementation: String::from("SELECT 1"),
             script_hash: String::from("s"),
             requires_review,
+            reviewable_columns: Vec::new(),
             inputs,
             schema: None,
             row_count: Some(12),

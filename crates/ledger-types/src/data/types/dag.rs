@@ -371,6 +371,9 @@ pub struct TransformNodeConfig {
     /// may deliver them (ADR-038 decision three). Defaults to false.
     #[serde(default)]
     pub requires_review: bool,
+    /// Columns a reviewer may modify through Resolve (ADR-040 decision six).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewable_columns: Vec<String>,
     /// The dataset this node produces (bound after execution).
     pub output: OutputPort,
 }
@@ -514,6 +517,7 @@ mod tests {
                     inputs: Vec::new(),
                     transform: TransformSpec::Sql { query: "COPY (SELECT * FROM read_parquet('input.parquet') WHERE id IS NOT NULL) TO 'output.parquet' (FORMAT PARQUET)".into() },
                     requires_review: false,
+                    reviewable_columns: Vec::new(),
                     output: OutputPort { name: "main".into(), dataset_ref: None },
                 }),
             ],
@@ -571,6 +575,7 @@ mod tests {
                 script: String::from("pass"),
             },
             requires_review: false,
+            reviewable_columns: Vec::new(),
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,
@@ -599,6 +604,7 @@ mod tests {
                 query: "SELECT 1".into(),
             },
             requires_review: false,
+            reviewable_columns: Vec::new(),
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,
@@ -638,6 +644,7 @@ mod tests {
                 query: "SELECT 1".into(),
             },
             requires_review: false,
+            reviewable_columns: Vec::new(),
             output: OutputPort {
                 name: "main".into(),
                 dataset_ref: None,

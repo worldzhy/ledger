@@ -28,6 +28,7 @@ function record(overrides: Partial<TransformRecord> = {}): TransformRecord {
     implementation: "SELECT 1",
     scriptHash: "11111111aaaa",
     requiresReview: true,
+    reviewableColumns: ["order_id"],
     inputs: [],
     reviewCounts: { reviewPending: 1, accepted: 0, rejected: 0, resolutionPending: 0, resolved: 0 },
     status: "succeeded",

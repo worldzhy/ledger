@@ -162,6 +162,7 @@ async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
                     script: String::from("raise SystemExit('runner is mocked')"),
                 },
                 requires_review: true,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,

@@ -130,6 +130,7 @@ fn example01_graph() -> TaskGraph {
             )),
         },
         requires_review: true,
+        reviewable_columns: vec![String::from("classification")],
         output: OutputPort {
             name: String::from("resolved_accounts"),
             dataset_ref: None,
@@ -217,6 +218,7 @@ mod tests {
         let transform = transform.expect("transform node");
         assert_eq!(transform.inputs.len(), 4);
         assert!(transform.requires_review);
+        assert_eq!(transform.reviewable_columns, ["classification"]);
         let TransformSpec::PythonScriptFile { path, sha256 } = &transform.transform else {
             panic!("example must reference its disk script")
         };

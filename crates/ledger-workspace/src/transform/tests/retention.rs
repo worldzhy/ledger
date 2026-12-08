@@ -32,6 +32,8 @@ fn seed_record_with_hash(
                 inputs: serde_json::to_value(&record.inputs)
                     .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 requires_review: record.requires_review,
+                reviewable_columns: serde_json::to_value(&record.reviewable_columns)
+                    .map_err(|e| ledger_db::DbError::Serde(e.to_string()))?,
                 status: record.status.as_str().to_string(),
                 error_code: Some("internal".to_string()),
                 initiated_by: serde_json::to_value(&record.initiated_by)

@@ -86,11 +86,17 @@ export function ReviewPanel({
   }, [preview, rowIdIndex]);
 
   const resolvableColumns = useMemo(() => {
-    if (!preview) {
+    if (!preview || !active) {
       return [];
     }
-    return preview.headers.filter((h) => h !== ROW_ID_COLUMN && h !== STATUS_COLUMN && h !== DETERMINATION_COLUMN);
-  }, [preview]);
+    return (active.reviewableColumns ?? []).filter(
+      (column) =>
+        preview.headers.includes(column) &&
+        column !== ROW_ID_COLUMN &&
+        column !== STATUS_COLUMN &&
+        column !== DETERMINATION_COLUMN,
+    );
+  }, [preview, active]);
 
   const refresh = useCallback(async () => {
     try {

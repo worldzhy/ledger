@@ -111,6 +111,7 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
         implementation: "SELECT 1".into(),
         script_hash: "sha".into(),
         requires_review: true,
+        reviewable_columns: vec!["classification".into()],
         inputs: vec![TransformInput {
             table: super::extraction::DatasetRef::TransformResult {
                 transform_id: "a0".into(),
@@ -149,6 +150,7 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
     assert_eq!(value["kind"], "declared");
     assert_eq!(value["parentRunId"], "run1");
     assert_eq!(value["requiresReview"], true);
+    assert_eq!(value["reviewableColumns"], json!(["classification"]));
     assert_eq!(value["inputs"][0]["table"]["kind"], "transformResult");
     assert_eq!(value["reviewCounts"]["reviewPending"], 2);
     assert_eq!(value["status"], "succeeded");

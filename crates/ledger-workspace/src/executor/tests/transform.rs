@@ -109,6 +109,7 @@ async fn python_transform_completes_while_command_owns_workspace_lock() {
                     sha256: script_hash,
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -199,6 +200,7 @@ async fn python_transform_failure_surfaces_stderr() {
                     script: String::from("import sys; sys.exit(\"boom\")\n"),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -286,6 +288,7 @@ async fn transform_translates_declared_paths_and_scopes_manifest() {
                     ),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,
@@ -418,6 +421,7 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
                     script: String::from("runner is mocked"),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("output"),
                     dataset_ref: None,
@@ -518,6 +522,7 @@ async fn python_script_file_drift_refuses_execution() {
                     sha256: script_hash,
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("output"),
                     dataset_ref: None,
@@ -603,6 +608,7 @@ async fn transform_leaves_undeclared_path_untouched_and_fails() {
                     ),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("main"),
                     dataset_ref: None,

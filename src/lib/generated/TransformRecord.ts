@@ -40,6 +40,10 @@ scriptHash: string,
  */
 requiresReview: boolean, 
 /**
+ * Columns a reviewer may modify through Resolve (ADR-040 decision six).
+ */
+reviewableColumns?: Array<string>, 
+/**
  * Content-fixed inputs in declaration order.
  */
 inputs: Array<TransformInput>, schema?: Array<ColumnSchema> | null, rowCount?: number | null, 

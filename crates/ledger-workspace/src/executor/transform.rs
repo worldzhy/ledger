@@ -298,6 +298,7 @@ pub(super) async fn execute_transform(
                 .map(|(input, _)| input)
                 .collect(),
             requires_review: config.requires_review,
+            reviewable_columns: config.reviewable_columns.clone(),
             retry_of: None,
             started_at: &started_at,
             finished_at: &crate::store::now(),

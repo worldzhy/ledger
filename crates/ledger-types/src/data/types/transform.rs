@@ -318,6 +318,9 @@ pub struct TransformRecord {
     pub script_hash: String,
     /// Whether result rows require human review (ADR-016 decision three).
     pub requires_review: bool,
+    /// Columns a reviewer may modify through Resolve (ADR-040 decision six).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewable_columns: Vec<String>,
     /// Content-fixed inputs in declaration order.
     pub inputs: Vec<TransformInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

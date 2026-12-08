@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS transform_run (
     script_hash     TEXT NOT NULL,        -- hash of the implementation
     inputs          TEXT NOT NULL,        -- JSON array of TransformInput
     requires_review INTEGER NOT NULL,     -- bool
+    reviewable_columns TEXT NOT NULL DEFAULT '[]', -- JSON array of Resolve whitelist
     status          TEXT NOT NULL,        -- succeeded / failed
     error_code      TEXT,
     initiated_by    TEXT NOT NULL,        -- JSON

@@ -566,6 +566,13 @@
       ],
       "description": "Present only when `requires_review` is true."
     },
+    "reviewableColumns": {
+      "description": "Columns a reviewer may modify through Resolve (ADR-040 decision six).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "rowCount": {
       "format": "uint64",
       "minimum": 0,

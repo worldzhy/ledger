@@ -654,6 +654,7 @@ mod tests {
                         script: String::from("pass"),
                     },
                     requires_review: true,
+                    reviewable_columns: Vec::new(),
                     output: OutputPort {
                         name: String::from("output"),
                         dataset_ref: None,
@@ -719,6 +720,7 @@ mod tests {
                         ),
                     },
                     requires_review: false,
+                    reviewable_columns: Vec::new(),
                     output: OutputPort { name: String::from("main"), dataset_ref: None },
                 }),
                 GraphNode::Load(LoadNodeConfig {

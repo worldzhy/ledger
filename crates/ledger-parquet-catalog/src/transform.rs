@@ -162,6 +162,8 @@ pub fn referenced_by_transform(
 fn row_to_record(row: &ledger_db::TransformRunRow) -> Result<TransformRecord, String> {
     let inputs: Vec<TransformInput> =
         serde_json::from_value(row.inputs.clone()).map_err(|e| format!("decode inputs: {e}"))?;
+    let reviewable_columns: Vec<String> = serde_json::from_value(row.reviewable_columns.clone())
+        .map_err(|e| format!("decode reviewable columns: {e}"))?;
     let review_counts: Option<ReviewCounts> = row
         .review_counts
         .as_ref()
@@ -188,6 +190,7 @@ fn row_to_record(row: &ledger_db::TransformRunRow) -> Result<TransformRecord, St
         implementation: row.implementation.clone(),
         script_hash: row.script_hash.clone(),
         requires_review: row.requires_review,
+        reviewable_columns,
         inputs,
         schema,
         row_count: row.row_count.map(|n| n as u64),

@@ -310,6 +310,7 @@ mod tests {
                         query: String::from("SELECT * FROM input"),
                     },
                     requires_review: false,
+                    reviewable_columns: Vec::new(),
                     output: OutputPort {
                         name: String::from("sql-output"),
                         dataset_ref: None,
@@ -322,6 +323,7 @@ mod tests {
                         script: String::from("print('complete source')"),
                     },
                     requires_review: false,
+                    reviewable_columns: Vec::new(),
                     output: OutputPort {
                         name: String::from("python-output"),
                         dataset_ref: None,
@@ -400,6 +402,7 @@ mod tests {
                     sha256: String::from("hash"),
                 },
                 requires_review: false,
+                reviewable_columns: Vec::new(),
                 output: OutputPort {
                     name: String::from("output"),
                     dataset_ref: None,
