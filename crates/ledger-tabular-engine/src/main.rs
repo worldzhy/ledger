@@ -3,10 +3,17 @@ use std::process::ExitCode;
 
 use ledger_error_codes::ErrorCode;
 use ledger_tabular_engine::run;
-use ledger_tabular_protocol::{WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerRequest};
+use ledger_tabular_protocol::{
+    WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerRequest, PROTOCOL_VERSION,
+};
 use serde::Serialize;
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--protocol-version") {
+        println!("{PROTOCOL_VERSION}");
+        return ExitCode::SUCCESS;
+    }
+
     let mut input = String::new();
     if let Err(error) = std::io::stdin().read_to_string(&mut input) {
         return respond(Err::<WorkerDiffResponse, _>(failure(

@@ -3,10 +3,17 @@
 //!
 //! One request and one response per worker process in P1; both are JSON lines
 //! on stdin/stdout. Paths are absolute and never leave the host report.
+//!
+//! The client and worker ship in the same application build. Before starting a
+//! request, the client runs the worker's `--protocol-version` handshake so an
+//! older or externally replaced binary cannot silently interpret the wire data.
 
 use ledger_error_codes::ErrorCode;
 use ledger_types::{ColumnSchema, DiffCounts, SchemaDelta};
 use serde::{Deserialize, Serialize};
+
+/// Wire protocol understood by the client and worker from the same build.
+pub const PROTOCOL_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "command")]

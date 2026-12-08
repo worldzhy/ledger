@@ -2,7 +2,7 @@
 //! control plane; every request has a deadline and a bounded response.
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use ledger_error_codes::ErrorCode;
 use ledger_tabular_protocol::{
     WorkerDiffRequest, WorkerDiffResponse, WorkerEnvelope, WorkerError, WorkerPreviewRequest,
-    WorkerQueryRequest, WorkerQueryResponse, WorkerRequest,
+    WorkerQueryRequest, WorkerQueryResponse, WorkerRequest, PROTOCOL_VERSION,
 };
 use ledger_types::ArtifactPreview;
 use serde::de::DeserializeOwned;
@@ -35,7 +35,26 @@ pub fn query(request: &WorkerQueryRequest) -> Result<WorkerQueryResponse, Worker
 fn run<T: DeserializeOwned>(request: &WorkerRequest, timeout: Duration) -> Result<T, WorkerError> {
     let binary = worker_binary()
         .ok_or_else(|| internal("query worker binary not found; set LEDGER_TABULAR_ENGINE_BIN"))?;
+    check_worker_protocol(&binary)?;
     execute(Command::new(binary), request, timeout)
+}
+
+fn check_worker_protocol(binary: &Path) -> Result<(), WorkerError> {
+    let output = Command::new(binary)
+        .arg("--protocol-version")
+        .output()
+        .map_err(|error| internal(format!("failed to start query worker handshake: {error}")))?;
+    validate_worker_protocol(output.status, &output.stdout)
+}
+
+fn validate_worker_protocol(status: ExitStatus, stdout: &[u8]) -> Result<(), WorkerError> {
+    let expected = PROTOCOL_VERSION.to_string();
+    if status.success() && String::from_utf8_lossy(stdout).trim() == expected {
+        return Ok(());
+    }
+    Err(internal(format!(
+        "query worker protocol mismatch: expected {expected}; the worker must come from the same application build"
+    )))
 }
 
 fn execute<T: DeserializeOwned>(
@@ -286,6 +305,15 @@ mod tests {
         .expect_err("timeout");
         assert_eq!(error.code, ErrorCode::Timeout);
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn an_incompatible_worker_fails_the_startup_handshake() {
+        let status = fixture("idle").output().expect("fixture").status;
+        let error = validate_worker_protocol(status, b"2\n").expect_err("protocol mismatch");
+        assert_eq!(error.code, ErrorCode::Internal);
+        assert!(error.message.contains("protocol mismatch"));
+        assert!(error.message.contains("same application build"));
     }
 
     #[test]
