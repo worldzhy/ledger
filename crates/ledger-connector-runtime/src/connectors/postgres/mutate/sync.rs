@@ -16,7 +16,7 @@ pub(super) async fn update_and_delete_not_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -26,7 +26,7 @@ pub(super) async fn update_and_delete_not_listed(
         table,
         plan,
         mode,
-        should_backup,
+        backup_dir,
         rows,
         source_index,
     )
@@ -91,7 +91,7 @@ pub(super) async fn upsert_and_delete_not_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -101,7 +101,7 @@ pub(super) async fn upsert_and_delete_not_listed(
         table,
         plan,
         mode,
-        should_backup,
+        backup_dir,
         rows,
         source_index,
     )

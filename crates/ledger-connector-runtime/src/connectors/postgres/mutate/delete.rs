@@ -97,7 +97,7 @@ pub(super) async fn delete_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -105,7 +105,7 @@ pub(super) async fn delete_listed(
     let affected: u64 = rows.len() as u64;
 
     // Snapshot the before-image when asked (delete is destructive).
-    let backup_id = if should_backup {
+    let backup_id = if let Some(backup_dir) = backup_dir {
         let quoted_keys = plan
             .match_keys
             .iter()
@@ -138,12 +138,7 @@ pub(super) async fn delete_listed(
                 snapshot_query = bind_scalar(snapshot_query, &row[index])?;
             }
         }
-        snapshot_pg_rows(
-            database,
-            snapshot_query,
-            std::path::Path::new(".ledger/parquet"),
-        )
-        .await?
+        snapshot_pg_rows(database, snapshot_query, backup_dir).await?
     } else {
         None
     };
@@ -204,7 +199,7 @@ pub(super) async fn delete_all(
     schema: &str,
     table: &str,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
 ) -> Result<DeliverOutcome, ConnectorError> {
     // Count rows that would be affected.
     let count: (i64,) = sqlx::query_as(&format!(
@@ -218,15 +213,10 @@ pub(super) async fn delete_all(
     let affected = count.0 as u64;
 
     // Snapshot the before-image when asked (delete is destructive).
-    let backup_id = if should_backup {
+    let backup_id = if let Some(backup_dir) = backup_dir {
         let snapshot_sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
         let snapshot_query = sqlx::query(&snapshot_sql);
-        snapshot_pg_rows(
-            database,
-            snapshot_query,
-            std::path::Path::new(".ledger/parquet"),
-        )
-        .await?
+        snapshot_pg_rows(database, snapshot_query, backup_dir).await?
     } else {
         None
     };

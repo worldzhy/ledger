@@ -110,10 +110,13 @@ pub struct DeliverRequest {
     /// Absolute directory holding the Parquet rows to write into the target.
     pub rows_dir: String,
     /// Whether to back up the target rows about to be changed before the
-    /// deliver (ADR-031). The backup directory is a backend convention
-    /// (ADR-032), not a caller-supplied path.
+    /// deliver (ADR-031).
     #[serde(default)]
     pub should_backup: bool,
+    /// Absolute project blob directory selected by the control plane. Required
+    /// whenever `should_backup` is true; the sidecar never derives it from cwd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
 }
 
 /// `discover`: connection plus per-call credentials.
@@ -705,6 +708,7 @@ mod tests {
                 activity_kind: ledger_types::ActivityKind::Deliver,
                 rows_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 should_backup: true,
+                backup_dir: Some(String::from("/tmp/work/.ledger/parquet")),
             }),
         );
         let line = serde_json::to_string(&request).expect("serialized");
@@ -739,6 +743,7 @@ mod tests {
                 activity_kind: ledger_types::ActivityKind::Deliver,
                 rows_dir: String::from("/tmp/work/.ledger/results/_batch"),
                 should_backup: false,
+                backup_dir: None,
             }),
         );
         let line = serde_json::to_string(&request).expect("serialized");

@@ -40,8 +40,8 @@ pub struct DeliverContext<'a> {
 /// captured during dry-run and reused at execute time.
 pub struct DryRunOptions {
     /// Whether to back up the target rows about to be changed before the
-    /// deliver. The backup directory is a backend convention (ADR-032),
-    /// not a caller-supplied path.
+    /// deliver. The control plane supplies the absolute project blob directory
+    /// on the wire (ADR-032).
     pub should_backup: bool,
 }
 
@@ -87,62 +87,80 @@ pub async fn dry_run(
     })
 }
 
-/// Extracts the hash prefix from a content-addressed backup path, writes a
-/// `backup` row (task_run_id = NULL), and returns its new primary key.
-///
-/// If the parquet blob is not yet registered in the unified blob store
-/// (e.g. unit-test stubs that never put the blob), the FK fails — treat
-/// that as non-fatal and return the generated backup id anyway so the
-/// dry-run response still flows. Production flow always registers the
-/// blob first (host writes the file, agent registers the hash).
+/// Validates a content-addressed backup produced in this project's blob
+/// directory, registers its bytes and metadata, and returns the backup id.
+/// No id escapes unless both the blob index and backup row were persisted.
 fn persist_backup(
     context: &DeliverContext<'_>,
     backup_path: &str,
     started_at: &str,
     finished_at: &str,
 ) -> Result<String, WorkspaceError> {
-    let file_name = std::path::Path::new(backup_path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| workspace_error(ErrorCode::Internal, "backup path has no file name"))?;
-    let hash = file_name
-        .strip_suffix(".parquet")
-        .ok_or_else(|| {
-            workspace_error(
-                ErrorCode::Internal,
-                format!("backup path `{backup_path}` is not content-addressed"),
-            )
-        })?
-        .to_string();
+    let path = Path::new(backup_path);
+    let blob_root = ledger_parquet_catalog::parquet_root(context.project_dir);
+    if !path.is_absolute() || path.parent() != Some(blob_root.as_path()) {
+        return Err(workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("backup path `{backup_path}` is outside the project blob store"),
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|error| {
+        workspace_error(
+            ErrorCode::ResourceNotFound,
+            format!("cannot read backup blob `{backup_path}`: {error}"),
+        )
+    })?;
+    let hash = ledger_types::sha256_hex(&bytes);
+    if path.file_name().and_then(|name| name.to_str()) != Some(format!("{hash}.parquet").as_str()) {
+        return Err(workspace_error(
+            ErrorCode::InputChanged,
+            "backup blob name does not match its content hash",
+        ));
+    }
+
     let backup_id = ledger_parquet_catalog::new_record_id();
-    let target_table = context.plan.target_table.clone();
-    let project_dir = context.project_dir.to_path_buf();
     let row = ledger_db::BackupRow {
         backup_id: backup_id.clone(),
-        file_hash: hash,
+        file_hash: hash.clone(),
         rows_hash: None,
         task_run_id: None,
         connection_id: Some(context.connection.connection_id.clone()),
-        target_table,
+        target_table: context.plan.target_table.clone(),
         started_at: started_at.to_string(),
         finished_at: finished_at.to_string(),
     };
-    // Open the DB; if the project has never registered any parquet blob, the
-    // INSERT fails the FK — log and continue so unit tests can still exercise
-    // the response mapping. The record stays in-memory as `backup_id`; the
-    // actual blob registration is the host/agent's job.
-    let result = ledger_db::run_sync(&project_dir, move |pool| {
+    let project_dir = context.project_dir.to_path_buf();
+    let store_project_dir = project_dir.clone();
+    ledger_db::run_sync(&project_dir, move |pool| {
+        let project_dir = store_project_dir.clone();
         let row = row.clone();
+        let bytes = bytes.clone();
+        let hash = hash.clone();
         Box::pin(async move {
+            let store = ledger_db::ParquetStore::new(&project_dir, pool.clone())
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            let stored_hash = store
+                .put(&bytes, None)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            if stored_hash != hash {
+                return Err(ledger_db::DbError::Other(
+                    "backup blob hash changed during registration".to_string(),
+                ));
+            }
             ledger_db::insert_backup(&pool, &row)
                 .await
-                .map_err(|e| ledger_db::DbError::Sql(e.to_string()))?;
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             Ok(())
         })
-    });
-    if let Err(e) = result {
-        eprintln!("persist_backup skipped (blob not registered?): {e}");
-    }
+    })
+    .map_err(|error| {
+        workspace_error(
+            ErrorCode::Internal,
+            format!("cannot persist backup metadata: {error}"),
+        )
+    })?;
     Ok(backup_id)
 }
 
@@ -431,6 +449,11 @@ async fn send(
         activity_kind,
         rows_dir: context.rows_dir.to_string_lossy().to_string(),
         should_backup: options.map(|o| o.should_backup).unwrap_or(false),
+        backup_dir: options.filter(|options| options.should_backup).map(|_| {
+            ledger_parquet_catalog::parquet_root(context.project_dir)
+                .to_string_lossy()
+                .into_owned()
+        }),
     };
     client.deliver(&request).await.map_err(Into::into)
 }
@@ -866,9 +889,23 @@ mod tests {
     }
 
     fn params_with_second(
-        client_response: DeliverResponse,
+        mut client_response: DeliverResponse,
         second_response: Option<DeliverResponse>,
     ) -> (StubClient, DeliverContext<'static>, DryRunOptions) {
+        let project_dir = Box::leak(Box::new(std::env::temp_dir().join(format!(
+            "ledger-deliver-test-{}",
+            ledger_parquet_catalog::new_record_id()
+        ))));
+        std::fs::create_dir_all(&*project_dir).expect("project dir");
+        if client_response.backup_id.is_some() {
+            let bytes = b"backup-before-image";
+            let hash = ledger_types::sha256_hex(bytes);
+            let blob_dir = ledger_parquet_catalog::parquet_root(project_dir);
+            std::fs::create_dir_all(&blob_dir).expect("blob dir");
+            let path = blob_dir.join(format!("{hash}.parquet"));
+            std::fs::write(&path, bytes).expect("backup blob");
+            client_response.backup_id = Some(path.to_string_lossy().into_owned());
+        }
         let client = StubClient {
             response: client_response,
             second_response,
@@ -889,8 +926,6 @@ mod tests {
         let connection = Box::leak(Box::new(connection));
         let plan = Box::leak(Box::new(plan()));
         let rows_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
-        let project_dir = Box::leak(Box::new(std::env::temp_dir().join("ledger-deliver-test")));
-        std::fs::create_dir_all(&*project_dir).ok();
         let context = DeliverContext {
             connection,
             auth: "",
@@ -917,13 +952,65 @@ mod tests {
         });
         let impact = dry_run(&client, &context, &options).await.expect("dry run");
         assert_eq!(impact.affected_rows, 42);
-        // ADR-032: backup_id is now the persisted backup table PK (a generated
-        // record id), not the raw host path.
-        assert!(impact.backup_id.is_some());
+        // ADR-032: the returned id resolves through the persisted backup row
+        // and registered content-addressed blob.
+        let backup_id = impact.backup_id.clone().expect("backup id");
+        let project_dir = context.project_dir.to_path_buf();
+        let backup_id_for_db = backup_id.clone();
+        let backup = ledger_db::run_sync(&project_dir, move |pool| {
+            let backup_id = backup_id_for_db.clone();
+            Box::pin(async move {
+                ledger_db::get_backup(&pool, &backup_id)
+                    .await
+                    .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
+                    .ok_or_else(|| ledger_db::DbError::Other("backup not persisted".to_string()))
+            })
+        })
+        .expect("read persisted backup");
+        let resolved = ledger_parquet_catalog::resolve_dataset_ref(
+            context.project_dir,
+            &ledger_types::DatasetRef::Backup {
+                backup_id,
+                sha256: backup.file_hash,
+            },
+        )
+        .expect("returned backup id must resolve for restore");
+        assert!(resolved.is_file());
         let requests = client.requests.lock().unwrap();
         let captured = requests.first().expect("captured");
         assert_eq!(captured.activity_kind, ActivityKind::Deliver);
         assert_eq!(captured.mode, DeliverMode::DryRun);
+        assert_eq!(
+            captured.backup_dir.as_deref(),
+            Some(
+                ledger_parquet_catalog::parquet_root(context.project_dir)
+                    .to_str()
+                    .expect("utf-8 blob dir")
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn dry_run_fails_when_backup_blob_cannot_be_persisted() {
+        let (mut client, context, options) = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
+            affected_rows: 42,
+            written_rows: 0,
+            inserted_rows: None,
+            updated_rows: None,
+            deleted_rows: Some(0),
+            backup_id: None,
+        });
+        client.response.backup_id = Some(
+            ledger_parquet_catalog::parquet_root(context.project_dir)
+                .join(format!("{}.parquet", "a".repeat(64)))
+                .to_string_lossy()
+                .into_owned(),
+        );
+        let error = dry_run(&client, &context, &options)
+            .await
+            .expect_err("missing backup blob must fail the dry run");
+        assert_eq!(error.error_code(), ErrorCode::ResourceNotFound);
     }
 
     #[tokio::test]
@@ -1071,7 +1158,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
-        let file_hash = "a".repeat(64);
+        let file_hash = ledger_types::sha256_hex(b"backup-before-image");
+        let backup_path =
+            ledger_parquet_catalog::parquet_root(project_dir).join(format!("{file_hash}.parquet"));
+        std::fs::create_dir_all(backup_path.parent().expect("backup parent")).expect("blob dir");
+        std::fs::write(&backup_path, b"backup-before-image").expect("backup blob");
         sqlx::query(
             "INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, 1, '2026-12-01T00:00:00Z')",
         )
@@ -1144,7 +1235,7 @@ mod tests {
                 inserted_rows: Some(42),
                 updated_rows: Some(0),
                 deleted_rows: Some(0),
-                backup_id: Some(format!(".ledger/parquet/{file_hash}.parquet")),
+                backup_id: Some(backup_path.to_string_lossy().into_owned()),
             },
             second_response: None,
             query_row_count: Some(42),

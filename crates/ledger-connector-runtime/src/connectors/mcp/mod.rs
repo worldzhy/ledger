@@ -284,7 +284,7 @@ impl Connector for McpSource {
             &target,
             request.plan,
             request.mode,
-            request.should_backup,
+            request.backup_dir.map(std::path::Path::new),
             &rows,
             &source_index,
         )

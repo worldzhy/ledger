@@ -79,9 +79,9 @@ pub struct DeliverRequest<'a> {
     pub mode: DeliverMode,
     /// Absolute directory holding the Parquet rows to write into the target.
     pub rows_dir: &'a str,
-    /// Whether to back up the target rows about to be changed (ADR-031).
-    /// The backup directory is a backend convention (ADR-032).
-    pub should_backup: bool,
+    /// Absolute blob directory selected by the control plane when a backup is
+    /// required. `None` means this pass must not capture a backup.
+    pub backup_dir: Option<&'a str>,
 }
 
 /// What one deliver pass reported.

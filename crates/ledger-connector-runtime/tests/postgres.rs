@@ -377,7 +377,7 @@ async fn postgres_apply_update_dry_run_does_not_mutate() {
                 plan: &plan,
                 mode: ledger_connector_protocol::DeliverMode::DryRun,
                 rows_dir: rows_dir.to_str().expect("utf8"),
-                should_backup: false,
+                backup_dir: None,
             },
             &auth,
         )
@@ -462,7 +462,7 @@ async fn postgres_apply_update_execute_persists() {
                 plan: &plan,
                 mode: ledger_connector_protocol::DeliverMode::Execute,
                 rows_dir: rows_dir.to_str().expect("utf8"),
-                should_backup: false,
+                backup_dir: None,
             },
             &auth,
         )

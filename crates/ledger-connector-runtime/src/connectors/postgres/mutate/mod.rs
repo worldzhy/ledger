@@ -35,8 +35,8 @@ use super::encode::{db_error, decode, invalid, schema_of_row, split_resource};
 /// Streams the matching target rows into a content-addressed snapshot parquet
 /// (ADR-028 decision four). The file is first written to a temporary location,
 /// then the sha256 of its bytes is computed and it is moved to
-/// `.ledger/snapshots/<first 12 hex chars of sha256>.parquet`. If a snapshot with the same
-/// content already exists, the temporary file is discarded.
+/// `<backup_dir>/<full sha256>.parquet`. If a snapshot with the same content
+/// already exists, the temporary file is discarded.
 async fn snapshot_pg_rows(
     database: &mut PgConnection,
     query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
@@ -103,8 +103,7 @@ async fn snapshot_pg_rows(
         return Ok(None);
     }
     let hash = ledger_types::sha256_hex(&bytes);
-    let hash_prefix = &hash[..12];
-    let target_path = snapshot_root.join(format!("{hash_prefix}.parquet"));
+    let target_path = snapshot_root.join(format!("{hash}.parquet"));
 
     if target_path.exists() {
         // Content already snapshotted — discard the temp file.
@@ -192,7 +191,7 @@ pub(crate) async fn dispatch(
                 table,
                 request.plan,
                 request.mode,
-                request.should_backup,
+                request.backup_dir.map(std::path::Path::new),
                 &rows,
                 &source_index,
             )
@@ -205,7 +204,7 @@ pub(crate) async fn dispatch(
                 table,
                 request.plan,
                 request.mode,
-                request.should_backup,
+                request.backup_dir.map(std::path::Path::new),
                 &rows,
                 &source_index,
             )
@@ -242,7 +241,7 @@ pub(crate) async fn dispatch(
                 table,
                 request.plan,
                 request.mode,
-                request.should_backup,
+                request.backup_dir.map(std::path::Path::new),
                 &rows,
                 &source_index,
             )
@@ -255,7 +254,7 @@ pub(crate) async fn dispatch(
                 table,
                 request.plan,
                 request.mode,
-                request.should_backup,
+                request.backup_dir.map(std::path::Path::new),
                 &rows,
                 &source_index,
             )
@@ -268,7 +267,7 @@ pub(crate) async fn dispatch(
                 table,
                 request.plan,
                 request.mode,
-                request.should_backup,
+                request.backup_dir.map(std::path::Path::new),
                 &rows,
                 &source_index,
             )
@@ -280,7 +279,7 @@ pub(crate) async fn dispatch(
                 schema,
                 table,
                 request.mode,
-                request.should_backup,
+                request.backup_dir.map(std::path::Path::new),
             )
             .await
         }

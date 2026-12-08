@@ -17,7 +17,7 @@ pub(super) async fn update_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -64,7 +64,7 @@ pub(super) async fn update_listed(
     let affected = affected.max(0) as u64;
 
     // Snapshot the before-image when asked.
-    let backup_id = if should_backup {
+    let backup_id = if let Some(backup_dir) = backup_dir {
         let snapshot_sql = format!(
             "SELECT * FROM {}.{} WHERE ({}) IN ({})",
             quote(schema),
@@ -81,12 +81,7 @@ pub(super) async fn update_listed(
         // Materialize the matching target rows to a content-addressed snapshot
         // parquet (ADR-028 decision four). Rows go through the same schema
         // declaration and decode path as `query`.
-        snapshot_pg_rows(
-            database,
-            snapshot_query,
-            std::path::Path::new(".ledger/parquet"),
-        )
-        .await?
+        snapshot_pg_rows(database, snapshot_query, backup_dir).await?
     } else {
         None
     };
@@ -223,7 +218,7 @@ pub(super) async fn upsert_listed(
     table: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &std::collections::HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -311,8 +306,8 @@ pub(super) async fn upsert_listed(
         });
     }
 
-    // `should_backup` is false for InsertListed; backup is not needed.
-    let _ = should_backup;
+    // Upsert does not currently capture a before-image.
+    let _ = backup_dir;
 
     // Execute: wrap in a transaction (small-batch rollback, ADR-019 decision two).
     let mut tx = database.begin().await.map_err(db_error)?;

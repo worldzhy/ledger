@@ -607,7 +607,7 @@ async fn deliver_insert_inlines_escaped_literals() {
         plan: &plan,
         mode: DeliverMode::Execute,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let outcome = McpSource
         .deliver(&request, &auth())
@@ -661,7 +661,7 @@ async fn deliver_dry_run_measures_matched_rows_without_writing() {
         plan: &plan,
         mode: DeliverMode::DryRun,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let outcome = McpSource.deliver(&request, &auth()).await.expect("dry run");
 
@@ -730,7 +730,7 @@ async fn deliver_upsert_sends_a_snowflake_merge() {
         plan: &plan,
         mode: DeliverMode::Execute,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let outcome = McpSource
         .deliver(&request, &auth())
@@ -781,7 +781,7 @@ async fn deliver_delete_listed_removes_the_listed_rows() {
         plan: &plan,
         mode: DeliverMode::Execute,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let outcome = McpSource
         .deliver(&request, &auth())
@@ -819,7 +819,7 @@ async fn deliver_delete_all_clears_the_table() {
         plan: &plan,
         mode: DeliverMode::Execute,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let outcome = McpSource
         .deliver(&request, &auth())
@@ -868,7 +868,7 @@ async fn deliver_fails_closed_when_the_sql_tool_is_read_only() {
         plan: &plan,
         mode: DeliverMode::Execute,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let error = McpSource
         .deliver(&request, &auth())
@@ -902,7 +902,7 @@ async fn deliver_fails_closed_without_a_sql_tool() {
         plan: &plan,
         mode: DeliverMode::Execute,
         rows_dir: &rows_dir,
-        should_backup: false,
+        backup_dir: None,
     };
     let error = McpSource
         .deliver(&request, &auth())

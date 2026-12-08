@@ -20,34 +20,17 @@ pub(super) async fn dispatch(
     target: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
     match plan.strategy {
         WriteStrategy::UpdateListed => {
-            update_listed(
-                session,
-                target,
-                plan,
-                mode,
-                should_backup,
-                rows,
-                source_index,
-            )
-            .await
+            update_listed(session, target, plan, mode, backup_dir, rows, source_index).await
         }
         WriteStrategy::UpdateAndDeleteNotListed => {
-            let base = update_listed(
-                session,
-                target,
-                plan,
-                mode,
-                should_backup,
-                rows,
-                source_index,
-            )
-            .await?;
+            let base =
+                update_listed(session, target, plan, mode, backup_dir, rows, source_index).await?;
             let deleted = delete_rows_not_listed(
                 session,
                 target,
@@ -92,18 +75,9 @@ pub(super) async fn dispatch(
             Ok(merge_outcome(base, deleted))
         }
         WriteStrategy::DeleteListed => {
-            delete_listed(
-                session,
-                target,
-                plan,
-                mode,
-                should_backup,
-                rows,
-                source_index,
-            )
-            .await
+            delete_listed(session, target, plan, mode, backup_dir, rows, source_index).await
         }
-        WriteStrategy::DeleteAll => delete_all(session, target, mode, should_backup).await,
+        WriteStrategy::DeleteAll => delete_all(session, target, mode, backup_dir).await,
     }
 }
 
@@ -125,7 +99,7 @@ async fn update_listed(
     target: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -137,10 +111,11 @@ async fn update_listed(
             .await?
     };
 
-    let backup_id = if should_backup && !rows.is_empty() {
+    let backup_id = if let Some(backup_dir) = backup_dir.filter(|_| !rows.is_empty()) {
         capture_snapshot(
             session,
             sql::snapshot_listed(target, plan, rows, source_index)?,
+            backup_dir,
         )
         .await?
     } else {
@@ -269,7 +244,7 @@ async fn delete_listed(
     target: &str,
     plan: &DeliverPlan,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
     rows: &[Row],
     source_index: &HashMap<&str, usize>,
 ) -> Result<DeliverOutcome, ConnectorError> {
@@ -281,10 +256,11 @@ async fn delete_listed(
             .await?
     };
 
-    let backup_id = if should_backup && !rows.is_empty() {
+    let backup_id = if let Some(backup_dir) = backup_dir.filter(|_| !rows.is_empty()) {
         capture_snapshot(
             session,
             sql::snapshot_listed(target, plan, rows, source_index)?,
+            backup_dir,
         )
         .await?
     } else {
@@ -322,12 +298,12 @@ async fn delete_all(
     session: &mut SqlSession<'_>,
     target: &str,
     mode: DeliverMode,
-    should_backup: bool,
+    backup_dir: Option<&std::path::Path>,
 ) -> Result<DeliverOutcome, ConnectorError> {
     let affected = session.count(&sql::table_count(target)).await?;
 
-    let backup_id = if should_backup {
-        capture_snapshot(session, sql::snapshot_all(target)).await?
+    let backup_id = if let Some(backup_dir) = backup_dir {
+        capture_snapshot(session, sql::snapshot_all(target), backup_dir).await?
     } else {
         None
     };
@@ -385,11 +361,12 @@ async fn delete_rows_not_listed(
 }
 
 /// Streams the matching target rows into a content-addressed snapshot parquet
-/// under `.ledger/parquet` (ADR-028 decision four), so a failed execute can be
-/// restored. Returns `None` when there is nothing to snapshot.
+/// under the control plane's absolute backup directory (ADR-028 decision four),
+/// so a failed execute can be restored. Returns `None` when there is nothing to snapshot.
 async fn capture_snapshot(
     session: &mut SqlSession<'_>,
     statement: String,
+    backup_dir: &std::path::Path,
 ) -> Result<Option<String>, ConnectorError> {
     let outcome = session.run(&statement).await?;
     let Some(rows) = rows_of(&outcome) else {
@@ -437,15 +414,11 @@ async fn capture_snapshot(
         let _ = std::fs::remove_file(&temp_path);
         return Ok(None);
     }
-    let root = std::path::Path::new(".ledger/parquet");
-    let target = root.join(format!(
-        "{}.parquet",
-        &ledger_types::sha256_hex(&bytes)[..12]
-    ));
+    let target = backup_dir.join(format!("{}.parquet", ledger_types::sha256_hex(&bytes)));
     if target.exists() {
         let _ = std::fs::remove_file(&temp_path);
     } else {
-        std::fs::create_dir_all(root).map_err(|error| {
+        std::fs::create_dir_all(backup_dir).map_err(|error| {
             ConnectorError::new(
                 ErrorCode::Internal,
                 format!("cannot create the snapshot directory: {error}"),

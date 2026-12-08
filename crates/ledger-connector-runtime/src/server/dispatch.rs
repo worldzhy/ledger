@@ -102,6 +102,23 @@ async fn deliver(
             "a deliver pass must be stamped as a deliver activity; read activities may not open a writable connection",
         ));
     }
+    let backup_dir = if request.should_backup {
+        let dir = request.backup_dir.as_deref().ok_or_else(|| {
+            ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "a backup requires the control plane to supply backup_dir",
+            )
+        })?;
+        if !std::path::Path::new(dir).is_absolute() {
+            return Err(ConnectorError::new(
+                ErrorCode::InvalidRequest,
+                "backup_dir must be an absolute path",
+            ));
+        }
+        Some(dir)
+    } else {
+        None
+    };
     let connector = transport_connector(registry, &request.connection)?;
     let outcome = connector
         .deliver(
@@ -110,7 +127,7 @@ async fn deliver(
                 plan: &request.plan,
                 mode: request.mode,
                 rows_dir: &request.rows_dir,
-                should_backup: request.should_backup,
+                backup_dir,
             },
             &auth(&request.auth),
         )
