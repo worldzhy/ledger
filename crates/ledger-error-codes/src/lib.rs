@@ -52,6 +52,9 @@ pub enum ErrorCode {
     /// A command exited non-zero.
     CommandFailed,
     Timeout,
+    /// A deliver exceeded its budget after target mutation may have begun.
+    /// The caller must reconcile the target before deciding whether to retry.
+    DeliverOutcomeUnknown,
     Unauthorized,
     Unreachable,
     Cancelled,
@@ -60,7 +63,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order; used by round-trip tests.
-    pub const ALL: [ErrorCode; 28] = [
+    pub const ALL: [ErrorCode; 29] = [
         ErrorCode::InvalidRequest,
         ErrorCode::VersionUnsupported,
         ErrorCode::ConnectorUnavailable,
@@ -85,6 +88,7 @@ impl ErrorCode {
         ErrorCode::TooLarge,
         ErrorCode::CommandFailed,
         ErrorCode::Timeout,
+        ErrorCode::DeliverOutcomeUnknown,
         ErrorCode::Unauthorized,
         ErrorCode::Unreachable,
         ErrorCode::Cancelled,
@@ -118,6 +122,7 @@ impl ErrorCode {
             ErrorCode::TooLarge => "TOO_LARGE",
             ErrorCode::CommandFailed => "COMMAND_FAILED",
             ErrorCode::Timeout => "TIMEOUT",
+            ErrorCode::DeliverOutcomeUnknown => "DELIVER_OUTCOME_UNKNOWN",
             ErrorCode::Unauthorized => "UNAUTHORIZED",
             ErrorCode::Unreachable => "UNREACHABLE",
             ErrorCode::Cancelled => "CANCELLED",
@@ -205,6 +210,7 @@ mod tests {
     fn retryability_is_transient_only() {
         assert!(ErrorCode::ReadBusy.retryable());
         assert!(ErrorCode::Timeout.retryable());
+        assert!(!ErrorCode::DeliverOutcomeUnknown.retryable());
         assert!(ErrorCode::Unreachable.retryable());
         assert!(!ErrorCode::SchemaMismatch.retryable());
         assert!(!ErrorCode::InvalidRequest.retryable());

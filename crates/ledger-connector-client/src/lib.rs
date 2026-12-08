@@ -121,7 +121,8 @@ pub trait ConnectorClient: Send + Sync {
 
     /// One pass of a deliver plan against its target connection
     /// (ADR-019 decision four). The control plane stamps `activity_kind`; the
-    /// host fail-closes on anything but `Deliver`.
+    /// host fail-closes on anything but `Deliver`. A timeout has an unknown
+    /// target outcome and is not retryable without an idempotency key.
     async fn deliver(
         &self,
         request: &DeliverRequest,
@@ -191,6 +192,9 @@ const HEALTH_TIMEOUT_MS: u64 = 5_000;
 const DISCOVER_TIMEOUT_MS: u64 = 60_000;
 /// Matches the previous in-process query budget so behavior does not change.
 const QUERY_TIMEOUT_MS: u64 = 30_000;
+/// Deliver includes a before-image backup and a target write, so it has its own
+/// budget rather than inheriting the short read-only query deadline.
+const DELIVER_TIMEOUT_MS: u64 = 300_000;
 /// Extra slack before the client gives up on a host that should have answered.
 const CLIENT_GRACE_MS: u64 = 5_000;
 
@@ -349,6 +353,18 @@ impl StdioConnectorClient {
     }
 }
 
+fn deliver_error(error: ConnectorClientError) -> ConnectorClientError {
+    if error.error_code() != ErrorCode::Timeout {
+        return error;
+    }
+    client_error(
+        ErrorCode::DeliverOutcomeUnknown,
+        format!(
+            "deliver exceeded its {DELIVER_TIMEOUT_MS} ms budget; cancellation was requested, but the target may have changed; inspect and reconcile the target before retrying"
+        ),
+    )
+}
+
 fn pipe_unavailable() -> ConnectorClientError {
     client_error(
         ErrorCode::Internal,
@@ -488,8 +504,9 @@ impl ConnectorClient for StdioConnectorClient {
         request: &DeliverRequest,
     ) -> Result<DeliverResponse, ConnectorClientError> {
         let response = self
-            .call(Request::Deliver(request.clone()), Some(QUERY_TIMEOUT_MS))
-            .await?;
+            .call(Request::Deliver(request.clone()), Some(DELIVER_TIMEOUT_MS))
+            .await
+            .map_err(deliver_error)?;
         match response {
             Response::Deliver(body) => Ok(body),
             _ => Err(unexpected_response("a deliver outcome")),
@@ -561,5 +578,27 @@ fn validate_id(id: &str) -> Result<(), ConnectorClientError> {
         Err(ConnectorClientError::InvalidRequest(format!(
             "invalid identifier `{id}`"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deliver_timeout_is_non_retryable_and_requires_reconciliation() {
+        let error = deliver_error(client_error(ErrorCode::Timeout, "deadline"));
+        assert_eq!(error.error_code(), ErrorCode::DeliverOutcomeUnknown);
+        assert!(!error.error_code().retryable());
+        let message = error.to_string();
+        assert!(message.contains("cancellation was requested"));
+        assert!(message.contains("reconcile the target before retrying"));
+    }
+
+    #[test]
+    fn deliver_preserves_non_timeout_errors() {
+        let error = deliver_error(client_error(ErrorCode::Denied, "read only"));
+        assert_eq!(error.error_code(), ErrorCode::Denied);
+        assert!(error.to_string().contains("read only"));
     }
 }

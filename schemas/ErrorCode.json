@@ -71,6 +71,11 @@
       "const": "COMMAND_FAILED",
       "description": "A command exited non-zero.",
       "type": "string"
+    },
+    {
+      "const": "DELIVER_OUTCOME_UNKNOWN",
+      "description": "A deliver exceeded its budget after target mutation may have begun.\nThe caller must reconcile the target before deciding whether to retry.",
+      "type": "string"
     }
   ],
   "title": "ErrorCode"
