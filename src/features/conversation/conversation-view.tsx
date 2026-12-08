@@ -199,6 +199,7 @@ export function ConversationView({
 
   return (
     <ViewShell
+      inspectorWide={currentTab === "dag"}
       side={
         <div className="flex h-full min-h-0 flex-col">
           {/* Left header: project selector + settings button */}

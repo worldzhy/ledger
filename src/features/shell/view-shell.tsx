@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useDictionary } from "@/i18n/locale";
 
 const MIN_SIDE = 200;
+const MIN_MAIN = 400;
 const MIN_INSPECTOR = 320;
+const SPLITTER_WIDTH = 4;
+const SHELL_HORIZONTAL_PADDING = 16;
 
 /**
  * Three-pane shell for ledger's conversation view: resizable left side, fluid
@@ -14,17 +17,41 @@ export function ViewShell({
   side,
   main,
   inspector,
+  inspectorWide = false,
 }: {
   side?: React.ReactNode;
   main: React.ReactNode;
   inspector?: React.ReactNode;
+  inspectorWide?: boolean;
 }) {
   const dict = useDictionary();
+  const shell = useRef<HTMLDivElement>(null);
   const [sideWidth, setSideWidth] = useState(288);
-  const [inspectorWidth, setInspectorWidth] = useState(420);
+  const [inspectorWidths, setInspectorWidths] = useState({ default: 420, dag: 720 });
+  const [resizing, setResizing] = useState<"side" | "inspector" | null>(null);
+  const inspectorMode = inspectorWide ? "dag" : "default";
+  const inspectorWidth = inspectorWidths[inspectorMode];
+  const inspectorMaxWidth = side
+    ? `calc(100% - ${sideWidth + MIN_MAIN + SPLITTER_WIDTH * 2}px)`
+    : `calc(100% - ${MIN_MAIN + SPLITTER_WIDTH}px)`;
+
+  function resizeInspector(delta: number) {
+    const available = shell.current
+      ? shell.current.clientWidth -
+        SHELL_HORIZONTAL_PADDING -
+        (side ? sideWidth + SPLITTER_WIDTH * 2 : SPLITTER_WIDTH) -
+        MIN_MAIN
+      : Number.POSITIVE_INFINITY;
+    const maximum = Math.max(0, available);
+    const minimum = Math.min(MIN_INSPECTOR, maximum);
+    setInspectorWidths((widths) => ({
+      ...widths,
+      [inspectorMode]: Math.min(maximum, Math.max(minimum, widths[inspectorMode] - delta)),
+    }));
+  }
 
   return (
-    <div className="flex h-full min-h-0 px-2 pb-2">
+    <div ref={shell} className="flex h-full min-h-0 px-2 pb-2">
       {side && (
         <>
           <aside
@@ -35,7 +62,9 @@ export function ViewShell({
           </aside>
           <Splitter
             label={dict.shell.resizeLeft}
+            onResizeStart={() => setResizing("side")}
             onResize={(delta) => setSideWidth((width) => Math.max(width + delta, MIN_SIDE))}
+            onResizeEnd={() => setResizing(null)}
           />
         </>
       )}
@@ -46,11 +75,17 @@ export function ViewShell({
         <>
           <Splitter
             label={dict.shell.resizeRight}
-            onResize={(delta) => setInspectorWidth((width) => Math.max(width - delta, MIN_INSPECTOR))}
+            onResizeStart={() => setResizing("inspector")}
+            onResize={resizeInspector}
+            onResizeEnd={() => setResizing(null)}
           />
           <aside
-            style={{ width: inspectorWidth }}
-            className="flex h-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm"
+            data-testid="inspector"
+            data-width-mode={inspectorMode}
+            style={{ width: inspectorWidth, maxWidth: inspectorMaxWidth }}
+            className={`flex h-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm ${
+              resizing === "inspector" ? "" : "transition-[width] duration-200 ease-out"
+            }`}
           >
             {inspector}
           </aside>
@@ -60,7 +95,17 @@ export function ViewShell({
   );
 }
 
-function Splitter({ label, onResize }: { label: string; onResize: (deltaX: number) => void }) {
+function Splitter({
+  label,
+  onResizeStart,
+  onResize,
+  onResizeEnd,
+}: {
+  label: string;
+  onResizeStart: () => void;
+  onResize: (deltaX: number) => void;
+  onResizeEnd: () => void;
+}) {
   return (
     <div
       role="separator"
@@ -71,6 +116,7 @@ function Splitter({ label, onResize }: { label: string; onResize: (deltaX: numbe
         event.preventDefault();
         const handle = event.currentTarget;
         handle.setPointerCapture(event.pointerId);
+        onResizeStart();
         let last = event.clientX;
         const move = (moveEvent: PointerEvent) => {
           const delta = moveEvent.clientX - last;
@@ -83,6 +129,7 @@ function Splitter({ label, onResize }: { label: string; onResize: (deltaX: numbe
           handle.removeEventListener("pointermove", move);
           handle.removeEventListener("pointerup", stop);
           handle.removeEventListener("pointercancel", stop);
+          onResizeEnd();
         };
         handle.addEventListener("pointermove", move);
         handle.addEventListener("pointerup", stop);

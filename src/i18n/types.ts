@@ -258,6 +258,9 @@ export interface AppCopy {
     dagRunStep: string;
     dagNext: string;
     dagAbort: string;
+    dagZoomIn: string;
+    dagZoomOut: string;
+    dagFitView: string;
     dagNodeCurrent: string;
     dagNodeCompleted: string;
     dagNodeFailed: string;
