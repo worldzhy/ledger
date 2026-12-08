@@ -24,8 +24,9 @@ use crate::commands::run_execution;
 use crate::AppState;
 
 /// Runs each DAG transform node in a sandboxed container. Constructed once and
-/// stored in [`AppState`]; the [`AppHandle`] lets it resolve the run gate and
-/// the workspace lock at execution time.
+/// stored in [`AppState`]; the [`AppHandle`] lets it resolve the run gate at
+/// execution time. The DAG command owns workspace serialization for the whole
+/// run, so this implementation must not reacquire `project_dir_lock`.
 pub struct TransformContainerRunner {
     pub app: AppHandle,
 }
@@ -54,15 +55,6 @@ impl TransformRunner for TransformContainerRunner {
             .prepare()
             .await
             .map_err(|error| TransformRunError::new(error.to_string()))?;
-
-        // Transforms mutate the workspace (write output parquet under tmp/dag);
-        // serialize with snapshots/scans and other runs (ADR-004). Clone the
-        // lock Arc so the tauri State guard can be dropped immediately.
-        let workspace_lock = {
-            let state = self.app.state::<AppState>();
-            state.project_dir_lock.clone()
-        };
-        let _workspace_guard = workspace_lock.lock().await;
 
         let work_dir = request.work_dir.clone();
         let stdout_path = work_dir.join("stdout.log");

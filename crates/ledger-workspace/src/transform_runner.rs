@@ -91,6 +91,10 @@ impl From<TransformRunError> for WorkspaceError {
 
 /// Runs one transform node inside a sandboxed container.
 ///
+/// The DAG command/executor boundary owns workspace serialization. The runner
+/// is called while that boundary's workspace guard is held and must not acquire
+/// the same lock again; Tokio mutexes are not reentrant.
+///
 /// Implementations must enforce ADR-002 / ADR-033: `--network none`, no
 /// credentials in the container, and only the declared inputs + work dir
 /// mounted.

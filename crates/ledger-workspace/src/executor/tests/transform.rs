@@ -30,6 +30,27 @@ impl TransformRunner for CapturingRunner {
     }
 }
 
+/// A runner used at the command/executor lock boundary: the caller must already
+/// own the workspace lock, and the runner must be able to finish without
+/// acquiring that lock again.
+struct WorkspaceLockedRunner {
+    workspace_lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[::async_trait::async_trait]
+impl TransformRunner for WorkspaceLockedRunner {
+    async fn run(
+        &self,
+        request: TransformRunRequest,
+    ) -> Result<TransformRunOutcome, TransformRunError> {
+        assert!(
+            self.workspace_lock.try_lock().is_err(),
+            "the DAG command must own the workspace lock"
+        );
+        run_in_process_transform(&request)
+    }
+}
+
 /// `python3` is an external runtime, so a machine without it would turn
 /// these checks into environment failures rather than code failures.
 fn python_available() -> bool {
@@ -42,7 +63,7 @@ fn python_available() -> bool {
 /// A python transform node runs its script with the injected input/output
 /// paths and its output becomes the node's dataset.
 #[tokio::test]
-async fn python_transform_runs_script_and_writes_its_output() {
+async fn python_transform_completes_while_command_owns_workspace_lock() {
     if !python_available() {
         eprintln!("skipping: python3 is not on PATH");
         return;
@@ -101,16 +122,25 @@ async fn python_transform_runs_script_and_writes_its_output() {
     };
 
     let client = UnavailableConnectorClient::new();
-    let state = execute_graph(
-        &client,
-        project_dir,
-        &MockTransformRunner,
-        &graph,
-        ExecutionMode::Full,
-        "run-py-1",
-        None,
+    let workspace_lock = Arc::new(tokio::sync::Mutex::new(()));
+    let _workspace_guard = workspace_lock.lock().await;
+    let runner = WorkspaceLockedRunner {
+        workspace_lock: workspace_lock.clone(),
+    };
+    let state = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        execute_graph(
+            &client,
+            project_dir,
+            &runner,
+            &graph,
+            ExecutionMode::Full,
+            "run-py-1",
+            None,
+        ),
     )
     .await
+    .expect("transform must not wait for the command's workspace lock")
     .expect("python transform runs");
     assert_eq!(
         state.completed_nodes,
