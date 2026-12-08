@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useDatasetWorkbench } from "@/features/dataset/use-dataset-workbench";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { api, errorMessage } from "@/lib/api";
 import type { BackupRowDto, ProjectFile } from "@/lib/bindings";
-import type { ArtifactPreview, DiffRecord } from "@/lib/generated";
+import type { ArtifactPreview, DatasetRef, DiffRecord } from "@/lib/generated";
 
 import type { ConversationSidePanelProps } from "./index";
 
@@ -22,6 +23,9 @@ export type ConversationSidebarOptions = {
   onOpenSession: (sessionId: string) => void;
   onOpenSettings: () => void;
   onInspectorTab: (tab: string) => void;
+  onOpenScript: (selection: ScriptSelection) => void;
+  onPreviewDataset: (dataset: DatasetRef) => void;
+  onClearScriptSelection: () => void;
 };
 
 /**
@@ -69,6 +73,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
   }
 
   async function togglePreview(path: string) {
+    options.onClearScriptSelection();
     if (preview?.path === path) {
       clearPreview();
       return;
@@ -115,21 +120,34 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
       onImport: () => void options.importFile(),
       onInsert: options.insertReference,
       onPreview: (path) => void togglePreview(path),
-      onPreviewDiff: options.previewDiff,
+      onPreviewDiff: (diffId) => {
+        options.onClearScriptSelection();
+        options.previewDiff(diffId);
+      },
       onDiscoverOne: (connectionId) => void workbench.discoverOne(connectionId),
       onTestConnection: (connectionId) => void workbench.testConnection(connectionId),
       onExtractOne: (connectionId, resource) => void workbench.extractOne(connectionId, resource),
-      onPreviewBatch: (batch) => void workbench.previewTable(batch),
+      onPreviewBatch: (batch) => {
+        options.onClearScriptSelection();
+        options.onInspectorTab("preview");
+        void workbench.previewTable(batch);
+      },
       onOpenSettings: options.onOpenSettings,
     },
     parquet: {
       batches: workbench.batches,
       backups,
     },
+    scripts: {
+      refreshKey: `${options.tasksRevision}:${workbench.queryAttempt?.record.transformId ?? ""}`,
+      onOpenScript: options.onOpenScript,
+    },
     tasks: {
       revision: options.tasksRevision,
       onNewTask: options.onNewTask,
       onOpenSession: options.onOpenSession,
+      onOpenScript: options.onOpenScript,
+      onPreviewDataset: options.onPreviewDataset,
     },
   };
 

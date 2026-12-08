@@ -1,15 +1,18 @@
-import { Database, ClipboardList, Plus, TableProperties } from "lucide-react";
+import { Database, ClipboardList, FileCode, Plus, TableProperties } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TasksCard } from "@/features/run/tasks-card";
+import { ScriptsPanel } from "@/features/scripts/scripts-panel";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
+import type { DatasetRef } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
 import { ParquetPanel, type ParquetPanelProps } from "./parquet-panel";
 
-type SidebarTabKey = "tasks" | "dataSources" | "parquet";
+type SidebarTabKey = "tasks" | "dataSources" | "parquet" | "scripts";
 
 export type ConversationSidePanelProps = {
   projectDir: string | null;
@@ -18,10 +21,16 @@ export type ConversationSidePanelProps = {
   loading: boolean;
   data: Omit<DataSourcesProps, "busy">;
   parquet: ParquetPanelProps;
+  scripts: {
+    refreshKey: string | number;
+    onOpenScript: (selection: ScriptSelection) => void;
+  };
   tasks: {
     revision: number;
     onNewTask: () => void;
     onOpenSession: (sessionId: string) => void;
+    onOpenScript: (selection: ScriptSelection) => void;
+    onPreviewDataset: (dataset: DatasetRef) => void;
   };
 };
 
@@ -29,6 +38,7 @@ const TABS: { key: SidebarTabKey; icon: React.ReactNode }[] = [
   { key: "tasks", icon: <ClipboardList className="size-4" /> },
   { key: "dataSources", icon: <Database className="size-4" /> },
   { key: "parquet", icon: <TableProperties className="size-4" /> },
+  { key: "scripts", icon: <FileCode className="size-4" /> },
 ];
 
 export function ConversationSidePanel(props: ConversationSidePanelProps) {
@@ -83,10 +93,19 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
             disabled={props.busy}
             refreshKey={props.tasks.revision}
             onOpenSession={props.tasks.onOpenSession}
+            onOpenScript={props.tasks.onOpenScript}
+            onPreviewDataset={props.tasks.onPreviewDataset}
           />
         )}
         {activeTab === "dataSources" && <DataSources {...props.data} busy={locked} />}
         {activeTab === "parquet" && <ParquetPanel {...props.parquet} />}
+        {activeTab === "scripts" && (
+          <ScriptsPanel
+            projectDir={props.projectDir}
+            refreshKey={props.scripts.refreshKey}
+            onOpenScript={props.scripts.onOpenScript}
+          />
+        )}
       </div>
     </div>
   );

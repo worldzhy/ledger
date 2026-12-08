@@ -201,16 +201,23 @@ export function useDatasetWorkbench() {
     [run],
   );
 
-  const previewTable = useCallback(
-    async (batch: ExtractionBatchSummary) => {
+  const previewDataset = useCallback(
+    async (table: DatasetRef) => {
       await run(dict.busyPreviewBatch, async () => {
         setPreview({
-          key: `batch:${batch.extractionId}`,
-          value: await api.datasetPreview(batch.table),
+          key: `dataset:${JSON.stringify(table)}`,
+          value: await api.datasetPreview(table),
         });
       });
     },
     [run],
+  );
+
+  const previewTable = useCallback(
+    async (batch: ExtractionBatchSummary) => {
+      await previewDataset(batch.table);
+    },
+    [previewDataset],
   );
 
   const previewDiff = useCallback(
@@ -239,6 +246,7 @@ export function useDatasetWorkbench() {
     extractOne,
     runQuery,
     runDiff,
+    previewDataset,
     previewTable,
     previewDiff,
     closePreview: () => setPreview(null),

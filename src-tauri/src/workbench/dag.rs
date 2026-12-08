@@ -1,0 +1,322 @@
+use ledger_types::{ConnectorSource, DatasetRef, GraphNode, InputPort, TaskGraph, TransformSpec};
+use serde::Serialize;
+
+use super::dataset_label;
+
+/// One node of the task's finalized DAG, flattened for the graph panel.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagNodeDto {
+    pub node_id: String,
+    /// `extract` | `transform` | `load`.
+    pub kind: String,
+    /// One-line description: the pulled source, the transform mode, or the
+    /// target table.
+    pub label: String,
+}
+
+/// One dependency edge of the task's DAG.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagEdgeDto {
+    pub from_node: String,
+    pub to_node: String,
+}
+
+/// Full source of one transform node, projected for the script library and
+/// detail view. This is a read model, not a separately stored script entity.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagScriptDto {
+    pub node_id: String,
+    pub name: String,
+    pub language: String,
+    pub code: String,
+}
+
+/// One dataset declaration associated with a DAG node. `dataset_ref` is absent
+/// for an output that has not been materialized yet.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagDatasetDto {
+    pub node_id: String,
+    pub name: String,
+    pub role: String,
+    pub dataset_ref: Option<DatasetRef>,
+}
+
+/// One external connection associated with an extract or load node.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagConnectionDto {
+    pub node_id: String,
+    pub role: String,
+    pub connection_id: String,
+    pub resource: String,
+}
+
+/// Resources referenced by the finalized DAG, derived without another store.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagResourcesDto {
+    pub datasets: Vec<DagDatasetDto>,
+    pub scripts: Vec<DagScriptDto>,
+    pub connections: Vec<DagConnectionDto>,
+}
+
+/// The task's finalized DAG in the shape the graph panel renders.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DagGraphDto {
+    pub nodes: Vec<DagNodeDto>,
+    pub edges: Vec<DagEdgeDto>,
+    pub resources: DagResourcesDto,
+}
+
+impl From<&TaskGraph> for DagGraphDto {
+    fn from(graph: &TaskGraph) -> Self {
+        let mut datasets = Vec::new();
+        let mut scripts = Vec::new();
+        let mut connections = Vec::new();
+
+        for node in &graph.nodes {
+            match node {
+                GraphNode::Extract(config) => {
+                    datasets.push(DagDatasetDto {
+                        node_id: config.id.clone(),
+                        name: config.output.name.clone(),
+                        role: String::from("output"),
+                        dataset_ref: config.output.dataset_ref.clone(),
+                    });
+                    let (connection_id, resource) = match &config.connector {
+                        ConnectorSource::Connector {
+                            connection_id,
+                            resource,
+                        } => (connection_id.clone(), resource.clone()),
+                        ConnectorSource::Mcp {
+                            connection_id,
+                            tool,
+                            ..
+                        } => (connection_id.clone(), tool.clone()),
+                    };
+                    connections.push(DagConnectionDto {
+                        node_id: config.id.clone(),
+                        role: String::from("source"),
+                        connection_id,
+                        resource,
+                    });
+                }
+                GraphNode::Transform(config) => {
+                    if let InputPort::Dataset { dataset } = &config.input {
+                        datasets.push(DagDatasetDto {
+                            node_id: config.id.clone(),
+                            name: dataset_label(dataset),
+                            role: String::from("input"),
+                            dataset_ref: Some(dataset.clone()),
+                        });
+                    }
+                    datasets.push(DagDatasetDto {
+                        node_id: config.id.clone(),
+                        name: config.output.name.clone(),
+                        role: String::from("output"),
+                        dataset_ref: config.output.dataset_ref.clone(),
+                    });
+                    let (language, code) = match &config.transform {
+                        TransformSpec::Sql { query } => (String::from("sql"), query.clone()),
+                        TransformSpec::PythonScript { script } => {
+                            (String::from("python"), script.clone())
+                        }
+                    };
+                    scripts.push(DagScriptDto {
+                        node_id: config.id.clone(),
+                        name: config.id.clone(),
+                        language,
+                        code,
+                    });
+                }
+                GraphNode::Load(config) => {
+                    if let InputPort::Dataset { dataset } = &config.input {
+                        datasets.push(DagDatasetDto {
+                            node_id: config.id.clone(),
+                            name: dataset_label(dataset),
+                            role: String::from("input"),
+                            dataset_ref: Some(dataset.clone()),
+                        });
+                    }
+                    connections.push(DagConnectionDto {
+                        node_id: config.id.clone(),
+                        role: String::from("target"),
+                        connection_id: config.delivery.connection_id.clone(),
+                        resource: config.delivery.target_table.clone(),
+                    });
+                }
+            }
+        }
+
+        Self {
+            nodes: graph
+                .nodes
+                .iter()
+                .map(|node| match node {
+                    GraphNode::Extract(config) => DagNodeDto {
+                        node_id: config.id.clone(),
+                        kind: String::from("extract"),
+                        label: match &config.connector {
+                            ConnectorSource::Connector {
+                                connection_id,
+                                resource,
+                            } => format!("{connection_id} · {resource}"),
+                            ConnectorSource::Mcp {
+                                connection_id,
+                                tool,
+                                ..
+                            } => format!("{connection_id} · {tool}"),
+                        },
+                    },
+                    GraphNode::Transform(config) => DagNodeDto {
+                        node_id: config.id.clone(),
+                        kind: String::from("transform"),
+                        label: match &config.transform {
+                            TransformSpec::Sql { query } => format!("sql · {}", first_line(query)),
+                            TransformSpec::PythonScript { .. } => String::from("python"),
+                        },
+                    },
+                    GraphNode::Load(config) => DagNodeDto {
+                        node_id: config.id.clone(),
+                        kind: String::from("load"),
+                        label: config.delivery.target_table.clone(),
+                    },
+                })
+                .collect(),
+            edges: graph
+                .edges
+                .iter()
+                .map(|edge| DagEdgeDto {
+                    from_node: edge.from_node.clone(),
+                    to_node: edge.to_node.clone(),
+                })
+                .collect(),
+            resources: DagResourcesDto {
+                datasets,
+                scripts,
+                connections,
+            },
+        }
+    }
+}
+
+/// First line of a multi-line script, shortened for a node label.
+fn first_line(text: &str) -> String {
+    const LIMIT: usize = 48;
+    let line = text.lines().next().unwrap_or_default().trim();
+    let mut label: String = line.chars().take(LIMIT).collect();
+    if line.chars().count() > LIMIT {
+        label.push('…');
+    }
+    label
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ledger_types::{
+        DeliverPlan, ExtractNodeConfig, LoadNodeConfig, OutputPort, TransformNodeConfig,
+        WriteStrategy,
+    };
+
+    #[test]
+    fn dag_projection_exposes_full_scripts_and_related_resources() {
+        let input = DatasetRef::ProjectFile {
+            path: String::from("input.csv"),
+            sha256: String::from("input-hash"),
+        };
+        let graph = TaskGraph {
+            nodes: vec![
+                GraphNode::Extract(ExtractNodeConfig {
+                    id: String::from("extract"),
+                    connector: ConnectorSource::Connector {
+                        connection_id: String::from("source-connection"),
+                        resource: String::from("public.orders"),
+                    },
+                    output: OutputPort {
+                        name: String::from("orders"),
+                        dataset_ref: None,
+                    },
+                }),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("sql-transform"),
+                    input: InputPort::Dataset {
+                        dataset: input.clone(),
+                    },
+                    transform: TransformSpec::Sql {
+                        query: String::from("SELECT * FROM input"),
+                    },
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("sql-output"),
+                        dataset_ref: None,
+                    },
+                }),
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("python-transform"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("sql-transform"),
+                    },
+                    transform: TransformSpec::PythonScript {
+                        script: String::from("print('complete source')"),
+                    },
+                    requires_review: false,
+                    output: OutputPort {
+                        name: String::from("python-output"),
+                        dataset_ref: None,
+                    },
+                }),
+                GraphNode::Load(LoadNodeConfig {
+                    id: String::from("load"),
+                    input: InputPort::Upstream {
+                        from_node: String::from("python-transform"),
+                    },
+                    delivery: DeliverPlan {
+                        connection_id: String::from("target-connection"),
+                        target_table: String::from("public.result"),
+                        strategy: WriteStrategy::InsertListed,
+                        match_keys: Vec::new(),
+                        column_map: Vec::new(),
+                    },
+                }),
+            ],
+            edges: Vec::new(),
+        };
+
+        let projection = DagGraphDto::from(&graph);
+
+        assert_eq!(projection.resources.scripts.len(), 2);
+        assert_eq!(projection.resources.scripts[0].language, "sql");
+        assert_eq!(projection.resources.scripts[0].code, "SELECT * FROM input");
+        assert_eq!(projection.resources.scripts[1].language, "python");
+        assert_eq!(
+            projection.resources.scripts[1].code,
+            "print('complete source')"
+        );
+        assert!(projection.resources.datasets.iter().any(|dataset| {
+            dataset.node_id == "sql-transform"
+                && dataset.role == "input"
+                && dataset.dataset_ref.as_ref() == Some(&input)
+        }));
+        assert!(projection.resources.datasets.iter().any(|dataset| {
+            dataset.node_id == "python-transform"
+                && dataset.role == "output"
+                && dataset.dataset_ref.is_none()
+        }));
+        assert_eq!(projection.resources.connections.len(), 2);
+        assert_eq!(
+            projection.resources.connections[0].connection_id,
+            "source-connection"
+        );
+        assert_eq!(projection.resources.connections[1].role, "target");
+        assert_eq!(
+            projection.resources.connections[1].resource,
+            "public.result"
+        );
+    }
+}

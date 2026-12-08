@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
 import { DagPanel } from "@/features/run/dag-panel";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { TaskDto } from "@/lib/bindings";
+import type { DatasetRef } from "@/lib/generated";
 
 /**
  * Left-pane task list after the ADR-028 task-model migration.
@@ -20,11 +22,15 @@ export function TasksCard({
   disabled,
   refreshKey,
   onOpenSession,
+  onOpenScript,
+  onPreviewDataset,
 }: {
   projectDir: string | null;
   disabled: boolean;
   refreshKey?: number;
   onOpenSession: (sessionId: string) => void;
+  onOpenScript: (selection: ScriptSelection) => void;
+  onPreviewDataset: (dataset: DatasetRef) => void;
 }) {
   const dict = useDictionary().run.tasks;
   const approvalDict = useDictionary().run.taskApproval;
@@ -256,7 +262,14 @@ export function TasksCard({
         {executionOpen && (
           <div id={`task-execution-${task.taskId}`} className="border-t border-border/60 px-1 pb-1">
             <TaskApprovalPanel taskId={task.taskId} disabled={disabled || busy} onDone={() => void refresh()} />
-            <DagPanel taskId={task.taskId} disabled={disabled || busy} onDone={() => void refresh()} />
+            <DagPanel
+              taskId={task.taskId}
+              taskName={task.name}
+              disabled={disabled || busy}
+              onDone={() => void refresh()}
+              onOpenScript={onOpenScript}
+              onPreviewDataset={onPreviewDataset}
+            />
           </div>
         )}
       </li>

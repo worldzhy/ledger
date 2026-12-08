@@ -9,8 +9,10 @@ import { DagTab } from "@/features/inspector/dag-tab";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
+import { ScriptDetail } from "@/features/scripts/script-detail";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
-import type { ArtifactPreview, RunRecord } from "@/lib/generated";
+import type { ArtifactPreview, DatasetRef, RunRecord } from "@/lib/generated";
 
 export type InspectorTabKey = "approvals" | "lineage" | "dag" | "preview" | "review" | "runs";
 
@@ -38,6 +40,8 @@ export type InspectorPanelProps = {
   };
   preview: {
     workbench: DatasetWorkbench;
+    script: ScriptSelection | null;
+    onCloseScript: () => void;
     artifact: ArtifactPreview | null;
     error: string | null;
     loading: boolean;
@@ -48,6 +52,8 @@ export type InspectorPanelProps = {
     onClearDiff: () => void;
   };
   review: { onRetryTransform: (transformId: string) => void | Promise<void> };
+  onOpenScript: (selection: ScriptSelection) => void;
+  onPreviewDataset: (dataset: DatasetRef) => void;
 };
 
 export function InspectorPanel({
@@ -60,6 +66,8 @@ export function InspectorPanel({
   runs,
   preview,
   review,
+  onOpenScript,
+  onPreviewDataset,
 }: InspectorPanelProps) {
   const dict = useDictionary();
   const activeRun = runs.list.find((run) => run.id === runs.activeRunId) ?? null;
@@ -85,7 +93,13 @@ export function InspectorPanel({
           </Button>
         ))}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div
+        className={
+          tab === "preview" && preview.script
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+            : "min-h-0 flex-1 overflow-y-auto p-3"
+        }
+      >
         {tab === "approvals" ? (
           approvals.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
@@ -122,7 +136,7 @@ export function InspectorPanel({
         ) : tab === "lineage" ? (
           <TraceCard projectDir={lineage.projectDir} refreshKey={lineage.refreshKey} />
         ) : tab === "dag" ? (
-          <DagTab disabled={runs.actionsDisabled} />
+          <DagTab disabled={runs.actionsDisabled} onOpenScript={onOpenScript} onPreviewDataset={onPreviewDataset} />
         ) : tab === "review" ? (
           <ReviewPanel
             disabled={runs.actionsDisabled}
@@ -177,6 +191,8 @@ export function InspectorPanel({
               })}
             </div>
           )
+        ) : preview.script ? (
+          <ScriptDetail selection={preview.script} onClose={preview.onCloseScript} />
         ) : preview.loading ? (
           <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" />

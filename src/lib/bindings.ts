@@ -525,6 +525,25 @@ export type ConversationSession = {
 	messages: ChatMessage[],
 };
 
+/**  One external connection associated with an extract or load node. */
+export type DagConnectionDto = {
+	nodeId: string,
+	role: string,
+	connectionId: string,
+	resource: string,
+};
+
+/**
+ *  One dataset declaration associated with a DAG node. `dataset_ref` is absent
+ *  for an output that has not been materialized yet.
+ */
+export type DagDatasetDto = {
+	nodeId: string,
+	name: string,
+	role: string,
+	datasetRef: DatasetRef | null,
+};
+
 /**  One dependency edge of the task's DAG. */
 export type DagEdgeDto = {
 	fromNode: string,
@@ -535,6 +554,7 @@ export type DagEdgeDto = {
 export type DagGraphDto = {
 	nodes: DagNodeDto[],
 	edges: DagEdgeDto[],
+	resources: DagResourcesDto,
 };
 
 /**  One node of the task's finalized DAG, flattened for the graph panel. */
@@ -575,6 +595,24 @@ export type DagProgressDto = {
 	failedNodes: string[],
 	/**  Datasets the completed nodes produced. */
 	outputs: DagOutputDto[],
+};
+
+/**  Resources referenced by the finalized DAG, derived without another store. */
+export type DagResourcesDto = {
+	datasets: DagDatasetDto[],
+	scripts: DagScriptDto[],
+	connections: DagConnectionDto[],
+};
+
+/**
+ *  Full source of one transform node, projected for the script library and
+ *  detail view. This is a read model, not a separately stored script entity.
+ */
+export type DagScriptDto = {
+	nodeId: string,
+	name: string,
+	language: string,
+	code: string,
 };
 
 /**  What a diff reads (ADR-013 decision one). */

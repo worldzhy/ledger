@@ -264,6 +264,30 @@ export interface AppCopy {
     dagNodePending: string;
     dagPaused: string;
     dagOutputs: string;
+    dagResourcesTitle: string;
+    dagResourcesEmpty: string;
+    dagResourcesFilteredEmpty: string;
+    dagDatasetsTitle: string;
+    dagScriptsTitle: string;
+    dagConnectionsTitle: string;
+    dagRoleInput: string;
+    dagRoleOutput: string;
+    dagRoleSource: string;
+    dagRoleTarget: string;
+    dagDatasetPending: string;
+    /** Read-only script renderer inside the shared details tab. */
+    script: {
+      back: string;
+      copy: string;
+      copied: string;
+      copyFailed: string;
+      taskLabel: string;
+      nodeLabel: string;
+      kindLabel: string;
+      adhocLabel: string;
+      hashLabel: string;
+      startedAtLabel: string;
+    };
   };
   conversation: {
     /** Right panel tab labels */
@@ -447,9 +471,20 @@ export interface AppCopy {
         tasks: string;
         dataSources: string;
         parquet: string;
+        scripts: string;
       };
       newTask: string;
       empty: string;
+      scripts: {
+        searchPlaceholder: string;
+        searchAria: string;
+        loading: string;
+        empty: string;
+        noResults: string;
+        declaredGroup: string;
+        adhocGroup: string;
+        adhocLabel: string;
+      };
       parquet: {
         extractionsTitle: string;
         noExtractions: string;

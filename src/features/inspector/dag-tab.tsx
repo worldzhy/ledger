@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { DagPanel } from "@/features/run/dag-panel";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { TaskDto } from "@/lib/bindings";
+import type { DatasetRef } from "@/lib/generated";
 
 /**
  * The inspector's dag tab: pick a deliverable task and render its graph.
@@ -14,7 +16,15 @@ import type { TaskDto } from "@/lib/bindings";
  * task, newest first, with the first one selected. A task without a finalized
  * DAG falls back to the panel's empty state.
  */
-export function DagTab({ disabled }: { disabled: boolean }) {
+export function DagTab({
+  disabled,
+  onOpenScript,
+  onPreviewDataset,
+}: {
+  disabled: boolean;
+  onOpenScript: (selection: ScriptSelection) => void;
+  onPreviewDataset: (dataset: DatasetRef) => void;
+}) {
   const dict = useDictionary().inspector;
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -68,9 +78,12 @@ export function DagTab({ disabled }: { disabled: boolean }) {
       {taskId && (
         <DagPanel
           taskId={taskId}
+          taskName={tasks.find((task) => task.taskId === taskId)?.name ?? taskId}
           refreshKey={refreshKey}
           disabled={disabled}
           onDone={() => setRefreshKey((key) => key + 1)}
+          onOpenScript={onOpenScript}
+          onPreviewDataset={onPreviewDataset}
         />
       )}
     </div>

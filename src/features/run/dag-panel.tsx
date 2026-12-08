@@ -5,9 +5,13 @@ import "@xyflow/react/dist/style.css";
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { declaredScriptSelection, type ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { DagGraphDto, TaskRunDto } from "@/lib/bindings";
+import type { DatasetRef } from "@/lib/generated";
+
+import { DagResources } from "./dag-resources";
 
 type NodeStatus = "current" | "completed" | "failed" | "pending";
 
@@ -30,14 +34,20 @@ type DagNodeData = {
  */
 export function DagPanel({
   taskId,
+  taskName,
   refreshKey,
   disabled,
   onDone,
+  onOpenScript,
+  onPreviewDataset,
 }: {
   taskId: string;
+  taskName: string;
   refreshKey?: number;
   disabled: boolean;
   onDone: () => void;
+  onOpenScript: (selection: ScriptSelection) => void;
+  onPreviewDataset: (dataset: DatasetRef) => void;
 }) {
   const dict = useDictionary().inspector;
   const [graph, setGraph] = useState<DagGraphDto | null>(null);
@@ -235,6 +245,15 @@ export function DagPanel({
       {selected && (
         <NodeDetail node={selected} graph={graph} status={statusOf(selected)} output={outputs.get(selected)} />
       )}
+
+      <div className="max-h-80 overflow-y-auto">
+        <DagResources
+          resources={graph.resources}
+          selectedNodeId={selected}
+          onOpenScript={(script) => onOpenScript(declaredScriptSelection({ taskId, name: taskName }, script))}
+          onPreviewDataset={onPreviewDataset}
+        />
+      </div>
 
       {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
     </div>

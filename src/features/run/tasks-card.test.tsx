@@ -45,7 +45,13 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
 function renderTasks(onOpenSession = vi.fn()) {
   const result = render(
     <LocaleProvider locale="english">
-      <TasksCard projectDir="/project" disabled={false} onOpenSession={onOpenSession} />
+      <TasksCard
+        projectDir="/project"
+        disabled={false}
+        onOpenSession={onOpenSession}
+        onOpenScript={() => undefined}
+        onPreviewDataset={() => undefined}
+      />
     </LocaleProvider>,
   );
   return { ...result, onOpenSession };

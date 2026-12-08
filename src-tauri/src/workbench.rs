@@ -4,11 +4,19 @@
 //! manifests record `initiatedBy = manual`. Discovery and extraction rely on
 //! the per-resource locks in `ledger-agent-tools`; deletions take the project_dir lock.
 
+mod dag;
+
+#[allow(unused_imports)]
+pub use dag::{
+    DagConnectionDto, DagDatasetDto, DagEdgeDto, DagGraphDto, DagNodeDto, DagResourcesDto,
+    DagScriptDto,
+};
+
 use ledger_db::TaskRunRow;
 use ledger_types::{
-    ArtifactPreview, Catalog, ConnectorSource, DagState, DatasetRef, DeliverPlan, DiffAttempt,
-    DiffRecord, ExecutionMode, ExtractionBatchSummary, GraphNode, InputPort, LoadNodeConfig,
-    RowImpact, TaskGraph, TransformAttempt, TransformInput, TransformSpec,
+    ArtifactPreview, Catalog, DagState, DatasetRef, DeliverPlan, DiffAttempt, DiffRecord,
+    ExecutionMode, ExtractionBatchSummary, GraphNode, InputPort, LoadNodeConfig, RowImpact,
+    TaskGraph, TransformAttempt, TransformInput,
 };
 use ledger_workspace::credentials::KeychainStore;
 use ledger_workspace::{dataset, workbench};
@@ -178,94 +186,6 @@ fn dataset_label(dataset: &DatasetRef) -> String {
         DatasetRef::ProjectFile { path, .. } => path.clone(),
         DatasetRef::Backup { backup_id, .. } => format!("backup:{backup_id}"),
     }
-}
-
-/// One node of the task's finalized DAG, flattened for the graph panel.
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DagNodeDto {
-    pub node_id: String,
-    /// `extract` | `transform` | `load`.
-    pub kind: String,
-    /// One-line description: the pulled source, the transform mode, or the
-    /// target table.
-    pub label: String,
-}
-
-/// One dependency edge of the task's DAG.
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DagEdgeDto {
-    pub from_node: String,
-    pub to_node: String,
-}
-
-/// The task's finalized DAG in the shape the graph panel renders.
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DagGraphDto {
-    pub nodes: Vec<DagNodeDto>,
-    pub edges: Vec<DagEdgeDto>,
-}
-
-impl From<&TaskGraph> for DagGraphDto {
-    fn from(graph: &TaskGraph) -> Self {
-        Self {
-            nodes: graph
-                .nodes
-                .iter()
-                .map(|node| match node {
-                    GraphNode::Extract(config) => DagNodeDto {
-                        node_id: config.id.clone(),
-                        kind: String::from("extract"),
-                        label: match &config.connector {
-                            ConnectorSource::Connector {
-                                connection_id,
-                                resource,
-                            } => format!("{connection_id} · {resource}"),
-                            ConnectorSource::Mcp {
-                                connection_id,
-                                tool,
-                                ..
-                            } => format!("{connection_id} · {tool}"),
-                        },
-                    },
-                    GraphNode::Transform(config) => DagNodeDto {
-                        node_id: config.id.clone(),
-                        kind: String::from("transform"),
-                        label: match &config.transform {
-                            TransformSpec::Sql { query } => format!("sql · {}", first_line(query)),
-                            TransformSpec::PythonScript { .. } => String::from("python"),
-                        },
-                    },
-                    GraphNode::Load(config) => DagNodeDto {
-                        node_id: config.id.clone(),
-                        kind: String::from("load"),
-                        label: config.delivery.target_table.clone(),
-                    },
-                })
-                .collect(),
-            edges: graph
-                .edges
-                .iter()
-                .map(|edge| DagEdgeDto {
-                    from_node: edge.from_node.clone(),
-                    to_node: edge.to_node.clone(),
-                })
-                .collect(),
-        }
-    }
-}
-
-/// First line of a multi-line script, shortened for a node label.
-fn first_line(text: &str) -> String {
-    const LIMIT: usize = 48;
-    let line = text.lines().next().unwrap_or_default().trim();
-    let mut label: String = line.chars().take(LIMIT).collect();
-    if line.chars().count() > LIMIT {
-        label.push('…');
-    }
-    label
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, GitBranch, History, ListChecks, Network, PanelRight, Settings2, ShieldCheck, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -9,9 +9,10 @@ import { SYSTEM_SECTION_ICONS, SystemSettings } from "@/features/settings/system
 import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/features/inspector/inspector-panel";
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { AppSnapshot, ConversationSession, EngineKind, RunRecord } from "@/lib/generated";
+import type { AppSnapshot, ConversationSession, DatasetRef, EngineKind, RunRecord } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { MessageList } from "./message-list";
@@ -101,6 +102,8 @@ export function ConversationView({
   });
 
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [scriptSelection, setScriptSelection] = useState<ScriptSelection | null>(null);
+  const detailReturnTab = useRef<string | null>(null);
 
   useEffect(() => {
     if (activeRunId && !runs.some((run) => run.id === activeRunId)) {
@@ -145,8 +148,32 @@ export function ConversationView({
     },
     onOpenSettings: () => onSettingsStateChange("project"),
     onInspectorTab: onInspectorTabChange,
+    onOpenScript: openScript,
+    onPreviewDataset: previewDataset,
+    onClearScriptSelection: () => setScriptSelection(null),
   });
   const { workbench } = sidebar;
+
+  function openScript(selection: ScriptSelection) {
+    if (!scriptSelection) {
+      detailReturnTab.current = inspectorTab;
+    }
+    setScriptSelection(selection);
+    onInspectorTabChange("preview");
+  }
+
+  function closeScript() {
+    setScriptSelection(null);
+    onInspectorTabChange(detailReturnTab.current);
+  }
+
+  function previewDataset(dataset: DatasetRef) {
+    setScriptSelection(null);
+    sidebar.clearPreview();
+    clearDiffPreview();
+    onInspectorTabChange("preview");
+    void workbench.previewDataset(dataset);
+  }
 
   const currentTab = inspectorTab as InspectorTabKey | null;
   const dict = useDictionary().conversation;
@@ -318,6 +345,8 @@ export function ConversationView({
             onSelect={(key) => onInspectorTabChange(key)}
             approvals={approvals}
             onDecide={decide}
+            onOpenScript={openScript}
+            onPreviewDataset={previewDataset}
             lineage={{
               projectDir,
               refreshKey: `${active?.id ?? ""}:${runs[0]?.id ?? ""}`,
@@ -335,6 +364,8 @@ export function ConversationView({
             }}
             preview={{
               workbench,
+              script: scriptSelection,
+              onCloseScript: closeScript,
               artifact: sidebar.preview,
               error: sidebar.previewError,
               loading: sidebar.previewLoading,
