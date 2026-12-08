@@ -134,6 +134,7 @@ pub async fn execute_graph(
         }
 
         record_output(node_id, &registry, &mut state);
+        state.failed_nodes.retain(|failed| failed != node_id);
         state.completed_nodes.push(node_id.clone());
         state.current_node = None;
 

@@ -150,6 +150,70 @@ async fn failed_node_is_recorded_in_dag_state() {
     assert!(state.current_node.is_none());
 }
 
+#[tokio::test]
+async fn resumed_success_clears_failed_node_from_the_final_projection() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let project_dir = dir.path();
+    seed_task_run(project_dir, "run-resume-failed").await;
+    let contents = b"id,name\n1,Ada\n";
+    let sha256 = ledger_types::sha256_hex(contents);
+    let graph = TaskGraph {
+        nodes: vec![project_file_extract("extract-1", "input.csv", &sha256)],
+        edges: Vec::new(),
+    };
+    let client = UnavailableConnectorClient::new();
+
+    execute_graph(
+        &client,
+        project_dir,
+        &MockTransformRunner,
+        &graph,
+        ExecutionMode::Full,
+        "run-resume-failed",
+        None,
+    )
+    .await
+    .expect_err("the missing project file fails the first pass");
+    let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+    let failed_row = ledger_db::get_task_run(&pool, "run-resume-failed")
+        .await
+        .expect("read failed row")
+        .expect("row present");
+    let failed_state: DagState =
+        serde_json::from_value(failed_row.dag_state.expect("failed dag_state persisted"))
+            .expect("decode failed state");
+    assert_eq!(failed_state.failed_nodes, vec![String::from("extract-1")]);
+
+    std::fs::write(project_dir.join("input.csv"), contents).expect("restore project file");
+    let resumed = execute_graph(
+        &client,
+        project_dir,
+        &MockTransformRunner,
+        &graph,
+        ExecutionMode::Full,
+        "run-resume-failed",
+        Some(failed_state),
+    )
+    .await
+    .expect("the restored project file executes on resume");
+    assert_eq!(resumed.completed_nodes, vec![String::from("extract-1")]);
+    assert!(resumed.failed_nodes.is_empty());
+
+    let completed_row = ledger_db::get_task_run(&pool, "run-resume-failed")
+        .await
+        .expect("read completed row")
+        .expect("row present");
+    let projected: DagState = serde_json::from_value(
+        completed_row
+            .dag_state
+            .expect("completed dag_state persisted"),
+    )
+    .expect("decode completed state");
+    assert_eq!(projected.completed_nodes, vec![String::from("extract-1")]);
+    assert!(projected.failed_nodes.is_empty());
+    assert!(projected.paused_reason.is_none());
+}
+
 /// Regression: a resumed run must reuse the recorded upstream output, not
 /// extract again. `UnavailableConnectorClient` cannot serve an extract, so
 /// this only passes because the completed node is skipped.
