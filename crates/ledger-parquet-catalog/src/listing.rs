@@ -80,6 +80,25 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
     })
 }
 
+/// Reclaims a blob only after the caller has deleted its metadata row and no
+/// extraction, diff, transform, or backup row still references the hash.
+fn reclaim_parquet_if_unreferenced(project_dir: &Path, hash: &str) -> Result<(), CatalogError> {
+    let hash_owned = hash.to_string();
+    let ref_count = ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move { ledger_db::count_parquet_references(&pool, &hash_owned).await })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
+    if ref_count == 0 {
+        let path = parquet_file(project_dir, hash)?;
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 /// Deletes one extraction batch that no diff or transform references.
 ///
 /// ADR-032: the parquet blob is content-addressed; we delete by hash.
@@ -116,31 +135,13 @@ pub fn delete_extraction(project_dir: &Path, table: &DatasetRef) -> Result<(), C
     if !path.is_file() {
         return Err(CatalogError::NotFound);
     }
-    // R10-03: only remove the blob if no other extraction row references the
-    // same content hash (content-addressed dedup may share this blob).
-    let project_dir_for_count = project_dir.to_path_buf();
-    let hash_for_count = hash.to_string();
-    let ref_count = ledger_db::run_sync(&project_dir_for_count, move |pool| {
-        let hash = hash_for_count.clone();
-        Box::pin(async move {
-            // Subtract 1 because the row we are about to delete still counts.
-            Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1)
-        })
+    // Remove the row first so the all-store reference count excludes it.
+    let project_dir_del = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir_del, move |pool| {
+        Box::pin(async move { ledger_db::delete_extraction(&pool, &extraction_id).await })
     })
     .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
-    if ref_count == 0 {
-        fs::remove_file(path)?;
-    }
-    // Align with prune semantics: delete the DB row (NRM-08).
-    let project_dir_del = project_dir.to_path_buf();
-    let _ = ledger_db::run_sync(&project_dir_del, move |pool| {
-        let extraction_id_del = extraction_id.clone();
-        Box::pin(async move {
-            let _ = ledger_db::delete_extraction(&pool, &extraction_id_del).await;
-            Ok(())
-        })
-    });
-    Ok(())
+    reclaim_parquet_if_unreferenced(project_dir, hash)
 }
 
 /// Deletes one diff's result blob; its inputs are left untouched.
@@ -163,17 +164,13 @@ pub fn delete_diff(project_dir: &Path, diff_id: &str) -> Result<(), CatalogError
     if !path.is_file() {
         return Err(CatalogError::NotFound);
     }
-    fs::remove_file(path)?;
-    // Align with prune semantics: delete the DB row (NRM-08).
-    let diff_id_del = diff_id.to_string();
     let project_dir_del = project_dir.to_path_buf();
-    let _ = ledger_db::run_sync(&project_dir_del, move |pool| {
-        Box::pin(async move {
-            let _ = ledger_db::delete_diff_run(&pool, &diff_id_del).await;
-            Ok(())
-        })
-    });
-    Ok(())
+    let diff_id_del = diff_id.to_string();
+    ledger_db::run_sync(&project_dir_del, move |pool| {
+        Box::pin(async move { ledger_db::delete_diff_run(&pool, &diff_id_del).await })
+    })
+    .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
+    reclaim_parquet_if_unreferenced(project_dir, &hash)
 }
 
 /// Removes extraction batches beyond the per-resource retention bound.
@@ -222,33 +219,17 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
             {
                 continue;
             }
-            if let Some(hash) = batch.file_hash.as_deref() {
-                // R10-04: only remove the blob if no other extraction row
-                // references this content hash.
-                let project_dir_count = project_dir.to_path_buf();
-                let hash_count = hash.to_string();
-                let ref_count = ledger_db::run_sync(&project_dir_count, move |pool| {
-                    let hash = hash_count.clone();
-                    Box::pin(
-                        async move { Ok(ledger_db::count_by_file_hash(&pool, &hash).await? - 1) },
-                    )
-                })
-                .unwrap_or(0);
-                if ref_count == 0 {
-                    if let Ok(path) = parquet_file(project_dir, hash) {
-                        let _ = fs::remove_file(path);
-                    }
+            let extraction_id = batch.extraction_id.clone();
+            let project_dir_for_delete = project_dir.to_path_buf();
+            let deleted = ledger_db::run_sync(&project_dir_for_delete, move |pool| {
+                Box::pin(async move { ledger_db::delete_extraction(&pool, &extraction_id).await })
+            })
+            .is_ok();
+            if deleted {
+                if let Some(hash) = batch.file_hash.as_deref() {
+                    let _ = reclaim_parquet_if_unreferenced(project_dir, hash);
                 }
             }
-            let extraction_id = batch.extraction_id.clone();
-            let project_dir = project_dir.to_path_buf();
-            let _ = ledger_db::run_sync(&project_dir, move |pool| {
-                let extraction_id = extraction_id.clone();
-                Box::pin(async move {
-                    let _ = ledger_db::delete_extraction(&pool, &extraction_id).await;
-                    Ok(())
-                })
-            });
         }
     }
     Ok(())
@@ -291,4 +272,61 @@ pub fn cleanup_stale_staging(project_dir: &Path) -> Result<(), CatalogError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn diff_row(diff_id: &str) -> ledger_db::DiffRunRow {
+        ledger_db::DiffRunRow {
+            diff_id: diff_id.to_string(),
+            left: serde_json::json!({}),
+            right: serde_json::json!({}),
+            key_columns: None,
+            schema_delta: None,
+            counts: None,
+            result_ref: Some("result.parquet".to_string()),
+            result_hash: None,
+            output_hash: None,
+            status: "succeeded".to_string(),
+            error_code: None,
+            initiated_by: serde_json::json!({"kind": "manual"}),
+            retry_of: None,
+            started_at: "2026-01-01T00:00:00Z".to_string(),
+            finished_at: "2026-01-01T00:00:01Z".to_string(),
+        }
+    }
+
+    #[test]
+    fn deleting_shared_diff_blob_waits_for_last_reference() {
+        let project = tempfile::tempdir().expect("project");
+        let project_root = project.path().to_path_buf();
+        let store_root = project_root.clone();
+        let hash = ledger_db::run_sync(&project_root, move |pool| {
+            let store_root = store_root.clone();
+            Box::pin(async move {
+                let store = ledger_db::ParquetStore::new(&store_root, pool.clone()).await?;
+                let hash = store.put(b"shared diff result", Some(1)).await?;
+                for diff_id in ["diff-1", "diff-2"] {
+                    let mut row = diff_row(diff_id);
+                    row.result_hash = Some(hash.clone());
+                    ledger_db::insert_diff_run(&pool, &row).await?;
+                }
+                Ok(hash)
+            })
+        })
+        .expect("insert shared diffs");
+        let blob = parquet_file(project.path(), &hash).expect("blob path");
+
+        delete_diff(project.path(), "diff-1").expect("delete first diff");
+        assert!(blob.is_file());
+        assert_eq!(
+            super::super::resolve_diff_result(project.path(), "diff-2").expect("resolve second"),
+            blob
+        );
+
+        delete_diff(project.path(), "diff-2").expect("delete last diff");
+        assert!(!blob.exists());
+    }
 }

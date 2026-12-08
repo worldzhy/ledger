@@ -37,14 +37,14 @@ pub use diff_run::{
 };
 pub use error::{DbError, Result};
 pub use extraction::{
-    count_by_file_hash, delete as delete_extraction, get as get_extraction,
-    insert as insert_extraction, list as list_extractions, ExtractionRow,
+    delete as delete_extraction, get as get_extraction, insert as insert_extraction,
+    list as list_extractions, ExtractionRow,
 };
 pub use extraction_watermark::{
     get as get_watermark, list_for_connection as list_watermarks, upsert as upsert_watermark,
     ExtractionWatermarkRow,
 };
-pub use parquet_store::ParquetStore;
+pub use parquet_store::{count_references as count_parquet_references, ParquetStore};
 pub use task::{
     can_transition as task_can_transition, delete as delete_task, finalize as finalize_task,
     get as get_task, insert as insert_task, list as list_tasks, set_pinned as set_task_pinned,

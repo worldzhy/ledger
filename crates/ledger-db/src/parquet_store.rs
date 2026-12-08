@@ -105,6 +105,25 @@ impl ParquetStore {
     }
 }
 
+/// Counts every metadata reference to a content-addressed blob. Callers must
+/// remove their own row first, then reclaim the file only when this returns 0.
+pub async fn count_references(pool: &SqlitePool, sha256: &str) -> Result<u64> {
+    let row: (i64,) = sqlx::query_as(
+        "SELECT
+             (SELECT COUNT(*) FROM extraction WHERE file_hash = ?) +
+             (SELECT COUNT(*) FROM diff_run WHERE result_hash = ?) +
+             (SELECT COUNT(*) FROM transform_run WHERE result_hash = ?) +
+             (SELECT COUNT(*) FROM backup WHERE file_hash = ?)",
+    )
+    .bind(sha256)
+    .bind(sha256)
+    .bind(sha256)
+    .bind(sha256)
+    .fetch_one(pool)
+    .await?;
+    Ok(row.0 as u64)
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);

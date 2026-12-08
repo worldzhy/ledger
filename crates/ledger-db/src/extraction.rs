@@ -139,25 +139,14 @@ pub async fn list(
     rows.iter().map(map_row).collect()
 }
 
-/// Deletes one extraction row. Caller must have already removed the
-/// content-addressed parquet blob referenced by `file_hash`.
+/// Deletes one extraction row. Blob reclamation is handled by the catalog
+/// after all metadata references have been checked.
 pub async fn delete(pool: &SqlitePool, extraction_id: &str) -> Result<()> {
     sqlx::query("DELETE FROM extraction WHERE extraction_id = ?")
         .bind(extraction_id)
         .execute(pool)
         .await?;
     Ok(())
-}
-
-/// Counts how many extraction rows reference a given `file_hash`. Used by
-/// the catalog to decide whether a content-addressed blob can be safely
-/// deleted (R10-03/04: dedup-aware reference check).
-pub async fn count_by_file_hash(pool: &SqlitePool, file_hash: &str) -> Result<u64> {
-    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM extraction WHERE file_hash = ?")
-        .bind(file_hash)
-        .fetch_one(pool)
-        .await?;
-    Ok(row.0 as u64)
 }
 
 #[cfg(test)]
