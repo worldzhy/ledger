@@ -624,18 +624,18 @@ pub fn load_blocking(
     })
 }
 
-fn row_to_record(row: &ledger_db::ExtractionRow) -> Result<ExtractionRecord, WorkspaceError> {
+pub(crate) fn row_to_record(
+    row: &ledger_db::ExtractionRow,
+) -> Result<ExtractionRecord, WorkspaceError> {
     use ledger_types::{
         BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode,
     };
-    let write_mode = match row.write_mode.as_str() {
-        "append" => WriteMode::Append,
-        _ => WriteMode::Replace,
-    };
-    let status = match row.status.as_str() {
-        "failed" => ExtractionStatus::Failed,
-        _ => ExtractionStatus::Committed,
-    };
+    let write_mode: WriteMode =
+        serde_json::from_value(serde_json::Value::String(row.write_mode.clone()))
+            .map_err(|e| workspace_error(ErrorCode::Internal, format!("write_mode decode: {e}")))?;
+    let status: ExtractionStatus =
+        serde_json::from_value(serde_json::Value::String(row.status.clone()))
+            .map_err(|e| workspace_error(ErrorCode::Internal, format!("status decode: {e}")))?;
     let primary_key: Vec<String> =
         serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
             .unwrap_or_default();

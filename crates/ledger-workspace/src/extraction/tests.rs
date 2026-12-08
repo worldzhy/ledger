@@ -188,6 +188,45 @@ fn params<'a>(connection: &'a Connection, resource: &'a Resource) -> ExtractPara
     }
 }
 
+fn stored_row(write_mode: &str, status: &str) -> ledger_db::ExtractionRow {
+    ledger_db::ExtractionRow {
+        extraction_id: String::from("extraction-1"),
+        connection_id: String::from("connection-1"),
+        resource: String::from("orders"),
+        write_mode: String::from(write_mode),
+        status: String::from(status),
+        primary_key: Some(serde_json::json!([])),
+        schema: serde_json::to_value(schema()).expect("schema json"),
+        row_count: 0,
+        bytes: 0,
+        file_hash: None,
+        rows_hash: None,
+        files: Some(serde_json::json!([])),
+        watermark_before: None,
+        watermark_after: None,
+        initiated_by: serde_json::json!({ "kind": "manual" }),
+        retry_of: None,
+        task_run_id: None,
+        started_at: String::from("2026-01-01T00:00:00Z"),
+        finished_at: String::from("2026-01-01T00:00:01Z"),
+    }
+}
+
+#[test]
+fn unknown_stored_extraction_enums_are_decode_errors() {
+    for (write_mode, status, field) in [
+        ("future-mode", "committed", "write_mode decode"),
+        ("replace", "future-status", "status decode"),
+    ] {
+        let error = row_to_record(&stored_row(write_mode, status))
+            .expect_err("unknown persisted values must not decode");
+        assert!(
+            error.to_string().contains(field),
+            "unexpected error: {error}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     let directory = tempfile::tempdir().expect("temp");

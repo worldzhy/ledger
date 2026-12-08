@@ -93,6 +93,20 @@ fn derive_row_state_revert() {
 }
 
 #[test]
+fn stored_transform_enums_reject_unknown_values() {
+    assert_eq!(
+        TransformKind::from_stored("declared"),
+        Ok(TransformKind::Declared)
+    );
+    assert_eq!(
+        TransformStatus::from_stored("succeeded"),
+        Ok(TransformStatus::Succeeded)
+    );
+    assert!(TransformKind::from_stored("future-kind").is_err());
+    assert!(TransformStatus::from_stored("future-status").is_err());
+}
+
+#[test]
 fn record_kind_includes_transform() {
     assert_eq!(
         serde_json::to_value(RecordKind::Transform).unwrap(),

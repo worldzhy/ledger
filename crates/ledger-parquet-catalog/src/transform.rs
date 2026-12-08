@@ -183,7 +183,7 @@ fn row_to_record(row: &ledger_db::TransformRunRow) -> Result<TransformRecord, St
         .and_then(|v| serde_json::from_value(v.clone()).ok());
     Ok(TransformRecord {
         transform_id: row.transform_id.clone(),
-        kind: TransformKind::from_stored(&row.kind),
+        kind: TransformKind::from_stored(&row.kind)?,
         node_id: row.node_id.clone(),
         parent_run_id: row.parent_run_id.clone(),
         name: row.name.clone(),
@@ -200,7 +200,7 @@ fn row_to_record(row: &ledger_db::TransformRunRow) -> Result<TransformRecord, St
         semantic_hash: row.semantic_hash.clone(),
         evidence_ref: row.evidence_ref.clone(),
         review_counts,
-        status: TransformStatus::from_stored(&row.status),
+        status: TransformStatus::from_stored(&row.status)?,
         error_code,
         initiated_by,
         retry_of,

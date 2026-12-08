@@ -56,11 +56,12 @@ impl TransformKind {
         }
     }
 
-    /// Decodes the stored column value.
-    pub fn from_stored(value: &str) -> Self {
+    /// Decodes the stored column value without promoting unknown data.
+    pub fn from_stored(value: &str) -> Result<Self, String> {
         match value {
-            "declared" => TransformKind::Declared,
-            _ => TransformKind::Adhoc,
+            "adhoc" => Ok(TransformKind::Adhoc),
+            "declared" => Ok(TransformKind::Declared),
+            _ => Err(format!("unknown transform kind `{value}`")),
         }
     }
 }
@@ -84,11 +85,12 @@ impl TransformStatus {
         }
     }
 
-    /// Decodes the stored column value.
-    pub fn from_stored(value: &str) -> Self {
+    /// Decodes the stored column value without promoting unknown data.
+    pub fn from_stored(value: &str) -> Result<Self, String> {
         match value {
-            "failed" => TransformStatus::Failed,
-            _ => TransformStatus::Succeeded,
+            "succeeded" => Ok(TransformStatus::Succeeded),
+            "failed" => Ok(TransformStatus::Failed),
+            _ => Err(format!("unknown transform status `{value}`")),
         }
     }
 }

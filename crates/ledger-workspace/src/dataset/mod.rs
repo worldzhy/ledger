@@ -45,62 +45,10 @@ pub async fn list_extractions(
         .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let record = row_to_record(&row)?;
+        let record = crate::extraction::row_to_record(&row)?;
         out.push(ledger_types::ExtractionBatchSummary::from_record(&record));
     }
     Ok(out)
-}
-
-fn row_to_record(
-    row: &ledger_db::ExtractionRow,
-) -> Result<ledger_types::ExtractionRecord, WorkspaceError> {
-    use crate::error::{workspace_error, ErrorCode};
-    use ledger_types::{
-        BatchFile, ColumnSchema, ExtractionStatus, Initiator, RecordRef, WriteMode,
-    };
-    let write_mode = match row.write_mode.as_str() {
-        "append" => WriteMode::Append,
-        _ => WriteMode::Replace,
-    };
-    let status = match row.status.as_str() {
-        "failed" => ExtractionStatus::Failed,
-        _ => ExtractionStatus::Committed,
-    };
-    let primary_key: Vec<String> =
-        serde_json::from_value(row.primary_key.clone().unwrap_or(serde_json::json!([])))
-            .unwrap_or_default();
-    let schema: Vec<ColumnSchema> = serde_json::from_value(row.schema.clone())
-        .map_err(|e| workspace_error(ErrorCode::Internal, format!("schema decode: {e}")))?;
-    let files: Vec<BatchFile> =
-        serde_json::from_value(row.files.clone().unwrap_or(serde_json::json!([])))
-            .unwrap_or_default();
-    let initiated_by: Initiator =
-        serde_json::from_value(row.initiated_by.clone()).unwrap_or(Initiator::Manual);
-    let retry_of: Option<RecordRef> = row
-        .retry_of
-        .as_ref()
-        .and_then(|v| serde_json::from_value(v.clone()).ok());
-    Ok(ledger_types::ExtractionRecord {
-        extraction_id: row.extraction_id.clone(),
-        connection_id: row.connection_id.clone(),
-        resource: row.resource.clone(),
-        write_mode,
-        status,
-        primary_key,
-        schema,
-        row_count: row.row_count as u64,
-        bytes: row.bytes as u64,
-        files,
-        file_hash: row.file_hash.clone(),
-        rows_hash: row.rows_hash.clone(),
-        watermark_before: row.watermark_before.clone(),
-        watermark_after: row.watermark_after.clone(),
-        initiated_by,
-        retry_of,
-        task_run_id: row.task_run_id.clone(),
-        started_at: row.started_at.clone(),
-        finished_at: row.finished_at.clone(),
-    })
 }
 
 /// Refuses to clean an input that a diff, query or transform still references.
