@@ -41,12 +41,12 @@ pub fn reclaim_orphans(engine: EngineKind) -> Result<Vec<String>, AgentRuntimeEr
         .args(&listing_args)
         .output()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &listing_args),
+            command: format_command(command::resolve_engine_program(engine), &listing_args),
             detail: error.to_string(),
         })?;
     if !listing.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &listing_args),
+            command: format_command(command::resolve_engine_program(engine), &listing_args),
             detail: String::from_utf8_lossy(&listing.stderr).trim().to_string(),
         });
     }
@@ -65,12 +65,12 @@ pub fn reclaim_orphans(engine: EngineKind) -> Result<Vec<String>, AgentRuntimeEr
         .args(&remove_args)
         .output()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &remove_args),
+            command: format_command(command::resolve_engine_program(engine), &remove_args),
             detail: error.to_string(),
         })?;
     if !removal.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &remove_args),
+            command: format_command(command::resolve_engine_program(engine), &remove_args),
             detail: String::from_utf8_lossy(&removal.stderr).trim().to_string(),
         });
     }

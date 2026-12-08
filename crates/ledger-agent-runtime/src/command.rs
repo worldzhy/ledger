@@ -6,9 +6,9 @@ use ledger_types::EngineKind;
 
 /// Resolves a container engine for desktop processes whose PATH omits the
 /// standard package-manager locations. An explicit PATH entry always wins.
-pub fn engine_program(engine: EngineKind) -> PathBuf {
+pub fn resolve_engine_program(engine: EngineKind) -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    resolve_engine_program(
+    find_engine_program(
         engine,
         engine_search_paths(engine, std::env::var_os("PATH"), home),
     )
@@ -16,10 +16,10 @@ pub fn engine_program(engine: EngineKind) -> PathBuf {
 
 /// Builds a container engine command using the same resolution everywhere.
 pub fn engine_command(engine: EngineKind) -> Command {
-    Command::new(engine_program(engine))
+    Command::new(resolve_engine_program(engine))
 }
 
-fn resolve_engine_program(engine: EngineKind, paths: Vec<PathBuf>) -> PathBuf {
+fn find_engine_program(engine: EngineKind, paths: Vec<PathBuf>) -> PathBuf {
     paths
         .into_iter()
         .map(|directory| directory.join(engine.binary()))
@@ -104,7 +104,7 @@ mod tests {
         permissions.set_mode(0o755);
         std::fs::set_permissions(&executable, permissions).expect("make engine executable");
 
-        let resolved = resolve_engine_program(
+        let resolved = find_engine_program(
             EngineKind::Docker,
             vec![
                 PathBuf::from("/path/without/docker"),

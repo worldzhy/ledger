@@ -41,7 +41,7 @@ pub fn run(
         .stderr(Stdio::from(File::create(stderr_path)?))
         .spawn()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), args),
+            command: format_command(command::resolve_engine_program(engine), args),
             detail: error.to_string(),
         })?;
 

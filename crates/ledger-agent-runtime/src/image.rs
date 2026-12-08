@@ -60,12 +60,12 @@ pub fn image_digest(engine: EngineKind) -> Result<String, AgentRuntimeError> {
         .args(&args)
         .output()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &args),
+            command: format_command(command::resolve_engine_program(engine), &args),
             detail: error.to_string(),
         })?;
     if !out.status.success() {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &args),
+            command: format_command(command::resolve_engine_program(engine), &args),
             detail: text(&out.stderr),
         });
     }
@@ -107,7 +107,7 @@ pub fn ensure_image(engine: EngineKind) -> Result<ImageOutcome, AgentRuntimeErro
     let (success, log) = result?;
     if !success {
         return Err(AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), &args),
+            command: format_command(command::resolve_engine_program(engine), &args),
             detail: tail(&log, 4000),
         });
     }
@@ -135,7 +135,7 @@ fn run_build(
         .stderr(Stdio::from(File::create(&stderr_path)?))
         .spawn()
         .map_err(|error| AgentRuntimeError::CommandFailed {
-            command: format_command(command::engine_program(engine), args),
+            command: format_command(command::resolve_engine_program(engine), args),
             detail: error.to_string(),
         })?;
 
@@ -148,7 +148,7 @@ fn run_build(
             let _ = child.kill();
             let _ = child.wait();
             return Err(AgentRuntimeError::CommandFailed {
-                command: format_command(command::engine_program(engine), args),
+                command: format_command(command::resolve_engine_program(engine), args),
                 detail: String::from("image build timed out after 40 minutes"),
             });
         }
