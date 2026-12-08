@@ -65,19 +65,14 @@ pub use transform_run::{
 
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
-/// Resolves the per-project ledger root (ADR-029). Mirrors
-/// `ledger_settings::ledger_dir` — kept local to avoid pulling that crate
-/// into ledger-db's dependency graph.
-fn project_ledger_root(project_dir: &Path) -> PathBuf {
-    let name = project_dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("default")
-        .to_string();
-    let root = match std::env::var_os("LEDGER_HOME") {
+const PROJECT_PATH_FILE: &str = "project-path";
+
+fn ledger_home() -> PathBuf {
+    match std::env::var_os("LEDGER_HOME") {
         Some(home) => PathBuf::from(home),
         None => {
             let home = std::env::var_os("HOME")
@@ -86,8 +81,60 @@ fn project_ledger_root(project_dir: &Path) -> PathBuf {
                 .unwrap_or_else(|| PathBuf::from("."));
             home.join(".ledger")
         }
-    };
-    root.join("projects").join(name)
+    }
+}
+
+/// Resolves the per-project ledger root (ADR-029) from the canonical path,
+/// never from the display basename: equal basenames must not share metadata.
+fn project_ledger_root(canonical_project_dir: &Path, ledger_home: &Path) -> Result<PathBuf> {
+    let path = canonical_project_dir.to_str().ok_or_else(|| {
+        DbError::Io(format!(
+            "project path is not valid UTF-8: `{canonical_project_dir:?}`"
+        ))
+    })?;
+    let key = format!("{:x}", Sha256::digest(path.as_bytes()));
+    Ok(ledger_home.join("projects").join(key))
+}
+
+fn canonical_project_dir(project_dir: &Path) -> Result<PathBuf> {
+    let canonical = std::fs::canonicalize(project_dir).map_err(|error| {
+        DbError::Io(format!(
+            "cannot canonicalize project directory `{project_dir:?}`: {error}"
+        ))
+    })?;
+    if !canonical.is_dir() {
+        return Err(DbError::Io(format!(
+            "project path is not a directory: `{canonical:?}`"
+        )));
+    }
+    Ok(canonical)
+}
+
+/// Binds the content-hashed storage directory to its canonical project path.
+/// A mismatch fails closed instead of silently opening another project's db.
+fn validate_project_identity(root: &Path, canonical_project_dir: &Path) -> Result<()> {
+    let identity_path = root.join(PROJECT_PATH_FILE);
+    let expected = canonical_project_dir.to_str().ok_or_else(|| {
+        DbError::Io(format!(
+            "project path is not valid UTF-8: `{canonical_project_dir:?}`"
+        ))
+    })?;
+    match std::fs::read_to_string(&identity_path) {
+        Ok(recorded) if recorded == expected => Ok(()),
+        Ok(recorded) => Err(DbError::Other(format!(
+            "project storage identity mismatch: expected `{expected}`, found `{recorded}`"
+        ))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::write(&identity_path, expected).map_err(|error| {
+                DbError::Io(format!(
+                    "cannot write project identity `{identity_path:?}`: {error}"
+                ))
+            })
+        }
+        Err(error) => Err(DbError::Io(format!(
+            "cannot read project identity `{identity_path:?}`: {error}"
+        ))),
+    }
 }
 
 /// Current schema version stamped into `PRAGMA user_version`.
@@ -100,17 +147,23 @@ pub const SCHEMA_VERSION: i64 = 8;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///
-/// `project_dir` is the user-selected project directory. The db file lives
-/// at `~/.ledger/projects/<project-dir-name>/ledger.db` (or under
-/// `$LEDGER_HOME` in tests).
+/// `project_dir` is the user-selected project directory. The db file lives at
+/// `~/.ledger/projects/<sha256(canonical-project-path)>/ledger.db` (or under
+/// `$LEDGER_HOME` in tests). A sidecar records and validates the canonical path.
 ///
 /// If the existing db's `PRAGMA user_version` does not match
 /// [`SCHEMA_VERSION`], the file is deleted and rebuilt from scratch — we
 /// are pre-launch and project rows are disposable.
 pub async fn open(project_dir: &Path) -> Result<SqlitePool> {
-    let root = project_ledger_root(project_dir);
+    open_in_home(project_dir, &ledger_home()).await
+}
+
+async fn open_in_home(project_dir: &Path, ledger_home: &Path) -> Result<SqlitePool> {
+    let canonical_project_dir = canonical_project_dir(project_dir)?;
+    let root = project_ledger_root(&canonical_project_dir, ledger_home)?;
     std::fs::create_dir_all(&root)
         .map_err(|error| DbError::Io(format!("cannot create ledger root `{root:?}`: {error}")))?;
+    validate_project_identity(&root, &canonical_project_dir)?;
     let db_path = root.join("ledger.db");
     if db_path.exists() && !db_schema_matches(&db_path).await {
         std::fs::remove_file(&db_path).map_err(|error| {
@@ -208,4 +261,84 @@ where
     });
     rx.recv()
         .map_err(|error| DbError::Other(format!("handoff join failed: {error}")))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connection_row() -> ConnectionRow {
+        ConnectionRow {
+            connection_id: "conn-1".to_string(),
+            label: "left project".to_string(),
+            kind: "postgres".to_string(),
+            config: serde_json::json!({"host": "localhost"}),
+        }
+    }
+
+    #[tokio::test]
+    async fn equal_basenames_use_isolated_canonical_path_databases() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = temp.path().join("ledger-home");
+        let left = temp.path().join("a").join("same-name");
+        let right = temp.path().join("b").join("same-name");
+        std::fs::create_dir_all(&left).expect("left project");
+        std::fs::create_dir_all(&right).expect("right project");
+
+        let left_pool = open_in_home(&left, &home).await.expect("open left");
+        upsert_connection(&left_pool, &connection_row())
+            .await
+            .expect("insert left connection");
+        let right_pool = open_in_home(&right, &home).await.expect("open right");
+
+        assert!(get_connection(&right_pool, "conn-1")
+            .await
+            .expect("read right")
+            .is_none());
+        let canonical_left = canonical_project_dir(&left).expect("canonical left");
+        let canonical_right = canonical_project_dir(&right).expect("canonical right");
+        let left_root = project_ledger_root(&canonical_left, &home).expect("left root");
+        let right_root = project_ledger_root(&canonical_right, &home).expect("right root");
+        assert_ne!(left_root, right_root);
+        assert_eq!(
+            std::fs::read_to_string(left_root.join(PROJECT_PATH_FILE)).expect("identity"),
+            canonical_left.to_str().expect("utf-8 path")
+        );
+
+        let reopened = open_in_home(&left.join("."), &home)
+            .await
+            .expect("reopen canonical equivalent");
+        assert!(get_connection(&reopened, "conn-1")
+            .await
+            .expect("read reopened left")
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn storage_identity_mismatch_fails_closed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = temp.path().join("ledger-home");
+        let project = temp.path().join("project");
+        let other = temp.path().join("other");
+        std::fs::create_dir_all(&project).expect("project");
+        std::fs::create_dir_all(&other).expect("other");
+        let _pool = open_in_home(&project, &home).await.expect("open");
+
+        let canonical = canonical_project_dir(&project).expect("canonical project");
+        let root = project_ledger_root(&canonical, &home).expect("root");
+        std::fs::write(
+            root.join(PROJECT_PATH_FILE),
+            canonical_project_dir(&other)
+                .expect("canonical other")
+                .to_str()
+                .expect("utf-8 path"),
+        )
+        .expect("replace identity");
+
+        let result = open_in_home(&project, &home).await;
+        assert!(matches!(
+            result,
+            Err(DbError::Other(message)) if message.contains("identity mismatch")
+        ));
+    }
 }
