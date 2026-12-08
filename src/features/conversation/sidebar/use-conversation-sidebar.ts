@@ -4,7 +4,7 @@ import { useDatasetWorkbench } from "@/features/dataset/use-dataset-workbench";
 import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { api, errorMessage } from "@/lib/api";
 import type { BackupRowDto, ProjectFile } from "@/lib/bindings";
-import type { ArtifactPreview, DatasetRef, DiffRecord } from "@/lib/generated";
+import type { ArtifactPreview, DiffRecord } from "@/lib/generated";
 
 import type { ConversationSidePanelProps } from "./index";
 
@@ -20,11 +20,10 @@ export type ConversationSidebarOptions = {
   insertReference: (text: string) => void;
   previewDiff: (diffId: string) => void;
   onNewTask: () => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenDag: (taskId: string) => void;
   onOpenSettings: () => void;
   onInspectorTab: (tab: string) => void;
   onOpenScript: (selection: ScriptSelection) => void;
-  onPreviewDataset: (dataset: DatasetRef) => void;
   onClearScriptSelection: () => void;
 };
 
@@ -145,9 +144,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     tasks: {
       revision: options.tasksRevision,
       onNewTask: options.onNewTask,
-      onOpenSession: options.onOpenSession,
-      onOpenScript: options.onOpenScript,
-      onPreviewDataset: options.onPreviewDataset,
+      onOpenDag: options.onOpenDag,
     },
   };
 

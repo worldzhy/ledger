@@ -17,14 +17,6 @@ vi.mock("@/lib/api", () => ({
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
 }));
 
-vi.mock("@/features/run/task-approval-panel", () => ({
-  TaskApprovalPanel: ({ taskId }: { taskId: string }) => <div data-testid="task-approval-panel">{taskId}</div>,
-}));
-
-vi.mock("@/features/run/dag-panel", () => ({
-  DagPanel: ({ taskId }: { taskId: string }) => <div data-testid="dag-panel">{taskId}</div>,
-}));
-
 import { api } from "@/lib/api";
 
 function task(overrides: Partial<TaskDto> = {}): TaskDto {
@@ -42,19 +34,13 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
   };
 }
 
-function renderTasks(onOpenSession = vi.fn()) {
+function renderTasks(onOpenDag = vi.fn()) {
   const result = render(
     <LocaleProvider locale="english">
-      <TasksCard
-        projectDir="/project"
-        disabled={false}
-        onOpenSession={onOpenSession}
-        onOpenScript={() => undefined}
-        onPreviewDataset={() => undefined}
-      />
+      <TasksCard projectDir="/project" disabled={false} onOpenDag={onOpenDag} />
     </LocaleProvider>,
   );
-  return { ...result, onOpenSession };
+  return { ...result, onOpenDag };
 }
 
 describe("TasksCard", () => {
@@ -65,29 +51,25 @@ describe("TasksCard", () => {
     vi.mocked(api.deleteTask).mockReset();
   });
 
-  it("opens the bound session from the task body", async () => {
+  it("opens the task DAG from the task body", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task()]);
     const user = userEvent.setup();
-    const { onOpenSession } = renderTasks();
+    const { onOpenDag } = renderTasks();
 
     await user.click(await screen.findByRole("button", { name: /^Reconcile accounts/ }));
 
-    expect(onOpenSession).toHaveBeenCalledWith("session-1");
+    expect(onOpenDag).toHaveBeenCalledWith("task-1");
   });
 
-  it("expands execution in place without opening the session", async () => {
+  it("does not render a separate execute action", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task()]);
-    const user = userEvent.setup();
-    const { onOpenSession } = renderTasks();
+    renderTasks();
 
-    await user.click(await screen.findByRole("button", { name: "Execute「Reconcile accounts」" }));
-
-    expect(screen.getByTestId("task-approval-panel")).toHaveTextContent("task-1");
-    expect(screen.getByTestId("dag-panel")).toHaveTextContent("task-1");
-    expect(onOpenSession).not.toHaveBeenCalled();
+    await screen.findByText("Reconcile accounts");
+    expect(screen.queryByRole("button", { name: "Execute「Reconcile accounts」" })).not.toBeInTheDocument();
   });
 
-  it("archives and deletes from the secondary action disclosure", async () => {
+  it("archives and deletes from the action menu", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task()]);
     vi.mocked(api.updateTaskStatus).mockResolvedValue(task({ status: "archived" }));
     vi.mocked(api.deleteTask).mockResolvedValue(undefined);
@@ -96,11 +78,12 @@ describe("TasksCard", () => {
 
     const moreActions = await screen.findByRole("button", { name: "More task actions「Reconcile accounts」" });
     await user.click(moreActions);
-    await user.click(screen.getByRole("button", { name: "Archive" }));
+    expect(screen.getByRole("menu", { name: "More task actions「Reconcile accounts」" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Archive" }));
 
     await waitFor(() => expect(api.updateTaskStatus).toHaveBeenCalledWith("task-1", "archived"));
     await user.click(moreActions);
-    await user.click(screen.getByRole("button", { name: "Delete task" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete task" }));
 
     await waitFor(() => expect(api.deleteTask).toHaveBeenCalledWith("task-1"));
   });
@@ -133,12 +116,12 @@ describe("TasksCard", () => {
 
     const moreActions = await screen.findByRole("button", { name: "More task actions「Reconcile accounts」" });
     await user.click(moreActions);
-    await user.click(screen.getByRole("button", { name: "Pin" }));
+    await user.click(screen.getByRole("menuitem", { name: "Pin" }));
     await waitFor(() => expect(api.setTaskPinned).toHaveBeenCalledWith("task-1", true));
     await within(screen.getByRole("region", { name: "Pinned tasks" })).findByText("Reconcile accounts");
 
     await user.click(screen.getByRole("button", { name: "More task actions「Reconcile accounts」" }));
-    await user.click(await screen.findByRole("button", { name: "Unpin" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Unpin" }));
     await waitFor(() => expect(api.setTaskPinned).toHaveBeenCalledWith("task-1", false));
     expect(api.listTasks).toHaveBeenCalledTimes(3);
   });
@@ -154,15 +137,16 @@ describe("TasksCard", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
-  it("does not make a task without a session navigable", async () => {
+  it("opens the DAG without a bound session and limits archived task actions", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task({ provenance: null, status: "archived" })]);
-    renderTasks();
+    const user = userEvent.setup();
+    const { onOpenDag } = renderTasks();
 
-    const name = await screen.findByText("Reconcile accounts");
-    expect(name.closest("button")).toBeNull();
-    const moreActions = screen.getByRole("button", { name: "More task actions「Reconcile accounts」" });
-    await userEvent.click(moreActions);
-    expect(screen.queryByRole("button", { name: "Pin" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete task" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /^Reconcile accounts/ }));
+    expect(onOpenDag).toHaveBeenCalledWith("task-1");
+
+    await user.click(screen.getByRole("button", { name: "More task actions「Reconcile accounts」" }));
+    expect(screen.queryByRole("menuitem", { name: "Pin" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Delete task" })).toBeInTheDocument();
   });
 });

@@ -7,6 +7,7 @@ import type { DatasetWorkbench } from "@/features/dataset/use-dataset-workbench"
 import { ReviewPanel } from "@/features/dataset/review-panel";
 import { DagTab } from "@/features/inspector/dag-tab";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
+import { TaskApprovalSection } from "@/features/run/task-approval-section";
 import { RunDetail } from "@/features/run/run-detail";
 import { TraceCard } from "@/features/run/trace-card";
 import { ScriptDetail } from "@/features/scripts/script-detail";
@@ -30,6 +31,7 @@ export type InspectorPanelProps = {
   approvals: { id: string; tool: string; summary: string }[];
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
   lineage: { projectDir: string | null; refreshKey: string };
+  dag: { taskId: string | null; onSelectTask: (taskId: string | null) => void };
   runs: {
     list: RunRecord[];
     activeRunId: string | null;
@@ -63,6 +65,7 @@ export function InspectorPanel({
   approvals,
   onDecide,
   lineage,
+  dag,
   runs,
   preview,
   review,
@@ -101,42 +104,51 @@ export function InspectorPanel({
         }
       >
         {tab === "approvals" ? (
-          approvals.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              {dict.inspector.noApprovals}
-            </p>
-          ) : (
-            <div className="space-y-2 text-xs">
-              {approvals.map((approval) => (
-                <div key={approval.id} className="rounded-md border p-2">
-                  <p className="font-mono">{approval.tool}</p>
-                  <p className="mt-1 text-muted-foreground">{approval.summary}</p>
-                  <div className="mt-2 flex gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 text-xs"
-                      onClick={() => void onDecide(approval.id, "allowOnce")}
-                    >
-                      {dict.inspector.allowOnce}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 text-xs"
-                      onClick={() => void onDecide(approval.id, "deny")}
-                    >
-                      {dict.inspector.deny}
-                    </Button>
+          <div className="space-y-2">
+            {approvals.length === 0 ? (
+              <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+                {dict.inspector.noApprovals}
+              </p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                {approvals.map((approval) => (
+                  <div key={approval.id} className="rounded-md border p-2">
+                    <p className="font-mono">{approval.tool}</p>
+                    <p className="mt-1 text-muted-foreground">{approval.summary}</p>
+                    <div className="mt-2 flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 text-xs"
+                        onClick={() => void onDecide(approval.id, "allowOnce")}
+                      >
+                        {dict.inspector.allowOnce}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 text-xs"
+                        onClick={() => void onDecide(approval.id, "deny")}
+                      >
+                        {dict.inspector.deny}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )
+                ))}
+              </div>
+            )}
+            <TaskApprovalSection taskId={dag.taskId} onSelectTask={dag.onSelectTask} disabled={runs.actionsDisabled} />
+          </div>
         ) : tab === "lineage" ? (
           <TraceCard projectDir={lineage.projectDir} refreshKey={lineage.refreshKey} />
         ) : tab === "dag" ? (
-          <DagTab disabled={runs.actionsDisabled} onOpenScript={onOpenScript} onPreviewDataset={onPreviewDataset} />
+          <DagTab
+            taskId={dag.taskId}
+            onSelectTask={dag.onSelectTask}
+            disabled={runs.actionsDisabled}
+            onOpenScript={onOpenScript}
+            onPreviewDataset={onPreviewDataset}
+          />
         ) : tab === "review" ? (
           <ReviewPanel
             disabled={runs.actionsDisabled}

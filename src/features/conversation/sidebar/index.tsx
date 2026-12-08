@@ -7,7 +7,6 @@ import { TasksCard } from "@/features/run/tasks-card";
 import { ScriptsPanel } from "@/features/scripts/scripts-panel";
 import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
-import type { DatasetRef } from "@/lib/generated";
 
 import { DataSources, type DataSourcesProps } from "./data-sources";
 import { ParquetPanel, type ParquetPanelProps } from "./parquet-panel";
@@ -28,9 +27,7 @@ export type ConversationSidePanelProps = {
   tasks: {
     revision: number;
     onNewTask: () => void;
-    onOpenSession: (sessionId: string) => void;
-    onOpenScript: (selection: ScriptSelection) => void;
-    onPreviewDataset: (dataset: DatasetRef) => void;
+    onOpenDag: (taskId: string) => void;
   };
 };
 
@@ -92,9 +89,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
             projectDir={props.projectDir}
             disabled={props.busy}
             refreshKey={props.tasks.revision}
-            onOpenSession={props.tasks.onOpenSession}
-            onOpenScript={props.tasks.onOpenScript}
-            onPreviewDataset={props.tasks.onPreviewDataset}
+            onOpenDag={props.tasks.onOpenDag}
           />
         )}
         {activeTab === "dataSources" && <DataSources {...props.data} busy={locked} />}

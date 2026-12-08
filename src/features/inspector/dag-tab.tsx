@@ -9,25 +9,28 @@ import type { TaskDto } from "@/lib/bindings";
 import type { DatasetRef } from "@/lib/generated";
 
 /**
- * The inspector's dag tab: pick a deliverable task and render its graph.
+ * The inspector's dag tab: render the selected deliverable task's graph.
  *
- * Task selection lives in the task list inside the conversation body, which the
- * inspector cannot see, so the tab resolves its own task: every deliverable
- * task, newest first, with the first one selected. A task without a finalized
- * DAG falls back to the panel's empty state.
+ * The selected task id is controlled by the parent: clicking a task in the
+ * left sidebar opens this tab with that task selected. When no
+ * valid selection exists (first open, or the task left the deliverable state),
+ * the tab falls back to the newest deliverable task.
  */
 export function DagTab({
+  taskId,
+  onSelectTask,
   disabled,
   onOpenScript,
   onPreviewDataset,
 }: {
+  taskId: string | null;
+  onSelectTask: (taskId: string | null) => void;
   disabled: boolean;
   onOpenScript: (selection: ScriptSelection) => void;
   onPreviewDataset: (dataset: DatasetRef) => void;
 }) {
   const dict = useDictionary().inspector;
   const [tasks, setTasks] = useState<TaskDto[]>([]);
-  const [taskId, setTaskId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,9 +44,9 @@ export function DagTab({
         }
         const deliverable = rows.filter((row) => row.status === "deliverable");
         setTasks(deliverable);
-        setTaskId((current) =>
-          current && deliverable.some((row) => row.taskId === current) ? current : (deliverable[0]?.taskId ?? null),
-        );
+        if (!taskId || !deliverable.some((row) => row.taskId === taskId)) {
+          onSelectTask(deliverable[0]?.taskId ?? null);
+        }
       } catch (caught) {
         if (!cancelled) {
           setError(errorMessage(caught));
@@ -67,7 +70,7 @@ export function DagTab({
         className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-xs"
         value={taskId ?? ""}
         disabled={disabled}
-        onChange={(event) => setTaskId(event.target.value)}
+        onChange={(event) => onSelectTask(event.target.value)}
       >
         {tasks.map((task) => (
           <option key={task.taskId} value={task.taskId}>

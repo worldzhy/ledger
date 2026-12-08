@@ -93,7 +93,6 @@ export function ConversationView({
     importFile,
     insertReference,
     refreshContext,
-    openSession,
   } = useConversation({
     projectDir,
     disabled,
@@ -102,6 +101,7 @@ export function ConversationView({
   });
 
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [dagTaskId, setDagTaskId] = useState<string | null>(null);
   const [scriptSelection, setScriptSelection] = useState<ScriptSelection | null>(null);
   const detailReturnTab = useRef<string | null>(null);
 
@@ -142,14 +142,13 @@ export function ConversationView({
         }
       })();
     },
-    onOpenSession: (sessionId) => {
-      setCreatingInSession(null);
-      void openSession(sessionId);
+    onOpenDag: (taskId) => {
+      setDagTaskId(taskId);
+      onInspectorTabChange("dag");
     },
     onOpenSettings: () => onSettingsStateChange("project"),
     onInspectorTab: onInspectorTabChange,
     onOpenScript: openScript,
-    onPreviewDataset: previewDataset,
     onClearScriptSelection: () => setScriptSelection(null),
   });
   const { workbench } = sidebar;
@@ -351,6 +350,7 @@ export function ConversationView({
               projectDir,
               refreshKey: `${active?.id ?? ""}:${runs[0]?.id ?? ""}`,
             }}
+            dag={{ taskId: dagTaskId, onSelectTask: setDagTaskId }}
             runs={{
               list: runs,
               activeRunId,
