@@ -79,25 +79,7 @@ export default function App() {
   if (!auth || !auth.loggedIn) {
     return (
       <LocaleProvider locale={locale}>
-        <LoginPage
-          showExpiredNotice={auth?.accessExpired ?? false}
-          onAuthenticated={() => {
-            void (async () => {
-              try {
-                setAuth(await api.oauthStatus());
-              } catch {
-                setAuth({
-                  loggedIn: false,
-                  accountId: null,
-                  name: null,
-                  email: null,
-                  scope: null,
-                  accessExpired: false,
-                });
-              }
-            })();
-          }}
-        />
+        <LoginPage showExpiredNotice={auth?.accessExpired ?? false} onAuthenticated={setAuth} />
       </LocaleProvider>
     );
   }

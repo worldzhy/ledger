@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AppSnapshot } from "@/lib/generated";
+import type { AuthSnapshot } from "@/lib/bindings";
 
 const mocks = vi.hoisted(() => ({
   listeners: new Map<string, (event: { payload: string }) => void>(),
@@ -25,8 +26,27 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("@/features/auth/login-page", () => ({
-  LoginPage: ({ showExpiredNotice }: { showExpiredNotice: boolean }) => (
-    <div data-testid="login-page" data-expired={showExpiredNotice} />
+  LoginPage: ({
+    showExpiredNotice,
+    onAuthenticated,
+  }: {
+    showExpiredNotice: boolean;
+    onAuthenticated: (auth: AuthSnapshot) => void;
+  }) => (
+    <button
+      data-testid="login-page"
+      data-expired={showExpiredNotice}
+      onClick={() =>
+        onAuthenticated({
+          loggedIn: true,
+          accountId: "account-1",
+          name: "Test User",
+          email: "test@example.com",
+          scope: "openid",
+          accessExpired: false,
+        })
+      }
+    />
   ),
 }));
 
@@ -49,6 +69,24 @@ describe("App authentication expiry", () => {
       scope: "account.read",
       accessExpired: false,
     });
+  });
+
+  it("uses the callback snapshot without re-probing the keychain", async () => {
+    vi.mocked(api.oauthStatus).mockResolvedValue({
+      loggedIn: false,
+      accountId: null,
+      name: null,
+      email: null,
+      scope: null,
+      accessExpired: false,
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByTestId("login-page"));
+
+    expect(await screen.findByRole("banner")).toBeInTheDocument();
+    expect(screen.queryByTestId("login-page")).not.toBeInTheDocument();
+    expect(api.oauthStatus).toHaveBeenCalledTimes(1);
   });
 
   it.each([

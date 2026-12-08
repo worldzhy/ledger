@@ -8,7 +8,7 @@ export const zh: AppCopy = {
     title: "登录 ledger",
     description: "ledger 通过 nightwatch 验证你的身份。你将被跳转到浏览器完成授权，随后自动回到这里。",
     action: "使用 nightwatch 登录",
-    busy: "正在打开浏览器…",
+    busy: "正在登录…",
     waitingForCallback: "等待浏览器回调…",
     callbackFailed: "登录回调未完成。你可以重试，或关闭窗口后再试一次。",
     cancelWaiting: "取消并重试",

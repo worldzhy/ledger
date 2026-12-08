@@ -9,7 +9,7 @@ export const en: AppCopy = {
     description:
       "ledger verifies your identity through nightwatch. You will be redirected to your browser to approve the access request, then returned here automatically.",
     action: "Continue with nightwatch",
-    busy: "Opening browser…",
+    busy: "Signing in…",
     waitingForCallback: "Waiting for the browser callback…",
     callbackFailed: "The login callback did not complete. You can retry, or close this window and try again.",
     cancelWaiting: "Cancel and retry",

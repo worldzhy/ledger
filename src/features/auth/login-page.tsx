@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-shell";
 
 import { BrandLogo } from "@/components/brand-logo";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary } from "@/i18n/locale";
 import { api, commandError, type CommandError } from "@/lib/api";
+import type { AuthSnapshot } from "@/lib/bindings";
 
 /**
  * Login gate rendered when the user is not authenticated.
@@ -21,13 +23,21 @@ export function LoginPage({
   onAuthenticated,
   showExpiredNotice,
 }: {
-  onAuthenticated: () => void;
+  onAuthenticated: (auth: AuthSnapshot) => void;
   showExpiredNotice: boolean;
 }) {
   const dict = useDictionary().login;
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<CommandError | null>(null);
+
+  const handleProcessing = useCallback((processing: boolean) => {
+    setBusy(processing);
+    if (processing) {
+      setWaiting(false);
+      setError(null);
+    }
+  }, []);
 
   const startLogin = async () => {
     setBusy(true);
@@ -69,7 +79,7 @@ export function LoginPage({
         </div>
       )}
 
-      {waiting ? (
+      {waiting && !busy ? (
         <Button variant="outline" size="lg" onClick={() => setWaiting(false)}>
           {dict.cancelWaiting}
         </Button>
@@ -79,12 +89,11 @@ export function LoginPage({
         </Button>
       )}
 
-      {waiting && <p className="text-xs text-muted-foreground">{dict.callbackFailed}</p>}
+      {waiting && !busy && <p className="text-xs text-muted-foreground">{dict.callbackFailed}</p>}
 
-      {/* Hidden listener: the deep-link handler lives in App.tsx so it can
-          drive the auth gate transition; this component only renders the
-          button. */}
-      <DeepLinkBridge onAuthenticated={onAuthenticated} onError={setError} />
+      {/* The listener transitions the parent directly with the callback result,
+          avoiding a second keychain probe after the tokens are persisted. */}
+      <DeepLinkBridge onAuthenticated={onAuthenticated} onError={setError} onProcessing={handleProcessing} />
     </div>
   );
 }
@@ -96,9 +105,6 @@ export function LoginPage({
  * login page being mounted; unmounting the page automatically stops
  * listening.
  */
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useEffect } from "react";
-
 /**
  * Deep-link scheme registered in `tauri.conf.json`. Only callback-shaped
  * payloads are forwarded: the event has carried non-URL completion markers
@@ -113,9 +119,11 @@ function isOAuthCallbackUrl(payload: string): boolean {
 function DeepLinkBridge({
   onAuthenticated,
   onError,
+  onProcessing,
 }: {
-  onAuthenticated: () => void;
+  onAuthenticated: (auth: AuthSnapshot) => void;
   onError: (error: CommandError) => void;
+  onProcessing: (processing: boolean) => void;
 }) {
   useEffect(() => {
     let unlisten: UnlistenFn | undefined;
@@ -125,21 +133,28 @@ function DeepLinkBridge({
       if (!isOAuthCallbackUrl(url)) {
         return;
       }
+      onProcessing(true);
       void (async () => {
         try {
-          await api.oauthHandleCallback(url);
-          if (!cancelled) onAuthenticated();
+          const snapshot = await api.oauthHandleCallback(url);
+          if (!cancelled) onAuthenticated(snapshot);
         } catch (caught) {
           if (!cancelled) onError(commandError(caught));
+        } finally {
+          if (!cancelled) onProcessing(false);
         }
       })();
     }).then((dispose) => {
-      unlisten = dispose;
+      if (cancelled) {
+        dispose();
+      } else {
+        unlisten = dispose;
+      }
     });
     return () => {
       cancelled = true;
       unlisten?.();
     };
-  }, [onAuthenticated, onError]);
+  }, [onAuthenticated, onError, onProcessing]);
   return null;
 }
