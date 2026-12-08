@@ -74,33 +74,19 @@ pub(super) fn approve_measured_sinks(
         )));
     }
 
-    let mut approvals = Vec::with_capacity(sinks.len());
-    for sink in sinks {
-        let Some(impact) = sink.impact.as_ref() else {
-            continue;
-        };
-        let plan = serde_json::to_value(&sink.plan).map_err(|e| {
-            AppError::from(ledger_workspace::error::workspace_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("encode plan for `{}`: {e}", sink.node_id),
-            ))
-        })?;
-        let impact = serde_json::to_value(impact).map_err(|e| {
-            AppError::from(ledger_workspace::error::workspace_error(
-                ledger_workspace::error::ErrorCode::Internal,
-                format!("encode row impact for `{}`: {e}", sink.node_id),
-            ))
-        })?;
-        approvals.push((sink.node_id.clone(), plan, impact));
-    }
+    let approvals: Vec<String> = sinks
+        .iter()
+        .filter(|sink| sink.impact.is_some())
+        .map(|sink| sink.node_id.clone())
+        .collect();
 
     let project_dir_owned = project_dir.to_path_buf();
     let task_run_id_owned = task_run_id.to_string();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_run_id = task_run_id_owned.clone();
         Box::pin(async move {
-            for (node_id, plan, impact) in approvals {
-                ledger_db::approve_deliverable(&pool, &task_run_id, &node_id, &plan, &impact)
+            for node_id in approvals {
+                ledger_db::approve_deliverable(&pool, &task_run_id, &node_id)
                     .await
                     .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             }

@@ -22,8 +22,6 @@ import type {
   ConversationSession,
   DiffAttempt,
   DiffRecord,
-  DeliverPlan,
-  RowImpact,
   EngineKind,
   ExtractionBatchSummary,
   LanguagePreference,
@@ -179,8 +177,7 @@ export const api = {
   taskRunAbort: (taskRunId: string) => same<TaskRunDto>(commands.taskRunAbort(taskRunId)),
   taskRunPreview: (taskId: string) => same<TaskRunDto>(commands.taskRunPreview(taskId)),
   /** Approves one sink (load node) of a previewed run. */
-  taskRunApprove: (taskRunId: string, nodeId: string, plan: DeliverPlan, approvedRowImpact: RowImpact) =>
-    same<TaskRunDto>(commands.taskRunApprove(taskRunId, nodeId, plan, approvedRowImpact)),
+  taskRunApprove: (taskRunId: string, nodeId: string) => same<TaskRunDto>(commands.taskRunApprove(taskRunId, nodeId)),
   taskRunCancel: (taskRunId: string) => same<TaskRunDto>(commands.taskRunCancel(taskRunId)),
   restoreCreateTask: (backupId: string, connectionId: string | null) =>
     same<RestoreTaskDto>(commands.taskCreateRestore(backupId, connectionId)),

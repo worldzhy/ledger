@@ -76,13 +76,13 @@ export function TaskApprovalPanel({
   }
 
   async function approve(sink: DeliverableDto) {
-    if (!run || !sink.plan || !sink.approvedRowImpact) {
+    if (!run) {
       return;
     }
     setBusy(`approve:${sink.nodeId}`);
     setError(null);
     try {
-      await api.taskRunApprove(run.taskRunId, sink.nodeId, sink.plan, sink.approvedRowImpact);
+      await api.taskRunApprove(run.taskRunId, sink.nodeId);
       await load();
       onDone();
     } catch (caught) {

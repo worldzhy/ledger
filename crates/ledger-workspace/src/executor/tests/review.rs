@@ -283,16 +283,11 @@ async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
     );
 
     let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
-    assert!(ledger_db::approve_deliverable(
-        &pool,
-        "run-review-1",
-        "load-1",
-        &serde_json::to_value(&retry.sinks[0].plan).expect("plan json"),
-        &serde_json::to_value(retry.sinks[0].impact.as_ref().expect("impact"))
-            .expect("impact json"),
-    )
-    .await
-    .expect("approve sink"));
+    assert!(
+        ledger_db::approve_deliverable(&pool, "run-review-1", "load-1")
+            .await
+            .expect("approve sink")
+    );
 
     let state = execute_graph(
         &combined,

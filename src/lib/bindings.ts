@@ -160,14 +160,14 @@ export const commands = {
 	 */
 	taskRunPreview: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_preview", { taskId }, options),
 	/**
-	 *  Persists the user's approval for one sink: its plan and the row impact the
-	 *  user confirmed. `task_run_start` writes exactly these rows, so without this
-	 *  step the run is refused and the user's edits are discarded.
+	 *  Approves the server-side preview snapshot for one sink. The plan, input
+	 *  hash, backup identity and row impact were persisted by `task_run_preview`;
+	 *  IPC supplies only the sink identity and cannot replace the approval basis.
 	 * 
 	 *  Only an `awaiting_confirmation` sink can be approved; approving the same
 	 *  sink twice, or one that already ran, fails closed.
 	 */
-	taskRunApprove: (taskRunId: string, nodeId: string, plan: DeliverPlan, approvedRowImpact: RowImpact, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_approve", { taskRunId, nodeId, plan, approvedRowImpact }, options),
+	taskRunApprove: (taskRunId: string, nodeId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskRunDto>("task_run_approve", { taskRunId, nodeId }, options),
 	/**
 	 *  Cancels an `awaiting_confirmation` deliverable run.
 	 * 
@@ -1151,6 +1151,18 @@ export type RowImpact = {
 	 *  `None` for `InsertListed` where restore is batch-level deletion.
 	 */
 	backupId?: string | null,
+	/**
+	 *  Content hash of the backup referenced by `backup_id`. Execution-time
+	 *  dry-runs may allocate a new id for the same before-image, but its bytes
+	 *  must match the approved snapshot.
+	 */
+	backupHash?: string | null,
+	/**
+	 *  SHA-256 of the exact input Parquet measured by this dry-run. For a
+	 *  reviewed transform this binds the materialized review decisions and
+	 *  resolve overrides, not just the transform's original result.
+	 */
+	inputHash?: string,
 	/**  When this row impact was measured (ISO 8601). */
 	takenAt: string,
 };

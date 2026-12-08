@@ -127,20 +127,12 @@ pub async fn record_measurement(
 /// Only an `awaiting_confirmation` sink can be approved; the affected-row count
 /// lets the caller fail closed when the sink was already approved, cancelled or
 /// completed. Returns `true` when a row changed.
-pub async fn approve(
-    pool: &SqlitePool,
-    task_run_id: &str,
-    node_id: &str,
-    plan: &Value,
-    approved_row_impact: &Value,
-) -> Result<bool> {
+pub async fn approve(pool: &SqlitePool, task_run_id: &str, node_id: &str) -> Result<bool> {
     let result = sqlx::query(
         "UPDATE task_run_deliverable
-         SET plan = ?, approved_row_impact = ?, status = ?
+         SET status = ?
          WHERE task_run_id = ? AND node_id = ? AND status = ?",
     )
-    .bind(plan)
-    .bind(approved_row_impact)
     .bind(APPROVED)
     .bind(task_run_id)
     .bind(node_id)
@@ -352,17 +344,17 @@ mod tests {
         assert_eq!(rows[1].status, FAILED);
         assert_eq!(rows[1].error_code.as_deref(), Some("dry run failed"));
 
-        assert!(
-            approve(&pool, "run-1", "load-1", &plan("public.a"), &impact)
-                .await
-                .expect("approve")
-        );
+        assert!(approve(&pool, "run-1", "load-1").await.expect("approve"));
         // Approving twice is refused: the sink is no longer awaiting.
-        assert!(
-            !approve(&pool, "run-1", "load-1", &plan("public.a"), &impact)
-                .await
-                .expect("second approve")
-        );
+        assert!(!approve(&pool, "run-1", "load-1")
+            .await
+            .expect("second approve"));
+        let approved = get(&pool, "run-1", "load-1")
+            .await
+            .expect("get approved")
+            .expect("approved row");
+        assert_eq!(approved.plan, plan("public.a"));
+        assert_eq!(approved.approved_row_impact, Some(impact.clone()));
 
         stamp_executed(
             &pool,

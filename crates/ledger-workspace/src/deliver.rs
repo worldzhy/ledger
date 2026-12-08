@@ -14,6 +14,7 @@ use std::path::Path;
 
 use ledger_connector_protocol::{DeliverMode, DeliverRequest, DeliverResponse};
 use ledger_types::{ActivityKind, Connection, DeliverPlan, RowImpact, ScalarValue};
+use sha2::{Digest, Sha256};
 
 use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use ledger_connector_client::ConnectorClient;
@@ -59,6 +60,7 @@ pub async fn dry_run(
     // content-addressed blob store. Stamp the window around `send`, not around
     // the DB metadata insert in `persist_backup`.
     let started_at = crate::store::now();
+    let input_hash = file_sha256(context.rows_dir)?;
     let response = send(
         client,
         ActivityKind::Deliver,
@@ -67,15 +69,25 @@ pub async fn dry_run(
         Some(options),
     )
     .await?;
+    if file_sha256(context.rows_dir)? != input_hash {
+        return Err(workspace_error(
+            ErrorCode::InputChanged,
+            "deliver input changed during the dry run",
+        ));
+    }
     let finished_at = crate::store::now();
     // ADR-032: the host returned a content-addressed backup path
     // (`.ledger/parquet/<hash>.parquet`). Persist a backup row keyed by a new
     // backup id and rewrite preview.backup_id from the raw path into that id
     // (the table PK, not a path string). task_run_id stays NULL until the
     // run finalizes — a dry-run backup may never be approved.
-    let backup_id = match response.backup_id {
-        Some(path) => Some(persist_backup(context, &path, &started_at, &finished_at)?),
-        None => None,
+    let (backup_id, backup_hash) = match response.backup_id {
+        Some(path) => {
+            let (backup_id, backup_hash) =
+                persist_backup(context, &path, &started_at, &finished_at)?;
+            (Some(backup_id), Some(backup_hash))
+        }
+        None => (None, None),
     };
     Ok(RowImpact {
         affected_rows: response.affected_rows,
@@ -83,19 +95,21 @@ pub async fn dry_run(
         updated_rows: response.updated_rows,
         deleted_rows: response.deleted_rows,
         backup_id,
+        backup_hash,
+        input_hash,
         taken_at: crate::store::now(),
     })
 }
 
 /// Validates a content-addressed backup produced in this project's blob
-/// directory, registers its bytes and metadata, and returns the backup id.
+/// directory, registers its bytes and metadata, and returns its id and hash.
 /// No id escapes unless both the blob index and backup row were persisted.
 fn persist_backup(
     context: &DeliverContext<'_>,
     backup_path: &str,
     started_at: &str,
     finished_at: &str,
-) -> Result<String, WorkspaceError> {
+) -> Result<(String, String), WorkspaceError> {
     let path = Path::new(backup_path);
     let blob_root = ledger_parquet_catalog::parquet_root(context.project_dir);
     if !path.is_absolute() || path.parent() != Some(blob_root.as_path()) {
@@ -119,6 +133,7 @@ fn persist_backup(
     }
 
     let backup_id = ledger_parquet_catalog::new_record_id();
+    let backup_hash = hash.clone();
     let row = ledger_db::BackupRow {
         backup_id: backup_id.clone(),
         file_hash: hash.clone(),
@@ -161,7 +176,7 @@ fn persist_backup(
             format!("cannot persist backup metadata: {error}"),
         )
     })?;
-    Ok(backup_id)
+    Ok((backup_id, backup_hash))
 }
 
 /// Runs one execute pass after the second gate (N == M) has been cleared.
@@ -182,6 +197,88 @@ pub async fn execute(
     Ok(response.written_rows)
 }
 
+pub(crate) fn file_sha256(path: &Path) -> Result<String, WorkspaceError> {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(path).map_err(|error| {
+        workspace_error(
+            ErrorCode::ResourceNotFound,
+            format!("cannot open deliver input `{path:?}`: {error}"),
+        )
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).map_err(|error| {
+            workspace_error(
+                ErrorCode::Internal,
+                format!("cannot read deliver input `{path:?}`: {error}"),
+            )
+        })?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// The approved backup id is a durable restore-point identity. Re-measurement
+/// may allocate another id for identical bytes, but the approved row and blob
+/// must still resolve to the content hash the user approved.
+fn validate_approved_backup(
+    context: &DeliverContext<'_>,
+    approved: &RowImpact,
+) -> Result<(), WorkspaceError> {
+    let (backup_id, expected_hash) = match (&approved.backup_id, &approved.backup_hash) {
+        (None, None) => return Ok(()),
+        (Some(backup_id), Some(expected_hash)) => (backup_id, expected_hash),
+        _ => {
+            return Err(workspace_error(
+                ErrorCode::InputChanged,
+                "approved backup identity is incomplete; preview again",
+            ));
+        }
+    };
+    let backup_id = backup_id.clone();
+    let backup = ledger_db::run_sync(context.project_dir, move |pool| {
+        Box::pin(async move { ledger_db::get_backup(&pool, &backup_id).await })
+    })
+    .map_err(|error| {
+        workspace_error(
+            ErrorCode::Internal,
+            format!("cannot load approved backup: {error}"),
+        )
+    })?
+    .ok_or_else(|| {
+        workspace_error(
+            ErrorCode::InputChanged,
+            "approved backup no longer exists; preview again",
+        )
+    })?;
+    if &backup.file_hash != expected_hash {
+        return Err(workspace_error(
+            ErrorCode::InputChanged,
+            "approved backup identity now references different content",
+        ));
+    }
+    let path = ledger_parquet_catalog::parquet_file(context.project_dir, expected_hash).map_err(
+        |error| {
+            workspace_error(
+                ErrorCode::InputChanged,
+                format!("invalid backup hash: {error}"),
+            )
+        },
+    )?;
+    if file_sha256(&path)? != *expected_hash {
+        return Err(workspace_error(
+            ErrorCode::InputChanged,
+            "approved backup content no longer matches its approved hash",
+        ));
+    }
+    Ok(())
+}
+
 /// The second gate (ADR-019 decision four): compare the approved row impact's
 /// row breakdown against the rows the rerun dry-run just measured. The gate
 /// passes only when every computable field matches — a sum-level equality can
@@ -189,11 +286,16 @@ pub async fn execute(
 /// both, but the target already drifted).
 ///
 /// `None` fields are strategies that cannot split insert from update; both
-/// sides must agree on `None` vs `Some(_)`.
+/// sides must agree on `None` vs `Some(_)`. The exact input and backup bytes
+/// are also bound to approval. Backup ids and timestamps are measurement
+/// identities, so a rerun may renew them when the underlying bytes match.
 pub fn second_gate_passes(approved: &RowImpact, rerun: &RowImpact) -> bool {
     approved.inserted_rows == rerun.inserted_rows
         && approved.updated_rows == rerun.updated_rows
         && approved.deleted_rows == rerun.deleted_rows
+        && approved.input_hash == rerun.input_hash
+        && approved.backup_hash == rerun.backup_hash
+        && approved.backup_id.is_some() == rerun.backup_id.is_some()
 }
 
 /// Runs the full second-gate sequence: re-run the dry-run, compare against the
@@ -207,12 +309,19 @@ pub async fn execute_with_second_gate(
     options: &DryRunOptions,
     approved: &RowImpact,
 ) -> Result<SecondGateOutcome, WorkspaceError> {
+    validate_approved_backup(context, approved)?;
     let rerun = dry_run(client, context, options).await?;
     if !second_gate_passes(approved, &rerun) {
         let drifted_fields: Vec<&'static str> = [
             ("inserted", approved.inserted_rows != rerun.inserted_rows),
             ("updated", approved.updated_rows != rerun.updated_rows),
             ("deleted", approved.deleted_rows != rerun.deleted_rows),
+            ("input", approved.input_hash != rerun.input_hash),
+            (
+                "backup",
+                approved.backup_hash != rerun.backup_hash
+                    || approved.backup_id.is_some() != rerun.backup_id.is_some(),
+            ),
         ]
         .into_iter()
         .filter(|(_, drifted)| *drifted)
@@ -238,9 +347,9 @@ pub enum SecondGateOutcome {
     Blocked {
         approved: RowImpact,
         rerun: RowImpact,
-        /// Which breakdown fields drifted; each is one of `"inserted"`,
-        /// `"updated"`, `"deleted"`. Computed by the orchestration layer so
-        /// the tool adapter only formats the response.
+        /// Which approval fields drifted; each is one of `"inserted"`,
+        /// `"updated"`, `"deleted"`, `"input"`, or `"backup"`. Computed by
+        /// the orchestration layer so the tool adapter only formats the response.
         drifted_fields: Vec<&'static str>,
     },
     /// The gate passed and the plan was applied. Carries the rerun row impact
@@ -925,7 +1034,8 @@ mod tests {
         // Leaked for the 'static lifetime; tests are short-lived.
         let connection = Box::leak(Box::new(connection));
         let plan = Box::leak(Box::new(plan()));
-        let rows_dir = Box::leak(Box::new(std::path::PathBuf::from("/tmp/batch")));
+        let rows_dir = Box::leak(Box::new(project_dir.join("rows.parquet")));
+        std::fs::write(&*rows_dir, b"deliver-input").expect("deliver input");
         let context = DeliverContext {
             connection,
             auth: "",
@@ -1064,11 +1174,71 @@ mod tests {
             updated_rows: Some(0),
             deleted_rows: Some(0),
             backup_id: None,
+            backup_hash: None,
+            input_hash: String::from("input"),
             taken_at: String::new(),
         };
         assert!(second_gate_passes(&make(Some(42)), &make(Some(42))));
         assert!(!second_gate_passes(&make(Some(42)), &make(Some(43))));
         assert!(!second_gate_passes(&make(Some(42)), &make(None)));
+    }
+
+    #[test]
+    fn second_gate_binds_content_but_not_measurement_identity() {
+        let approved = RowImpact {
+            affected_rows: 1,
+            inserted_rows: Some(1),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
+            backup_id: Some(String::from("backup-approved")),
+            backup_hash: Some(String::from("backup-content")),
+            input_hash: String::from("approved-input"),
+            taken_at: String::from("2026-12-01T00:00:00Z"),
+        };
+        let rerun = RowImpact {
+            backup_id: Some(String::from("backup-rerun")),
+            taken_at: String::from("2026-12-01T00:01:00Z"),
+            ..approved.clone()
+        };
+        assert!(second_gate_passes(&approved, &rerun));
+
+        let changed_input = RowImpact {
+            input_hash: String::from("changed-input"),
+            ..rerun.clone()
+        };
+        assert!(!second_gate_passes(&approved, &changed_input));
+        let changed_backup = RowImpact {
+            backup_hash: Some(String::from("changed-backup")),
+            ..rerun
+        };
+        assert!(!second_gate_passes(&approved, &changed_backup));
+    }
+
+    #[tokio::test]
+    async fn second_gate_rejects_a_missing_approved_backup() {
+        let (client, context, options) = params(DeliverResponse {
+            mode: DeliverMode::DryRun,
+            affected_rows: 42,
+            written_rows: 42,
+            inserted_rows: Some(42),
+            updated_rows: Some(0),
+            deleted_rows: Some(0),
+            backup_id: Some(String::from("backup")),
+        });
+        let approved = dry_run(&client, &context, &options)
+            .await
+            .expect("approval dry run");
+        let backup_id = approved.backup_id.clone().expect("backup id");
+        ledger_db::run_sync(context.project_dir, move |pool| {
+            Box::pin(async move { ledger_db::delete_backup(&pool, &backup_id).await })
+        })
+        .expect("delete approved backup row");
+
+        let error = execute_with_second_gate(&client, &context, &options, &approved)
+            .await
+            .expect_err("missing approved backup must block execution");
+        assert_eq!(error.error_code(), ErrorCode::InputChanged);
+        assert_eq!(*client.calls.lock().expect("calls"), 1);
     }
 
     #[tokio::test]
@@ -1088,6 +1258,8 @@ mod tests {
             updated_rows: Some(0),
             deleted_rows: Some(0),
             backup_id: None,
+            backup_hash: None,
+            input_hash: file_sha256(context.rows_dir).expect("input hash"),
             taken_at: String::from("2026-11-28T00:00:00.000Z"),
         };
         let outcome = execute_with_second_gate(&client, &context, &options, &approved)
@@ -1135,6 +1307,8 @@ mod tests {
             updated_rows: Some(0),
             deleted_rows: Some(0),
             backup_id: None,
+            backup_hash: None,
+            input_hash: file_sha256(context.rows_dir).expect("input hash"),
             taken_at: String::from("2026-11-28T00:00:00.000Z"),
         };
         let outcome = execute_with_second_gate(&client, &context, &options, &approved)
@@ -1224,7 +1398,7 @@ mod tests {
             connection: &connection,
             auth: "",
             plan: &plan,
-            rows_dir: project_dir,
+            rows_dir: &backup_path,
             project_dir,
         };
         let client = StubClient {

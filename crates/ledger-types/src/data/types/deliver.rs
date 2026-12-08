@@ -123,6 +123,16 @@ pub struct RowImpact {
     /// `None` for `InsertListed` where restore is batch-level deletion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_id: Option<String>,
+    /// Content hash of the backup referenced by `backup_id`. Execution-time
+    /// dry-runs may allocate a new id for the same before-image, but its bytes
+    /// must match the approved snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_hash: Option<String>,
+    /// SHA-256 of the exact input Parquet measured by this dry-run. For a
+    /// reviewed transform this binds the materialized review decisions and
+    /// resolve overrides, not just the transform's original result.
+    #[serde(default)]
+    pub input_hash: String,
     /// When this row impact was measured (ISO 8601).
     pub taken_at: String,
 }

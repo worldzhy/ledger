@@ -138,15 +138,9 @@ async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
     let pool = ledger_db::open(project_dir)
         .await
         .expect("reopen ledger.db");
-    let approved = ledger_db::approve_deliverable(
-        &pool,
-        "run-preview-1",
-        "load-1",
-        &serde_json::to_value(&plan).expect("plan json"),
-        &serde_json::to_value(sink.impact.as_ref().expect("impact")).expect("impact json"),
-    )
-    .await
-    .expect("persist approval");
+    let approved = ledger_db::approve_deliverable(&pool, "run-preview-1", "load-1")
+        .await
+        .expect("persist approval");
     assert!(approved, "the measured sink is awaiting confirmation");
 
     let state = execute_graph(
@@ -409,15 +403,9 @@ async fn preview_measures_each_sink_and_retries_only_the_failed_one() {
     .expect("preview");
     assert!(measured.sinks.iter().all(|sink| sink.error.is_none()));
     for sink in &measured.sinks {
-        let approved = ledger_db::approve_deliverable(
-            &pool,
-            "run-sinks-1",
-            &sink.node_id,
-            &serde_json::to_value(&sink.plan).expect("plan json"),
-            &serde_json::to_value(sink.impact.as_ref().expect("impact")).expect("impact json"),
-        )
-        .await
-        .expect("approve sink");
+        let approved = ledger_db::approve_deliverable(&pool, "run-sinks-1", &sink.node_id)
+            .await
+            .expect("approve sink");
         assert!(approved, "{} was waiting for approval", sink.node_id);
     }
 
@@ -510,16 +498,11 @@ async fn local_extract_can_feed_load_directly() {
     let pool = ledger_db::open(project_dir)
         .await
         .expect("reopen ledger.db");
-    let sink = &preview.sinks[0];
-    assert!(ledger_db::approve_deliverable(
-        &pool,
-        "run-local-load",
-        "load-local",
-        &serde_json::to_value(&sink.plan).expect("plan json"),
-        &serde_json::to_value(sink.impact.as_ref().expect("impact")).expect("impact json"),
-    )
-    .await
-    .expect("approve local load"));
+    assert!(
+        ledger_db::approve_deliverable(&pool, "run-local-load", "load-local")
+            .await
+            .expect("approve local load")
+    );
 
     let state = execute_graph(
         &client,

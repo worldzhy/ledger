@@ -406,9 +406,9 @@ pub async fn preview_write_back(
 /// dry-run vs the approved row impact) → execute → post-execution
 /// reconciliation → sink row mirror.
 ///
-/// `approved_row_impact` is the row impact the user confirmed for this sink
-/// (possibly from an edited plan); `task_run_id` + `node_id` identify the
-/// `task_run_deliverable` row this pass stamps. Returns the written row count
+/// `approved_row_impact` is the server-measured impact approved for this sink;
+/// `task_run_id` + `node_id` identify the `task_run_deliverable` row this pass
+/// stamps. Returns the written row count
 /// and the execution-time rerun measurement; a drift blocks before writing and
 /// reports [`deliver::SecondGateOutcome::Blocked`] instead.
 #[allow(clippy::too_many_arguments)]
@@ -1075,15 +1075,11 @@ mod tests {
         )
         .await
         .expect("record sink");
-        assert!(ledger_db::approve_deliverable(
-            &pool,
-            &task_run_id,
-            "load-1",
-            &plan_json,
-            &serde_json::to_value(&impact).expect("impact json"),
-        )
-        .await
-        .expect("approve sink"));
+        assert!(
+            ledger_db::approve_deliverable(&pool, &task_run_id, "load-1")
+                .await
+                .expect("approve sink")
+        );
 
         // Now drive the executor.
         let outcome = execute_write_back(

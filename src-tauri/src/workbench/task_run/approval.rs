@@ -1,4 +1,3 @@
-use ledger_types::{DeliverPlan, RowImpact};
 use tauri::State;
 
 use super::deliverables::cancel_sinks;
@@ -78,9 +77,9 @@ pub async fn task_run_preview(
     read_task_run(&project_dir, &task_run_id)
 }
 
-/// Persists the user's approval for one sink: its plan and the row impact the
-/// user confirmed. `task_run_start` writes exactly these rows, so without this
-/// step the run is refused and the user's edits are discarded.
+/// Approves the server-side preview snapshot for one sink. The plan, input
+/// hash, backup identity and row impact were persisted by `task_run_preview`;
+/// IPC supplies only the sink identity and cannot replace the approval basis.
 ///
 /// Only an `awaiting_confirmation` sink can be approved; approving the same
 /// sink twice, or one that already ran, fails closed.
@@ -90,24 +89,9 @@ pub async fn task_run_approve(
     state: State<'_, AppState>,
     task_run_id: String,
     node_id: String,
-    plan: DeliverPlan,
-    approved_row_impact: RowImpact,
 ) -> CommandResult<TaskRunDto> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
-
-    let plan_value = serde_json::to_value(&plan).map_err(|e| {
-        AppError::from(ledger_workspace::error::workspace_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode plan: {e}"),
-        ))
-    })?;
-    let impact_value = serde_json::to_value(&approved_row_impact).map_err(|e| {
-        AppError::from(ledger_workspace::error::workspace_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("encode row impact: {e}"),
-        ))
-    })?;
 
     let project_dir_owned = project_dir.clone();
     let task_run_id_owned = task_run_id.clone();
@@ -116,15 +100,9 @@ pub async fn task_run_approve(
         let task_run_id = task_run_id_owned.clone();
         let node_id = node_id_owned.clone();
         Box::pin(async move {
-            ledger_db::approve_deliverable(
-                &pool,
-                &task_run_id,
-                &node_id,
-                &plan_value,
-                &impact_value,
-            )
-            .await
-            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
+            ledger_db::approve_deliverable(&pool, &task_run_id, &node_id)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
     .map_err(|e| {

@@ -185,7 +185,7 @@ pub async fn preview_graph(
         let plan = load.delivery.clone();
         let sink = match resolve_load_input(project_dir, &load.input, &registry) {
             Err(err) => PreviewSink::failed(load.id.clone(), plan, None, err.to_string()),
-            Ok(rows_dir) => match reusable_sink(already_measured.get(&load.id)) {
+            Ok(rows_dir) => match reusable_sink(already_measured.get(&load.id), &rows_dir) {
                 Some(sink) => sink,
                 None => match crate::dag::preview_write_back(client, project_dir, &plan, &rows_dir)
                     .await
@@ -252,9 +252,17 @@ fn measured_sinks(
 }
 
 /// Rebuilds a sink result from an earlier successful measurement.
-fn reusable_sink(row: Option<&ledger_db::DeliverableRow>) -> Option<PreviewSink> {
+fn reusable_sink(
+    row: Option<&ledger_db::DeliverableRow>,
+    current_rows_dir: &Path,
+) -> Option<PreviewSink> {
     let row = row?;
     let impact: RowImpact = serde_json::from_value(row.approved_row_impact.clone()?).ok()?;
+    // A review edit can change the materialized subset without changing the
+    // transform result itself. Reuse a measurement only for identical bytes.
+    if crate::deliver::file_sha256(current_rows_dir).ok()? != impact.input_hash {
+        return None;
+    }
     let plan: DeliverPlan = serde_json::from_value(row.plan.clone()).ok()?;
     Some(PreviewSink {
         node_id: row.node_id.clone(),

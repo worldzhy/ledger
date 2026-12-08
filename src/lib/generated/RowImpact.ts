@@ -34,6 +34,18 @@ deletedRows?: number | null,
  */
 backupId?: string | null, 
 /**
+ * Content hash of the backup referenced by `backup_id`. Execution-time
+ * dry-runs may allocate a new id for the same before-image, but its bytes
+ * must match the approved snapshot.
+ */
+backupHash?: string | null, 
+/**
+ * SHA-256 of the exact input Parquet measured by this dry-run. For a
+ * reviewed transform this binds the materialized review decisions and
+ * resolve overrides, not just the transform's original result.
+ */
+inputHash: string, 
+/**
  * When this row impact was measured (ISO 8601).
  */
 takenAt: string, };
