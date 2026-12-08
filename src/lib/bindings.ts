@@ -847,7 +847,12 @@ export type ErrorCode =
  */
 "TOO_LARGE" | 
 /**  A command exited non-zero. */
-"COMMAND_FAILED" | "TIMEOUT" | "UNAUTHORIZED" | "UNREACHABLE" | "CANCELLED" | "INTERNAL";
+"COMMAND_FAILED" | "TIMEOUT" | 
+/**
+ *  A deliver exceeded its budget after target mutation may have begun.
+ *  The caller must reconcile the target before deciding whether to retry.
+ */
+"DELIVER_OUTCOME_UNKNOWN" | "UNAUTHORIZED" | "UNREACHABLE" | "CANCELLED" | "INTERNAL";
 
 /**
  *  DAG execution mode — whether the executor runs every node in one pass or
