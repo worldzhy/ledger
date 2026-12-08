@@ -5,11 +5,23 @@ use serde_json::Value;
 use super::transport::ToolAnnotations;
 use super::{error::invalid, transport::ToolDescription};
 
-/// Whether a tool returns rows (data) or a one-shot result (action).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ToolKind {
+/// Explicit capability descriptor shared by discovery, extraction and SQL calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ToolCapability {
+    /// A schema-on-read data tool with connector-specific arguments.
     Data,
+    /// A SQL data tool with a known statement parameter and writability hint.
+    Sql {
+        argument: String,
+        read_only: bool,
+    },
     Action,
+}
+
+impl ToolCapability {
+    pub fn is_data(&self) -> bool {
+        matches!(self, Self::Data | Self::Sql { .. })
+    }
 }
 
 impl ToolDescription {
@@ -25,15 +37,17 @@ impl ToolDescription {
     }
 }
 
-/// Infers the server's role from the tool's advertised semantics.
-///
-/// The inference is fail-closed: without an explicit description promising
-/// a row set, every tool defaults to `Action` so a mutation tool whose name
-/// merely contains `sql` / `query` / `execute` (e.g. `execute_pipeline`,
-/// `run_query_job`) is never silently triggered as a data extraction. Only
-/// when both the name speaks of executing SQL/query **and** the description
-/// advertises rows does the tool become `Data` (ADR-020 decision three).
-pub(super) fn tool_kind(tool: &ToolDescription) -> ToolKind {
+/// Resolves one tool's role once, so a SQL tool cannot be an action during
+/// discovery but a data source during query. An explicit statement parameter
+/// takes precedence over the legacy name/description heuristic.
+pub(super) fn tool_capability(tool: &ToolDescription) -> ToolCapability {
+    if let Some(argument) = sql_argument(tool) {
+        return ToolCapability::Sql {
+            argument,
+            read_only: tool.is_read_only(),
+        };
+    }
+
     let name = tool.name.to_ascii_lowercase();
     let name_speaks_rows =
         name.contains("sql") || name.contains("query") || name.contains("execute");
@@ -46,9 +60,9 @@ pub(super) fn tool_kind(tool: &ToolDescription) -> ToolKind {
         || description.contains("result set")
         || description.contains("returns") && description.contains("table");
     if name_speaks_rows && description_speaks_rows {
-        ToolKind::Data
+        ToolCapability::Data
     } else {
-        ToolKind::Action
+        ToolCapability::Action
     }
 }
 
@@ -120,7 +134,10 @@ pub(super) fn sql_query_tool(
 fn sql_candidates(tools: &[ToolDescription]) -> Vec<(&ToolDescription, String)> {
     tools
         .iter()
-        .filter_map(|tool| sql_argument(tool).map(|argument| (tool, argument)))
+        .filter_map(|tool| match tool_capability(tool) {
+            ToolCapability::Sql { argument, .. } => Some((tool, argument)),
+            ToolCapability::Data | ToolCapability::Action => None,
+        })
         .collect()
 }
 
@@ -181,13 +198,13 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(tool_kind(&sql), ToolKind::Data);
+        assert_eq!(tool_capability(&sql), ToolCapability::Data);
 
         // Fail-closed: the name speaks of SQL but the description does not
         // promise rows — treat it as an action tool so a mutation is never
         // silently triggered as data extraction.
         let sql_no_rows = tool("sql_exec_tool", None, None, None);
-        assert_eq!(tool_kind(&sql_no_rows), ToolKind::Action);
+        assert_eq!(tool_capability(&sql_no_rows), ToolCapability::Action);
 
         let post = tool(
             "post_message",
@@ -195,7 +212,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(tool_kind(&post), ToolKind::Action);
+        assert_eq!(tool_capability(&post), ToolCapability::Action);
 
         // The description mentions "result set" but the name is action-shaped;
         // without a SQL/query/execute name signal the tool stays an action.
@@ -205,7 +222,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(tool_kind(&create_issue), ToolKind::Action);
+        assert_eq!(tool_capability(&create_issue), ToolCapability::Action);
 
         // A mutation tool whose name merely contains `execute` must not be
         // treated as a data source.
@@ -215,7 +232,21 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(tool_kind(&execute_pipeline), ToolKind::Action);
+        assert_eq!(tool_capability(&execute_pipeline), ToolCapability::Action);
+    }
+
+    #[test]
+    fn statement_schema_gives_discovery_and_query_the_same_sql_capability() {
+        let capability = tool_capability(&sql_tool(Some(true)));
+        assert!(
+            matches!(
+                capability,
+                ToolCapability::Sql { ref argument, read_only: true }
+                if argument == "sql"
+            ),
+            "SQL input schema must classify the tool even without row-oriented prose"
+        );
+        assert!(capability.is_data());
     }
 
     #[test]

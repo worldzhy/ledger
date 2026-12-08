@@ -50,7 +50,7 @@ use mutate::dispatch;
 use query::validate_read_only_statement;
 use rows::{convert, extract_rows, infer_columns, rows_of};
 use session::SqlSession;
-use tools::{find_tool, sql_execution_tool, sql_query_tool, tool_kind, ToolKind};
+use tools::{find_tool, sql_execution_tool, sql_query_tool, tool_capability, ToolCapability};
 use transport::{backend_url, Transport};
 
 use crate::connector::{
@@ -87,9 +87,9 @@ impl Connector for McpSource {
             // The inferred role is carried on the catalog itself so it is
             // persisted with the connection's discovery record instead of
             // living only in host memory (ADR-020 decision three).
-            let kind = match tool_kind(tool) {
-                ToolKind::Data => ResourceKind::Table,
-                ToolKind::Action => ResourceKind::McpAction,
+            let kind = match tool_capability(tool) {
+                ToolCapability::Data | ToolCapability::Sql { .. } => ResourceKind::Table,
+                ToolCapability::Action => ResourceKind::McpAction,
             };
             resources.push(Resource {
                 resource: tool.name.clone(),
@@ -128,7 +128,7 @@ impl Connector for McpSource {
         let mut transport = Transport::connect(&url, auth).await?;
         let tools = transport.list_tools().await?;
         let tool = find_tool(&tools, request.resource)?;
-        if tool_kind(tool) != ToolKind::Data {
+        if !tool_capability(tool).is_data() {
             return Err(invalid(format!(
                 "tool `{}` is an action tool, not a data source; use callTool",
                 request.resource
@@ -240,7 +240,7 @@ impl Connector for McpSource {
         let mut transport = Transport::connect(&url, auth).await?;
         let tools = transport.list_tools().await?;
         let tool = find_tool(&tools, request.name)?;
-        if tool_kind(tool) != ToolKind::Action {
+        if tool_capability(tool).is_data() {
             return Err(invalid(format!(
                 "tool `{}` returns rows; it is extracted, not called",
                 request.name
