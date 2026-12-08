@@ -34,6 +34,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -78,9 +79,21 @@ def normalize_birthday(value: str) -> str:
     return value.strip().replace("/", "-")
 
 
-def load_accounts(data_dir: Path) -> list[dict[str, str]]:
+def input_paths(data_dir: Path) -> list[Path]:
+    declared = os.environ.get("LEDGER_INPUT_PATHS", "")
+    if declared:
+        return [Path(value) for value in declared.split(os.pathsep) if value]
+    single = os.environ.get("LEDGER_INPUT_PATH", "")
+    if single:
+        return [Path(single)]
+    return sorted(
+        path for path in data_dir.iterdir() if path.suffix.lower() in {".csv", ".xlsx"}
+    )
+
+
+def load_accounts(paths: list[Path]) -> list[dict[str, str]]:
     accounts: list[dict[str, str]] = []
-    for path in sorted(data_dir.glob("*.csv")):
+    for path in sorted((path for path in paths if path.suffix.lower() == ".csv"), key=lambda path: path.name):
         with path.open(newline="", encoding="utf-8") as handle:
             for row in csv.DictReader(handle):
                 account_id = f"{path.stem}:{row['id'].strip()}"
@@ -104,10 +117,10 @@ def load_accounts(data_dir: Path) -> list[dict[str, str]]:
     return accounts
 
 
-def load_email_aliases(data_dir: Path) -> dict[str, str]:
+def load_email_aliases(paths: list[Path]) -> dict[str, str]:
     """Return a bidirectional alias map: alias_email -> canonical_email."""
-    path = data_dir / "email_aliases.xlsx"
-    if not path.is_file():
+    path = next((path for path in paths if path.name == "email_aliases.xlsx"), None)
+    if path is None or not path.is_file():
         return {}
     import openpyxl
 
@@ -129,10 +142,10 @@ def load_email_aliases(data_dir: Path) -> dict[str, str]:
     return aliases
 
 
-def load_devices(data_dir: Path) -> dict[str, set[str]]:
+def load_devices(paths: list[Path]) -> dict[str, set[str]]:
     """Return account_id -> set of device_ids."""
-    path = data_dir / "device_fingerprints.xlsx"
-    if not path.is_file():
+    path = next((path for path in paths if path.name == "device_fingerprints.xlsx"), None)
+    if path is None or not path.is_file():
         return {}
     import openpyxl
 
@@ -278,23 +291,26 @@ def evidence_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     return evidence
 
 
-def write_outputs(rows: list[dict[str, object]], data_dir: Path, output_dir: Path) -> None:
+def write_outputs(rows: list[dict[str, object]], paths: list[Path], output_dir: Path) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    result_path = Path(os.environ.get("LEDGER_OUTPUT_PATH", output_dir / "result.parquet"))
+    evidence_path = Path(os.environ.get("LEDGER_EVIDENCE_PATH", output_dir / "evidence.parquet"))
+    result_path.parent.mkdir(parents=True, exist_ok=True)
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
     result = pa.Table.from_pylist(rows)
-    pq.write_table(result, output_dir / "result.parquet")
-    pq.write_table(
-        pa.Table.from_pylist(evidence_rows(rows)),
-        output_dir / "evidence.parquet",
-    )
+    pq.write_table(result, result_path)
+    pq.write_table(pa.Table.from_pylist(evidence_rows(rows)), evidence_path)
 
     inputs = []
-    for path in sorted(data_dir.iterdir()):
-        if path.suffix.lower() not in {".csv", ".xlsx"}:
-            continue
-        relative = path.relative_to(data_dir.parent).as_posix()
+    for path in sorted(paths, key=lambda path: path.name):
+        relative = (
+            f"data/{path.name}"
+            if os.environ.get("LEDGER_INPUT_PATHS") or os.environ.get("LEDGER_INPUT_PATH")
+            else path.relative_to(path.parent.parent).as_posix()
+        )
         inputs.append(
             {
                 "kind": "table",
@@ -305,7 +321,7 @@ def write_outputs(rows: list[dict[str, object]], data_dir: Path, output_dir: Pat
                 },
             }
         )
-    (output_dir / "inputs.json").write_text(
+    (result_path.parent / "inputs.json").write_text(
         json.dumps(inputs, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -343,17 +359,18 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    accounts = load_accounts(args.data)
+    paths = input_paths(args.data)
+    accounts = load_accounts(paths)
     if args.check:
         # Dependency-free path: CSV only, no xlsx.
         rows = resolve(accounts)
         print(json.dumps(summary(rows), ensure_ascii=False, sort_keys=True))
         return 0
 
-    aliases = load_email_aliases(args.data)
-    devices = load_devices(args.data)
+    aliases = load_email_aliases(paths)
+    devices = load_devices(paths)
     rows = resolve(accounts, aliases, devices)
-    write_outputs(rows, args.data, args.output)
+    write_outputs(rows, paths, args.output)
     print(json.dumps(summary(rows), ensure_ascii=False, sort_keys=True))
     return 0
 

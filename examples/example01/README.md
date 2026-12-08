@@ -44,7 +44,8 @@ no cross-email linking: a person using two addresses stays in two groups.
   `classification`, `group_size`, `match_signals`, `partners`.
 - `outputs/evidence.parquet`: one `_row_id`/`partner_id` row per pair, plus a
   blank-partner row for single accounts so every result row has evidence.
-- `outputs/inputs.json`: both CSVs as `workspaceFile` refs with SHA-256.
+- `outputs/inputs.json`: all four CSV/XLSX inputs as `projectFile` refs with
+  SHA-256.
 
 `_row_id` is unique in the result and every result id has at least one evidence
 row, which is what a reviewable flow requires.
@@ -66,17 +67,11 @@ python3 scripts/resolve_accounts.py --check --data data
 Expected summary: 12 accounts, 6 groups, 4 same-person accounts, 5 shared-email
 accounts, 2 undetermined accounts, 1 single account.
 
-To register the run as a transform result, save the task with:
-
-| Field | Value |
-| --- | --- |
-| Command | `python3 scripts/resolve_accounts.py` |
-| Transform | `solidcore-account-identity` |
-| Result path | `outputs/result.parquet` |
-| Evidence path | `outputs/evidence.parquet` |
-| Input manifest | `outputs/inputs.json` |
-| Implementation file | `scripts/resolve_accounts.py` |
-| Requires review | yes |
+A generated example project already contains the **Resolve duplicate accounts**
+task. Its DAG has four workspace-file Extract nodes and one four-input Transform
+node that references `scripts/resolve_accounts.py` by content hash. Run the task
+from the DAG panel to produce a reviewable transform result; no manual transform
+registration is needed.
 
 The result resolves to "needs human review". Each row carries a `_determination`
 column (ADR-040): `determined` rows enter the **review phase** (accept or

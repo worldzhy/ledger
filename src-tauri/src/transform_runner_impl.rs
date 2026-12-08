@@ -15,7 +15,8 @@ use ledger_agent_runtime::image;
 use ledger_agent_runtime::run_gate::Execution;
 use ledger_types::MountSpec;
 use ledger_workspace::transform_runner::{
-    TransformRunError, TransformRunOutcome, TransformRunRequest, TransformRunner,
+    container_input_path, TransformRunError, TransformRunOutcome, TransformRunRequest,
+    TransformRunner,
 };
 use tauri::{AppHandle, Manager};
 
@@ -121,7 +122,7 @@ fn build_mounts(request: &TransformRunRequest) -> Vec<MountSpec> {
     for (index, input) in request.input_paths.iter().enumerate() {
         mounts.push(MountSpec {
             host_path: input.to_string_lossy().into_owned(),
-            container_path: format!("/work/inputs/{index}.parquet"),
+            container_path: container_input_path(index, input),
             read_only: true,
         });
     }
