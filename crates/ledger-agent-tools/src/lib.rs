@@ -4,13 +4,13 @@
 //! Workspace storage, extraction, query, diff, context, credentials, policy
 //! IO and other data-plane mechanics live in `ledger-workspace`; consumers
 //! depend on it directly. This crate only hosts agent tool adapters and the
-//! control-plane workspace state (audit / capabilities / policy / session).
+//! control-plane workspace state (audit / capabilities / session).
 
+pub mod audit;
+pub mod capabilities;
 pub mod error;
+pub mod session;
 pub mod tools;
-mod workspace;
-
-pub use workspace::{audit, capabilities, policy, session};
 
 pub use error::ToolError;
 pub use ledger_workspace::WorkspaceError;

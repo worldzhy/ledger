@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{parse_args, PreparedCall, Tool, ToolContext};
+use crate::capabilities;
 use crate::error::ToolError;
-use crate::workspace::capabilities;
 use ledger_workspace::store;
 
 pub struct SkillCreateTool;

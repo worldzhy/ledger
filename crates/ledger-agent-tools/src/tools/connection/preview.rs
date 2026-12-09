@@ -51,7 +51,7 @@ impl DbQueryInput {
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
-        let destination = crate::policy::destination_key(
+        let destination = ledger_workspace::credentials::destination_key(
             &connection.connection_id,
             &connection.endpoint,
             &ctx.credentials

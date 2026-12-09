@@ -36,7 +36,11 @@ pub(crate) fn resolve(
 }
 
 pub(crate) fn destination(connection: &Connection, auth: &str) -> String {
-    crate::policy::destination_key(&connection.connection_id, &connection.endpoint, auth)
+    ledger_workspace::credentials::destination_key(
+        &connection.connection_id,
+        &connection.endpoint,
+        auth,
+    )
 }
 
 /// Rejects a retry reference that does not name an existing batch of the
