@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ledger_workspace::credentials::{CredentialStore, KeychainStore};
+use ledger_settings::credentials::{CredentialStore, KeychainStore};
 use tauri::{AppHandle, State};
 
 use crate::agent;

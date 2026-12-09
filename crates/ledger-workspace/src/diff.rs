@@ -12,9 +12,9 @@ use ledger_types::{
 };
 
 use super::failure::AttemptFailure;
-use crate::dataset;
 use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
+use ledger_parquet_catalog as catalog;
 
 pub struct DiffParams {
     pub left: DatasetRef,
@@ -74,9 +74,9 @@ pub struct DiffOutcome {
 
 /// Runs one diff and always leaves a `DiffRecord`, succeeded or failed.
 pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, WorkspaceError> {
-    let diff_id = dataset::new_record_id();
+    let diff_id = catalog::new_record_id();
     let started_at = store::now();
-    let staging = dataset::diff_staging_dir(project_dir, &diff_id)?;
+    let staging = catalog::diff_staging_dir(project_dir, &diff_id)?;
     store::ensure_dir(&staging)?;
 
     match attempt(project_dir, &params, &diff_id, &staging, &started_at) {
@@ -90,7 +90,7 @@ pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, Works
                 key_columns,
             } = error;
             let AttemptFailure { code, message } = failure;
-            let _ = std::fs::remove_file(staging.join(dataset::RESULT_FILE));
+            let _ = std::fs::remove_file(staging.join(catalog::RESULT_FILE));
             let record = DiffRecord {
                 diff_id: diff_id.clone(),
                 left: params.left.clone(),
@@ -146,9 +146,9 @@ fn attempt(
         }
     }
 
-    let left_path = dataset::resolve_dataset_ref(project_dir, &params.left)?;
-    let right_path = dataset::resolve_dataset_ref(project_dir, &params.right)?;
-    let result_path = staging.join(dataset::RESULT_FILE);
+    let left_path = catalog::resolve_dataset_ref(project_dir, &params.left)?;
+    let right_path = catalog::resolve_dataset_ref(project_dir, &params.right)?;
+    let result_path = staging.join(catalog::RESULT_FILE);
 
     let request = WorkerDiffRequest {
         left_path: left_path.display().to_string(),
@@ -166,7 +166,7 @@ fn attempt(
         key_columns: Some(response.key_columns),
         schema_delta: Some(response.schema_delta),
         counts: Some(response.counts),
-        result_ref: Some(dataset::RESULT_FILE.to_string()),
+        result_ref: Some(catalog::RESULT_FILE.to_string()),
         result_hash: Some(response.result_hash),
         output_hash: Some(response.output_hash),
         status: DiffStatus::Succeeded,
@@ -180,7 +180,7 @@ fn attempt(
     mirror_to_db(project_dir, &record, staging).map_err(DiffAttemptError::from_error)?;
     // ADR-032: staging parquet moves into content-addressed blob store.
     let result_hash = record.result_hash.clone().unwrap_or_default();
-    dataset::commit_staging(project_dir, staging, &result_hash)?;
+    catalog::commit_staging(project_dir, staging, &result_hash)?;
     Ok(record)
 }
 

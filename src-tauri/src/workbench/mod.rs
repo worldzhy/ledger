@@ -41,12 +41,13 @@ pub use task_run::{
     task_run_preview, task_run_start, DagOutputDto, DagProgressDto, DeliverableDto, TaskRunDto,
 };
 
+use ledger_parquet_catalog as catalog;
+use ledger_settings::credentials::KeychainStore;
 use ledger_types::{
     ArtifactPreview, Catalog, DatasetRef, DiffAttempt, DiffRecord, ExtractionBatchSummary,
     TransformAttempt, TransformInput,
 };
-use ledger_workspace::credentials::KeychainStore;
-use ledger_workspace::{dataset, workbench};
+use ledger_workspace::{extraction, workbench};
 use tauri::State;
 
 use crate::error::{AppError, CommandResult};
@@ -75,7 +76,7 @@ pub async fn connection_get_catalog(
     connection_id: String,
 ) -> CommandResult<Option<Catalog>> {
     let project_dir = project(&state)?;
-    dataset::read_catalog(&project_dir, &connection_id).map_err(AppError::from)
+    ledger_connector_client::read_catalog(&project_dir, &connection_id).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -123,7 +124,7 @@ pub async fn connection_list_batches(
     resource: Option<String>,
 ) -> CommandResult<Vec<ExtractionBatchSummary>> {
     let project_dir = project(&state)?;
-    dataset::list_extractions(
+    extraction::list_extractions(
         &project_dir,
         connection_id.as_deref(),
         resource.as_deref(),
@@ -174,7 +175,7 @@ pub async fn dataset_diff(
 #[specta::specta]
 pub async fn dataset_list_diffs(state: State<'_, AppState>) -> CommandResult<Vec<DiffRecord>> {
     let project_dir = crate::project::resolve(&state)?;
-    dataset::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
+    catalog::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -212,8 +213,8 @@ pub async fn connection_delete_batch(
         extraction_id,
     };
     let _guard = state.project_dir_lock.lock().await;
-    dataset::delete_extraction(&project_dir, &table).map_err(AppError::from)?;
-    dataset::list_extractions(
+    catalog::delete_extraction(&project_dir, &table).map_err(AppError::from)?;
+    extraction::list_extractions(
         &project_dir,
         Some(&connection_id),
         Some(&resource),
@@ -231,6 +232,6 @@ pub async fn dataset_delete_diff(
 ) -> CommandResult<Vec<DiffRecord>> {
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
-    dataset::delete_diff(&project_dir, &diff_id).map_err(AppError::from)?;
-    dataset::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
+    catalog::delete_diff(&project_dir, &diff_id).map_err(AppError::from)?;
+    catalog::list_diffs(&project_dir, LIST_LIMIT).map_err(AppError::from)
 }

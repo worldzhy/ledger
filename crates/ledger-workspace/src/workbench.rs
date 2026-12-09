@@ -16,8 +16,6 @@ use ledger_types::{
     ArtifactPreview, Catalog, DatasetRef, ExtractionBatchSummary, Initiator, TransformInput,
 };
 
-use crate::credentials::CredentialStore;
-use crate::dataset;
 use crate::diff::{self, DiffOutcome};
 use crate::error::WorkspaceError;
 use crate::extraction::{self, ExtractParams};
@@ -27,6 +25,8 @@ use crate::store;
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
 use ledger_connector_client::{ConnectorClientError, HostHealth};
+use ledger_parquet_catalog as catalog;
+use ledger_settings::credentials::CredentialStore;
 
 /// Runs discovery and records the catalog next to the connection.
 pub async fn discover(
@@ -238,14 +238,14 @@ pub fn preview_table(
     project_dir: &Path,
     table: &DatasetRef,
 ) -> Result<ArtifactPreview, WorkspaceError> {
-    let path = dataset::resolve_dataset_ref(project_dir, table)?;
+    let path = catalog::resolve_dataset_ref(project_dir, table)?;
     let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }
 
 /// Previews the verified result file of one diff.
 pub fn preview_diff(project_dir: &Path, diff_id: &str) -> Result<ArtifactPreview, WorkspaceError> {
-    let path = dataset::resolve_diff_result(project_dir, diff_id)?;
+    let path = catalog::resolve_diff_result(project_dir, diff_id)?;
     let display = store::relative_path(project_dir, &path);
     preview::read_parquet(&path, display, preview::MAX_ROWS)
 }

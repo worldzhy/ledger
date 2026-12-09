@@ -10,12 +10,13 @@ use std::sync::Arc;
 
 use ledger_agent_tools::tools::{Registry, ToolContext};
 use ledger_connector_client::{ConnectorClient, StdioConnectorClient};
+use ledger_settings::config;
+use ledger_settings::credentials::MemoryStore;
 use ledger_types::{
     Connection, ConnectionKind, ExtractionStatus, ModelSettings, PreviewKind, ToolResult,
     ToolStatus,
 };
-use ledger_workspace::credentials::MemoryStore;
-use ledger_workspace::{config, dataset, store, workbench};
+use ledger_workspace::{extraction, store, workbench};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::Connection as SqlConnection;
@@ -208,7 +209,7 @@ async fn the_workbench_previews_real_extracted_batches() {
     assert_eq!(summary.row_count, 3);
     assert_eq!(summary.files, 1);
 
-    let batches = dataset::list_extractions(project_dir, Some(connection), Some("items"), 50)
+    let batches = extraction::list_extractions(project_dir, Some(connection), Some("items"), 50)
         .await
         .expect("list");
     assert_eq!(batches.len(), 1);
@@ -261,9 +262,11 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     assert_eq!(catalog["resourceCount"], 1);
     assert_eq!(catalog["resources"][0]["resource"], "items");
     assert_eq!(catalog["resources"][0]["primaryKey"][0], "id");
-    assert!(dataset::catalog_file(project_dir, CONNECTION)
-        .expect("catalog path")
-        .is_file());
+    assert!(
+        ledger_connector_client::catalog_file(project_dir, CONNECTION)
+            .expect("catalog path")
+            .is_file()
+    );
 
     let first = extract(&registry, &ctx, "call-extract-1").await;
     let second = extract(&registry, &ctx, "call-extract-2").await;
@@ -278,7 +281,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
         first_manifest.rows_hash, second_manifest.rows_hash,
         "the same source data must hash the same on a rerun"
     );
-    assert!(dataset::cleanup_stale_staging(project_dir).is_ok());
+    assert!(ledger_parquet_catalog::cleanup_stale_staging(project_dir).is_ok());
 
     let worker = match binary("LEDGER_TABULAR_ENGINE_BIN", "ledger-tabular-engine") {
         Some(path) => path,

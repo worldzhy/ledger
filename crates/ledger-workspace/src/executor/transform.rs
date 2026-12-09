@@ -8,10 +8,10 @@ use ledger_types::{
 };
 use serde_json::json;
 
-use crate::dataset;
 use crate::error::{workspace_error, WorkspaceError};
 use crate::transform::{register_transform, RegisterTransform};
 use crate::transform_runner::{TransformKind, TransformRunRequest, TransformRunner};
+use ledger_parquet_catalog as catalog;
 
 use super::runtime::NodeRuntime;
 
@@ -47,7 +47,7 @@ fn resolve_transform_inputs(
         ));
     }
     for input in config.inputs.iter().skip(incoming.len()) {
-        let path = dataset::resolve_dataset_ref(project_dir, &input.table).map_err(|error| {
+        let path = catalog::resolve_dataset_ref(project_dir, &input.table).map_err(|error| {
             workspace_error(
                 ErrorCode::Internal,
                 format!("resolve dataset path: {error}"),

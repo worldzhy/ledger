@@ -22,9 +22,9 @@ use ledger_agent_tools::audit::{self, ContextManifest};
 use ledger_agent_tools::error::ToolError;
 use ledger_agent_tools::session;
 use ledger_agent_tools::tools::{self, PreparedCall, Registry, ToolContext};
-use ledger_workspace::config;
-use ledger_workspace::credentials::{self, CredentialStore};
-use ledger_workspace::policy;
+use ledger_settings::config;
+use ledger_settings::credentials::{self, CredentialStore};
+use ledger_settings::policy;
 use ledger_workspace::store;
 
 use ledger_types::policy::{is_connection_granted, is_granted};
@@ -165,7 +165,7 @@ impl AgentRuntime {
         // diff runs so the model knows which DatasetRef inputs `dataset.transform`
         // can target.
         let (extraction_batches, transforms, diff_runs) = tokio::join!(
-            ledger_workspace::dataset::list_extractions(project_dir, None, None, 50),
+            ledger_workspace::extraction::list_extractions(project_dir, None, None, 50),
             {
                 let pd = project_dir.to_path_buf();
                 tokio::task::spawn_blocking(move || {
@@ -175,7 +175,7 @@ impl AgentRuntime {
             {
                 let pd = project_dir.to_path_buf();
                 tokio::task::spawn_blocking(move || {
-                    ledger_workspace::dataset::list_diffs(&pd, 50).unwrap_or_default()
+                    ledger_parquet_catalog::list_diffs(&pd, 50).unwrap_or_default()
                 })
             },
         );

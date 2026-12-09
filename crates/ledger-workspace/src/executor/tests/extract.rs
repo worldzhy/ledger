@@ -1,6 +1,6 @@
 use super::*;
-use crate::dataset;
 use ledger_connector_client::UnavailableConnectorClient;
+use ledger_parquet_catalog as catalog;
 use ledger_types::{
     ConnectorSource, DagState, DatasetRef, ExecutionMode, ExtractNodeConfig, GraphNode, NodeOutput,
     OutputPort, TaskGraph,
@@ -48,7 +48,7 @@ async fn extract_node_runs_an_mcp_tool_and_keeps_its_observed_schema() {
 
     assert_eq!(state.completed_nodes, vec![String::from("extract-1")]);
     assert_eq!(state.node_outputs.len(), 1);
-    let output_path = dataset::resolve_dataset_ref(project_dir, &state.node_outputs[0].dataset)
+    let output_path = catalog::resolve_dataset_ref(project_dir, &state.node_outputs[0].dataset)
         .expect("resolve batch dataset");
     assert!(output_path.is_file(), "the batch parquet must exist");
     {
@@ -72,7 +72,7 @@ async fn extract_node_runs_an_mcp_tool_and_keeps_its_observed_schema() {
 fn seed_mcp_connection(project_dir: &Path, connection_id: &str, tool: &str) {
     use ledger_types::{Catalog, ConnectionKind, ConnectionTransport, Resource, ResourceKind};
 
-    let mut file = crate::config::ConnectionsFile::default();
+    let mut file = ledger_settings::config::ConnectionsFile::default();
     file.connections.push(ledger_types::Connection {
         connection_id: connection_id.to_string(),
         label: String::from("snowflake-mcp"),
@@ -83,7 +83,7 @@ fn seed_mcp_connection(project_dir: &Path, connection_id: &str, tool: &str) {
             url: String::from("https://snowflake.example.invalid/mcp"),
         },
     });
-    crate::config::save_connections(project_dir, &file).expect("save connections");
+    ledger_settings::config::save_connections(project_dir, &file).expect("save connections");
 
     let catalog = Catalog {
         connection_id: connection_id.to_string(),

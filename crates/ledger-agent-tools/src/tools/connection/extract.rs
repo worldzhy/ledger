@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::error::ToolError;
 use ledger_connector_client::ConnectorClient;
-use ledger_workspace::dataset;
+use ledger_parquet_catalog as catalog;
 use ledger_workspace::extraction::{self, ExtractParams};
 
 use super::*;
@@ -205,7 +205,7 @@ impl Tool for ConnectionExtractTool {
             resource: record.resource.clone(),
             extraction_id: record.extraction_id.clone(),
         };
-        let path = dataset::resolve_dataset_ref(&ctx.project_dir, &dataset_ref)?;
+        let path = catalog::resolve_dataset_ref(&ctx.project_dir, &dataset_ref)?;
         let artifact = Some(ctx.relative(&path));
         let sha256 = record.file_hash.clone();
         let columns = record

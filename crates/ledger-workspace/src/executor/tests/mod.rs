@@ -217,7 +217,7 @@ pub(super) use ledger_types::sha256_hex;
 /// Seeds a sqlite connection in settings and ledger.db — no credential
 /// needed, so the write-back path resolves it in-process.
 pub(super) fn seed_connection(project_dir: &Path) {
-    let mut file = crate::config::ConnectionsFile::default();
+    let mut file = ledger_settings::config::ConnectionsFile::default();
     file.connections.push(ledger_types::Connection {
         connection_id: String::from("conn"),
         label: String::from("sqlite"),
@@ -226,7 +226,7 @@ pub(super) fn seed_connection(project_dir: &Path) {
         credential_ref: String::new(),
         transport: Default::default(),
     });
-    crate::config::save_connections(project_dir, &file).expect("save connections");
+    ledger_settings::config::save_connections(project_dir, &file).expect("save connections");
 }
 
 /// Seeds a running task_run row so dag_state persistence has a target.

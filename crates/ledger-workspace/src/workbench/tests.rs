@@ -11,10 +11,10 @@ use ledger_types::{
 use serde_json::{json, Value};
 
 use super::*;
-use crate::config;
-use crate::credentials::MemoryStore;
 use crate::error::ErrorCode;
 use ledger_parquet_io::{record_batch, BatchSink};
+use ledger_settings::config;
+use ledger_settings::credentials::MemoryStore;
 
 fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {
     ConnectorClientError::Coded {
@@ -203,7 +203,7 @@ async fn discover_records_the_catalog() {
     assert_eq!(catalog.resources.len(), 1);
     assert_eq!(catalog.fingerprint, "fake-fingerprint");
 
-    let stored = dataset::read_catalog(project_dir, id)
+    let stored = ledger_connector_client::read_catalog(project_dir, id)
         .expect("read")
         .expect("catalog");
     assert_eq!(stored, catalog);
@@ -241,7 +241,7 @@ async fn extract_returns_a_summary_and_advances_the_watermark() {
         .expect("second");
     assert_ne!(first.extraction_id, second.extraction_id);
 
-    let watermarks = dataset::read_connection_watermarks(project_dir, id).expect("watermarks");
+    let watermarks = watermarks::read_connection_watermarks(project_dir, id).expect("watermarks");
     assert_eq!(watermarks.watermarks.len(), 1);
     assert_eq!(watermarks.watermarks[0].watermark, json!({ "offset": 2 }));
     assert_eq!(
@@ -410,7 +410,7 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
 
     // Tamper the registered result file.
     let result =
-        dataset::resolve_dataset_ref(project_dir, &query_ref).expect("transform result file");
+        catalog::resolve_dataset_ref(project_dir, &query_ref).expect("transform result file");
     std::fs::write(&result, b"tampered").expect("tamper");
     let error = preview_table(project_dir, &query_ref).expect_err("tampered result");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);

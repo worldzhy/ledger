@@ -18,9 +18,9 @@ use ledger_types::{
 };
 
 use super::failure::AttemptFailure as AttemptError;
-use crate::dataset;
 use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
+use ledger_parquet_catalog as catalog;
 
 pub(crate) const DEFAULT_MAX_ROWS: u64 = 10_000;
 const HARD_MAX_ROWS: u64 = 50_000;
@@ -42,10 +42,10 @@ pub struct QueryOutcome {
 /// Runs one ad-hoc SQL transform and always leaves a record, succeeded or
 /// failed.
 pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, WorkspaceError> {
-    let transform_id = dataset::new_record_id();
+    let transform_id = catalog::new_record_id();
     let started_at = store::now();
     let max_rows = params.max_rows.clamp(1, HARD_MAX_ROWS);
-    let staging = dataset::query_staging_dir(project_dir, &transform_id)?;
+    let staging = catalog::query_staging_dir(project_dir, &transform_id)?;
     store::ensure_dir(&staging)?;
 
     let (record, result_source) = match attempt(
@@ -57,7 +57,7 @@ pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, Wo
         max_rows,
     ) {
         Ok(record) => {
-            let result_path = staging.join(dataset::RESULT_FILE);
+            let result_path = staging.join(catalog::RESULT_FILE);
             (record, Some(result_path))
         }
         Err(error) => {
@@ -122,7 +122,7 @@ fn attempt(
     max_rows: u64,
 ) -> Result<TransformRecord, AttemptError> {
     let inputs = resolve_inputs(project_dir, &params.inputs)?;
-    let result_path = staging.join(dataset::RESULT_FILE);
+    let result_path = staging.join(catalog::RESULT_FILE);
     let request = WorkerQueryRequest {
         sql: params.sql.clone(),
         inputs,
@@ -182,7 +182,7 @@ fn resolve_inputs(
                     format!("duplicate input alias `{alias}`"),
                 ));
             }
-            let path = dataset::resolve_dataset_ref(project_dir, &input.table)?;
+            let path = catalog::resolve_dataset_ref(project_dir, &input.table)?;
             Ok(WorkerQueryInput {
                 alias: alias.to_string(),
                 path: path.display().to_string(),
@@ -214,7 +214,7 @@ fn verify_result(
 ) -> Result<(), WorkspaceError> {
     for entry in fs::read_dir(staging)? {
         let entry = entry?;
-        if entry.file_name() != dataset::RESULT_FILE {
+        if entry.file_name() != catalog::RESULT_FILE {
             return Err(workspace_error(
                 ErrorCode::Internal,
                 format!(

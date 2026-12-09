@@ -19,9 +19,9 @@ use ledger_types::{
     TaskGraph, TransformSpec,
 };
 
-use crate::credentials::KeychainStore;
 use crate::deliver;
 use crate::error::{workspace_error, ErrorCode, WorkspaceError};
+use ledger_settings::credentials::KeychainStore;
 
 /// Outcome of [`finalize`]: the frozen graph plus the updated task row.
 #[derive(Debug, Clone)]
@@ -469,7 +469,7 @@ pub async fn execute_write_back(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dataset;
+    use ledger_parquet_catalog as catalog;
     use ledger_types::{
         ConnectorSource, DeliverColumnMap, GraphEdge, OutputPort, TransformInput,
         TransformNodeConfig, TransformSpec, WriteStrategy,
@@ -952,7 +952,7 @@ mod tests {
         let project_dir = dir.path();
 
         // 1. Configure a sqlite connection (no credential).
-        let mut file = crate::config::ConnectionsFile::default();
+        let mut file = ledger_settings::config::ConnectionsFile::default();
         file.connections.push(Connection {
             connection_id: String::from("conn"),
             label: String::from("sqlite"),
@@ -961,7 +961,7 @@ mod tests {
             credential_ref: String::new(),
             transport: Default::default(),
         });
-        crate::config::save_connections(project_dir, &file).expect("connections");
+        ledger_settings::config::save_connections(project_dir, &file).expect("connections");
 
         // 2. Seed a committed extraction batch: parquet blob + ledger.db row.
         let parquet_bytes = b"placeholder parquet";
@@ -1027,7 +1027,7 @@ mod tests {
         let (plan, dataset) = load_node_delivery(&graph).expect("load node");
 
         // 6. Preview: dry-run over the resolved delivery.
-        let rows_dir = dataset::resolve_dataset_ref(project_dir, &dataset).expect("rows dir");
+        let rows_dir = catalog::resolve_dataset_ref(project_dir, &dataset).expect("rows dir");
         let impact = preview_write_back(&client, project_dir, plan, &rows_dir)
             .await
             .expect("preview");

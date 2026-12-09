@@ -1,7 +1,7 @@
 use ledger_agent_tools::tools::PreparedCall;
+use ledger_settings::policy;
 use ledger_types::policy::ConnectionKey;
 use ledger_types::ProjectPolicy;
-use ledger_workspace::policy;
 
 pub(super) fn connection_key(prepared: &PreparedCall) -> Option<ConnectionKey> {
     prepared.policy.as_ref().map(|scope| ConnectionKey {

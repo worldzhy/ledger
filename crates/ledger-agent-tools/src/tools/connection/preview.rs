@@ -2,18 +2,18 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_connector_protocol::{QueryOutput, QueryRequest as WireQueryRequest, QueryResponse};
+use ledger_types::cell_text as cell;
 use ledger_types::{
     ColumnInfo, ColumnSchema, Connection, ConnectionKind, LogicalType, ScalarValue, TestOutcome,
     ToolCategory, ToolResult, ToolStatus,
 };
-use ledger_workspace::scalar::cell;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::{workspace_error, ErrorCode, ToolError};
 use ledger_connector_client::ConnectorClient;
-use ledger_workspace::credentials::CredentialStore;
+use ledger_settings::credentials::CredentialStore;
 use ledger_workspace::store;
 
 mod validate;
@@ -51,7 +51,7 @@ impl DbQueryInput {
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
-        let destination = ledger_workspace::credentials::destination_key(
+        let destination = ledger_settings::credentials::destination_key(
             &connection.connection_id,
             &connection.endpoint,
             &ctx.credentials

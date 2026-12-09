@@ -3,10 +3,10 @@ use async_trait::async_trait;
 use ledger_connector_client::{ConnectorClient, ConnectorClientError, HostHealth};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
 use ledger_parquet_io::{record_batch, BatchSink, Row};
+use ledger_settings::credentials::MemoryStore;
 use ledger_types::{
     Catalog, Connection, ConnectionKind, ModelSettings, Resource, ResourceKind, WriteMode,
 };
-use ledger_workspace::credentials::MemoryStore;
 use ledger_workspace::error::ErrorCode;
 use std::sync::Mutex;
 

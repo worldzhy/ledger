@@ -253,7 +253,7 @@ mod tests {
 
     fn context(project_dir: &std::path::Path) -> ToolContext {
         // A configured connection profile so `ctx.connection("conn")` resolves.
-        let mut file = ledger_workspace::config::ConnectionsFile::default();
+        let mut file = ledger_settings::config::ConnectionsFile::default();
         file.connections.push(Connection {
             connection_id: String::from("conn"),
             label: String::from("fake"),
@@ -262,13 +262,13 @@ mod tests {
             credential_ref: String::new(),
             transport: Default::default(),
         });
-        ledger_workspace::config::save_connections(project_dir, &file).expect("connections");
+        ledger_settings::config::save_connections(project_dir, &file).expect("connections");
         ToolContext::load(
             project_dir,
             &project_dir.join("global"),
             &project_dir.join("models.json"),
             "finalize-test",
-            std::sync::Arc::new(ledger_workspace::credentials::MemoryStore::default()),
+            std::sync::Arc::new(ledger_settings::credentials::MemoryStore::default()),
             reqwest::Client::new(),
         )
         .expect("tool context")

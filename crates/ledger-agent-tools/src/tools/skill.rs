@@ -175,7 +175,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use ledger_workspace::credentials::MemoryStore;
+    use ledger_settings::credentials::MemoryStore;
 
     use super::*;
 

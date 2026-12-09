@@ -88,7 +88,7 @@ fn seed_review_connections(project_dir: &Path) {
     use ledger_types::{
         Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
     };
-    let mut file = crate::config::ConnectionsFile::default();
+    let mut file = ledger_settings::config::ConnectionsFile::default();
     file.connections.push(Connection {
         connection_id: String::from("conn"),
         label: String::from("sqlite"),
@@ -107,7 +107,7 @@ fn seed_review_connections(project_dir: &Path) {
             url: String::from("https://snowflake.example.invalid/mcp"),
         },
     });
-    crate::config::save_connections(project_dir, &file).expect("save connections");
+    ledger_settings::config::save_connections(project_dir, &file).expect("save connections");
 
     let catalog = Catalog {
         connection_id: String::from("snow-review"),
@@ -241,9 +241,11 @@ async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
     );
 
     // Accept every row the host derived.
-    let result_path =
-        crate::dataset::resolve_dataset_ref(project_dir, &preview.state.node_outputs[1].dataset)
-            .expect("resolve transform product");
+    let result_path = ledger_parquet_catalog::resolve_dataset_ref(
+        project_dir,
+        &preview.state.node_outputs[1].dataset,
+    )
+    .expect("resolve transform product");
     let (columns, rows) = ledger_parquet_io::read_table(&result_path).expect("read result");
     let id_index = columns
         .iter()

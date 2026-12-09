@@ -205,9 +205,9 @@ fn retry_targets_must_exist() {
 
 #[test]
 fn changing_an_endpoint_invalidates_the_existing_grant() {
+    use ledger_settings::policy::grant_connection;
     use ledger_types::policy::{is_connection_granted, ConnectionKey};
     use ledger_types::{PolicyAction, ProjectPolicy, ANY_RESOURCE};
-    use ledger_workspace::policy::grant_connection;
 
     let directory = tempfile::tempdir().expect("temp");
     let ctx = context(directory.path());

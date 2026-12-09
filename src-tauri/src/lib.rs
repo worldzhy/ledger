@@ -136,7 +136,7 @@ pub fn run() {
             // invisible leftovers; clean them off the startup path.
             if let Some(project_dir) = config.project_dir.clone() {
                 std::thread::spawn(move || {
-                    if let Err(error) = ledger_workspace::dataset::cleanup_stale_staging(
+                    if let Err(error) = ledger_parquet_catalog::cleanup_stale_staging(
                         std::path::Path::new(&project_dir),
                     ) {
                         eprintln!("staging cleanup failed: {error}");

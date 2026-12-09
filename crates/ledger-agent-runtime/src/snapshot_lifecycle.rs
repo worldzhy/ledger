@@ -64,7 +64,7 @@ pub async fn snapshot_usage(
 /// Cleanup is best effort: a missed file only costs space, and a failed switch
 /// would be worse than a leftover directory.
 pub async fn cleanup_stale_staging(root: PathBuf) -> Result<(), AgentRuntimeError> {
-    tokio::task::spawn_blocking(move || ledger_workspace::dataset::cleanup_stale_staging(&root))
+    tokio::task::spawn_blocking(move || ledger_parquet_catalog::cleanup_stale_staging(&root))
         .await
         .map_err(|e| AgentRuntimeError::Io(std::io::Error::other(e.to_string())))?
         .map_err(|error| AgentRuntimeError::DependencyFailed(error.to_string()))

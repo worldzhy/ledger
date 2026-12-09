@@ -5,15 +5,16 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse};
+use ledger_parquet_catalog as catalog;
 use ledger_parquet_io::{content_hash_rows, read_table};
 use ledger_types::{
     normalize_key_columns, schema_hash, Catalog, ColumnSchema, Connection, ExtractionRecord,
     ExtractionStatus, ExtractionWatermark, Initiator, RecordRef, Resource,
 };
 
-use crate::dataset;
 use crate::error::{workspace_error, ErrorCode, WorkspaceError};
 use crate::store;
+use crate::workbench::{locks, watermarks};
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
 use ledger_connector_client::{ConnectorClientError, HostHealth};
@@ -44,11 +45,10 @@ pub async fn discover(
     client: &dyn ConnectorClient,
     auth: &str,
 ) -> Result<Catalog, WorkspaceError> {
-    let _guard =
-        dataset::ResourceLocks::global().try_acquire_discover(&connection.connection_id)?;
+    let _guard = locks::ResourceLocks::global().try_acquire_discover(&connection.connection_id)?;
     let catalog = client.discover(connection, auth).await?;
     store::write_json(
-        &dataset::catalog_file(project_dir, &connection.connection_id)?,
+        &ledger_connector_client::catalog_file(project_dir, &connection.connection_id)?,
         &catalog,
     )?;
     Ok(catalog)
@@ -77,11 +77,11 @@ pub async fn extract(
         )
     })?;
 
-    let _guard = dataset::ResourceLocks::global()
+    let _guard = locks::ResourceLocks::global()
         .try_acquire(&connection.connection_id, &resource.resource)?;
 
-    let extraction_id = dataset::new_record_id();
-    let staging = dataset::extraction_staging_dir(project_dir, &extraction_id)?;
+    let extraction_id = catalog::new_record_id();
+    let staging = catalog::extraction_staging_dir(project_dir, &extraction_id)?;
     store::ensure_dir(&staging)?;
     let started_at = store::now();
     let watermark_before = params.watermark.clone();
@@ -222,7 +222,7 @@ pub async fn extract(
     write_and_commit(project_dir, &staging, &extraction_id, &record).await?;
 
     if let Some(watermark_after) = outcome.watermark_after {
-        dataset::upsert_watermark(
+        watermarks::upsert_watermark(
             project_dir,
             ExtractionWatermark {
                 connection_id: connection.connection_id.clone(),
@@ -491,13 +491,13 @@ async fn write_and_commit(
     // ADR-032: staging parquet moves into the content-addressed blob store
     // at `.ledger/parquet/<file_hash>.parquet`.
     if let Some(hash) = record.file_hash.as_deref() {
-        dataset::commit_staging(project_dir, staging, hash)?;
+        catalog::commit_staging(project_dir, staging, hash)?;
     }
     // ADR-029: DB is now the source of truth. Failure here is fatal.
     mirror_to_db(project_dir, record).await?;
     // Retention is best effort and must not fail an extraction that already
     // committed. The catalog itself checks diff/query/transform references.
-    let _ = dataset::prune_extractions(project_dir);
+    let _ = catalog::prune_extractions(project_dir);
     Ok(())
 }
 
@@ -569,6 +569,27 @@ async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(
         .await
         .map_err(|e| workspace_error(ErrorCode::Internal, format!("insert extraction: {e}")))?;
     Ok(())
+}
+
+/// Lists extraction batches from ledger.db (ADR-029).
+pub async fn list_extractions(
+    project_dir: &Path,
+    connection_id: Option<&str>,
+    resource: Option<&str>,
+    limit: usize,
+) -> Result<Vec<ledger_types::ExtractionBatchSummary>, WorkspaceError> {
+    let pool = ledger_db::open(project_dir)
+        .await
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    let rows = ledger_db::list_extractions(&pool, connection_id, resource, limit)
+        .await
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let record = row_to_record(&row)?;
+        out.push(ledger_types::ExtractionBatchSummary::from_record(&record));
+    }
+    Ok(out)
 }
 
 /// ADR-029: loads one extraction record from ledger.db. Async version for

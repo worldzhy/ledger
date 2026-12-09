@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use ledger_error_codes::ErrorCode;
 use ledger_types::{DagState, DatasetRef, InputPort, NodeOutput};
 
-use crate::dataset;
 use crate::error::{workspace_error, WorkspaceError};
 use crate::transform::reviewed_subset;
+use ledger_parquet_catalog as catalog;
 
 /// The executor's view of a node's runtime artifacts: the dataset it produced
 /// and the verified parquet path the catalog resolved for it.
@@ -45,7 +45,7 @@ pub(super) fn seed_registry_from_state(
 ) -> HashMap<String, NodeRuntime> {
     let mut registry = HashMap::new();
     for output in &state.node_outputs {
-        if let Ok(output_path) = dataset::resolve_dataset_ref(project_dir, &output.dataset) {
+        if let Ok(output_path) = catalog::resolve_dataset_ref(project_dir, &output.dataset) {
             registry.insert(
                 output.node_id.clone(),
                 NodeRuntime {
@@ -63,7 +63,7 @@ pub(super) fn seed_registry_from_state(
 /// * [`InputPort::Upstream`] — looks up `from_node` in the runtime registry
 ///   (populated by already-executed nodes).
 /// * [`InputPort::Dataset`] — delegates to
-///   [`dataset::resolve_dataset_ref`].
+///   [`catalog::resolve_dataset_ref`].
 pub(super) fn resolve_input_dataset(
     project_dir: &Path,
     input: &InputPort,
@@ -80,7 +80,7 @@ pub(super) fn resolve_input_dataset(
             Ok((runtime.dataset.clone(), runtime.output_path.clone()))
         }
         InputPort::Dataset { dataset } => {
-            let path = dataset::resolve_dataset_ref(project_dir, dataset).map_err(|e| {
+            let path = catalog::resolve_dataset_ref(project_dir, dataset).map_err(|e| {
                 workspace_error(ErrorCode::Internal, format!("resolve dataset path: {e}"))
             })?;
             Ok((dataset.clone(), path))

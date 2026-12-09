@@ -36,7 +36,7 @@ pub(crate) fn resolve(
 }
 
 pub(crate) fn destination(connection: &Connection, auth: &str) -> String {
-    ledger_workspace::credentials::destination_key(
+    ledger_settings::credentials::destination_key(
         &connection.connection_id,
         &connection.endpoint,
         auth,

@@ -14,7 +14,7 @@ use crate::audit::{self, ContextManifest};
 use crate::error::ToolError;
 use crate::session;
 use ledger_agent_context as context;
-use ledger_workspace::config;
+use ledger_settings::config;
 use ledger_workspace::store;
 
 const INFER_MAX_BYTES: u64 = 1024 * 1024;

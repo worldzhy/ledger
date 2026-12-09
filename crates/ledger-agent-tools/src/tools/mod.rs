@@ -18,8 +18,8 @@ use serde_json::Value;
 use crate::error::ToolError;
 use crate::session;
 use ledger_connector_client::{ConnectorClient, UnavailableConnectorClient};
-use ledger_workspace::config;
-use ledger_workspace::credentials::CredentialStore;
+use ledger_settings::config;
+use ledger_settings::credentials::CredentialStore;
 use ledger_workspace::store;
 
 /// Everything a tool needs at execution time. Built per conversation turn.

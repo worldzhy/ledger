@@ -254,7 +254,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
         .status;
     assert_eq!(visible, ExtractionStatus::Committed);
     // ADR-032: the blob lives at `.ledger/parquet/<file_hash>.parquet`.
-    let blob = dataset::parquet_file(project_dir, record.file_hash.as_deref().expect("file_hash"))
+    let blob = catalog::parquet_file(project_dir, record.file_hash.as_deref().expect("file_hash"))
         .expect("blob");
     assert!(blob.is_file(), "content-addressed parquet blob exists");
     assert_eq!(
@@ -263,7 +263,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
         "blob is a .parquet file"
     );
 
-    let watermarks = dataset::read_connection_watermarks(project_dir, &connection.connection_id)
+    let watermarks = watermarks::read_connection_watermarks(project_dir, &connection.connection_id)
         .expect("watermarks");
     assert_eq!(watermarks.watermarks.len(), 1);
     assert_eq!(
@@ -347,7 +347,7 @@ async fn busy_resource_reports_read_busy() {
     let connection = connection("fake-ghi789");
     let resource = resource();
 
-    let guard = dataset::ResourceLocks::global()
+    let guard = locks::ResourceLocks::global()
         .try_acquire(&connection.connection_id, &resource.resource)
         .expect("lock");
     let error = extract(

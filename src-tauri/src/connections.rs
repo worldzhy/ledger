@@ -2,8 +2,8 @@
 
 use ledger_agent_tools::tools::connection;
 use ledger_settings::config;
+use ledger_settings::credentials::{CredentialStore, KeychainStore};
 use ledger_types::{Connection, ConnectionKind, TestOutcome};
-use ledger_workspace::credentials::{CredentialStore, KeychainStore};
 use ledger_workspace::store;
 use tauri::State;
 

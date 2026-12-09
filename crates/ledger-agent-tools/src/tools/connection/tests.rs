@@ -13,8 +13,8 @@ use crate::tools::Registry;
 use ledger_connector_client::{ConnectorClientError, HostHealth};
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_parquet_io::{record_batch, BatchSink};
-use ledger_workspace::config;
-use ledger_workspace::credentials::{CredentialStore, MemoryStore};
+use ledger_settings::config;
+use ledger_settings::credentials::{CredentialStore, MemoryStore};
 use ledger_workspace::error::ErrorCode;
 
 pub(crate) fn coded(code: ErrorCode, message: impl Into<String>) -> ConnectorClientError {

@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{workspace_error, ErrorCode, ToolError};
+use ledger_parquet_catalog as catalog;
 use ledger_workspace::diff::{self, DiffParams};
 
 use super::*;
@@ -132,7 +133,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
         DiffStatus::Succeeded => {
             let counts = record.counts.unwrap_or_default();
             // ADR-032: resolve the content-addressed result via the catalog.
-            let path = dataset::resolve_diff_result(&ctx.project_dir, &record.diff_id)
+            let path = catalog::resolve_diff_result(&ctx.project_dir, &record.diff_id)
                 .ok()
                 .map(|p| ctx.relative(&p));
             let rows = counts

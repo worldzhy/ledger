@@ -266,7 +266,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use ledger_workspace::credentials::MemoryStore;
+    use ledger_settings::credentials::MemoryStore;
 
     #[test]
     fn schema_declares_data_query() {

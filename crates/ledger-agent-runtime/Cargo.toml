@@ -9,6 +9,8 @@ ledger-file-reader = { path = "../ledger-file-reader" }
 ledger-agent-tools = { path = "../ledger-agent-tools" }
 ledger-agent-context = { path = "../ledger-agent-context" }
 ledger-workspace = { path = "../ledger-workspace" }
+ledger-settings = { path = "../ledger-settings" }
+ledger-parquet-catalog = { path = "../ledger-parquet-catalog" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

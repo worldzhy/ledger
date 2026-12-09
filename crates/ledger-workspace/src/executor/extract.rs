@@ -4,8 +4,8 @@ use ledger_connector_client::ConnectorClient;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{ConnectorSource, DatasetRef};
 
-use crate::dataset;
 use crate::error::{workspace_error, WorkspaceError};
+use ledger_parquet_catalog as catalog;
 
 use super::runtime::NodeRuntime;
 
@@ -57,7 +57,7 @@ pub(super) async fn execute_extract(
         resource,
         arguments,
         client,
-        &crate::credentials::KeychainStore::new(),
+        &ledger_settings::credentials::KeychainStore::new(),
         task_run_id,
     )
     .await
@@ -75,7 +75,7 @@ pub(super) async fn execute_extract(
         resource: batch.resource.clone(),
         extraction_id: batch.extraction_id.clone(),
     };
-    let output_path = dataset::resolve_dataset_ref(project_dir, &dataset)?;
+    let output_path = catalog::resolve_dataset_ref(project_dir, &dataset)?;
     Ok(NodeRuntime {
         dataset,
         output_path,
