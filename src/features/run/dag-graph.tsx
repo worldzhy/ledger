@@ -175,6 +175,7 @@ export function DagGraph({
     >
       <ReactFlow
         key={graphKey}
+        forceColorMode="light"
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
