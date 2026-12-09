@@ -119,6 +119,13 @@ export function DagPanel({
     };
   }, [load, refreshKey]);
 
+  // A different task renders a different graph: drop the previous selection
+  // so a stale node id can neither dim the new canvas nor keep its detail
+  // card alive.
+  useEffect(() => {
+    setSelected(null);
+  }, [taskId]);
+
   const progress = run?.dagProgress ?? null;
   const completed = useMemo(() => new Set(progress?.completedNodes ?? []), [progress]);
   const failed = useMemo(() => new Set(progress?.failedNodes ?? []), [progress]);
