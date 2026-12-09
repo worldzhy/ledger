@@ -232,6 +232,7 @@ export const en: AppCopy = {
     taskSelectLabel: "Task",
     taskViewDescription: "Description",
     taskViewDag: "DAG",
+    taskViewRuns: "Runs",
     taskViewResources: "Resources",
     taskDescriptionLabel: "Task description",
     taskDescriptionEmpty:
@@ -255,6 +256,7 @@ export const en: AppCopy = {
     dagNoGraph: "This task has no finalized DAG yet.",
     dagRunsTitle: "Runs",
     dagRunsEmpty: "This task has not run yet.",
+    dagRunsBack: "Back",
     dagRunDetail: "Selected run",
     dagRunStarted: "Started",
     dagRunFinished: "Finished",

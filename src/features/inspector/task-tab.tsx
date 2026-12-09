@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { Database, FileText, Network } from "lucide-react";
+import { Database, FileText, History, Network } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -8,13 +8,14 @@ import { ErrorNotice } from "@/components/ui/error-notice";
 import { Textarea } from "@/components/ui/textarea";
 import { DagPanel } from "@/features/run/dag-panel";
 import { DagResources } from "@/features/run/dag-resources";
+import { TaskRunsPanel } from "@/features/run/task-runs-panel";
 import { declaredScriptSelection, type ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import { api, commandError, errorMessage } from "@/lib/api";
 import type { DagGraphDto, TaskDto } from "@/lib/bindings";
 import type { DatasetRef } from "@/lib/generated";
 
-type TaskView = "description" | "dag" | "resources";
+type TaskView = "description" | "dag" | "runs" | "resources";
 
 type TaskDescriptionState = {
   editing: boolean;
@@ -125,7 +126,7 @@ export function TaskTab({
   }, [taskId, openRevision]);
 
   useEffect(() => {
-    if (runId) setView("dag");
+    if (runId) setView("runs");
   }, [runId]);
 
   useEffect(() => {
@@ -200,6 +201,12 @@ export function TaskTab({
               onClick={() => setView("dag")}
             />
             <ViewButton
+              active={view === "runs"}
+              label={dict.taskViewRuns}
+              icon={<History className="size-3.5" />}
+              onClick={() => setView("runs")}
+            />
+            <ViewButton
               active={view === "resources"}
               label={dict.taskViewResources}
               icon={<Database className="size-3.5" />}
@@ -223,14 +230,25 @@ export function TaskTab({
             <DagPanel
               taskId={selectedTask.taskId}
               graph={graph}
-              runId={runId}
-              onSelectRun={onSelectRun}
-              refreshKey={refreshKey}
               disabled={disabled || archived}
               confirmationRequired={confirmationRequired}
               onConfirmDag={async () => {
                 updateTask(await api.confirmTaskDag(selectedTask.taskId, selectedTask.descriptionRevision));
               }}
+              onRunStarted={(run) => {
+                onSelectRun(run.taskRunId);
+                setView("runs");
+                refresh();
+              }}
+            />
+          ) : view === "runs" ? (
+            <TaskRunsPanel
+              taskId={selectedTask.taskId}
+              graph={graph}
+              runId={runId}
+              onSelectRun={onSelectRun}
+              refreshKey={refreshKey}
+              disabled={disabled || archived}
               onDone={refresh}
             />
           ) : graph ? (

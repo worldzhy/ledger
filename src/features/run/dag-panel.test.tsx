@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,10 +7,14 @@ import { LocaleProvider } from "@/i18n/locale";
 import type { DagGraphDto, TaskRunDto } from "@/lib/bindings";
 
 import { DagPanel } from "./dag-panel";
+import { TaskRunsPanel } from "./task-runs-panel";
 
 vi.mock("@/lib/api", () => ({
   api: {
     listTaskRunsByTask: vi.fn(),
+    taskRunStart: vi.fn(),
+    taskRunNext: vi.fn(),
+    taskRunAbort: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
 }));
@@ -98,24 +102,19 @@ function taskRun(taskRunId: string, phase = "deliverable"): TaskRunDto {
   };
 }
 
-function renderPanel(taskId = "task-1", initialRunId: string | null = null, confirmationRequired = false) {
+function renderPanel(taskId = "task-1", confirmationRequired = false) {
   const onConfirmDag = vi.fn().mockResolvedValue(undefined);
-  const props = {
-    confirmationRequired,
-    onConfirmDag,
-    disabled: false,
-    onDone: vi.fn(),
-  };
+  const onRunStarted = vi.fn();
 
   function Harness({ id }: { id: string }) {
-    const [runId, setRunId] = useState<string | null>(initialRunId);
     return (
       <DagPanel
         taskId={id}
         graph={graph(id === "task-1" ? ["a", "b"] : ["c"])}
-        runId={runId}
-        onSelectRun={setRunId}
-        {...props}
+        confirmationRequired={confirmationRequired}
+        onConfirmDag={onConfirmDag}
+        onRunStarted={onRunStarted}
+        disabled={false}
       />
     );
   }
@@ -128,6 +127,7 @@ function renderPanel(taskId = "task-1", initialRunId: string | null = null, conf
   return {
     ...result,
     onConfirmDag,
+    onRunStarted,
     selectTask: (next: string) =>
       result.rerender(
         <LocaleProvider locale="english">
@@ -137,10 +137,43 @@ function renderPanel(taskId = "task-1", initialRunId: string | null = null, conf
   };
 }
 
-describe("DagPanel selection", () => {
+function renderRuns(taskId = "task-1", initialRunId: string | null = null) {
+  function Harness({ id }: { id: string }) {
+    const [runId, setRunId] = useState<string | null>(initialRunId);
+    return (
+      <TaskRunsPanel
+        taskId={id}
+        graph={graph(id === "task-1" ? ["a", "b"] : ["c"])}
+        runId={runId}
+        onSelectRun={setRunId}
+        disabled={false}
+        onDone={vi.fn()}
+      />
+    );
+  }
+
+  const result = render(
+    <LocaleProvider locale="english">
+      <Harness id={taskId} />
+    </LocaleProvider>,
+  );
+  return {
+    ...result,
+    selectTask: (next: string) =>
+      result.rerender(
+        <LocaleProvider locale="english">
+          <Harness id={next} />
+        </LocaleProvider>,
+      ),
+  };
+}
+
+describe("DAG definition and task runs", () => {
   beforeEach(() => {
-    vi.mocked(api.listTaskRunsByTask).mockReset();
-    vi.mocked(api.listTaskRunsByTask).mockResolvedValue([]);
+    vi.mocked(api.listTaskRunsByTask).mockReset().mockResolvedValue([]);
+    vi.mocked(api.taskRunStart).mockReset();
+    vi.mocked(api.taskRunNext).mockReset();
+    vi.mocked(api.taskRunAbort).mockReset();
   });
 
   it("clears the selection when the task changes", async () => {
@@ -162,19 +195,18 @@ describe("DagPanel selection", () => {
     vi.mocked(api.listTaskRunsByTask).mockImplementation((taskId: string) =>
       taskId === "task-1" ? staleRuns.promise : Promise.resolve([taskRun("task-2-run")]),
     );
-    const { selectTask } = renderPanel();
+    const { selectTask } = renderRuns();
 
     selectTask("task-2");
-    expect(await screen.findByText("task-2-run")).toBeInTheDocument();
+    expect(await screen.findByTestId("task-run-task-2-run")).toBeInTheDocument();
 
     await act(async () => {
       staleRuns.resolve([taskRun("task-1-run")]);
       await staleRuns.promise;
     });
 
-    expect(screen.getByText("task-2-run")).toBeInTheDocument();
-    expect(screen.queryByText("task-1-run")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "c" })).toBeInTheDocument();
+    expect(screen.getByTestId("task-run-task-2-run")).toBeInTheDocument();
+    expect(screen.queryByTestId("task-run-task-1-run")).not.toBeInTheDocument();
   });
 
   it("applies keyboard selection changes to the controlled state", async () => {
@@ -189,23 +221,41 @@ describe("DagPanel selection", () => {
     expect(screen.queryByText("in: — · out: b")).not.toBeInTheDocument();
   });
 
-  it("keeps lineage scoped to the selected task run", async () => {
+  it("shows the run list before selection and keeps lineage scoped to the selected run", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listTaskRunsByTask).mockResolvedValue([taskRun("run-new"), taskRun("run-old")]);
-    renderPanel();
+    renderRuns();
 
-    expect(await screen.findByText("run-new")).toBeInTheDocument();
+    expect(await screen.findByTestId("task-run-run-new")).toBeInTheDocument();
+    expect(screen.queryByText("Selected run")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("task-run-run-new"));
     await user.click(screen.getByRole("button", { name: "Lineage" }));
     expect(screen.getByText("Lineage for run-new")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "Back" }));
     await user.click(screen.getByTestId("task-run-run-old"));
+    await user.click(screen.getByRole("button", { name: "Lineage" }));
     expect(screen.getByText("Lineage for run-old")).toBeInTheDocument();
     expect(screen.queryByText("Lineage for run-new")).not.toBeInTheDocument();
   });
 
+  it("starts a run directly from the DAG definition", async () => {
+    const user = userEvent.setup();
+    const nextRun = taskRun("run-new");
+    vi.mocked(api.taskRunStart).mockResolvedValue(nextRun);
+    const { onRunStarted } = renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "Run all" }));
+
+    await waitFor(() => expect(onRunStarted).toHaveBeenCalledWith(nextRun));
+    expect(api.taskRunStart).toHaveBeenCalledWith("task-1", "full");
+    expect(screen.queryByRole("heading", { name: "Runs" })).not.toBeInTheDocument();
+  });
+
   it("disables new runs and confirms the stored DAG while the description is stale", async () => {
     const user = userEvent.setup();
-    const { onConfirmDag } = renderPanel("task-1", null, true);
+    const { onConfirmDag } = renderPanel("task-1", true);
     await screen.findByRole("button", { name: "a" });
 
     expect(screen.getByRole("button", { name: "Run all" })).toBeDisabled();

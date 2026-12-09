@@ -4,7 +4,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
-import type { DagGraphDto, TaskDto } from "@/lib/bindings";
+import type { DagGraphDto, TaskDto, TaskRunDto } from "@/lib/bindings";
 
 import { TaskTab } from "./task-tab";
 
@@ -27,11 +27,13 @@ vi.mock("@/features/run/dag-panel", () => ({
     disabled,
     confirmationRequired,
     onConfirmDag,
+    onRunStarted,
   }: {
     graph: DagGraphDto | null;
     disabled: boolean;
     confirmationRequired: boolean;
     onConfirmDag: () => Promise<void>;
+    onRunStarted: (run: TaskRunDto) => void;
   }) => (
     <div
       data-testid="dag-panel"
@@ -40,13 +42,24 @@ vi.mock("@/features/run/dag-panel", () => ({
       data-graph-nodes={graph?.nodes.length ?? -1}
     >
       {graph ? (
-        <button type="button" onClick={() => void onConfirmDag()}>
-          Confirm from test
-        </button>
+        <>
+          <button type="button" onClick={() => void onConfirmDag()}>
+            Confirm from test
+          </button>
+          <button type="button" onClick={() => onRunStarted({ taskRunId: "run-1" } as TaskRunDto)}>
+            Start from test
+          </button>
+        </>
       ) : (
         "This task has no finalized DAG yet."
       )}
     </div>
+  ),
+}));
+
+vi.mock("@/features/run/task-runs-panel", () => ({
+  TaskRunsPanel: ({ runId }: { runId: string | null }) => (
+    <div data-testid="task-runs-panel">Selected run: {runId ?? "none"}</div>
   ),
 }));
 
@@ -126,7 +139,7 @@ describe("TaskTab", () => {
     vi.mocked(api.taskGraph).mockResolvedValue(graph());
   });
 
-  it("keeps an exploring task selected and switches between all three views", async () => {
+  it("keeps an exploring task selected and switches between all four views", async () => {
     const user = userEvent.setup();
     const exploring = task({
       taskId: "task-2",
@@ -150,6 +163,8 @@ describe("TaskTab", () => {
     await user.click(screen.getByRole("button", { name: "DAG" }));
     expect(screen.getByTestId("dag-panel")).toHaveAttribute("data-graph-nodes", "1");
     const graphCalls = vi.mocked(api.taskGraph).mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Runs" }));
+    expect(screen.getByTestId("task-runs-panel")).toHaveTextContent("Selected run: none");
     await user.click(screen.getByRole("button", { name: "Resources" }));
     expect(screen.getByText("Related resources")).toBeInTheDocument();
     expect(screen.getByText("result")).toBeInTheDocument();
@@ -208,7 +223,7 @@ describe("TaskTab", () => {
     await user.clear(editor);
     await user.type(editor, "Unsaved draft");
 
-    for (const view of ["DAG", "Resources"]) {
+    for (const view of ["DAG", "Runs", "Resources"]) {
       await user.click(screen.getByRole("button", { name: view }));
       await user.click(screen.getByRole("button", { name: "Description" }));
       expect(screen.getByRole("textbox", { name: "Task description" })).toHaveValue("Unsaved draft");
@@ -290,6 +305,18 @@ describe("TaskTab", () => {
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Task description" })).toHaveValue("Clean agent update"),
     );
+  });
+
+  it("opens the new run after starting it from the DAG view", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listTasks).mockResolvedValue([task()]);
+    renderTaskTab();
+
+    await user.click(await screen.findByRole("button", { name: "DAG" }));
+    await user.click(screen.getByRole("button", { name: "Start from test" }));
+
+    expect(screen.getByTestId("task-runs-panel")).toHaveTextContent("Selected run: run-1");
+    expect(screen.queryByTestId("dag-panel")).not.toBeInTheDocument();
   });
 
   it("confirms the current DAG with the latest description revision", async () => {

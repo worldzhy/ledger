@@ -241,11 +241,12 @@ export interface AppCopy {
     /** Empty state for the preview tab */
     noPreview: string;
     loadingPreview: string;
-    /** Task panel: description, DAG and resource views. */
+    /** Task panel: description, DAG, run and resource views. */
     taskNoTasks: string;
     taskSelectLabel: string;
     taskViewDescription: string;
     taskViewDag: string;
+    taskViewRuns: string;
     taskViewResources: string;
     taskDescriptionLabel: string;
     taskDescriptionEmpty: string;
@@ -267,6 +268,7 @@ export interface AppCopy {
     dagNoGraph: string;
     dagRunsTitle: string;
     dagRunsEmpty: string;
+    dagRunsBack: string;
     dagRunDetail: string;
     dagRunStarted: string;
     dagRunFinished: string;
