@@ -87,6 +87,11 @@ def run_python(manifest):
     import runpy
     try:
         runpy.run_path(script_file, run_name="__main__")
+    except SystemExit as error:
+        # Scripts commonly finish through `sys.exit(main())`. A zero exit is a
+        # normal return from runpy, so the wrapper must still write status.json.
+        if error.code not in (None, 0):
+            fail(f"python execution exited with status {error.code}")
     except Exception as error:
         fail(f"python execution failed: {error}")
     if not os.path.exists(output):
