@@ -258,12 +258,26 @@ pub fn can_transition(from: &str, to: &str) -> bool {
     )
 }
 
-/// Deletes one task row by id. Returns true if a row was deleted.
+/// Deletes one task and its dependent run history. Returns true if a task was deleted.
 pub async fn delete(pool: &SqlitePool, task_id: &str) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    for table in ["backup", "task_run_deliverable"] {
+        sqlx::query(&format!(
+            "DELETE FROM {table} WHERE task_run_id IN (SELECT task_run_id FROM task_run WHERE task_id = ?)"
+        ))
+        .bind(task_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    sqlx::query("DELETE FROM task_run WHERE task_id = ?")
+        .bind(task_id)
+        .execute(&mut *transaction)
+        .await?;
     let result = sqlx::query("DELETE FROM task WHERE task_id = ?")
         .bind(task_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
+    transaction.commit().await?;
     Ok(result.rows_affected() > 0)
 }
 
@@ -339,6 +353,37 @@ mod tests {
             .await
             .expect("reject archived pin"));
 
+        sqlx::query(
+            "INSERT INTO task_run (task_run_id, task_id, phase, status, initiated_by, started_at)
+             VALUES ('run-001', 'task-001', 'deliverable', 'completed', '{}', '2026-12-01T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert run");
+        sqlx::query(
+            "INSERT INTO task_run_deliverable
+             (task_run_id, node_id, status, plan, started_at)
+             VALUES ('run-001', 'load-001', 'completed', '{}', '2026-12-01T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert deliverable");
+        sqlx::query(
+            "INSERT INTO parquet (sha256, size_bytes, created_at)
+             VALUES ('hash-001', 0, '2026-12-01T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert parquet");
+        sqlx::query(
+            "INSERT INTO backup
+             (backup_id, file_hash, task_run_id, target_table, started_at, finished_at)
+             VALUES ('backup-001', 'hash-001', 'run-001', 'accounts', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert backup");
+
         let all = list(&pool).await.expect("list");
         assert_eq!(all.len(), 1);
 
@@ -346,6 +391,15 @@ mod tests {
         assert!(deleted);
         let all2 = list(&pool).await.expect("list after delete");
         assert!(all2.is_empty());
+        for table in ["task_run", "task_run_deliverable", "backup"] {
+            let remaining: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*) FROM {table} WHERE task_run_id = 'run-001'"
+            ))
+            .fetch_one(&pool)
+            .await
+            .expect("count dependent rows");
+            assert_eq!(remaining, 0, "{table} rows must be deleted with the task");
+        }
     }
 
     #[tokio::test]
