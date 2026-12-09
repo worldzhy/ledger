@@ -37,6 +37,10 @@ vi.mock("@xyflow/react", async (importOriginal) => {
           data-testid="keyboard-select"
           onClick={() => onNodesChange?.([{ type: "select", id: nodes[0]?.id, selected: true }])}
         />
+        <button
+          data-testid="keyboard-deselect"
+          onClick={() => onNodesChange?.([{ type: "select", id: nodes[0]?.id, selected: false }])}
+        />
       </div>
     ),
     useReactFlow: () => ({ fitView: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn() }),
@@ -110,5 +114,17 @@ describe("DagPanel selection", () => {
 
     expect(screen.queryByText("in: — · out: b")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "c" })).toHaveAttribute("data-dimmed", "false");
+  });
+
+  it("applies keyboard selection changes to the controlled state", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByRole("button", { name: "a" });
+
+    await user.click(screen.getByTestId("keyboard-select"));
+    expect(screen.getByText("in: — · out: b")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("keyboard-deselect"));
+    expect(screen.queryByText("in: — · out: b")).not.toBeInTheDocument();
   });
 });

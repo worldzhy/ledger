@@ -29,6 +29,7 @@ import {
   type Edge,
   type EdgeProps,
   type Node,
+  type NodeChange,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -226,6 +227,23 @@ export function DagPanel({
     [completed, graph, progress, selected],
   );
 
+  // Node positions and data are derived, so only selection changes need to
+  // flow back: without this, keyboard Enter/Escape selections never reach the
+  // controlled `selected` state.
+  function handleNodesChange(changes: NodeChange<Node<DagNodeData>>[]) {
+    for (const change of changes) {
+      if (change.type !== "select") {
+        continue;
+      }
+      setSelected((current) => {
+        if (change.selected) {
+          return change.id;
+        }
+        return current === change.id ? null : current;
+      });
+    }
+  }
+
   async function act(action: "full" | "stepwise" | "next" | "abort") {
     setBusy(action);
     setError(null);
@@ -323,6 +341,7 @@ export function DagPanel({
           fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
           proOptions={{ hideAttribution: true }}
           onNodeClick={(_, node) => setSelected((current) => (current === node.id ? null : node.id))}
+          onNodesChange={handleNodesChange}
           onPaneClick={() => setSelected(null)}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.25} color="var(--border)" />
