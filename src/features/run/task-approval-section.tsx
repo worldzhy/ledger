@@ -1,16 +1,15 @@
-import { useEffect, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
-import { api, errorMessage } from "@/lib/api";
-import type { TaskDto } from "@/lib/bindings";
+import { useDeliverableTasks } from "@/features/run/use-deliverable-tasks";
 
 /**
  * Task write-back approval inside the inspector's approvals tab.
  *
  * The selected task id is controlled by the parent and shared with the dag
- * tab: clicking a task in the left sidebar selects that task here as well.
- * Without a valid selection the newest deliverable task is used.
+ * tab: clicking a task's execute action in the left sidebar selects that task
+ * here as well. Without a valid selection the newest deliverable task is used.
  */
 export function TaskApprovalSection({
   taskId,
@@ -18,39 +17,13 @@ export function TaskApprovalSection({
   disabled,
 }: {
   taskId: string | null;
-  onSelectTask: (taskId: string | null) => void;
+  onSelectTask: Dispatch<SetStateAction<string | null>>;
   disabled: boolean;
 }) {
-  const [tasks, setTasks] = useState<TaskDto[]>([]);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const rows = await api.listTasks();
-        if (cancelled) {
-          return;
-        }
-        const deliverable = rows.filter((row) => row.status === "deliverable");
-        setTasks(deliverable);
-        if (!taskId || !deliverable.some((row) => row.taskId === taskId)) {
-          onSelectTask(deliverable[0]?.taskId ?? null);
-        }
-      } catch (caught) {
-        if (!cancelled) {
-          setError(errorMessage(caught));
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshKey]);
+  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(onSelectTask);
 
   if (error) {
-    return <ErrorNotice message={error} onDismiss={() => setError(null)} />;
+    return <ErrorNotice message={error} onDismiss={clearError} />;
   }
   if (tasks.length === 0) {
     return null;
@@ -69,14 +42,7 @@ export function TaskApprovalSection({
           </option>
         ))}
       </select>
-      {taskId && (
-        <TaskApprovalPanel
-          taskId={taskId}
-          refreshKey={refreshKey}
-          disabled={disabled}
-          onDone={() => setRefreshKey((key) => key + 1)}
-        />
-      )}
+      {taskId && <TaskApprovalPanel taskId={taskId} refreshKey={refreshKey} disabled={disabled} onDone={refresh} />}
     </div>
   );
 }

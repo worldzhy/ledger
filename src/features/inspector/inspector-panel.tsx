@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import type { Dispatch, SetStateAction } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export type InspectorPanelProps = {
   approvals: { id: string; tool: string; summary: string }[];
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
   lineage: { projectDir: string | null; refreshKey: string };
-  dag: { taskId: string | null; onSelectTask: (taskId: string | null) => void };
+  dag: { taskId: string | null; onSelectTask: Dispatch<SetStateAction<string | null>> };
   runs: {
     list: RunRecord[];
     activeRunId: string | null;
