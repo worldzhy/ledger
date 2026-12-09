@@ -5,9 +5,22 @@ import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
 import { useDeliverableTasks } from "@/features/run/use-deliverable-tasks";
 
 /** Task write-back approval with a selection independent from the Task panel. */
-export function TaskApprovalSection({ disabled, tasksRevision }: { disabled: boolean; tasksRevision: number }) {
+export function TaskApprovalSection({
+  disabled,
+  tasksRevision,
+  hasProject,
+}: {
+  disabled: boolean;
+  tasksRevision: number;
+  hasProject: boolean;
+}) {
   const [taskId, setTaskId] = useState<string | null>(null);
-  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(taskId, setTaskId, tasksRevision);
+  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(
+    taskId,
+    setTaskId,
+    tasksRevision,
+    hasProject,
+  );
   const selectedTask = tasks.find((task) => task.taskId === taskId);
   const confirmed =
     selectedTask?.status === "deliverable" && selectedTask.dagDescriptionRevision === selectedTask.descriptionRevision;

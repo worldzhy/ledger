@@ -125,7 +125,12 @@ pub async fn project_create(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let root = expand_home(&project_dir);
+    let requested_root = expand_home(&project_dir);
+    let root = if example.is_some() {
+        crate::example_project::next_available_target(&requested_root)?
+    } else {
+        requested_root
+    };
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     if !root.is_dir() {
         return Err(AppError::invalid_input(format!(

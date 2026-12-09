@@ -27,10 +27,10 @@ function task(taskId: string, status = "deliverable"): TaskDto {
   } as TaskDto;
 }
 
-function renderSelection() {
+function renderSelection(hasProject = true) {
   return renderHook(() => {
     const [taskId, setTaskId] = useState<string | null>(null);
-    const hook = useDeliverableTasks(taskId, setTaskId);
+    const hook = useDeliverableTasks(taskId, setTaskId, 0, hasProject);
     return { taskId, setTaskId, ...hook };
   });
 }
@@ -38,6 +38,15 @@ function renderSelection() {
 describe("useDeliverableTasks", () => {
   beforeEach(() => {
     vi.mocked(api.listTasks).mockReset();
+  });
+
+  it("does not query tasks without an active project", () => {
+    const { result } = renderSelection(false);
+
+    expect(api.listTasks).not.toHaveBeenCalled();
+    expect(result.current.taskId).toBeNull();
+    expect(result.current.tasks).toEqual([]);
+    expect(result.current.error).toBeNull();
   });
 
   it("falls back to the newest deliverable task when nothing is selected", async () => {

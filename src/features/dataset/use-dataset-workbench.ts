@@ -34,7 +34,7 @@ type TestMap = Record<string, { ok: boolean; detail: string } | undefined>;
  * as the pending diff selection. Catalogs are cached per connection so the
  * left-side panel can show every connection without forcing a single active one.
  */
-export function useDatasetWorkbench() {
+export function useDatasetWorkbench(projectDir: string | null) {
   const dict = useDictionary().workbench;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [catalogs, setCatalogs] = useState<CatalogMap>({});
@@ -61,6 +61,19 @@ export function useDatasetWorkbench() {
 
   useEffect(() => {
     let cancelled = false;
+    if (!projectDir) {
+      setConnections([]);
+      setCatalogs({});
+      setBatches([]);
+      setDiffs([]);
+      setQueryAttempt(null);
+      setPreview(null);
+      setError(null);
+      setTestResults({});
+      setBusy(null);
+      setLoaded(true);
+      return;
+    }
     void (async () => {
       setBusy(dict.busyLoadingConnections);
       try {
@@ -83,7 +96,7 @@ export function useDatasetWorkbench() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [projectDir]);
 
   const refreshConnections = useCallback(async () => {
     await run(dict.busyRefreshConnections, async () => {

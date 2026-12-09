@@ -16,6 +16,7 @@ export function useDeliverableTasks(
   taskId: string | null,
   onSelectTask: Dispatch<SetStateAction<string | null>>,
   revision = 0,
+  hasProject = true,
 ) {
   const [rows, setRows] = useState<TaskDto[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -23,6 +24,12 @@ export function useDeliverableTasks(
 
   useEffect(() => {
     let cancelled = false;
+    if (!hasProject) {
+      setRows([]);
+      setError(null);
+      onSelectTask(null);
+      return;
+    }
     void (async () => {
       try {
         const rows = await api.listTasks();
@@ -43,7 +50,7 @@ export function useDeliverableTasks(
     return () => {
       cancelled = true;
     };
-  }, [refreshKey, revision]);
+  }, [hasProject, refreshKey, revision]);
 
   return {
     tasks: rows.filter((row) => row.status === "deliverable" || row.taskId === taskId),

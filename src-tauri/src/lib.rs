@@ -90,6 +90,12 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             let mut config = storage::load(app.handle()).unwrap_or_default();
+            if config.project_dir.as_deref().is_some_and(|path| {
+                example_project::is_example_project_path(std::path::Path::new(path))
+            }) {
+                config.project_dir = None;
+                let _ = storage::save(app.handle(), &config);
+            }
             if let Some(project_dir) = config.project_dir.clone() {
                 if !config.projects.contains(&project_dir) {
                     config.projects.insert(0, project_dir);

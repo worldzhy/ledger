@@ -34,7 +34,7 @@ export type ConversationSidebarOptions = {
  * props object instead of a flat list of thirty-odd values.
  */
 export function useConversationSidebar(options: ConversationSidebarOptions) {
-  const workbench = useDatasetWorkbench();
+  const workbench = useDatasetWorkbench(options.projectDir);
   const [preview, setPreview] = useState<ArtifactPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);

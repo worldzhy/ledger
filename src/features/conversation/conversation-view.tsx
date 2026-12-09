@@ -214,7 +214,10 @@ export function ConversationView({
                 value={projectDir}
                 disabled={disabled || locked}
                 onCreate={async (path, example) => {
-                  await onCreateProject(path, example);
+                  const failure = await onCreateProject(path, example);
+                  if (failure === null) {
+                    setTasksRevision((current) => current + 1);
+                  }
                 }}
                 onSelect={(path) => onSwitchProject(path)}
               />
@@ -352,6 +355,7 @@ export function ConversationView({
             onOpenScript={openScript}
             onPreviewDataset={previewDataset}
             actionsDisabled={locked || workbench.busy !== null}
+            hasProject={hasProject}
             task={{
               taskId,
               runId: taskRunId,

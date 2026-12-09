@@ -5,7 +5,7 @@
 //! any external resource lookup.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ledger_types::{
     ConnectorSource, DatasetRef, GraphEdge, GraphNode, OutputPort, TaskGraph, TransformInput,
@@ -17,6 +17,55 @@ use crate::error::{AppError, CommandResult};
 
 /// The example ids the UI can request.
 pub const EXAMPLE_IDS: &[&str] = &["example01"];
+
+/// Returns the requested example directory, or the next unused numeric suffix
+/// when a previous click already created it.
+pub fn next_available_target(requested: &Path) -> CommandResult<PathBuf> {
+    if !requested.exists() {
+        return Ok(requested.to_path_buf());
+    }
+    let name = requested
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| {
+            AppError::invalid_input("example target must have a valid directory name")
+        })?;
+    let current = example_number(name).ok_or_else(|| {
+        AppError::invalid_input(format!(
+            "example target `{name}` must end with a numeric suffix"
+        ))
+    })?;
+    let parent = requested
+        .parent()
+        .ok_or_else(|| AppError::invalid_input("example target must have a parent directory"))?;
+    let mut index = current;
+    loop {
+        index = index
+            .checked_add(1)
+            .ok_or_else(|| AppError::invalid_input("example directory sequence is exhausted"))?;
+        let candidate = parent.join(format!("example{index:02}"));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+}
+
+/// Example projects are created explicitly and are not restored as the active
+/// project on the next application launch.
+pub fn is_example_project_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|value| value.to_str())
+        .and_then(example_number)
+        .is_some()
+}
+
+fn example_number(name: &str) -> Option<u32> {
+    let suffix = name.strip_prefix("example")?;
+    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    suffix.parse().ok()
+}
 
 /// Writes every file of `example` into `target_dir`.
 ///
@@ -192,6 +241,37 @@ mod tests {
     fn verify_file(project_dir: &Path, path: &str, sha256: &str) {
         let resolved = store::resolve_within(project_dir, path).expect("resolve file");
         assert_eq!(store::hash_file(&resolved).expect("hash file"), sha256);
+    }
+
+    #[test]
+    fn example_targets_advance_without_reusing_existing_directories() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let first = directory.path().join("example01");
+        assert_eq!(next_available_target(&first).expect("first target"), first);
+
+        fs::create_dir(&first).expect("create first example");
+        let second = directory.path().join("example02");
+        assert_eq!(
+            next_available_target(&first).expect("second target"),
+            second
+        );
+
+        fs::create_dir(&second).expect("create second example");
+        assert_eq!(
+            next_available_target(&first).expect("third target"),
+            directory.path().join("example03")
+        );
+    }
+
+    #[test]
+    fn only_numbered_example_directories_are_excluded_from_startup_restore() {
+        assert!(is_example_project_path(Path::new("/Users/test/example01")));
+        assert!(is_example_project_path(Path::new("/Users/test/example42")));
+        assert!(!is_example_project_path(Path::new("/Users/test/example")));
+        assert!(!is_example_project_path(Path::new(
+            "/Users/test/example-notes"
+        )));
+        assert!(!is_example_project_path(Path::new("/Users/test/accounts")));
     }
 
     #[test]

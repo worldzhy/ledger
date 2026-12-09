@@ -30,6 +30,7 @@ export type InspectorPanelProps = {
   approvals: { id: string; tool: string; summary: string }[];
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
   actionsDisabled: boolean;
+  hasProject: boolean;
   task: {
     taskId: string | null;
     runId: string | null;
@@ -67,6 +68,7 @@ export function InspectorPanel({
   approvals,
   onDecide,
   actionsDisabled,
+  hasProject,
   task,
   preview,
   review,
@@ -137,7 +139,11 @@ export function InspectorPanel({
                 ))}
               </div>
             )}
-            <TaskApprovalSection disabled={actionsDisabled} tasksRevision={task.tasksRevision} />
+            <TaskApprovalSection
+              disabled={actionsDisabled}
+              tasksRevision={task.tasksRevision}
+              hasProject={hasProject}
+            />
           </div>
         ) : tab === "task" ? (
           <TaskTab

@@ -14,6 +14,8 @@ vi.mock("@/lib/api", () => ({
     listTaskRunsByTask: vi.fn(),
     listTransforms: vi.fn(),
     backupList: vi.fn(),
+    connections: vi.fn(),
+    datasetListDiffs: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
 }));
@@ -46,13 +48,18 @@ vi.mock("./use-conversation", () => ({
 }));
 vi.mock("./composer", () => ({ Composer: () => null }));
 vi.mock("./message-list", () => ({ MessageList: () => null }));
-vi.mock("./project-selector", () => ({ ProjectSelector: () => null }));
+vi.mock("./project-selector", () => ({
+  ProjectSelector: ({ onCreate }: { onCreate: (path: string, example?: string) => Promise<void> }) => (
+    <button onClick={() => void onCreate("~/example01", "example01")}>Create example</button>
+  ),
+}));
 vi.mock("./task-create-card", () => ({ TaskCreateCard: () => null }));
 vi.mock("../settings/project-settings", () => ({ ProjectSettings: () => null }));
 vi.mock("../settings/system-settings", () => ({ SystemSettings: () => null, SYSTEM_SECTION_ICONS: {} }));
 vi.mock("../run/tasks-card", () => ({
-  TasksCard: ({ onOpenTask }: { onOpenTask: (taskId: string) => void }) => (
+  TasksCard: ({ onOpenTask, refreshKey }: { onOpenTask: (taskId: string) => void; refreshKey: number }) => (
     <div>
+      <span>tasks revision: {refreshKey}</span>
       <button onClick={() => onOpenTask("task-1")}>Task task-1</button>
       <button onClick={() => onOpenTask("task-2")}>Task task-2</button>
     </div>
@@ -74,13 +81,13 @@ vi.mock("../inspector/inspector-panel", () => ({
     ) : null,
 }));
 
-function renderView() {
+function renderView(projectDir: string | null = "/project") {
   const props = {
     name: null,
     email: null,
     snapshot: null,
-    projectDir: "/project",
-    projects: ["/project"],
+    projectDir,
+    projects: projectDir ? [projectDir] : [],
     disabled: false,
     settingsState: null,
     onSettingsStateChange: vi.fn(),
@@ -99,7 +106,7 @@ function renderView() {
       </LocaleProvider>
     );
   }
-  return render(<Harness />);
+  return { ...render(<Harness />), props };
 }
 
 describe("ConversationView task run selection", () => {
@@ -108,6 +115,17 @@ describe("ConversationView task run selection", () => {
     vi.mocked(api.listTaskRunsByTask).mockReset().mockResolvedValue([]);
     vi.mocked(api.listTransforms).mockReset().mockResolvedValue([]);
     vi.mocked(api.backupList).mockReset().mockResolvedValue([]);
+    vi.mocked(api.connections).mockReset().mockResolvedValue([]);
+    vi.mocked(api.datasetListDiffs).mockReset().mockResolvedValue([]);
+  });
+
+  it("does not query project data without an active project", () => {
+    renderView(null);
+
+    expect(api.connections).not.toHaveBeenCalled();
+    expect(api.datasetListDiffs).not.toHaveBeenCalled();
+    expect(api.listTasks).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("clears the selected run whenever a task is opened", async () => {
@@ -123,5 +141,17 @@ describe("ConversationView task run selection", () => {
 
     await user.click(screen.getByRole("button", { name: "Task task-2" }));
     expect(screen.getByText("selected run: none")).toBeInTheDocument();
+  });
+
+  it("refreshes tasks after creating an example in the current project", async () => {
+    const user = userEvent.setup();
+    const { props } = renderView();
+    props.onCreateProject.mockResolvedValue(null);
+
+    expect(screen.getByText("tasks revision: 0")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create example" }));
+
+    expect(await screen.findByText("tasks revision: 1")).toBeInTheDocument();
+    expect(props.onCreateProject).toHaveBeenCalledWith("~/example01", "example01");
   });
 });
