@@ -493,6 +493,8 @@ export const en: AppCopy = {
       parquet: {
         extractionsTitle: "Extraction batches",
         noExtractions: "No extraction batches yet.",
+        transformsTitle: "Transform results",
+        noTransforms: "No transform results yet.",
         backupsTitle: "Backup snapshots",
         noBackups: "No backup snapshots yet.",
         rowsUnit: "rows",

@@ -474,6 +474,8 @@ export const zh: AppCopy = {
       parquet: {
         extractionsTitle: "抽取批次",
         noExtractions: "还没有抽取批次。",
+        transformsTitle: "变换结果",
+        noTransforms: "还没有变换结果。",
         backupsTitle: "备份快照",
         noBackups: "还没有备份快照。",
         rowsUnit: "行",

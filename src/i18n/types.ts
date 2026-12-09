@@ -515,6 +515,8 @@ export interface AppCopy {
       parquet: {
         extractionsTitle: string;
         noExtractions: string;
+        transformsTitle: string;
+        noTransforms: string;
         backupsTitle: string;
         noBackups: string;
         rowsUnit: string;

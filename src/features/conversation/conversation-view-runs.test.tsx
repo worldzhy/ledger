@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
 import { api } from "@/lib/api";
+import type { TransformRecord } from "@/lib/bindings";
 
 import { ConversationView } from "./conversation-view";
 
@@ -141,6 +142,26 @@ describe("ConversationView task run selection", () => {
 
     await user.click(screen.getByRole("button", { name: "Task task-2" }));
     expect(screen.getByText("selected run: none")).toBeInTheDocument();
+  });
+
+  it("loads current transform results when the Parquet panel opens", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listTransforms).mockResolvedValue([
+      {
+        transformId: "transform-1",
+        name: "resolve_accounts",
+        status: "succeeded",
+        rowCount: 12,
+        bytes: 5718,
+        finishedAt: "2026-12-09T11:50:36.993Z",
+      } as TransformRecord,
+    ]);
+    renderView();
+
+    await user.click(screen.getByRole("button", { name: "Parquet" }));
+
+    expect(await screen.findByText("Transform results（1）")).toBeInTheDocument();
+    expect(screen.getByText("resolve_accounts")).toBeInTheDocument();
   });
 
   it("refreshes tasks after creating an example in the current project", async () => {
