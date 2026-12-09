@@ -51,25 +51,25 @@ vi.mock("./task-create-card", () => ({ TaskCreateCard: () => null }));
 vi.mock("../settings/project-settings", () => ({ ProjectSettings: () => null }));
 vi.mock("../settings/system-settings", () => ({ SystemSettings: () => null, SYSTEM_SECTION_ICONS: {} }));
 vi.mock("../run/tasks-card", () => ({
-  TasksCard: ({ onOpenDag }: { onOpenDag: (taskId: string) => void }) => (
+  TasksCard: ({ onOpenTask }: { onOpenTask: (taskId: string) => void }) => (
     <div>
-      <button onClick={() => onOpenDag("task-1")}>Task task-1</button>
-      <button onClick={() => onOpenDag("task-2")}>Task task-2</button>
+      <button onClick={() => onOpenTask("task-1")}>Task task-1</button>
+      <button onClick={() => onOpenTask("task-2")}>Task task-2</button>
     </div>
   ),
 }));
 vi.mock("../inspector/inspector-panel", () => ({
   InspectorPanel: ({
     tab,
-    dag,
+    task,
   }: {
     tab: string;
-    dag: { runId: string | null; onSelectRun: (runId: string) => void };
+    task: { runId: string | null; onSelectRun: (runId: string) => void };
   }) =>
-    tab === "dag" ? (
+    tab === "task" ? (
       <div>
-        <span>selected run: {dag.runId ?? "none"}</span>
-        <button onClick={() => dag.onSelectRun("run-1")}>select run</button>
+        <span>selected run: {task.runId ?? "none"}</span>
+        <button onClick={() => task.onSelectRun("run-1")}>select run</button>
       </div>
     ) : null,
 }));
@@ -110,7 +110,7 @@ describe("ConversationView task run selection", () => {
     vi.mocked(api.backupList).mockReset().mockResolvedValue([]);
   });
 
-  it("preserves the run when reopening a task and resets it when changing tasks", async () => {
+  it("clears the selected run whenever a task is opened", async () => {
     const user = userEvent.setup();
     renderView();
 
@@ -119,7 +119,7 @@ describe("ConversationView task run selection", () => {
     expect(screen.getByText("selected run: run-1")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Task task-1" }));
-    expect(screen.getByText("selected run: run-1")).toBeInTheDocument();
+    expect(screen.getByText("selected run: none")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Task task-2" }));
     expect(screen.getByText("selected run: none")).toBeInTheDocument();

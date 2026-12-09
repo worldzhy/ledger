@@ -107,6 +107,10 @@ export const api = {
   readArtifact: (path: string) => same<ArtifactPreview>(commands.projectReadArtifact(path)),
   taskRunTraceGraph: (taskRunId: string) => same<TraceGraph>(commands.taskRunGetTraceGraph(taskRunId)),
   listTasks: () => same<TaskDto[]>(commands.taskList()),
+  updateTaskDescription: (taskId: string, description: string, expectedDescriptionRevision: number) =>
+    same<TaskDto>(commands.taskUpdateDescription(taskId, description, expectedDescriptionRevision)),
+  confirmTaskDag: (taskId: string, expectedDescriptionRevision: number) =>
+    same<TaskDto>(commands.taskConfirmDag(taskId, expectedDescriptionRevision)),
   createTask: (name: string, sessionId: string, template: string) =>
     same<TaskDto>(commands.taskCreate(name, sessionId, template)),
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.taskUpdateStatus(taskId, target)),

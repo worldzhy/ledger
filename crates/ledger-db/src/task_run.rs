@@ -92,6 +92,91 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TaskRunRow> {
 /// Inserts a task_run row. The caller is responsible for having already
 /// registered any parquet blobs via `ParquetStore::put`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
+    insert_row(pool, row).await
+}
+
+/// Inserts a new deliverable run only while its task still confirms the current
+/// description. This closes the race between graph loading and run creation.
+pub async fn insert_deliverable(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
+    if row.phase != TaskRunPhase::Deliverable {
+        return Err(DbError::Other(
+            "runnable run insertion requires the deliverable phase".to_string(),
+        ));
+    }
+    let task_id = row
+        .task_id
+        .as_deref()
+        .ok_or_else(|| DbError::Other("runnable run insertion requires a task id".to_string()))?;
+    let mut transaction = pool.begin().await?;
+    let runnable: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM task
+         WHERE task_id = ? AND status = 'deliverable' AND dag IS NOT NULL
+           AND dag_description_revision = description_revision",
+    )
+    .bind(task_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if runnable.is_none() {
+        return Err(DbError::Conflict(format!(
+            "task `{task_id}` is not runnable for the current description revision"
+        )));
+    }
+    insert_row(&mut *transaction, row).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Revalidates an existing preview against its task before rerunning producers.
+pub async fn ensure_runnable_run(pool: &SqlitePool, task_run_id: &str) -> Result<()> {
+    let runnable: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM task_run
+         JOIN task ON task.task_id = task_run.task_id
+         WHERE task_run.task_run_id = ? AND task_run.phase = 'deliverable'
+           AND task.status = 'deliverable' AND task.dag IS NOT NULL
+           AND task.dag_description_revision = task.description_revision",
+    )
+    .bind(task_run_id)
+    .fetch_optional(pool)
+    .await?;
+    if runnable.is_some() {
+        return Ok(());
+    }
+    Err(DbError::Conflict(format!(
+        "task_run `{task_run_id}` is not runnable for the current description revision"
+    )))
+}
+
+/// Marks an execute pass running only if its task remains runnable. The check
+/// and state transition commit atomically with respect to description writes.
+pub async fn mark_runnable_running(pool: &SqlitePool, task_run_id: &str) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    let runnable: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM task_run
+         JOIN task ON task.task_id = task_run.task_id
+         WHERE task_run.task_run_id = ? AND task_run.phase = 'deliverable'
+           AND task.status = 'deliverable' AND task.dag IS NOT NULL
+           AND task.dag_description_revision = task.description_revision",
+    )
+    .bind(task_run_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if runnable.is_none() {
+        return Err(DbError::Conflict(format!(
+            "task_run `{task_run_id}` is not runnable for the current description revision"
+        )));
+    }
+    sqlx::query("UPDATE task_run SET status = 'running', error_code = NULL WHERE task_run_id = ?")
+        .bind(task_run_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+async fn insert_row<'e, E>(executor: E, row: &TaskRunRow) -> Result<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
     sqlx::query(&format!(
         "INSERT INTO task_run ({SELECT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ))
@@ -113,7 +198,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
     .bind(&row.reconciliation)
     .bind(&row.dag_state)
     .bind(&row.source_ref)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
@@ -393,6 +478,81 @@ mod tests {
         // Artifacts preserved by COALESCE.
         assert_eq!(after.written_rows, Some(100));
         assert!(after.second_gate_passed.unwrap());
+    }
+
+    #[tokio::test]
+    async fn runnable_guards_reject_a_stale_description_revision() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        crate::insert_task(
+            &pool,
+            &crate::TaskRow {
+                task_id: String::from("task-runnable"),
+                name: String::from("Runnable"),
+                command: String::new(),
+                network: String::from("disabled"),
+                origin_run_id: String::new(),
+                provenance: None,
+                description: String::from("Current intent"),
+                description_revision: 0,
+                dag: Some(serde_json::json!({"nodes": [], "edges": []})),
+                dag_description_revision: Some(0),
+                status: String::from("deliverable"),
+                pinned: false,
+                created_at: String::from("2026-12-09T00:00:00Z"),
+            },
+        )
+        .await
+        .expect("insert task");
+        let row = TaskRunRow {
+            task_run_id: String::from("run-runnable"),
+            task_id: Some(String::from("task-runnable")),
+            phase: TaskRunPhase::Deliverable,
+            status: TaskRunStatus::AwaitingConfirmation,
+            inputs: None,
+            initiated_by: serde_json::json!({"kind": "user"}),
+            retry_of: None,
+            started_at: String::from("2026-12-09T00:00:00Z"),
+            finished_at: None,
+            error_code: None,
+            plan: None,
+            approved_row_impact: None,
+            rerun_row_impact: None,
+            second_gate_passed: None,
+            written_rows: None,
+            reconciliation: None,
+            dag_state: None,
+            source_ref: None,
+        };
+        insert_deliverable(&pool, &row)
+            .await
+            .expect("runnable run can be inserted");
+        ensure_runnable_run(&pool, "run-runnable")
+            .await
+            .expect("preview remains runnable");
+        mark_runnable_running(&pool, "run-runnable")
+            .await
+            .expect("execute can claim runnable run");
+
+        assert!(
+            crate::update_task_description(&pool, "task-runnable", "Changed intent", 0)
+                .await
+                .expect("change description")
+        );
+        let stale = ensure_runnable_run(&pool, "run-runnable")
+            .await
+            .expect_err("stale preview cannot resume");
+        assert!(matches!(stale, DbError::Conflict(_)));
+        let stale = mark_runnable_running(&pool, "run-runnable")
+            .await
+            .expect_err("stale execute cannot be claimed");
+        assert!(matches!(stale, DbError::Conflict(_)));
+        let mut second = row.clone();
+        second.task_run_id = String::from("run-stale");
+        let stale = insert_deliverable(&pool, &second)
+            .await
+            .expect_err("stale task cannot create a run");
+        assert!(matches!(stale, DbError::Conflict(_)));
     }
 
     #[tokio::test]

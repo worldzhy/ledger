@@ -74,7 +74,7 @@ function wrapWithProvider() {
 }
 
 /** A succeeded tool record shaped like `tool-calls.jsonl` lines. */
-function toolRecord(tool: string): ToolCallRecord {
+function toolRecord(tool: string, status = "succeeded"): ToolCallRecord {
   return {
     id: "call-1",
     tool,
@@ -84,7 +84,7 @@ function toolRecord(tool: string): ToolCallRecord {
     requestHash: "",
     approval: null,
     authorization: null,
-    status: "succeeded",
+    status,
     bytesIn: 0,
     bytesOut: 0,
     artifactPath: null,
@@ -100,7 +100,7 @@ function toolRecord(tool: string): ToolCallRecord {
   } as unknown as ToolCallRecord;
 }
 
-function toolFinishedEvent(tool: string): AgentEvent {
+function toolFinishedEvent(tool: string, status?: string): AgentEvent {
   return {
     kind: "toolFinished",
     sessionId: "s1",
@@ -108,7 +108,7 @@ function toolFinishedEvent(tool: string): AgentEvent {
     text: null,
     message: null,
     approval: null,
-    record: toolRecord(tool),
+    record: toolRecord(tool, status),
     error: null,
   } as unknown as AgentEvent;
 }
@@ -191,7 +191,7 @@ describe("useConversation tool completion", () => {
     mockApi();
   });
 
-  it("refreshes the task list after task.finalize, not the retired task.create", async () => {
+  it("refreshes tasks only after successful description updates and finalization", async () => {
     const onTasksChanged = vi.fn();
     const { result } = renderHook(
       () => useConversation({ projectDir: "/workspace", disabled: false, onTasksChanged }),
@@ -207,12 +207,23 @@ describe("useConversation tool completion", () => {
 
     await act(async () => {
       handler({ payload: toolFinishedEvent("task.create") });
+      handler({ payload: toolFinishedEvent("task.update_description", "failed") });
     });
     expect(onTasksChanged).not.toHaveBeenCalled();
 
     await act(async () => {
-      handler({ payload: toolFinishedEvent("task.finalize") });
+      handler({ payload: toolFinishedEvent("task.update_description") });
     });
     expect(onTasksChanged).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      handler({ payload: toolFinishedEvent("task.finalize", "failed") });
+    });
+    expect(onTasksChanged).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      handler({ payload: toolFinishedEvent("task.finalize") });
+    });
+    expect(onTasksChanged).toHaveBeenCalledTimes(2);
   });
 });

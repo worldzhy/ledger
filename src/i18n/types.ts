@@ -240,8 +240,29 @@ export interface AppCopy {
     deny: string;
     /** Empty state for the preview tab */
     noPreview: string;
-    /** Empty state for the dag tab */
     loadingPreview: string;
+    /** Task panel: description, DAG and resource views. */
+    taskNoTasks: string;
+    taskSelectLabel: string;
+    taskViewDescription: string;
+    taskViewDag: string;
+    taskViewResources: string;
+    taskDescriptionLabel: string;
+    taskDescriptionEmpty: string;
+    taskDescriptionEdit: string;
+    taskDescriptionSave: string;
+    taskDescriptionSaving: string;
+    taskDescriptionCancel: string;
+    taskDescriptionArchived: string;
+    taskDescriptionConflictTitle: string;
+    taskDescriptionConflictHint: string;
+    taskDescriptionLatest: string;
+    taskDescriptionRetryLatest: string;
+    taskDescriptionAdoptLatest: string;
+    taskDagConfirmationRequired: string;
+    taskDagConfirm: string;
+    taskDagConfirming: string;
+    taskResourcesNoGraph: string;
     /** DAG panel: controls, node status and progress labels. */
     dagNoGraph: string;
     dagRunsTitle: string;
@@ -298,7 +319,7 @@ export interface AppCopy {
     /** Right panel tab labels */
     tabs: {
       approvals: string;
-      dag: string;
+      task: string;
       review: string;
       preview: string;
     };

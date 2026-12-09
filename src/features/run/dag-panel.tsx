@@ -40,13 +40,10 @@ import "@xyflow/react/dist/style.css";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { declaredScriptSelection, type ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { DagGraphDto, TaskRunDto } from "@/lib/bindings";
-import type { DatasetRef } from "@/lib/generated";
 
-import { DagResources } from "./dag-resources";
 import { TraceCard } from "./trace-card";
 
 type NodeStatus = "current" | "completed" | "failed" | "pending";
@@ -79,24 +76,24 @@ type DagEdgeData = {
  */
 export function DagPanel({
   taskId,
-  taskName,
+  graph,
   runId,
   onSelectRun,
   refreshKey,
   disabled,
+  confirmationRequired,
+  onConfirmDag,
   onDone,
-  onOpenScript,
-  onPreviewDataset,
 }: {
   taskId: string;
-  taskName: string;
+  graph: DagGraphDto | null;
   runId: string | null;
   onSelectRun: (runId: string | null) => void;
   refreshKey?: number;
   disabled: boolean;
+  confirmationRequired: boolean;
+  onConfirmDag: () => Promise<void>;
   onDone: () => void;
-  onOpenScript: (selection: ScriptSelection) => void;
-  onPreviewDataset: (dataset: DatasetRef) => void;
 }) {
   const dict = useDictionary().inspector;
   const formatTime = useFormatTime();
@@ -104,7 +101,6 @@ export function DagPanel({
   const currentTaskId = useRef(taskId);
   const loadRequest = useRef(0);
   currentTaskId.current = taskId;
-  const [graph, setGraph] = useState<DagGraphDto | null>(null);
   const [runs, setRuns] = useState<TaskRunDto[]>([]);
   const [view, setView] = useState<"dag" | "lineage">("dag");
   const [selected, setSelected] = useState<string | null>(null);
@@ -123,11 +119,10 @@ export function DagPanel({
         return;
       }
       const request = ++loadRequest.current;
-      const [dag, nextRuns] = await Promise.all([api.taskGraph(taskId), api.listTaskRunsByTask(taskId)]);
+      const nextRuns = await api.listTaskRunsByTask(taskId);
       if (currentTaskId.current !== taskId || request !== loadRequest.current) {
         return;
       }
-      setGraph(dag);
       setRuns(nextRuns);
       const nextRun =
         nextRuns.find((row) => row.taskRunId === preferredRunId) ??
@@ -312,6 +307,18 @@ export function DagPanel({
     }
   }
 
+  async function confirmDag() {
+    setBusy("confirm");
+    setError(null);
+    try {
+      await onConfirmDag();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="space-y-3 rounded-lg border bg-card/40 p-3">
       <section className="space-y-2">
@@ -401,11 +408,27 @@ export function DagPanel({
         <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.dagNoGraph}</p>
       ) : (
         <>
+          {confirmationRequired && (
+            <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+              <p className="text-amber-700 dark:text-amber-400">{dict.taskDagConfirmationRequired}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                disabled={disabled || busy !== null}
+                onClick={() => void confirmDag()}
+              >
+                {busy === "confirm" && <Loader2 className="size-3.5 animate-spin" />}
+                {busy === "confirm" ? dict.taskDagConfirming : dict.taskDagConfirm}
+              </Button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               className="h-7 gap-1.5 px-2.5 text-xs"
-              disabled={disabled || busy !== null}
+              disabled={disabled || confirmationRequired || busy !== null}
               onClick={() => void act("full")}
             >
               {busy === "full" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
@@ -415,7 +438,7 @@ export function DagPanel({
               size="sm"
               variant="outline"
               className="h-7 gap-1.5 px-2.5 text-xs"
-              disabled={disabled || busy !== null}
+              disabled={disabled || confirmationRequired || busy !== null}
               onClick={() => void act("stepwise")}
             >
               {busy === "stepwise" ? (
@@ -497,15 +520,6 @@ export function DagPanel({
                 />
               </div>
             )}
-          </div>
-
-          <div className="max-h-64 overflow-y-auto">
-            <DagResources
-              resources={graph.resources}
-              selectedNodeId={selected}
-              onOpenScript={(script) => onOpenScript(declaredScriptSelection({ taskId, name: taskName }, script))}
-              onPreviewDataset={onPreviewDataset}
-            />
           </div>
         </>
       )}

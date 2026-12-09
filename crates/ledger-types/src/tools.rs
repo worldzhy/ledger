@@ -68,6 +68,8 @@ pub enum ApprovalAction {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum AuthorizationSource {
+    /// The tool is explicitly safe to execute without an approval card.
+    Automatic,
     RunOnce,
     ProjectPolicy,
     Denied,

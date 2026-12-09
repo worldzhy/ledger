@@ -18,8 +18,61 @@ fn diff_status_label(status: ledger_types::DiffStatus) -> &'static str {
     }
 }
 
+pub(super) struct TaskPromptContext {
+    pub description: String,
+    pub description_revision: i64,
+    pub dag_description_revision: Option<i64>,
+    pub status: String,
+}
+
+fn push_task_prompt(text: &mut String, task: Option<&TaskPromptContext>, locale: Locale) {
+    let Some(task) = task else {
+        return;
+    };
+    let confirmed = task.dag_description_revision == Some(task.description_revision);
+    match locale {
+        Locale::Chinese => {
+            text.push_str(&format!(
+                "\n\n## 当前任务定义\n状态：{} | 描述修订：{} | DAG 确认修订：{}\n",
+                task.status,
+                task.description_revision,
+                task.dag_description_revision
+                    .map(|revision| revision.to_string())
+                    .unwrap_or_else(|| String::from("无"))
+            ));
+            text.push_str("以下 Markdown 是任务意图的唯一真源：\n\n");
+            text.push_str(&task.description);
+            text.push_str(
+                "\n\n当用户确认了目标、范围、约束、验收标准或未决问题的变化时，调用 task_update_description，传入合并后的完整 Markdown 和当前 expectedDescriptionRevision。保留仍然有效的内容；不要逐轮追加摘要，不记录临时讨论、执行过程或运行日志，相同文本不要重复保存。描述更新不会修改 DAG，但任何实际文本变化都会使既有 DAG 确认失效。工具结果会返回最新修订，后续调用必须使用它。",
+            );
+            if !confirmed {
+                text.push_str(" 当前 DAG 尚未按这份描述确认，不能开始新的运行。\n");
+            }
+        }
+        Locale::English => {
+            text.push_str(&format!(
+                "\n\n## Current task definition\nStatus: {} | description revision: {} | DAG confirmation revision: {}\n",
+                task.status,
+                task.description_revision,
+                task.dag_description_revision
+                    .map(|revision| revision.to_string())
+                    .unwrap_or_else(|| String::from("none"))
+            ));
+            text.push_str("This Markdown is the single source of truth for task intent:\n\n");
+            text.push_str(&task.description);
+            text.push_str(
+                "\n\nWhen the user confirms a change to goals, scope, constraints, acceptance criteria, or open questions, call task_update_description with the complete merged Markdown and the current expectedDescriptionRevision. Preserve facts that remain valid; do not append per-turn summaries, temporary discussion, execution process, or run logs, and do not save unchanged text. Updating the description never changes the DAG, but any actual text change invalidates its existing confirmation. Use the latest revision returned by the tool for subsequent calls.",
+            );
+            if !confirmed {
+                text.push_str(" The current DAG is not confirmed for this description; new runs cannot start yet.\n");
+            }
+        }
+    }
+}
+
 pub(super) fn system_prompt(
     context: &str,
+    task: Option<&TaskPromptContext>,
     connections: &[Connection],
     extraction_batches: &[ledger_types::ExtractionBatchSummary],
     transforms: &[ledger_types::TransformRecord],
@@ -29,6 +82,7 @@ pub(super) fn system_prompt(
     let mut text = context.to_string();
     match locale {
         Locale::Chinese => {
+            push_task_prompt(&mut text, task, locale);
             text.push_str("\n\n## 可用数据连接\n");
             if connections.is_empty() {
                 text.push_str("（未配置；需要外部数据时可提示用户先在会话设置中添加只读连接）\n");
@@ -90,6 +144,7 @@ pub(super) fn system_prompt(
                  - http_fetch：HTTP/HTTPS 任意方法请求，响应写入项目目录。\n\
                  - compute_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
                  - skill_create：仅在用户明确要求创建技能时使用；global 表示全局技能，project 表示项目技能。\n\
+                 - task_update_description：在用户确认任务意图发生变化后，无审批更新完整 Markdown 描述；不会修改 DAG。\n\
                  - task_finalize：仅在用户确认探索期 dry-run 预览后调用，把定稿的回写定义冻结为任务的 deliverable DAG。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
                  \n先用 project_read 查看现状；对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取；对本地已提交数据用 dataset.transform 做 SQL 变换。\n\
@@ -97,6 +152,7 @@ pub(super) fn system_prompt(
             );
         }
         Locale::English => {
+            push_task_prompt(&mut text, task, locale);
             text.push_str("\n\n## Available data connections\n");
             if connections.is_empty() {
                 text.push_str("(none configured; when external data is needed, ask the user to add a read-only connection in session settings)\n");
@@ -158,6 +214,7 @@ pub(super) fn system_prompt(
                  - http_fetch: arbitrary HTTP/HTTPS request, response written to project files.\n\
                  - compute_run: run commands inside the project container; project dir writable, .ledger read-only, no networking by default.\n\
                  - skill_create: use only when the user explicitly asks to create a skill.\n\
+                 - task_update_description: update the complete Markdown description without an approval card after confirmed task-intent changes; never changes the DAG.\n\
                  - task_finalize: use only after the user confirms the exploring-phase dry-run preview; freeze the accepted write-back plan as the deliverable DAG.\n\
                  - model_infer is not available inside the conversation.\n\
                  \nStart with project_read to inspect state; probe external data with connection_preview or extract with connection_discover / connection_extract; derive new local data with dataset.transform.\n\
@@ -175,8 +232,9 @@ mod tests {
     #[test]
     fn system_prompt_excludes_unregistered_task_create() {
         for locale in [Locale::Chinese, Locale::English] {
-            let prompt = system_prompt("", &[], &[], &[], &[], locale);
+            let prompt = system_prompt("", None, &[], &[], &[], &[], locale);
             assert!(!prompt.contains("task_create"));
+            assert!(prompt.contains("task_update_description"));
             assert!(prompt.contains("task_finalize"));
         }
     }

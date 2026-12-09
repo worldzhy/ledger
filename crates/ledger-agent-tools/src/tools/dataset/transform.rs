@@ -317,6 +317,7 @@ mod tests {
             http: reqwest::Client::new(),
             model_settings: ledger_types::ModelSettings::default(),
             connections: vec![],
+            current_task: None,
         }
     }
 }

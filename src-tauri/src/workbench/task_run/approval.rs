@@ -5,7 +5,8 @@ use super::deliverables::cancel_sinks;
 use super::projection::{read_task_run, TaskRunDto};
 use super::status::settle_run_status;
 use super::store::{
-    decode_dag_state, fail_task_run, find_preview_run, get_task_run_row, insert_deliverable_run,
+    decode_dag_state, ensure_task_run_runnable, fail_task_run, find_preview_run, get_task_run_row,
+    insert_deliverable_run,
 };
 use crate::error::{AppError, CommandResult};
 use crate::project::project;
@@ -33,13 +34,12 @@ pub async fn task_run_preview(
     let project_dir = project(&state)?;
     let _guard = state.project_dir_lock.lock().await;
 
-    let graph =
-        ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::workspace_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                format!("task `{task_id}` has no finalized DAG; finalize it first"),
-            ))
-        })?;
+    let graph = ledger_workspace::dag::load_runnable(&project_dir, &task_id)?.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task `{task_id}` has no finalized DAG; finalize it first"),
+        ))
+    })?;
 
     // Reuse the preview run so a repeated preview keeps the pinned upstream
     // outputs instead of extracting a fresh (incremental) batch.
@@ -60,6 +60,7 @@ pub async fn task_run_preview(
         }
     };
 
+    ensure_task_run_runnable(&project_dir, &task_run_id)?;
     if let Err(error) = ledger_workspace::executor::preview_graph(
         state.connector.as_ref(),
         &project_dir,
@@ -146,11 +147,14 @@ pub async fn task_run_cancel(
             format!("task_run `{task_run_id}` not found"),
         ))
     })?;
-    if row.status != TaskRunStatus::AwaitingConfirmation {
+    if !matches!(
+        row.status,
+        TaskRunStatus::AwaitingConfirmation | TaskRunStatus::Failed
+    ) {
         return Err(AppError::from(ledger_workspace::error::workspace_error(
             ledger_workspace::error::ErrorCode::InvalidRequest,
             format!(
-                "task_run `{task_run_id}` is `{}`, not awaiting_confirmation; cannot cancel",
+                "task_run `{task_run_id}` is `{}`, not a cancellable preview; cannot cancel",
                 row.status
             ),
         )));

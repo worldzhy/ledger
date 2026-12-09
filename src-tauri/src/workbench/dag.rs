@@ -245,10 +245,8 @@ pub async fn task_get_graph(
     task_id: String,
 ) -> CommandResult<Option<DagGraphDto>> {
     let project_dir = project(&state)?;
-    Ok(
-        ledger_workspace::dag::load_finalized(&project_dir, &task_id)?
-            .map(|graph| DagGraphDto::from(&graph)),
-    )
+    Ok(ledger_workspace::dag::load_stored(&project_dir, &task_id)?
+        .map(|graph| DagGraphDto::from(&graph)))
 }
 
 /// First line of a multi-line script, shortened for a node label.

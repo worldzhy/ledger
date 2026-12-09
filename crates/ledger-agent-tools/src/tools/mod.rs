@@ -32,6 +32,8 @@ pub struct ToolContext {
     pub http: reqwest::Client,
     pub model_settings: ModelSettings,
     pub connections: Vec<Connection>,
+    /// Task created for this conversation, resolved from task provenance.
+    pub current_task: Option<ledger_db::TaskRow>,
 }
 
 impl ToolContext {
@@ -46,6 +48,7 @@ impl ToolContext {
         let artifact_dir = session::dir(project_dir, session_id)?.join("artifacts");
         store::ensure_dir(&artifact_dir)?;
         let connections = config::load_connections(project_dir)?.connections;
+        let current_task = ledger_workspace::task::for_session(project_dir, session_id)?;
         let model_settings = config::load_model_file(model_path)?;
         Ok(Self {
             project_dir: project_dir.to_path_buf(),
@@ -56,6 +59,7 @@ impl ToolContext {
             http,
             model_settings,
             connections,
+            current_task,
         })
     }
 
@@ -136,6 +140,11 @@ pub trait Tool: Send + Sync {
     /// Whether the conversation model may call this tool directly.
     fn chat_exposed(&self) -> bool;
 
+    /// Whether this tool requires an explicit policy grant or approval card.
+    fn approval_required(&self) -> bool {
+        true
+    }
+
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError>;
 
     async fn execute(
@@ -195,13 +204,14 @@ impl Registry {
         use model::ModelInferTool;
         use project::{ProjectReadTool, ProjectWriteTool};
         use skill::SkillCreateTool;
-        use task::TaskFinalizeTool;
+        use task::{TaskFinalizeTool, TaskUpdateDescriptionTool};
 
         vec![
             Arc::new(ProjectReadTool),
             Arc::new(ProjectWriteTool),
             Arc::new(SkillCreateTool),
             Arc::new(TaskFinalizeTool),
+            Arc::new(TaskUpdateDescriptionTool),
             Arc::new(ConnectionPreviewTool::new(client.clone())),
             Arc::new(HttpFetchTool),
             Arc::new(ModelInferTool),
@@ -279,6 +289,10 @@ pub struct ToolPlan {
 impl ToolPlan {
     pub fn prepared(&self) -> &PreparedCall {
         &self.prepared
+    }
+
+    pub fn approval_required(&self) -> bool {
+        self.tool.approval_required()
     }
 
     /// Runs the call. Operational failures become a failed `ToolResult` so the
@@ -403,6 +417,7 @@ mod tests {
                 "project.write",
                 "skill.create",
                 "task.finalize",
+                "task.update_description",
             ]
             .into_iter()
             .filter(|name| registry.get(name).is_some())

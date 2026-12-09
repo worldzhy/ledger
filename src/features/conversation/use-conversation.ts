@@ -87,7 +87,10 @@ export function useConversation({
       if (record?.tool === "skill.create" && record.status === "succeeded") {
         setCapabilitiesRevision((current) => current + 1);
       }
-      if (record?.tool === "task.finalize" && record.status === "succeeded") {
+      if (
+        (record?.tool === "task.update_description" || record?.tool === "task.finalize") &&
+        record.status === "succeeded"
+      ) {
         onTasksChanged?.();
       }
       if (record?.tool === "dataset.diff") {

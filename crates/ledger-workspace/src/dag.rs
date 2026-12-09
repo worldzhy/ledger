@@ -41,6 +41,7 @@ pub fn finalize(
     project_dir: &Path,
     task_id: &str,
     graph: &TaskGraph,
+    expected_description_revision: i64,
 ) -> Result<FinalizedDag, WorkspaceError> {
     graph
         .validate()
@@ -76,9 +77,13 @@ pub fn finalize(
                     task.status
                 )));
             }
-            ledger_db::finalize_task(&pool, &task_id, graph_value)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            if task.description_revision != expected_description_revision {
+                return Err(ledger_db::DbError::Conflict(format!(
+                    "task `{task_id}` is now at description revision {}; reload before finalizing revision {expected_description_revision}",
+                    task.description_revision
+                )));
+            }
+            ledger_db::finalize_task(&pool, &task_id, graph_value, expected_description_revision).await?;
             let task = ledger_db::get_task(&pool, &task_id)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?
@@ -86,12 +91,20 @@ pub fn finalize(
             Ok(FinalizedDag { graph: graph_clone, task })
         })
     })
-    .map_err(|e| match e {
+    .map_err(map_finalize_db_error)
+}
+
+fn map_finalize_db_error(e: ledger_db::DbError) -> WorkspaceError {
+    match e {
+        ledger_db::DbError::Conflict(message) => workspace_error(ErrorCode::WriteConflict, message),
+        ledger_db::DbError::NotFound(message) => {
+            workspace_error(ErrorCode::ResourceNotFound, message)
+        }
         ledger_db::DbError::Other(message) if message.starts_with("task `") => {
             workspace_error(ErrorCode::InvalidRequest, message)
         }
         other => workspace_error(ErrorCode::Internal, format!("ledger.db: {other}")),
-    })
+    }
 }
 
 /// Only a dataset that names a concrete produced table can be a deliver input:
@@ -246,17 +259,36 @@ fn validate_load_input_for_finalize(
     }
 }
 
-/// Loads the task's single finalized graph from `task.dag`.
-///
-/// Returns `None` when the task has no finalized DAG (still exploring).
-/// Fails when `task.dag` is present but not a [`TaskGraph`].
-pub fn load_finalized(
+/// Loads the stored DAG for display or for an already-started stepwise run.
+/// This does not assert that the current description has been reconfirmed.
+pub fn load_stored(project_dir: &Path, task_id: &str) -> Result<Option<TaskGraph>, WorkspaceError> {
+    let Some(task) = load_task(project_dir, task_id)? else {
+        return Ok(None);
+    };
+    decode_stored(task)
+}
+
+/// Loads a DAG only when the task is deliverable and its current description
+/// is the exact revision confirmed with that DAG.
+pub fn load_runnable(
     project_dir: &Path,
     task_id: &str,
 ) -> Result<Option<TaskGraph>, WorkspaceError> {
+    let Some(task) = load_task(project_dir, task_id)? else {
+        return Ok(None);
+    };
+    if task.status != "deliverable"
+        || task.dag_description_revision != Some(task.description_revision)
+    {
+        return Ok(None);
+    }
+    decode_stored(task)
+}
+
+fn load_task(project_dir: &Path, task_id: &str) -> Result<Option<TaskRow>, WorkspaceError> {
     let project_dir_owned = project_dir.to_path_buf();
     let task_id_owned = task_id.to_string();
-    let row = ledger_db::run_sync(&project_dir_owned, move |pool| {
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_id = task_id_owned.clone();
         Box::pin(async move {
             ledger_db::get_task(&pool, &task_id)
@@ -264,17 +296,17 @@ pub fn load_finalized(
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))
         })
     })
-    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))?;
-    let Some(task) = row else {
-        return Ok(None);
-    };
+    .map_err(|e| workspace_error(ErrorCode::Internal, format!("ledger.db: {e}")))
+}
+
+fn decode_stored(task: TaskRow) -> Result<Option<TaskGraph>, WorkspaceError> {
     let Some(dag_value) = task.dag else {
         return Ok(None);
     };
     let graph: TaskGraph = serde_json::from_value(dag_value).map_err(|e| {
         workspace_error(
             ErrorCode::Internal,
-            format!("decode task.dag for task `{task_id}`: {e}"),
+            format!("decode task.dag for task `{}`: {e}", task.task_id),
         )
     })?;
     Ok(Some(graph))
@@ -491,7 +523,10 @@ mod tests {
                         network: String::from("disabled"),
                         origin_run_id: String::from("run-1"),
                         provenance: None,
+                        description: String::new(),
+                        description_revision: 0,
                         dag: None,
+                        dag_description_revision: None,
                         status: String::from("exploring"),
                         pinned: false,
                         created_at: String::from("2026-12-01T00:00:00Z"),
@@ -563,14 +598,22 @@ mod tests {
         let project_dir = dir.path();
         seed_task(project_dir, "task-1");
 
-        let finalized = finalize(project_dir, "task-1", &sample_graph()).expect("finalize");
+        let finalized = finalize(project_dir, "task-1", &sample_graph(), 0).expect("finalize");
         assert_eq!(finalized.task.status, "deliverable");
         assert_eq!(finalized.graph, sample_graph());
 
-        let loaded = load_finalized(project_dir, "task-1")
+        let loaded = load_runnable(project_dir, "task-1")
             .expect("load")
             .expect("dag present");
         assert_eq!(loaded, sample_graph());
+    }
+
+    #[test]
+    fn finalize_maps_database_conflicts_to_write_conflicts() {
+        let error = map_finalize_db_error(ledger_db::DbError::Conflict(String::from(
+            "task `task-1` changed during finalize",
+        )));
+        assert_eq!(error.error_code(), ErrorCode::WriteConflict);
     }
 
     #[test]
@@ -580,9 +623,9 @@ mod tests {
         seed_task(project_dir, "task-1");
 
         // First finalize succeeds.
-        finalize(project_dir, "task-1", &sample_graph()).expect("first finalize");
+        finalize(project_dir, "task-1", &sample_graph(), 0).expect("first finalize");
         // Second finalize on the now-deliverable task is rejected.
-        assert!(finalize(project_dir, "task-1", &sample_graph()).is_err());
+        assert!(finalize(project_dir, "task-1", &sample_graph(), 0).is_err());
 
         // A graph whose load node directly references a non-deliver dataset
         // cannot be finalized.
@@ -597,10 +640,10 @@ mod tests {
             };
             bad.edges.clear();
         }
-        assert!(finalize(project_dir, "task-2", &bad).is_err());
+        assert!(finalize(project_dir, "task-2", &bad, 0).is_err());
 
         // Unknown task id.
-        assert!(finalize(project_dir, "missing", &sample_graph()).is_err());
+        assert!(finalize(project_dir, "missing", &sample_graph(), 0).is_err());
     }
 
     #[test]
@@ -633,6 +676,7 @@ mod tests {
                 nodes: vec![extract],
                 edges: Vec::new(),
             },
+            0,
         )
         .expect("extract-only graph finalizes");
 
@@ -662,6 +706,7 @@ mod tests {
                 })],
                 edges: Vec::new(),
             },
+            0,
         )
         .expect("transform-only graph finalizes");
 
@@ -688,7 +733,7 @@ mod tests {
             })],
             edges: Vec::new(),
         };
-        let error = finalize(project_dir, "drifted", &graph).expect_err("drift is rejected");
+        let error = finalize(project_dir, "drifted", &graph, 0).expect_err("drift is rejected");
         assert!(error.to_string().contains("hash mismatch"));
     }
 
@@ -735,7 +780,7 @@ mod tests {
             ],
         };
 
-        let finalized = finalize(project_dir, "task-upstream-1", &graph)
+        let finalized = finalize(project_dir, "task-upstream-1", &graph, 0)
             .expect("unbound upstream graph must finalize");
         assert_eq!(finalized.task.status, "deliverable");
     }
@@ -771,11 +816,11 @@ mod tests {
             edges: vec![],
         };
 
-        let finalized = finalize(project_dir, "restore-task-1", &restore_graph)
+        let finalized = finalize(project_dir, "restore-task-1", &restore_graph, 0)
             .expect("finalize restore graph");
         assert_eq!(finalized.task.status, "deliverable");
 
-        let loaded = load_finalized(project_dir, "restore-task-1")
+        let loaded = load_runnable(project_dir, "restore-task-1")
             .expect("load")
             .expect("graph present");
         let (plan, dataset) = load_node_delivery(&loaded).expect("load node");
@@ -813,13 +858,13 @@ mod tests {
             to_node: String::from("load-2"),
         });
 
-        let error = finalize(project_dir, "task-dup-1", &graph).expect_err("duplicate target");
+        let error = finalize(project_dir, "task-dup-1", &graph, 0).expect_err("duplicate target");
         assert!(
             error.to_string().contains("both write to"),
             "unexpected error: {error}"
         );
         // The task must stay explorable after a rejected finalize.
-        let loaded = load_finalized(project_dir, "task-dup-1").expect("load");
+        let loaded = load_runnable(project_dir, "task-dup-1").expect("load");
         assert!(
             loaded.is_none(),
             "a rejected finalize must not freeze a DAG"
@@ -847,10 +892,10 @@ mod tests {
             to_node: String::from("load-2"),
         });
 
-        let finalized = finalize(project_dir, "task-multi-1", &graph)
+        let finalized = finalize(project_dir, "task-multi-1", &graph, 0)
             .expect("two sinks with different targets must finalize");
         assert_eq!(finalized.task.status, "deliverable");
-        let loads = load_finalized(project_dir, "task-multi-1")
+        let loads = load_runnable(project_dir, "task-multi-1")
             .expect("load")
             .expect("dag present")
             .nodes
@@ -1015,9 +1060,9 @@ mod tests {
         seed_task(project_dir, "task-1");
 
         // 4. task.finalize: exploring → deliverable + DAG row persisted.
-        let finalized = finalize(project_dir, "task-1", &sample_graph()).expect("finalize");
+        let finalized = finalize(project_dir, "task-1", &sample_graph(), 0).expect("finalize");
         assert_eq!(finalized.task.status, "deliverable");
-        assert!(load_finalized(project_dir, "task-1")
+        assert!(load_runnable(project_dir, "task-1")
             .expect("load")
             .is_some());
 

@@ -26,12 +26,21 @@
     },
     "AuthorizationSource": {
       "description": "Where the authorization for a tool call came from.",
-      "enum": [
-        "runOnce",
-        "projectPolicy",
-        "denied"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "runOnce",
+            "projectPolicy",
+            "denied"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "automatic",
+          "description": "The tool is explicitly safe to execute without an approval card.",
+          "type": "string"
+        }
+      ]
     },
     "ErrorCode": {
       "description": "Failure code understood by every process of the ingestion pipeline.",

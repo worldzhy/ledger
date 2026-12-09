@@ -31,7 +31,7 @@ use ledger_types::policy::{is_connection_granted, is_granted};
 
 use grants::{connection_key, remember};
 use history::repair_dangling_tool_calls;
-use prompt::system_prompt;
+use prompt::{system_prompt, TaskPromptContext};
 
 /// Asks the user for a decision. The implementation is responsible for
 /// showing the card (Tauri emits an event; tests record it).
@@ -196,8 +196,18 @@ impl AgentRuntime {
             context_text.push_str(skill_header);
             context_text.push_str(&skill_context);
         }
+        let task_prompt = tool_context
+            .current_task
+            .as_ref()
+            .map(|task| TaskPromptContext {
+                description: task.description.clone(),
+                description_revision: task.description_revision,
+                dag_description_revision: task.dag_description_revision,
+                status: task.status.clone(),
+            });
         let system = system_prompt(
             &context_text,
+            task_prompt.as_ref(),
             &tool_context.connections,
             &extraction_batches,
             &transforms,
@@ -685,9 +695,15 @@ impl AgentRuntime {
         };
 
         let prepared = plan.prepared().clone();
-        let authorized = self
-            .authorize(session_id, project_policy, project_dir, &prepared)
-            .await?;
+        let authorized = if plan.approval_required() {
+            self.authorize(session_id, project_policy, project_dir, &prepared)
+                .await?
+        } else {
+            Authorized {
+                decision: None,
+                source: AuthorizationSource::Automatic,
+            }
+        };
 
         if authorized.source == AuthorizationSource::Denied {
             let duration_ms = started.elapsed().as_millis() as u64;

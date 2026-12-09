@@ -9,19 +9,19 @@ import type { TaskDto } from "@/lib/bindings";
 /**
  * Left-pane task list after the ADR-028 task-model migration.
  *
- * Renders `TaskDto` rows as DAG navigation with compact status metadata.
+ * Renders `TaskDto` rows as Task navigation with compact status metadata.
  * Pin, archive and delete stay in the row's action menu.
  */
 export function TasksCard({
   projectDir,
   disabled,
   refreshKey,
-  onOpenDag,
+  onOpenTask,
 }: {
   projectDir: string | null;
   disabled: boolean;
   refreshKey?: number;
-  onOpenDag: (taskId: string) => void;
+  onOpenTask: (taskId: string) => void;
 }) {
   const dict = useDictionary().run.tasks;
   const [tasks, setTasks] = useState<TaskDto[]>([]);
@@ -164,7 +164,7 @@ export function TasksCard({
             type="button"
             className="min-w-0 flex-1 rounded-md px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             disabled={disabled || busy}
-            onClick={() => onOpenDag(task.taskId)}
+            onClick={() => onOpenTask(task.taskId)}
           >
             {content}
           </button>

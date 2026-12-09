@@ -27,6 +27,9 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
     network: "offline",
     originRunId: "run-1",
     provenance: JSON.stringify({ sessionId: "session-1" }),
+    description: "# Reconcile accounts",
+    descriptionRevision: 0,
+    dagDescriptionRevision: 0,
     status: "deliverable",
     pinned: false,
     createdAt: "2026-12-07T09:30:00Z",
@@ -34,13 +37,13 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
   };
 }
 
-function renderTasks(onOpenDag = vi.fn()) {
+function renderTasks(onOpenTask = vi.fn()) {
   const result = render(
     <LocaleProvider locale="english">
-      <TasksCard projectDir="/project" disabled={false} onOpenDag={onOpenDag} />
+      <TasksCard projectDir="/project" disabled={false} onOpenTask={onOpenTask} />
     </LocaleProvider>,
   );
-  return { ...result, onOpenDag };
+  return { ...result, onOpenTask };
 }
 
 describe("TasksCard", () => {
@@ -51,14 +54,14 @@ describe("TasksCard", () => {
     vi.mocked(api.deleteTask).mockReset();
   });
 
-  it("opens the task DAG from the task body", async () => {
+  it("opens the task details from the task body", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task()]);
     const user = userEvent.setup();
-    const { onOpenDag } = renderTasks();
+    const { onOpenTask } = renderTasks();
 
     await user.click(await screen.findByRole("button", { name: /^Reconcile accounts/ }));
 
-    expect(onOpenDag).toHaveBeenCalledWith("task-1");
+    expect(onOpenTask).toHaveBeenCalledWith("task-1");
   });
 
   it("does not render a separate execute action", async () => {
@@ -137,13 +140,13 @@ describe("TasksCard", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
-  it("opens the DAG without a bound session and limits archived task actions", async () => {
+  it("opens task details without a bound session and limits archived task actions", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task({ provenance: null, status: "archived" })]);
     const user = userEvent.setup();
-    const { onOpenDag } = renderTasks();
+    const { onOpenTask } = renderTasks();
 
     await user.click(await screen.findByRole("button", { name: /^Reconcile accounts/ }));
-    expect(onOpenDag).toHaveBeenCalledWith("task-1");
+    expect(onOpenTask).toHaveBeenCalledWith("task-1");
 
     await user.click(screen.getByRole("button", { name: "More task actions「Reconcile accounts」" }));
     expect(screen.queryByRole("menuitem", { name: "Pin" })).not.toBeInTheDocument();

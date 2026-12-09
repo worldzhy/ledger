@@ -3,4 +3,4 @@
 /**
  * Where the authorization for a tool call came from.
  */
-export type AuthorizationSource = "runOnce" | "projectPolicy" | "denied";
+export type AuthorizationSource = "automatic" | "runOnce" | "projectPolicy" | "denied";

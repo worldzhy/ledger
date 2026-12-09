@@ -10,7 +10,6 @@ import { DagPanel } from "./dag-panel";
 
 vi.mock("@/lib/api", () => ({
   api: {
-    taskGraph: vi.fn(),
     listTaskRunsByTask: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
@@ -99,18 +98,26 @@ function taskRun(taskRunId: string, phase = "deliverable"): TaskRunDto {
   };
 }
 
-function renderPanel(taskId = "task-1", initialRunId: string | null = null) {
+function renderPanel(taskId = "task-1", initialRunId: string | null = null, confirmationRequired = false) {
+  const onConfirmDag = vi.fn().mockResolvedValue(undefined);
   const props = {
-    taskName: "Task",
+    confirmationRequired,
+    onConfirmDag,
     disabled: false,
     onDone: vi.fn(),
-    onOpenScript: vi.fn(),
-    onPreviewDataset: vi.fn(),
   };
 
   function Harness({ id }: { id: string }) {
     const [runId, setRunId] = useState<string | null>(initialRunId);
-    return <DagPanel taskId={id} runId={runId} onSelectRun={setRunId} {...props} />;
+    return (
+      <DagPanel
+        taskId={id}
+        graph={graph(id === "task-1" ? ["a", "b"] : ["c"])}
+        runId={runId}
+        onSelectRun={setRunId}
+        {...props}
+      />
+    );
   }
 
   const result = render(
@@ -120,6 +127,7 @@ function renderPanel(taskId = "task-1", initialRunId: string | null = null) {
   );
   return {
     ...result,
+    onConfirmDag,
     selectTask: (next: string) =>
       result.rerender(
         <LocaleProvider locale="english">
@@ -131,12 +139,8 @@ function renderPanel(taskId = "task-1", initialRunId: string | null = null) {
 
 describe("DagPanel selection", () => {
   beforeEach(() => {
-    vi.mocked(api.taskGraph).mockReset();
     vi.mocked(api.listTaskRunsByTask).mockReset();
     vi.mocked(api.listTaskRunsByTask).mockResolvedValue([]);
-    vi.mocked(api.taskGraph).mockImplementation((taskId: string) =>
-      Promise.resolve(graph(taskId === "task-1" ? ["a", "b"] : ["c"])),
-    );
   });
 
   it("clears the selection when the task changes", async () => {
@@ -153,12 +157,8 @@ describe("DagPanel selection", () => {
     expect(screen.getByRole("button", { name: "c" })).toHaveAttribute("data-dimmed", "false");
   });
 
-  it("ignores a previous task response that arrives after the current task", async () => {
-    const staleGraph = deferred<DagGraphDto>();
+  it("ignores a previous task run response that arrives after the current task", async () => {
     const staleRuns = deferred<TaskRunDto[]>();
-    vi.mocked(api.taskGraph).mockImplementation((taskId: string) =>
-      taskId === "task-1" ? staleGraph.promise : Promise.resolve(graph(["c"])),
-    );
     vi.mocked(api.listTaskRunsByTask).mockImplementation((taskId: string) =>
       taskId === "task-1" ? staleRuns.promise : Promise.resolve([taskRun("task-2-run")]),
     );
@@ -168,9 +168,8 @@ describe("DagPanel selection", () => {
     expect(await screen.findByText("task-2-run")).toBeInTheDocument();
 
     await act(async () => {
-      staleGraph.resolve(graph(["a", "b"]));
       staleRuns.resolve([taskRun("task-1-run")]);
-      await Promise.all([staleGraph.promise, staleRuns.promise]);
+      await staleRuns.promise;
     });
 
     expect(screen.getByText("task-2-run")).toBeInTheDocument();
@@ -202,5 +201,16 @@ describe("DagPanel selection", () => {
     await user.click(screen.getByTestId("task-run-run-old"));
     expect(screen.getByText("Lineage for run-old")).toBeInTheDocument();
     expect(screen.queryByText("Lineage for run-new")).not.toBeInTheDocument();
+  });
+
+  it("disables new runs and confirms the stored DAG while the description is stale", async () => {
+    const user = userEvent.setup();
+    const { onConfirmDag } = renderPanel("task-1", null, true);
+    await screen.findByRole("button", { name: "a" });
+
+    expect(screen.getByRole("button", { name: "Run all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run stepwise" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Confirm current DAG" }));
+    expect(onConfirmDag).toHaveBeenCalledTimes(1);
   });
 });

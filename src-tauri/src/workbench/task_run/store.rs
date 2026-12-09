@@ -52,18 +52,9 @@ pub(super) fn insert_deliverable_run(
     let project_dir_owned = project_dir.to_path_buf();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let row = row.clone();
-        Box::pin(async move {
-            ledger_db::insert_task_run(&pool, &row)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))
-        })
+        Box::pin(async move { ledger_db::insert_deliverable_task_run(&pool, &row).await })
     })
-    .map_err(|e| {
-        AppError::from(ledger_workspace::error::workspace_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("ledger.db: {e}"),
-        ))
-    })
+    .map_err(store_error)
 }
 
 /// Finds the newest `awaiting_confirmation` deliverable run for a task, if
@@ -111,29 +102,36 @@ pub(super) fn mark_task_run_running(
     let task_run_id_owned = task_run_id.to_string();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let task_run_id = task_run_id_owned.clone();
-        Box::pin(async move {
-            ledger_db::update_task_run_status(
-                &pool,
-                &task_run_id,
-                TaskRunStatus::Running,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
-            .await
-            .map_err(|e| ledger_db::DbError::Other(e.to_string()))
-        })
+        Box::pin(
+            async move { ledger_db::mark_runnable_task_run_running(&pool, &task_run_id).await },
+        )
     })
-    .map_err(|e| {
-        AppError::from(ledger_workspace::error::workspace_error(
-            ledger_workspace::error::ErrorCode::Internal,
-            format!("ledger.db: {e}"),
-        ))
+    .map_err(store_error)
+}
+
+/// Revalidates a preview before its producers are rerun.
+pub(super) fn ensure_task_run_runnable(
+    project_dir: &std::path::Path,
+    task_run_id: &str,
+) -> Result<(), AppError> {
+    let project_dir_owned = project_dir.to_path_buf();
+    let task_run_id_owned = task_run_id.to_string();
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
+        let task_run_id = task_run_id_owned.clone();
+        Box::pin(async move { ledger_db::ensure_runnable_task_run(&pool, &task_run_id).await })
     })
+    .map_err(store_error)
+}
+
+fn store_error(error: ledger_db::DbError) -> AppError {
+    let code = match error {
+        ledger_db::DbError::Conflict(_) => ledger_workspace::error::ErrorCode::WriteConflict,
+        _ => ledger_workspace::error::ErrorCode::Internal,
+    };
+    AppError::from(ledger_workspace::error::workspace_error(
+        code,
+        format!("ledger.db: {error}"),
+    ))
 }
 
 /// Reads one task_run row, or `None` when it does not exist.

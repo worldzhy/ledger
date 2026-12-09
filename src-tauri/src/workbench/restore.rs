@@ -129,6 +129,10 @@ pub async fn task_create_restore(
         let task_id_owned = task_id.clone();
         let name = format!("Restore {} from {}", backup.target_table, backup.started_at);
         let origin_run_id = format!("backup:{}", backup.backup_id);
+        let description = format!(
+            "# Objective\n\nRestore `{}` from backup `{}`.\n\n# Acceptance criteria\n\n- Restore the selected backup into the configured target connection.",
+            backup.target_table, backup.backup_id
+        );
         let provenance = provenance.clone();
         let now = now.clone();
         ledger_db::run_sync(&project_dir_owned, move |pool| {
@@ -145,7 +149,10 @@ pub async fn task_create_restore(
                     network: String::from("disabled"),
                     origin_run_id,
                     provenance: Some(provenance),
+                    description,
+                    description_revision: 0,
                     dag: None,
+                    dag_description_revision: None,
                     status: String::from("exploring"),
                     pinned: false,
                     created_at: now,
@@ -188,8 +195,8 @@ pub async fn task_create_restore(
         edges: vec![],
     };
 
-    let finalized =
-        ledger_workspace::dag::finalize(&project_dir, &task_id, &graph).map_err(AppError::from)?;
+    let finalized = ledger_workspace::dag::finalize(&project_dir, &task_id, &graph, 0)
+        .map_err(AppError::from)?;
 
     Ok(RestoreTaskDto {
         task_id: finalized.task.task_id,

@@ -46,16 +46,19 @@ pub use extraction_watermark::{
 };
 pub use parquet_store::{count_references as count_parquet_references, ParquetStore};
 pub use task::{
-    can_transition as task_can_transition, delete as delete_task, finalize as finalize_task,
-    get as get_task, insert as insert_task, list as list_tasks, set_pinned as set_task_pinned,
-    update_dag as update_task_dag, update_status as update_task_status, TaskRow,
+    can_transition as task_can_transition, confirm_dag as confirm_task_dag, delete as delete_task,
+    finalize as finalize_task, get as get_task, insert as insert_task, list as list_tasks,
+    set_pinned as set_task_pinned, update_description as update_task_description,
+    update_status as update_task_status, TaskRow,
 };
 pub use task_run::{
-    delete as delete_task_run, get as get_task_run, insert as insert_task_run,
-    list_by_phase as list_task_runs_by_phase, list_by_status as list_task_runs_by_status,
-    list_by_task_id as list_task_runs_by_task, update_approval as update_task_run_approval,
-    update_dag_state as update_task_run_dag_state, update_status as update_task_run_status,
-    TaskRunPhase, TaskRunRow, TaskRunStatus,
+    delete as delete_task_run, ensure_runnable_run as ensure_runnable_task_run,
+    get as get_task_run, insert as insert_task_run,
+    insert_deliverable as insert_deliverable_task_run, list_by_phase as list_task_runs_by_phase,
+    list_by_status as list_task_runs_by_status, list_by_task_id as list_task_runs_by_task,
+    mark_runnable_running as mark_runnable_task_run_running,
+    update_approval as update_task_run_approval, update_dag_state as update_task_run_dag_state,
+    update_status as update_task_run_status, TaskRunPhase, TaskRunRow, TaskRunStatus,
 };
 pub use transform_run::{
     delete as delete_transform_run, get as get_transform_run, insert as insert_transform_run,
@@ -142,7 +145,7 @@ fn validate_project_identity(root: &Path, canonical_project_dir: &Path) -> Resul
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 /// Opens (or creates) the project's `ledger.db`.
 ///

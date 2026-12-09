@@ -91,6 +91,7 @@ fn context(project_dir: &Path, dsn: &str) -> ToolContext {
             credential_ref: String::new(),
             transport: Default::default(),
         }],
+        current_task: None,
     }
 }
 

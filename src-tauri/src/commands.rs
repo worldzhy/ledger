@@ -506,6 +506,9 @@ pub struct TaskDto {
     pub network: String,
     pub origin_run_id: String,
     pub provenance: Option<String>,
+    pub description: String,
+    pub description_revision: i64,
+    pub dag_description_revision: Option<i64>,
     pub status: String,
     pub pinned: bool,
     pub created_at: String,
@@ -522,6 +525,9 @@ impl From<ledger_db::TaskRow> for TaskDto {
             provenance: row
                 .provenance
                 .map(|v| serde_json::to_string(&v).unwrap_or_default()),
+            description: row.description,
+            description_revision: row.description_revision,
+            dag_description_revision: row.dag_description_revision,
             status: row.status,
             pinned: row.pinned,
             created_at: row.created_at,
@@ -547,6 +553,7 @@ pub async fn task_create(
             "task name must not be empty",
         )));
     }
+    ledger_workspace::task::validate_description(&name).map_err(AppError::from)?;
     let project_dir = project(&state)?;
     let task_id = store::new_id();
     let now = store::now();
@@ -562,12 +569,15 @@ pub async fn task_create(
         Box::pin(async move {
             let row = ledger_db::TaskRow {
                 task_id,
+                description: name.clone(),
                 name,
                 command: String::new(),
                 network: String::from("disabled"),
                 origin_run_id: String::new(),
                 provenance: Some(provenance),
+                description_revision: 0,
                 dag: None,
+                dag_description_revision: None,
                 status: String::from("exploring"),
                 pinned: false,
                 created_at: now,
@@ -593,6 +603,44 @@ pub async fn task_create(
             "task row missing immediately after insert",
         ))
     })?;
+    Ok(row.into())
+}
+
+/// Replaces a task's complete Markdown description using optimistic concurrency.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_update_description(
+    state: State<'_, AppState>,
+    task_id: String,
+    description: String,
+    expected_description_revision: i64,
+) -> CommandResult<TaskDto> {
+    let project_dir = project(&state)?;
+    let row = blocking(move || {
+        ledger_workspace::task::update_description(
+            &project_dir,
+            &task_id,
+            &description,
+            expected_description_revision,
+        )
+    })
+    .await??;
+    Ok(row.into())
+}
+
+/// Confirms the stored DAG for the current description without changing the graph.
+#[tauri::command]
+#[specta::specta]
+pub async fn task_confirm_dag(
+    state: State<'_, AppState>,
+    task_id: String,
+    expected_description_revision: i64,
+) -> CommandResult<TaskDto> {
+    let project_dir = project(&state)?;
+    let row = blocking(move || {
+        ledger_workspace::task::confirm_dag(&project_dir, &task_id, expected_description_revision)
+    })
+    .await??;
     Ok(row.into())
 }
 

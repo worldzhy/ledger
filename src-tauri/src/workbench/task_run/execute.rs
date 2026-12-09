@@ -37,13 +37,12 @@ pub async fn task_run_start(
 
     // Load the task's finalized graph from `task.dag` and hand the whole thing
     // to the DAG executor — every node runs in topological order.
-    let graph =
-        ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::workspace_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                format!("task `{task_id}` has no finalized DAG; finalize it first"),
-            ))
-        })?;
+    let graph = ledger_workspace::dag::load_runnable(&project_dir, &task_id)?.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task `{task_id}` has no finalized DAG; finalize it first"),
+        ))
+    })?;
 
     let (task_run_id, resume) = match find_preview_run(&project_dir, &task_id)? {
         Some(row) => {
@@ -149,13 +148,12 @@ pub async fn task_run_next(
             format!("task_run `{task_run_id}` has no task"),
         ))
     })?;
-    let graph =
-        ledger_workspace::dag::load_finalized(&project_dir, &task_id)?.ok_or_else(|| {
-            AppError::from(ledger_workspace::error::workspace_error(
-                ledger_workspace::error::ErrorCode::InvalidRequest,
-                format!("task `{task_id}` has no finalized DAG; finalize it first"),
-            ))
-        })?;
+    let graph = ledger_workspace::dag::load_stored(&project_dir, &task_id)?.ok_or_else(|| {
+        AppError::from(ledger_workspace::error::workspace_error(
+            ledger_workspace::error::ErrorCode::InvalidRequest,
+            format!("task `{task_id}` has no finalized DAG; finalize it first"),
+        ))
+    })?;
     let resume = decode_dag_state(&row)?;
 
     if let Err(error) = ledger_workspace::executor::execute_graph(

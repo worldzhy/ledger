@@ -27,6 +27,9 @@ pub enum DbError {
     #[error("not found: {0}")]
     NotFound(String),
 
+    #[error("write conflict: {0}")]
+    Conflict(String),
+
     #[error("{0}")]
     Other(String),
 }

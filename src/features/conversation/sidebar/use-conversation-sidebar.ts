@@ -20,7 +20,7 @@ export type ConversationSidebarOptions = {
   insertReference: (text: string) => void;
   previewDiff: (diffId: string) => void;
   onNewTask: () => void;
-  onOpenDag: (taskId: string) => void;
+  onOpenTask: (taskId: string) => void;
   onOpenSettings: () => void;
   onInspectorTab: (tab: string) => void;
   onOpenScript: (selection: ScriptSelection) => void;
@@ -144,7 +144,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     tasks: {
       revision: options.tasksRevision,
       onNewTask: options.onNewTask,
-      onOpenDag: options.onOpenDag,
+      onOpenTask: options.onOpenTask,
     },
   };
 

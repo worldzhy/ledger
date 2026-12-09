@@ -22,9 +22,14 @@ pub struct TaskRow {
     pub network: String,
     pub origin_run_id: String,
     pub provenance: Option<Value>,
-    /// The single finalized DAG `{nodes, edges}`; `None` while the task is
-    /// still exploring candidate DAGs in-session (user must select exactly one).
+    /// Current Markdown task intent shared by the user and agent.
+    pub description: String,
+    /// Monotonic intent revision used for optimistic writes and DAG readiness.
+    pub description_revision: i64,
+    /// The single stored DAG `{nodes, edges}`; `None` before the first finalization.
     pub dag: Option<Value>,
+    /// Description revision confirmed with the stored DAG.
+    pub dag_description_revision: Option<i64>,
     pub status: String,
     pub pinned: bool,
     pub created_at: String,
@@ -33,8 +38,8 @@ pub struct TaskRow {
 /// Inserts a task row. Defaults `status` to `exploring`.
 pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, dag, status, pinned, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO task (task_id, name, command, network, origin_run_id, provenance, description, description_revision, dag, dag_description_revision, status, pinned, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.task_id)
     .bind(&row.name)
@@ -42,7 +47,10 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
     .bind(&row.network)
     .bind(&row.origin_run_id)
     .bind(&row.provenance)
+    .bind(&row.description)
+    .bind(row.description_revision)
     .bind(&row.dag)
+    .bind(row.dag_description_revision)
     .bind(&row.status)
     .bind(row.pinned)
     .bind(&row.created_at)
@@ -54,7 +62,7 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRow) -> Result<()> {
 /// Fetches one task row by id.
 pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
     let row = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, pinned, created_at
+        "SELECT task_id, name, command, network, origin_run_id, provenance, description, description_revision, dag, dag_description_revision, status, pinned, created_at
          FROM task WHERE task_id = ?",
     )
     .bind(task_id)
@@ -68,7 +76,10 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
             network: r.try_get("network")?,
             origin_run_id: r.try_get("origin_run_id")?,
             provenance: r.try_get("provenance")?,
+            description: r.try_get("description")?,
+            description_revision: r.try_get("description_revision")?,
             dag: r.try_get("dag")?,
+            dag_description_revision: r.try_get("dag_description_revision")?,
             status: r.try_get("status")?,
             pinned: r.try_get("pinned")?,
             created_at: r.try_get("created_at")?,
@@ -80,7 +91,7 @@ pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskRow>> {
 /// Lists all task rows, ordered by created_at.
 pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
     let rows = sqlx::query(
-        "SELECT task_id, name, command, network, origin_run_id, provenance, dag, status, pinned, created_at
+        "SELECT task_id, name, command, network, origin_run_id, provenance, description, description_revision, dag, dag_description_revision, status, pinned, created_at
          FROM task ORDER BY created_at",
     )
     .fetch_all(pool)
@@ -94,7 +105,10 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
             network: r.try_get("network")?,
             origin_run_id: r.try_get("origin_run_id")?,
             provenance: r.try_get("provenance")?,
+            description: r.try_get("description")?,
+            description_revision: r.try_get("description_revision")?,
             dag: r.try_get("dag")?,
+            dag_description_revision: r.try_get("dag_description_revision")?,
             status: r.try_get("status")?,
             pinned: r.try_get("pinned")?,
             created_at: r.try_get("created_at")?,
@@ -103,19 +117,8 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
     Ok(out)
 }
 
-/// Writes the single finalized DAG `{nodes, edges}` to the task. Called when
-/// the user selects exactly one candidate DAG; the caller separately drives
-/// the `exploring -> deliverable` status transition.
-pub async fn update_dag(pool: &SqlitePool, task_id: &str, dag: Value) -> Result<()> {
-    sqlx::query("UPDATE task SET dag = ? WHERE task_id = ?")
-        .bind(&dag)
-        .bind(task_id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Updates the task's status (exploring -> deliverable -> archived).
+/// Updates the task's status. Readiness is established only by `finalize` or
+/// `confirm_dag`; this operation is limited to lifecycle transitions such as archiving.
 pub async fn update_status(pool: &SqlitePool, task_id: &str, status: &str) -> Result<()> {
     sqlx::query(
         "UPDATE task SET status = ?, pinned = CASE WHEN ? = 'archived' THEN 0 ELSE pinned END WHERE task_id = ?",
@@ -141,32 +144,117 @@ pub async fn set_pinned(pool: &SqlitePool, task_id: &str, pinned: bool) -> Resul
     Ok(result.rows_affected() > 0)
 }
 
-/// Freezes the finalized DAG and completes the exploring -> deliverable
-/// transition in one transaction.
-pub async fn finalize(pool: &SqlitePool, task_id: &str, dag: Value) -> Result<()> {
+/// Applies a full-document description write when the caller's revision is current.
+/// Any real text change invalidates DAG readiness without changing the stored graph.
+pub async fn update_description(
+    pool: &SqlitePool,
+    task_id: &str,
+    description: &str,
+    expected_description_revision: i64,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE task
+         SET description = ?,
+             description_revision = description_revision + 1,
+             status = CASE WHEN dag IS NOT NULL THEN 'exploring' ELSE status END
+         WHERE task_id = ? AND description_revision = ? AND status != 'archived'",
+    )
+    .bind(description)
+    .bind(task_id)
+    .bind(expected_description_revision)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Confirms the currently stored DAG against the current description revision.
+pub async fn confirm_dag(
+    pool: &SqlitePool,
+    task_id: &str,
+    expected_description_revision: i64,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE task
+         SET dag_description_revision = description_revision, status = 'deliverable'
+         WHERE task_id = ? AND description_revision = ? AND status = 'exploring' AND dag IS NOT NULL",
+    )
+    .bind(task_id)
+    .bind(expected_description_revision)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Freezes a DAG and confirms it for the expected description revision. A
+/// different graph cannot replace one that still has active or resumable runs.
+pub async fn finalize(
+    pool: &SqlitePool,
+    task_id: &str,
+    dag: Value,
+    expected_description_revision: i64,
+) -> Result<()> {
     let mut transaction = pool.begin().await?;
-    sqlx::query("UPDATE task SET dag = ? WHERE task_id = ?")
-        .bind(&dag)
+    let current =
+        sqlx::query("SELECT dag, description_revision, status FROM task WHERE task_id = ?")
+            .bind(task_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or_else(|| {
+                crate::error::DbError::NotFound(format!("task `{task_id}` not found"))
+            })?;
+    let status: String = current.try_get("status")?;
+    if status != "exploring" {
+        return Err(crate::error::DbError::Other(format!(
+            "task `{task_id}` is in status `{status}`, not exploring"
+        )));
+    }
+    let revision: i64 = current.try_get("description_revision")?;
+    if revision != expected_description_revision {
+        return Err(crate::error::DbError::Conflict(format!(
+            "task `{task_id}` description revision changed from {expected_description_revision} to {revision}"
+        )));
+    }
+    let stored_dag: Option<Value> = current.try_get("dag")?;
+    if stored_dag.as_ref() != Some(&dag) {
+        let blocking_runs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM task_run
+             WHERE task_id = ? AND phase = 'deliverable'
+               AND status IN ('running', 'awaiting_confirmation', 'failed')",
+        )
         .bind(task_id)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
-    sqlx::query("UPDATE task SET status = 'deliverable' WHERE task_id = ?")
-        .bind(task_id)
-        .execute(&mut *transaction)
-        .await?;
+        if blocking_runs > 0 {
+            return Err(crate::error::DbError::Other(format!(
+                "task `{task_id}` has an active or resumable run; cancel it before replacing the DAG"
+            )));
+        }
+    }
+    let result = sqlx::query(
+        "UPDATE task
+         SET dag = ?, dag_description_revision = description_revision, status = 'deliverable'
+         WHERE task_id = ? AND description_revision = ? AND status = 'exploring'",
+    )
+    .bind(&dag)
+    .bind(task_id)
+    .bind(expected_description_revision)
+    .execute(&mut *transaction)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(crate::error::DbError::Conflict(format!(
+            "task `{task_id}` changed while finalizing the DAG"
+        )));
+    }
     transaction.commit().await?;
     Ok(())
 }
 
-/// Legal status transitions for the task state machine (ADR-028):
-/// `exploring -> deliverable`, `exploring -> archived`,
-/// `deliverable -> archived`. Everything else (including same-state and any
-/// reverse move) is rejected. Pure helper so it stays unit-testable in
-/// isolation; the command layer calls it before touching the DB.
+/// Legal generic status transitions. `deliverable` is reached only through
+/// DAG finalization or confirmation, never through this generic operation.
 pub fn can_transition(from: &str, to: &str) -> bool {
     matches!(
         (from, to),
-        ("exploring", "deliverable") | ("exploring", "archived") | ("deliverable", "archived")
+        ("exploring", "archived") | ("deliverable", "archived")
     )
 }
 
@@ -186,7 +274,7 @@ mod tests {
     #[test]
     fn task_state_machine() {
         // Legal transitions.
-        assert!(can_transition("exploring", "deliverable"));
+        assert!(!can_transition("exploring", "deliverable"));
         assert!(can_transition("deliverable", "archived"));
         assert!(can_transition("exploring", "archived"));
         // Illegal transitions.
@@ -212,7 +300,10 @@ mod tests {
             network: "disabled".to_string(),
             origin_run_id: "run-001".to_string(),
             provenance: None,
+            description: String::from("# Objective\nMonthly report"),
+            description_revision: 0,
             dag: None,
+            dag_description_revision: None,
             status: "exploring".to_string(),
             pinned: false,
             created_at: "2026-12-01T00:00:00Z".to_string(),
@@ -238,9 +329,6 @@ mod tests {
         let pinned = get(&pool, "task-001").await.expect("get").expect("present");
         assert!(pinned.pinned, "pinned must survive reopening the database");
 
-        update_status(&pool, "task-001", "deliverable")
-            .await
-            .expect("update status");
         update_status(&pool, "task-001", "archived")
             .await
             .expect("archive");
@@ -261,6 +349,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn active_or_resumable_runs_block_only_graph_replacement() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        let original = serde_json::json!({"nodes": ["original"], "edges": []});
+        let replacement = serde_json::json!({"nodes": ["replacement"], "edges": []});
+        for (index, run_status) in ["running", "awaiting_confirmation", "failed"]
+            .into_iter()
+            .enumerate()
+        {
+            let task_id = format!("task-blocked-{index}");
+            insert(
+                &pool,
+                &TaskRow {
+                    task_id: task_id.clone(),
+                    name: String::from("Blocked"),
+                    command: String::new(),
+                    network: String::from("disabled"),
+                    origin_run_id: String::new(),
+                    provenance: None,
+                    description: String::from("Original"),
+                    description_revision: 0,
+                    dag: Some(original.clone()),
+                    dag_description_revision: Some(0),
+                    status: String::from("deliverable"),
+                    pinned: false,
+                    created_at: String::from("2026-12-09T00:00:00Z"),
+                },
+            )
+            .await
+            .expect("insert task");
+            sqlx::query(
+                "INSERT INTO task_run
+                 (task_run_id, task_id, phase, status, initiated_by, started_at)
+                 VALUES (?, ?, 'deliverable', ?, '{\"kind\":\"user\"}', '2026-12-09T00:00:00Z')",
+            )
+            .bind(format!("run-{index}"))
+            .bind(&task_id)
+            .bind(run_status)
+            .execute(&pool)
+            .await
+            .expect("insert run");
+            assert!(update_description(&pool, &task_id, "Changed", 0)
+                .await
+                .expect("change description"));
+            let error = finalize(&pool, &task_id, replacement.clone(), 1)
+                .await
+                .expect_err("active run blocks a different graph");
+            assert!(error.to_string().contains("active or resumable run"));
+            finalize(&pool, &task_id, original.clone(), 1)
+                .await
+                .expect("same graph can be reconfirmed");
+            let task = get(&pool, &task_id).await.expect("get").expect("task");
+            assert_eq!(task.status, "deliverable");
+            assert_eq!(task.dag_description_revision, Some(1));
+        }
+    }
+
+    #[tokio::test]
     async fn finalize_rolls_back_dag_when_status_update_fails() {
         let dir = tempfile::tempdir().expect("tempdir");
         let pool = crate::open(dir.path()).await.expect("open");
@@ -273,7 +419,10 @@ mod tests {
                 network: "disabled".to_string(),
                 origin_run_id: "run-001".to_string(),
                 provenance: None,
+                description: String::new(),
+                description_revision: 0,
                 dag: None,
+                dag_description_revision: None,
                 status: "exploring".to_string(),
                 pinned: false,
                 created_at: "2026-12-01T00:00:00Z".to_string(),
@@ -297,6 +446,7 @@ mod tests {
             &pool,
             "task-atomic",
             serde_json::json!({"nodes": [], "edges": []}),
+            0,
         )
         .await
         .expect_err("status update must fail");

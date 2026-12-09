@@ -44,7 +44,7 @@
 | system / app | 跨资源溯源投影 | `TraceGraph`、`TraceNode`、`TraceEdge`、`TraceNodeKind`、`TraceEdgeKind` | IPC DTO、public API / query | 只读组合 tool call/run/transform/artifact | `trace_graph`、`workbench::graph` |
 | system / app | 跨资源引用与通用预览值对象 | `RecordRef`、`RecordKind`、`Initiator`、`ArtifactPreview`、`PreviewKind`、`TestOutcome` | IPC/tool DTO、public API / contract | 不拥有被引用聚合；具体操作仍归各资源 | dataset/transform/project preview、connection/model test |
 | resource / project | 项目工作区与文件投影 | `ProjectFile`、`ProjectDirSummary`（项目目录扫描本身）、`FileFingerprint`、概念实体 `Project`（无同名 Rust 类型） | IPC/tool DTO、workspace path、public API / command+query | `project_create` 写 AppConfig；文件工具写工具审计 | project commands、`project.read/write`、`imports/` |
-| resource / task | Task 状态机与定稿 DAG | `TaskRow`、`TaskDto`、`RestoreTaskDto`、`TaskGraph`、`GraphValidationError`、`GraphEdge`、`GraphNode`、`ExtractNodeConfig`、`ConnectorSource`、`TransformNodeConfig`、`TransformSpec`、`LoadNodeConfig`、`InputPort`、`OutputPort`、`TaskParameter`、`FinalizedDag`、`DagGraphDto`、`DagNodeDto`、`DagEdgeDto` | IPC/tool DTO、SQLite `task`、public API / command+query | restore 模板读取 Backup；finalize 校验 Connection/Dataset；声明式变换在运行时产生 `TransformRecord`（kind=Declared） | `task_*`、`task.finalize`、DAG editor |
+| resource / task | Task 状态机、Markdown 描述与定稿 DAG | `TaskRow`、`TaskDto`、`RestoreTaskDto`、`TaskGraph`、`GraphValidationError`、`GraphEdge`、`GraphNode`、`ExtractNodeConfig`、`ConnectorSource`、`TransformNodeConfig`、`TransformSpec`、`LoadNodeConfig`、`InputPort`、`OutputPort`、`TaskParameter`、`FinalizedDag`、`DagGraphDto`、`DagNodeDto`、`DagEdgeDto` | IPC/tool DTO、SQLite `task`、public API / command+query | restore 模板读取 Backup；finalize 校验 Connection/Dataset；声明式变换在运行时产生 `TransformRecord`（kind=Declared） | `task_*`、`task.finalize`、DAG editor |
 | resource / task_run | 一次 DAG 任务执行及 sink 交付 | `TaskRunRow`、`TaskRunPhase`、`TaskRunDto`、`DeliverableRow`、`DeliverableDto`、`DagProgressDto`、`DagOutputDto`、`ExecutionMode`、`NodeOutput`、`DagState`、`WriteStrategy`、`ActivityKind`、`DeliverColumnMap`、`DeliverPlan`、`RowImpact`、`DeliverRecord`、`DeliverReconciliation`、`DeliverContext`、`DryRunOptions`、`SecondGateOutcome`、`ReconciliationOutcome`、`PreviewOutcome`、`PreviewSink` | IPC/companion DTO、SQLite `task_run*`, public API / command+query | 写 Backup/Parquet/Connection 目标；变换记录在 `transform_run`，不再写入 `task_run` | `task_run_*`、connector `deliver`、审批页 |
 | resource / run | 容器运行记录与运行输入 | `RunRecord`、`RunRequest`、`RunObservation`、`Artifact`、`ArtifactChange`、`OutputStream`、`DependencyKind`、`DependencyInfo`、`NetworkPolicy`、`ResourceLimits`、`MountSpec`、`CheckStatus`、`CheckRuleResult`、`VerificationResult` | IPC/tool DTO、`.ledger/runs`、public API / command+query | 写 Snapshot、项目 artifacts、checks；task_id 只作引用，不把 RunRecord 归 task_run | `compute.run` 目标、run/trace views |
 | resource / transform | 变换执行记录（AdHoc SQL 与 Declared DAG 节点共用） | `TransformRecord`、`TransformKind`、`TransformStatus`、`TransformInput`、`TransformAttempt`、`TransformFailure`、`RunContext`（`ledger_workspace::transform::validate`）、`ReviewEntry`、`ReviewStatus`、`ReviewCounts` | IPC DTO、SQLite `transform_run`、`.ledger/transforms`、public API / command+query | 写 `result.parquet` / `evidence.parquet`；复核状态为 Declared 专属（`requires_review`）；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries`、DAG executor、`dataset.transform`、复核视图 |
@@ -55,7 +55,7 @@
 | resource / backup | 写回前镜像与恢复输入 | `BackupRow`、`BackupRowDto` | IPC DTO、SQLite `backup`、Parquet / command+query | 由 task_run dry-run 产生；restore 模板读取后创建 Task | `backup_list`、`task_create_restore` |
 | resource / connection | 外部连接配置与凭证引用 | `Connection`、`ConnectionKind`、`ConnectionTransport`、`ConnectionRow`、`ConnectionsFile` | IPC/companion DTO、`.ledger/connections.json`、SQLite `connection` / command+query | Keychain 写入/删除；discover/extract/query/deliver 读取 | `connection_*`、connector-host、credential store |
 | resource / conversation | 会话、消息与上下文审计 | `ChatRole`、`ModelToolCall`、`ChatMessage`、`ConversationSession`、`ConversationSummary`、`DocumentSummary`、`ContextFileDetail`、`ContextRecord` | IPC DTO、`.ledger/sessions`、public API / command+query+event | model/tool calls、run/transform 记录由各自 owner 写入 | `conversation_*` |
-| resource / conversation | AgentEvent envelope 与审批/工具审计 | `AgentEvent`、`AgentEventKind`、`ApprovalRequest`、`ApprovalDecision`、`ApprovalAction`、`AuthorizationSource`、`ToolCategory`、`ToolStatus`、`ToolResult`、`ToolCallRecord`、`ColumnInfo` | event、IPC/tool DTO、JSONL / command+query+event | 永久授权写 Policy；工具执行可写任何登记的 secondary resource | `conversation://event` 目标、approval card、context/tool audit |
+| resource / conversation | AgentEvent envelope 与审批/工具审计 | `AgentEvent`、`AgentEventKind`、`ApprovalRequest`、`ApprovalDecision`、`ApprovalAction`、`AuthorizationSource`（含 `automatic`）、`ToolCategory`、`ToolStatus`、`ToolResult`、`ToolCallRecord`、`ColumnInfo` | event、IPC/tool DTO、JSONL / command+query+event | 永久授权写 Policy；自动免审批工具记录 `AuthorizationSource::Automatic`；工具执行可写任何登记的 secondary resource | `conversation://event` 目标、approval card、context/tool audit |
 | resource / model | 模型端点与设置 | `ModelEndpoint`、`ModelEndpointView`、`ModelSettings` | IPC/tool DTO、应用级 `model.json` / command+query | Keychain credential；infer 写 ConversationSession/ContextRecord/ToolCallRecord | `model_*`、`model.infer` |
 | resource / oauth | 登录流、AuthSession 与 TokenSet | `PendingAuth`、`Session`、`AuthSnapshot`、`StartLoginResult`、`AuthConfig`、`TokenSet`、`PkcePair`、`OAuthError`、`OAuthResult` | IPC/event/deep link/keychain、public API / command+query+event | 系统浏览器、provider token exchange/refresh/revoke、`GET /account/me` 身份核验（唯一可信身份来源） | `oauth_*`、`ledger://oauth/callback` |
 | resource / policy | 项目授权与上下文策略 | `PolicyGrant`、`PolicyAction`、`ConnectionGrant`、`SamplePolicy`、`ContextPolicy`、`ProjectPolicy`、`ConnectionKey` | IPC DTO、`.ledger/policy.json` / command+query | connection grant 引用 Connection fingerprint；审批决定追加 grant | `policy_*`、approval runtime |
@@ -68,7 +68,7 @@
 | axis / namespace | owner | 公开实体 | surface / operation_kind | consumers |
 |---|---|---|---|---|
 | component / agent-runtime | 会话运行时、run gate、容器引擎与自检 | `AgentRuntime`、`ApprovalGate`、`EventSink`、`TurnLocks`、`PreparedChecks`、`RunEnvironment`、`Prepared`、`Execution`、`ContainerExecution`、`Outcome`（`ledger_agent_runtime::container`）、`ImageOutcome`、`EngineKind`、`EngineCandidate`、`SelfCheckStep`、`SelfCheckReport`、`MinimalRunRequest`、`MinimalOutcome`、`AgentRuntimeError` | IPC/public API / command+contract | app engine settings、run execution、conversation runtime、Tauri runner adapters |
-| component / agent-tools | 工具协议、授权计划与注册实现 | `TOOL_PROTOCOL`、`Tool`、`Registry`（`ledger_agent_tools::tools`）、`PreparedCall`、`PolicyScope`、`ToolPlan`、`ToolContext`、`ToolError`、`CommandRunner`、`ProjectReadTool`、`ProjectWriteTool`、`SkillCreateTool`、`TaskFinalizeTool`、`ConnectionPreviewTool`、`HttpFetchTool`、`ModelInferTool`、`ConnectionDiscoverTool`、`ConnectionExtractTool`、`ConnectionCallTool`、`DatasetDiffTool`、`ComputeRunTool` | model tool/public API / contract+command | agent runtime、policy、prompt、Tauri engine adapter |
+| component / agent-tools | 工具协议、授权计划与注册实现 | `TOOL_PROTOCOL`、`Tool`、`Registry`（`ledger_agent_tools::tools`）、`PreparedCall`、`PolicyScope`、`ToolPlan`、`ToolContext`、`ToolError`、`CommandRunner`、`ProjectReadTool`、`ProjectWriteTool`、`SkillCreateTool`、`TaskUpdateDescriptionTool`、`TaskFinalizeTool`、`ConnectionPreviewTool`、`HttpFetchTool`、`ModelInferTool`、`ConnectionDiscoverTool`、`ConnectionExtractTool`、`ConnectionCallTool`、`DatasetDiffTool`、`ComputeRunTool` | model tool/public API / contract+command | agent runtime、policy、prompt、Tauri engine adapter |
 | component / agent-tools | 工具输入解码与模型传输 DTO | `DiffInput`、`RunInput`、`CallInput`、`DiscoverInput`、`ExtractInput`、`FetchInput`、`ReadInput`、`WriteInput`、`DbQueryInput`、`ChatRequest`、`ChatOutcome`、`ModelInferInput` | model tool/public API / contract | §3 对应工具与 agent runtime；业务 payload owner 按各工具及 resource/model 登记 |
 | component / agent-context | 上下文装配与数据画像 API | `ContextError`、`ContextBundle`、`ProfileOptions`、`ColumnProfile`、`TableProfile` | public API / contract+query | agent runtime、project context；画像 payload owner=dataset |
 | component / connector-host | 协议 envelope 与生命周期 | `PROTOCOL_VERSION`、`RequestEnvelope`、`Request`、`ResponseEnvelope`、`Response`、`CancelRequest`、`CancelResponse`、`HealthResponse`、`ConnectorError` | companion / protocol+command | connector client/runtime |
@@ -89,7 +89,7 @@
 | component / store | SQLite/Parquet 存储公开 API | `ParquetStore`、`Result`（`ledger_db::Result<T>` 公开错误别名） | public API / contract | parquet catalog、各持久化 adapter |
 | component / tauri-host | 宿主组合根与 adapter | `PendingApproval`、`PendingApprovals`、`TauriEvents`、`TauriApproval`、`ToolServices`、`RuntimePaths`、`EngineRunner`、`TransformContainerRunner`、`AppError`、`CommandResult` | public API / contract | src-tauri runtime；不把宿主机制泄漏为业务 namespace |
 
-## 2. IPC 完整映射（72/72）
+## 2. IPC 完整映射（74/74）
 
 所有项 `surface=IPC`。`api.*` 是手写适配器消费者；`bindings.ts` 是生成消费者，改名时必须同步 handler、bindings、api 与实际 UI 调用。目标名遵循 namespace 前缀与 `task_run` 最长前缀；新增的 `get/list` 只用于当前缺少谓词的查询名。`data_*` 11 项按 ADR-036 补记拆分为 `connection_*` / `dataset_*`（NRM-12）：IPC 跟随来源判据，同一操作允许跨面同名——§0.1 已规定同名不同 surface 是不同注册项。
 
@@ -145,7 +145,7 @@
 | `policy_revoke_grant` | command | `tool,target,category` → `ProjectPolicy` | resource / policy / PolicyGrant | — | `api.revokeGrant` |
 | `policy_revoke_connection_grant` | command | `connectionId,resource,action` → `ProjectPolicy` | resource / policy / ConnectionGrant | 使 Connection fingerprint 授权失效 | `api.revokeConnectionGrant` |
 
-### 2.3 connection / dataset / task_run / backup / task / oauth（30）
+### 2.3 connection / dataset / task_run / backup / task / oauth（32）
 
 左列为当前名（`data_*` 11 项仍为现名）；目标列按 ADR-036 补记拆分到 `connection_*` / `dataset_*`。
 
@@ -163,7 +163,7 @@
 | `connection_delete_batch` | command | `connectionId,resource,extractionId` → `ExtractionBatchSummary[]` | resource / connection / ExtractionRecord | 仅无共享引用（diff / 变换输入 / 冻结任务 DAG）时删物理 blob；不删 extraction DB 行；返回保留记录投影 | `api.dataDeleteBatch` |
 | `dataset_delete_diff` | command | `diffId` → `DiffRecord[]` | resource / dataset / DiffRecord | 删结果 blob；保留 diff_run；返回保留记录投影 | `api.dataDeleteDiff` |
 | `task_run_list_pending` | query | `()` → `TaskRunDto[]` | resource / task_run / awaiting_confirmation 投影 | — | `api.taskRunListPending` |
-| `task_get_graph` | query | `taskId` → `DagGraphDto?` | resource / task / TaskGraph | — | `api.taskGraph` |
+| `task_get_graph` | query | `taskId` → `DagGraphDto?` | resource / task / TaskGraph | 读取存储 DAG（含待再确认与归档）；新运行另走 runnable 校验 | `api.taskGraph` |
 | `task_run_start` | command | `taskId,mode` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | Extraction/Parquet/Backup/Connection 写入 | `api.taskRunStart` |
 | `task_run_next` | command | `taskRunId` → `TaskRunDto` | resource / task_run / DagState | 同 DAG 节点副作用 | `api.taskRunNext` |
 | `task_run_abort` | command | `taskRunId` → `TaskRunDto` | resource / task_run / TaskRun 状态机 | 取消 deliverables | `api.taskRunAbort` |
@@ -175,16 +175,18 @@
 | `backup_list` | query | `()` → `BackupRowDto[]` | resource / backup / BackupRecord | — | `api.backupList` |
 | `task_create` | command | `name,sessionId,template` → `TaskDto` | resource / task / Task | 记录 Conversation 来源；不是模型工具 | `api.createTask` |
 | `task_list` | query | `()` → `TaskDto[]` | resource / task / Task | — | `api.listTasks` |
-| `task_update_status` | command | `taskId,target` → `TaskDto` | resource / task / Task 状态机 | — | `api.updateTaskStatus` |
+| `task_update_description` | command | `taskId,description,expectedDescriptionRevision` → `TaskDto` | resource / task / Task Markdown 描述与乐观锁版本 | 真实文本变化使 DAG 确认失效并回到 exploring；归档只读 | `api.updateTaskDescription`、Task 描述视图 |
+| `task_confirm_dag` | command | `taskId,expectedDescriptionRevision` → `TaskDto` | resource / task / Task 存储 DAG 再确认 | 仅推进 `dag_description_revision` 并恢复 deliverable；不改图 | `api.confirmTaskDag`、Task DAG 视图 |
+| `task_update_status` | command | `taskId,target` → `TaskDto` | resource / task / Task 状态机 | 不允许直接进入 deliverable；就绪仅由定稿或再确认建立 | `api.updateTaskStatus` |
 | `task_delete` | command | `taskId` → `null` | resource / task / Task | DB 约束处理关联记录 | `api.deleteTask` |
 | `oauth_start_login` | command | `()` → `StartLoginResult` | resource / oauth / PendingAuth | 写内存 PKCE/state；前端打开系统浏览器 | `api.oauthStartLogin` |
 | `oauth_handle_callback` | command | `deepLinkUrl` → `AuthSnapshot` | resource / oauth / AuthSession/TokenSet | provider exchange；写 Keychain 与 Session；不再发完成标记（NRM-09 已关闭） | `api.oauthHandleCallback` |
 | `oauth_get_status` | query | `()` → `AuthSnapshot` | resource / oauth / AuthSnapshot | 读 Keychain；可触发状态镜像同步 | `api.oauthStatus` |
 | `oauth_logout` | command | `()` → `null` | resource / oauth / TokenSet/AuthSession | provider revoke；清 Keychain/Session | `api.oauthLogout` |
 
-计数复核：18 + 24 + 30 = 72。`task_create` 是 IPC command，不是 Registry 中的 `task.create` 模型工具；两者不得因词形相近而虚构跨面等价关系。
+计数复核：18 + 24 + 32 = 74。`task_create` 是 IPC command，不是 Registry 中的 `task.create` 模型工具；两者不得因词形相近而虚构跨面等价关系。
 
-## 3. 模型工具完整映射（13/13）
+## 3. 模型工具完整映射（14/14）
 
 所有项 `surface=model-tool`。wire 规则为 canonical 的 `.` → `_`；chat-exposed 工具才进入模型 schema。策略消费者包括 `PreparedCall.tool`、永久 grant、审批卡、`ToolCallRecord`、prompt/schema、测试与 transcript。
 
@@ -193,7 +195,8 @@
 | `project.read` → `project_read` | 是 | `path` | query / resource / project / ProjectFile | ToolCallRecord | 不变；system prompt、policy、audit |
 | `project.write` → `project_write` | 是 | `path,content,overwrite` | command / resource / project / ProjectFile | 工作区写入、ToolCallRecord | 不变；system prompt、policy、audit |
 | `skill.create` → `skill_create` | 是 | `source,slug,name,description,content` | command / resource / skill / Skill | 写 PromptCapabilities 投影、ToolCallRecord | 不变；system prompt、composer、settings |
-| `task.finalize` → `task_finalize` | 是 | schema=`taskId,dag`；Rust 解码=`taskId,graph` | command / resource / task / Task+TaskGraph | 状态 exploring→deliverable；校验 Connection/Dataset、ToolCallRecord | 不变；孤儿描述见 NRM-03，`dag`/`graph` 冲突见 NRM-04 |
+| `task.update_description` → `task_update_description` | 是 | `description,expectedDescriptionRevision` | command / resource / task / Task Markdown 描述 | CAS 更新完整描述与版本、真实变更使 DAG 确认失效、ToolCallRecord（Automatic）；任务身份仅由会话绑定解析，无逐次审批卡 | ADR-043；当前会话唯一 Task；冲突返回最新描述与版本 |
+| `task.finalize` → `task_finalize` | 是 | `expectedDescriptionRevision,dag` | command / resource / task / Task+TaskGraph | 状态 exploring→deliverable；记录描述确认版本；校验 Connection/Dataset、ToolCallRecord；仍需审批 | ADR-043；孤儿描述见 NRM-03，`dag`/`graph` 冲突见 NRM-04 |
 | `connection.preview` → `connection_preview` | 是 | `connectionId,sql,params,maxRows` | command / resource / connection / 外部 Connection SQL 探针 | Connection 读取、CSV 会话产物、ToolCallRecord；不建 TransformRecord、无下游、parquet 即写即删 | ADR-036：`connection.query`→`connection.preview`；预览探针，不物化 |
 | `connection.discover` → `connection_discover` | 是 | `connectionId` | command / resource / connection / Catalog | Connection 读取、catalog.json、ToolCallRecord | B4 由 `data.discover` 改名；catalog 是 Connection 的发现产物，不是 data 聚合 |
 | `connection.call` → `connection_call` | 是 | `connectionId,name,arguments` | command / resource / connection / MCP action | 外部动作、session artifact、ToolCallRecord；`permanent_allowed=false`，不写新永久 Connection grant | B4 由 `data.call` 改名；MCP 是 ConnectionKind，不是独立域 |
@@ -206,7 +209,7 @@
 
 工具纯改名还必须同步前端展示查表：`src/i18n/en.ts:796-805`、`src/i18n/zh.ts:772-781` 以 canonical 名为字典键，`src/lib/labels.ts:99-101` 的 `toolLabel` 直接用 `dict.tools[tool]` 查询；它们不是可忽略的文案。
 
-当前 13 个 canonical（12 chat-exposed + 隐藏的 `model.infer`）与 13 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / dataset_transform / dataset_diff / http_fetch / compute_run / skill_create / task_finalize / model_infer`。`dataset_transform` 是 IPC 命令（§2），不是工具 wire。
+当前 14 个 canonical（13 chat-exposed + 隐藏的 `model.infer`）与 14 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / dataset_transform / dataset_diff / http_fetch / compute_run / skill_create / task_update_description / task_finalize / model_infer`。`dataset_transform` 是 IPC 命令（§2），不是工具 wire。
 
 ## 4. 事件与 deep link
 

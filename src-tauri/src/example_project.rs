@@ -156,7 +156,10 @@ fn seed_example01_task(target_dir: &Path) -> CommandResult<()> {
                     network: String::from("disabled"),
                     origin_run_id: String::new(),
                     provenance: Some(serde_json::json!({ "example": "example01" })),
+                    description: String::from("# Objective\n\nResolve duplicate accounts from the example source files.\n\n# Acceptance criteria\n\n- Produce the reconciled account dataset and supporting evidence."),
+                    description_revision: 0,
                     dag: Some(graph),
+                    dag_description_revision: Some(0),
                     status: String::from("deliverable"),
                     pinned: false,
                     created_at,
@@ -205,7 +208,7 @@ mod tests {
         .expect("list tasks");
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].status, "deliverable");
-        let graph = ledger_workspace::dag::load_finalized(directory.path(), &tasks[0].task_id)
+        let graph = ledger_workspace::dag::load_runnable(directory.path(), &tasks[0].task_id)
             .expect("load finalized")
             .expect("preseeded DAG");
         assert_eq!(graph, example01_graph());

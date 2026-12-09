@@ -16,6 +16,7 @@ pub mod preview;
 pub mod query;
 pub mod sql_safety;
 pub mod store;
+pub mod task;
 pub mod transform;
 pub mod transform_runner;
 pub mod workbench;

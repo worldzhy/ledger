@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import type { DatasetWorkbench } from "@/features/dataset/use-dataset-workbench";
 import { ReviewPanel } from "@/features/dataset/review-panel";
-import { DagTab } from "@/features/inspector/dag-tab";
+import { TaskTab } from "@/features/inspector/task-tab";
 import { ArtifactPreviewPanel } from "@/features/run/artifact-preview-panel";
 import { TaskApprovalSection } from "@/features/run/task-approval-section";
 import { ScriptDetail } from "@/features/scripts/script-detail";
@@ -14,7 +14,7 @@ import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import type { ArtifactPreview, DatasetRef } from "@/lib/generated";
 
-export type InspectorTabKey = "approvals" | "dag" | "preview" | "review";
+export type InspectorTabKey = "approvals" | "task" | "preview" | "review";
 
 export type InspectorTab = {
   key: InspectorTabKey;
@@ -30,11 +30,14 @@ export type InspectorPanelProps = {
   approvals: { id: string; tool: string; summary: string }[];
   onDecide: (id: string, action: "allowOnce" | "deny") => Promise<void>;
   actionsDisabled: boolean;
-  dag: {
+  task: {
     taskId: string | null;
     runId: string | null;
+    tasksRevision: number;
+    openRevision: number;
     onSelectTask: Dispatch<SetStateAction<string | null>>;
     onSelectRun: Dispatch<SetStateAction<string | null>>;
+    onTasksChanged: () => void;
   };
   preview: {
     workbench: DatasetWorkbench;
@@ -64,7 +67,7 @@ export function InspectorPanel({
   approvals,
   onDecide,
   actionsDisabled,
-  dag,
+  task,
   preview,
   review,
   onOpenScript,
@@ -134,14 +137,17 @@ export function InspectorPanel({
                 ))}
               </div>
             )}
-            <TaskApprovalSection taskId={dag.taskId} onSelectTask={dag.onSelectTask} disabled={actionsDisabled} />
+            <TaskApprovalSection disabled={actionsDisabled} tasksRevision={task.tasksRevision} />
           </div>
-        ) : tab === "dag" ? (
-          <DagTab
-            taskId={dag.taskId}
-            runId={dag.runId}
-            onSelectTask={dag.onSelectTask}
-            onSelectRun={dag.onSelectRun}
+        ) : tab === "task" ? (
+          <TaskTab
+            taskId={task.taskId}
+            runId={task.runId}
+            tasksRevision={task.tasksRevision}
+            openRevision={task.openRevision}
+            onSelectTask={task.onSelectTask}
+            onSelectRun={task.onSelectRun}
+            onTasksChanged={task.onTasksChanged}
             disabled={actionsDisabled}
             onOpenScript={onOpenScript}
             onPreviewDataset={onPreviewDataset}

@@ -207,6 +207,10 @@ export const commands = {
 	taskCreate: (name: string, sessionId: string, template: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_create", { name, sessionId, template }, options),
 	/**  Lists all task rows oldest-first. */
 	taskList: (options?: InvokeOptions) => __TAURI_INVOKE<TaskDto[]>("task_list", undefined, options),
+	/**  Replaces a task's complete Markdown description using optimistic concurrency. */
+	taskUpdateDescription: (taskId: string, description: string, expectedDescriptionRevision: number, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_update_description", { taskId, description, expectedDescriptionRevision }, options),
+	/**  Confirms the stored DAG for the current description without changing the graph. */
+	taskConfirmDag: (taskId: string, expectedDescriptionRevision: number, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_confirm_dag", { taskId, expectedDescriptionRevision }, options),
 	/**
 	 *  Moves a task to a new status, enforcing the ADR-028 state machine:
 	 *  `exploring -> deliverable`, `exploring -> archived`,
@@ -1321,6 +1325,9 @@ export type TaskDto = {
 	network: string,
 	originRunId: string,
 	provenance: string | null,
+	description: string,
+	descriptionRevision: number,
+	dagDescriptionRevision: number | null,
 	status: string,
 	pinned: boolean,
 	createdAt: string,

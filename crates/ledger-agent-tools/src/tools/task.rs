@@ -12,17 +12,33 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{parse_args, PreparedCall, Tool, ToolContext};
-use crate::error::ToolError;
+use crate::error::{ErrorCode, ToolError};
+
+fn current_task(ctx: &ToolContext) -> Result<ledger_db::TaskRow, ToolError> {
+    ledger_workspace::task::for_session(&ctx.project_dir, &ctx.session_id)?.ok_or_else(|| {
+        ToolError::InvalidRequest(format!(
+            "session `{}` is not linked to a task",
+            ctx.session_id
+        ))
+    })
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FinalizeTaskInput {
-    task_id: String,
+    expected_description_revision: i64,
     /// The candidate graph (nodes + edges) to freeze as the task's DAG.
     ///
     /// Named `dag` to match the schema property, the `task_run.dag` column and
     /// the "finalize the DAG" wording the model sees.
     dag: TaskGraph,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateTaskDescriptionInput {
+    description: String,
+    expected_description_revision: i64,
 }
 
 /// What the load node delivers. A fresh graph has not run yet, so an
@@ -94,9 +110,9 @@ impl Tool for TaskFinalizeTool {
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "taskId": {
-                            "type": "string",
-                            "description": "The exploring task to finalize, by task id from the task list."
+                        "expectedDescriptionRevision": {
+                            "type": "integer",
+                            "description": "The current task description revision supplied in the system prompt."
                         },
                         "dag": {
                             "type": "object",
@@ -114,7 +130,7 @@ impl Tool for TaskFinalizeTool {
                             "required": ["nodes", "edges"]
                         }
                     },
-                    "required": ["taskId", "dag"]
+                    "required": ["expectedDescriptionRevision", "dag"]
                 }
             }
         })
@@ -126,6 +142,7 @@ impl Tool for TaskFinalizeTool {
 
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
+        let task = current_task(ctx)?;
         let delivery = graph_delivery(&input.dag)?;
         ledger_workspace::dag::validate_load_nodes_for_finalize(&input.dag)
             .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
@@ -138,13 +155,13 @@ impl Tool for TaskFinalizeTool {
                     format!("{}::{}", plan.connection_id, plan.target_table),
                     format!(
                         "定稿任务「{}」的交付定义：{} → {}.{}",
-                        input.task_id,
+                        task.task_id,
                         describe_source(source),
                         plan.connection_id,
                         plan.target_table
                     ),
                     vec![
-                        format!("任务：{}", input.task_id),
+                        format!("任务：{}", task.task_id),
                         format!("数据集：{}", describe_source(source)),
                         format!("目标连接：{}", plan.connection_id),
                         format!("目标表：{}", plan.target_table),
@@ -153,10 +170,10 @@ impl Tool for TaskFinalizeTool {
                 )
             }
             None => (
-                input.task_id.clone(),
-                format!("定稿任务「{}」的 DAG（无交付节点）", input.task_id),
+                task.task_id.clone(),
+                format!("定稿任务「{}」的 DAG（无交付节点）", task.task_id),
                 vec![
-                    format!("任务：{}", input.task_id),
+                    format!("任务：{}", task.task_id),
                     String::from("图形态：无 load，产物由 extract/transform 节点承载"),
                 ],
             ),
@@ -184,39 +201,158 @@ impl Tool for TaskFinalizeTool {
         _call_id: &str,
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
+        let task = current_task(ctx)?;
         let delivery = graph_delivery(&input.dag)?;
-        ledger_workspace::dag::finalize(&ctx.project_dir, &input.task_id, &input.dag)
-            .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
+        ledger_workspace::dag::finalize(
+            &ctx.project_dir,
+            &task.task_id,
+            &input.dag,
+            input.expected_description_revision,
+        )
+        .map_err(ToolError::from)?;
         let message = match &delivery {
             Some((plan, source)) => format!(
                 "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
-                input.task_id,
+                task.task_id,
                 describe_source(source),
                 plan.connection_id,
                 plan.target_table
             ),
             None => format!(
                 "任务「{}」已定稿为 deliverable；该图无 load 节点，运行产物由 extract/transform 节点承载。",
-                input.task_id
+                task.task_id
             ),
         };
-        Ok(ToolResult {
-            protocol: String::from(ledger_types::TOOL_PROTOCOL),
-            status: ToolStatus::Succeeded,
-            error_code: None,
-            error_message: None,
-            artifact_path: None,
-            bytes_in: 0,
-            bytes_out: 0,
-            content_hash: None,
-            row_count: None,
-            columns: Vec::new(),
-            truncated: false,
-            status_code: None,
-            text: Some(message),
-            run: None,
-            duration_ms: 0,
+        Ok(text_result(message))
+    }
+}
+
+pub struct TaskUpdateDescriptionTool;
+
+#[async_trait]
+impl Tool for TaskUpdateDescriptionTool {
+    fn name(&self) -> &'static str {
+        "task.update_description"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "function",
+            "function": {
+                "name": "task.update_description",
+                "description": "Replace the current session task's Markdown intent after confirmed facts change. Preserve existing intent, do not append chat summaries or run logs, and never modify the DAG. Use the description revision from the system prompt.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "description": {
+                            "type": "string",
+                            "maxLength": ledger_workspace::task::MAX_TASK_DESCRIPTION_CHARS,
+                            "description": "The complete current Markdown task definition, not a fragment or conversation summary."
+                        },
+                        "expectedDescriptionRevision": {
+                            "type": "integer",
+                            "description": "The description revision this full-document update is based on."
+                        }
+                    },
+                    "required": ["description", "expectedDescriptionRevision"]
+                }
+            }
         })
+    }
+
+    fn chat_exposed(&self) -> bool {
+        true
+    }
+
+    fn approval_required(&self) -> bool {
+        false
+    }
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
+        let _: UpdateTaskDescriptionInput = parse_args(args)?;
+        let task = current_task(ctx)?;
+        Ok(PreparedCall {
+            tool: String::from("task.update_description"),
+            target: task.task_id.clone(),
+            category: ToolCategory::LocalWrite,
+            summary: format!("更新任务「{}」的 Markdown 描述", task.task_id),
+            impact: String::from("仅更新任务意图并使旧 DAG 确认失效；不修改 DAG，不执行运行"),
+            reversible: true,
+            fields: vec![format!("任务：{}", task.task_id)],
+            permanent_allowed: false,
+            request_hash: String::new(),
+            policy: None,
+        })
+    }
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        _call_id: &str,
+    ) -> Result<ToolResult, ToolError> {
+        let input: UpdateTaskDescriptionInput = parse_args(args)?;
+        let task = current_task(ctx)?;
+        match ledger_workspace::task::update_description(
+            &ctx.project_dir,
+            &task.task_id,
+            &input.description,
+            input.expected_description_revision,
+        ) {
+            Ok(updated) => Ok(text_result(
+                json!({
+                    "taskId": updated.task_id,
+                    "description": updated.description,
+                    "descriptionRevision": updated.description_revision,
+                    "dagDescriptionRevision": updated.dag_description_revision,
+                    "status": updated.status,
+                })
+                .to_string(),
+            )),
+            Err(error) if error.error_code() == ErrorCode::WriteConflict => {
+                let latest = current_task(ctx)?;
+                let mut outcome = ToolResult::failed(
+                    ErrorCode::WriteConflict,
+                    format!(
+                        "task `{}` changed concurrently; merge with the latest description and retry with its revision",
+                        latest.task_id
+                    ),
+                    0,
+                );
+                outcome.text = Some(
+                    json!({
+                        "taskId": latest.task_id,
+                        "description": latest.description,
+                        "descriptionRevision": latest.description_revision,
+                        "dagDescriptionRevision": latest.dag_description_revision,
+                        "status": latest.status,
+                    })
+                    .to_string(),
+                );
+                Ok(outcome)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+fn text_result(text: String) -> ToolResult {
+    ToolResult {
+        protocol: String::from(ledger_types::TOOL_PROTOCOL),
+        status: ToolStatus::Succeeded,
+        error_code: None,
+        error_message: None,
+        artifact_path: None,
+        bytes_in: 0,
+        bytes_out: 0,
+        content_hash: None,
+        row_count: None,
+        columns: Vec::new(),
+        truncated: false,
+        status_code: None,
+        text: Some(text),
+        run: None,
+        duration_ms: 0,
     }
 }
 
@@ -289,8 +425,11 @@ mod tests {
                         command: String::from("python3 report.py"),
                         network: String::from("disabled"),
                         origin_run_id: String::from("run-1"),
-                        provenance: None,
+                        provenance: Some(serde_json::json!({"sessionId": "finalize-test"})),
+                        description: String::new(),
+                        description_revision: 0,
                         dag: None,
+                        dag_description_revision: None,
                         status: String::from("exploring"),
                         pinned: false,
                         created_at: String::from("2026-12-01T00:00:00Z"),
@@ -303,8 +442,8 @@ mod tests {
         .expect("seed task");
     }
 
-    fn arguments(task_id: &str, graph: &TaskGraph) -> String {
-        json!({ "taskId": task_id, "dag": graph }).to_string()
+    fn arguments(_task_id: &str, graph: &TaskGraph) -> String {
+        json!({ "expectedDescriptionRevision": 0, "dag": graph }).to_string()
     }
 
     fn sample_plan() -> DeliverPlan {
@@ -392,7 +531,7 @@ mod tests {
         let result = plan.execute(&ctx, "call-finalize").await;
         assert_eq!(result.status, ToolStatus::Succeeded);
 
-        let loaded = ledger_workspace::dag::load_finalized(project_dir, "task-1")
+        let loaded = ledger_workspace::dag::load_runnable(project_dir, "task-1")
             .expect("load")
             .expect("dag present");
         assert_eq!(loaded, sample_graph());
@@ -429,7 +568,7 @@ mod tests {
         let result = plan.execute(&ctx, "call-no-load").await;
         assert_eq!(result.status, ToolStatus::Succeeded);
         assert_eq!(
-            ledger_workspace::dag::load_finalized(project_dir, "task-no-load")
+            ledger_workspace::dag::load_runnable(project_dir, "task-no-load")
                 .expect("load")
                 .expect("DAG"),
             graph
@@ -437,31 +576,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn finalize_rejects_unknown_task_and_non_deliver_dataset() {
+    async fn finalize_rejects_session_without_task_and_non_deliver_dataset() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         seed_task(project_dir, "task-1");
         let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
 
-        // Unknown task id — execute rejects (prepare only validates shape).
+        let unlinked = tempfile::tempdir().expect("unlinked temp dir");
+        let unlinked_ctx = context(unlinked.path());
         assert!(registry
             .plan(
                 "task.finalize",
                 &arguments("missing", &sample_graph()),
-                &ctx,
+                &unlinked_ctx,
             )
-            .is_ok());
-        let result = registry
-            .plan(
-                "task.finalize",
-                &arguments("missing", &sample_graph()),
-                &ctx,
-            )
-            .expect("plan")
-            .execute(&ctx, "call-missing")
-            .await;
-        assert_eq!(result.status, ToolStatus::Failed);
+            .is_err());
 
         // A non-deliverable direct dataset fails at prepare time (a project
         // file is not an extraction batch, transform result or backup).
@@ -478,6 +608,56 @@ mod tests {
         assert!(registry
             .plan("task.finalize", &arguments("task-1", &bad), &ctx)
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn description_update_is_automatic_and_returns_latest_on_conflict() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-1");
+        let ctx = context(project_dir);
+        let registry = crate::tools::Registry::builtin();
+
+        let arguments = json!({
+            "description": "# Objective\n\nClose two months",
+            "expectedDescriptionRevision": 0,
+        })
+        .to_string();
+        let plan = registry
+            .plan("task.update_description", &arguments, &ctx)
+            .expect("description plan");
+        assert!(!plan.approval_required());
+        let result = plan.execute(&ctx, "call-description").await;
+        assert_eq!(result.status, ToolStatus::Succeeded);
+        assert!(result
+            .text
+            .as_deref()
+            .expect("description result")
+            .contains("\"descriptionRevision\":1"));
+
+        let stale = registry
+            .plan("task.update_description", &arguments, &ctx)
+            .expect("stale description plan")
+            .execute(&ctx, "call-stale-description")
+            .await;
+        assert_eq!(stale.status, ToolStatus::Failed);
+        assert_eq!(stale.error_code, Some(ErrorCode::WriteConflict));
+        let latest = stale.text.expect("latest description returned");
+        assert!(latest.contains("Close two months"));
+        assert!(latest.contains("\"descriptionRevision\":1"));
+
+        let finalize = registry
+            .plan(
+                "task.finalize",
+                &json!({
+                    "expectedDescriptionRevision": 1,
+                    "dag": sample_graph(),
+                })
+                .to_string(),
+                &ctx,
+            )
+            .expect("finalize plan");
+        assert!(finalize.approval_required());
     }
 
     /// extract → transform → load. The transform's product is bound only when
@@ -547,7 +727,7 @@ mod tests {
         let result = plan.execute(&ctx, "call-finalize").await;
         assert_eq!(result.status, ToolStatus::Succeeded);
 
-        let loaded = ledger_workspace::dag::load_finalized(project_dir, "task-1")
+        let loaded = ledger_workspace::dag::load_runnable(project_dir, "task-1")
             .expect("load")
             .expect("dag present");
         assert_eq!(loaded, graph);
@@ -609,11 +789,15 @@ mod tests {
         assert!(required.iter().any(|field| field == "dag"));
 
         let dag = json!({ "nodes": [], "edges": [] });
-        let accepted: Result<FinalizeTaskInput, _> =
-            parse_args(&json!({ "taskId": "task-1", "dag": dag.clone() }));
+        let accepted: Result<FinalizeTaskInput, _> = parse_args(&json!({
+            "expectedDescriptionRevision": 0,
+            "dag": dag.clone()
+        }));
         assert!(accepted.is_ok());
-        let rejected: Result<FinalizeTaskInput, _> =
-            parse_args(&json!({ "taskId": "task-1", "graph": dag }));
+        let rejected: Result<FinalizeTaskInput, _> = parse_args(&json!({
+            "expectedDescriptionRevision": 0,
+            "graph": dag
+        }));
         assert!(rejected.is_err());
     }
 }

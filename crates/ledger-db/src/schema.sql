@@ -125,7 +125,10 @@ CREATE TABLE IF NOT EXISTS task (
     network         TEXT NOT NULL,       -- NetworkPolicy serialized as string
     origin_run_id   TEXT NOT NULL,
     provenance      TEXT,               -- JSON: task provenance (session/template); never an execution spec
-    dag             TEXT,               -- JSON: the single finalized {nodes, edges} DAG; NULL while exploring candidate DAGs in-session
+    description     TEXT NOT NULL DEFAULT '', -- Markdown task intent, shared by user and agent
+    description_revision INTEGER NOT NULL DEFAULT 0, -- optimistic lock and current intent revision
+    dag             TEXT,               -- JSON: the stored {nodes, edges} DAG; NULL before the first finalization
+    dag_description_revision INTEGER,   -- intent revision confirmed with the stored DAG; NULL before confirmation
     status          TEXT NOT NULL DEFAULT 'exploring',
     pinned          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL

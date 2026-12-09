@@ -183,6 +183,7 @@ pub(crate) fn context(project_dir: &Path) -> ToolContext {
         http: reqwest::Client::new(),
         model_settings: ModelSettings::default(),
         connections: vec![profile()],
+        current_task: None,
     }
 }
 

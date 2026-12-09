@@ -228,6 +228,30 @@ export const en: AppCopy = {
     deny: "Deny",
     noPreview: "Select a file, batch, query, diff result, or script to view its details.",
     loadingPreview: "Loading details…",
+    taskNoTasks: "No saved tasks yet.",
+    taskSelectLabel: "Task",
+    taskViewDescription: "Description",
+    taskViewDag: "DAG",
+    taskViewResources: "Resources",
+    taskDescriptionLabel: "Task description",
+    taskDescriptionEmpty:
+      "No description yet. Edit it to record the goal, scope, constraints, and acceptance criteria.",
+    taskDescriptionEdit: "Edit",
+    taskDescriptionSave: "Save",
+    taskDescriptionSaving: "Saving…",
+    taskDescriptionCancel: "Cancel",
+    taskDescriptionArchived: "Archived tasks are read-only.",
+    taskDescriptionConflictTitle: "The description changed elsewhere",
+    taskDescriptionConflictHint:
+      "Your draft is preserved. Merge the latest content, retry against it, or explicitly adopt it.",
+    taskDescriptionLatest: "Latest saved description",
+    taskDescriptionRetryLatest: "Retry with latest revision",
+    taskDescriptionAdoptLatest: "Adopt latest description",
+    taskDagConfirmationRequired:
+      "The description changed. Review and confirm the current DAG before starting a new run or preview.",
+    taskDagConfirm: "Confirm current DAG",
+    taskDagConfirming: "Confirming…",
+    taskResourcesNoGraph: "This task has no finalized DAG, so there are no derived resources yet.",
     dagNoGraph: "This task has no finalized DAG yet.",
     dagRunsTitle: "Runs",
     dagRunsEmpty: "This task has not run yet.",
@@ -288,7 +312,7 @@ export const en: AppCopy = {
   conversation: {
     tabs: {
       approvals: "Approvals",
-      dag: "DAG",
+      task: "Task",
       review: "Review",
       preview: "Details",
     },
@@ -859,6 +883,8 @@ export const en: AppCopy = {
       "project.read": "Read project file",
       "project.write": "Write project file",
       "compute.run": "Container execution",
+      "task.update_description": "Update task description",
+      "task.finalize": "Finalize task DAG",
     },
     toolStatus: {
       pendingApproval: "Awaiting approval",

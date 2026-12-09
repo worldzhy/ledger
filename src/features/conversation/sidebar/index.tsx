@@ -27,7 +27,7 @@ export type ConversationSidePanelProps = {
   tasks: {
     revision: number;
     onNewTask: () => void;
-    onOpenDag: (taskId: string) => void;
+    onOpenTask: (taskId: string) => void;
   };
 };
 
@@ -89,7 +89,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
             projectDir={props.projectDir}
             disabled={props.busy}
             refreshKey={props.tasks.revision}
-            onOpenDag={props.tasks.onOpenDag}
+            onOpenTask={props.tasks.onOpenTask}
           />
         )}
         {activeTab === "dataSources" && <DataSources {...props.data} busy={locked} />}

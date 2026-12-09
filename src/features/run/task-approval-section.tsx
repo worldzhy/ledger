@@ -1,26 +1,16 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState } from "react";
 
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { TaskApprovalPanel } from "@/features/run/task-approval-panel";
 import { useDeliverableTasks } from "@/features/run/use-deliverable-tasks";
 
-/**
- * Task write-back approval inside the inspector's approvals tab.
- *
- * The selected task id is controlled by the parent and shared with the dag
- * tab: clicking a task's execute action in the left sidebar selects that task
- * here as well. Without a valid selection the newest deliverable task is used.
- */
-export function TaskApprovalSection({
-  taskId,
-  onSelectTask,
-  disabled,
-}: {
-  taskId: string | null;
-  onSelectTask: Dispatch<SetStateAction<string | null>>;
-  disabled: boolean;
-}) {
-  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(onSelectTask);
+/** Task write-back approval with a selection independent from the Task panel. */
+export function TaskApprovalSection({ disabled, tasksRevision }: { disabled: boolean; tasksRevision: number }) {
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(taskId, setTaskId, tasksRevision);
+  const selectedTask = tasks.find((task) => task.taskId === taskId);
+  const confirmed =
+    selectedTask?.status === "deliverable" && selectedTask.dagDescriptionRevision === selectedTask.descriptionRevision;
 
   if (error) {
     return <ErrorNotice message={error} onDismiss={clearError} />;
@@ -34,7 +24,7 @@ export function TaskApprovalSection({
         className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-xs"
         value={taskId ?? ""}
         disabled={disabled}
-        onChange={(event) => onSelectTask(event.target.value)}
+        onChange={(event) => setTaskId(event.target.value)}
       >
         {tasks.map((task) => (
           <option key={task.taskId} value={task.taskId}>
@@ -42,7 +32,9 @@ export function TaskApprovalSection({
           </option>
         ))}
       </select>
-      {taskId && <TaskApprovalPanel taskId={taskId} refreshKey={refreshKey} disabled={disabled} onDone={refresh} />}
+      {taskId && confirmed && (
+        <TaskApprovalPanel taskId={taskId} refreshKey={refreshKey} disabled={disabled} onDone={refresh} />
+      )}
     </div>
   );
 }

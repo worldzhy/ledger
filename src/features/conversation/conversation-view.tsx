@@ -95,8 +95,9 @@ export function ConversationView({
     onTasksChanged: () => setTasksRevision((current) => current + 1),
   });
 
-  const [dagTaskId, setDagTaskId] = useState<string | null>(null);
-  const [dagRunId, setDagRunId] = useState<string | null>(null);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [taskRunId, setTaskRunId] = useState<string | null>(null);
+  const [taskOpenRevision, setTaskOpenRevision] = useState(0);
   const [scriptSelection, setScriptSelection] = useState<ScriptSelection | null>(null);
   const detailReturnTab = useRef<string | null>(null);
 
@@ -131,12 +132,11 @@ export function ConversationView({
         }
       })();
     },
-    onOpenDag: (taskId) => {
-      if (dagTaskId !== taskId) {
-        setDagRunId(null);
-      }
-      setDagTaskId(taskId);
-      onInspectorTabChange("dag");
+    onOpenTask: (taskId) => {
+      setTaskId(taskId);
+      setTaskRunId(null);
+      setTaskOpenRevision((current) => current + 1);
+      onInspectorTabChange("task");
     },
     onOpenSettings: () => onSettingsStateChange("project"),
     onInspectorTab: onInspectorTabChange,
@@ -171,7 +171,7 @@ export function ConversationView({
 
   const TABS: InspectorTab[] = [
     { key: "approvals", label: dict.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
-    { key: "dag", label: dict.tabs.dag, icon: <Network className="size-4" /> },
+    { key: "task", label: dict.tabs.task, icon: <Network className="size-4" /> },
     { key: "review", label: dict.tabs.review, icon: <ListChecks className="size-4" /> },
     { key: "preview", label: dict.tabs.preview, icon: <Eye className="size-4" /> },
   ];
@@ -188,9 +188,9 @@ export function ConversationView({
           setCreateError(dict.taskRunNotFound);
           return;
         }
-        setDagTaskId(match.task.taskId);
-        setDagRunId(taskRunId);
-        onInspectorTabChange("dag");
+        setTaskId(match.task.taskId);
+        setTaskRunId(taskRunId);
+        onInspectorTabChange("task");
       } catch (caught) {
         setCreateError(errorMessage(caught));
       }
@@ -202,7 +202,7 @@ export function ConversationView({
 
   return (
     <ViewShell
-      inspectorWide={currentTab === "dag"}
+      inspectorWide={currentTab === "task"}
       side={
         <div className="flex h-full min-h-0 flex-col">
           {/* Left header: project selector + settings button */}
@@ -351,11 +351,14 @@ export function ConversationView({
             onOpenScript={openScript}
             onPreviewDataset={previewDataset}
             actionsDisabled={locked || workbench.busy !== null}
-            dag={{
-              taskId: dagTaskId,
-              runId: dagRunId,
-              onSelectTask: setDagTaskId,
-              onSelectRun: setDagRunId,
+            task={{
+              taskId,
+              runId: taskRunId,
+              tasksRevision,
+              openRevision: taskOpenRevision,
+              onSelectTask: setTaskId,
+              onSelectRun: setTaskRunId,
+              onTasksChanged: () => setTasksRevision((current) => current + 1),
             }}
             preview={{
               workbench,

@@ -2,11 +2,20 @@
   "$id": "/schemas/AuthorizationSource.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Where the authorization for a tool call came from.",
-  "enum": [
-    "runOnce",
-    "projectPolicy",
-    "denied"
+  "oneOf": [
+    {
+      "enum": [
+        "runOnce",
+        "projectPolicy",
+        "denied"
+      ],
+      "type": "string"
+    },
+    {
+      "const": "automatic",
+      "description": "The tool is explicitly safe to execute without an approval card.",
+      "type": "string"
+    }
   ],
-  "title": "AuthorizationSource",
-  "type": "string"
+  "title": "AuthorizationSource"
 }

@@ -118,6 +118,7 @@ fn context(project_dir: &std::path::Path, kind: ConnectionKind) -> ToolContext {
             credential_ref: String::from("db-ref"),
             transport: Default::default(),
         }],
+        current_task: None,
     }
 }
 
