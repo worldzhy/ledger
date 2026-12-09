@@ -104,6 +104,14 @@ fn write_session(session: &StoredSession) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// True while the stored session still holds the refresh token we read.
+///
+/// Guards the read-modify-write paths: a logout or a newer refresh during an
+/// await must not be overwritten by a stale write.
+fn session_unchanged(expected: &StoredSession) -> bool {
+    matches!(read_session(), Ok(Some(current)) if current.refresh_token == expected.refresh_token)
+}
+
 fn expires_at(session: &StoredSession) -> Option<std::time::SystemTime> {
     std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(session.expires_at_ms))
 }
@@ -367,8 +375,13 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
         {
             session.name = profile.name;
             session.email = profile.email;
-            if let Err(error) = write_session(&session) {
-                tracing::warn!(%error, "failed to persist backfilled profile");
+            // The background refresher may have written a newer token set
+            // while the profile was fetched; never overwrite it with the
+            // stale copy.
+            if session_unchanged(&session) {
+                if let Err(error) = write_session(&session) {
+                    tracing::warn!(%error, "failed to persist backfilled profile");
+                }
             }
         }
     }
@@ -542,6 +555,11 @@ pub fn spawn_refresher(app: AppHandle) {
                                 "refresh returned no id_token; keeping stored account id"
                             )
                         }
+                    }
+                    // A logout or a newer refresh during the network calls
+                    // must not be resurrected by this write.
+                    if !session_unchanged(&session) {
+                        continue;
                     }
                     if let Err(error) = write_session(&updated) {
                         tracing::warn!(%error, "oauth refresher failed to persist new token");
