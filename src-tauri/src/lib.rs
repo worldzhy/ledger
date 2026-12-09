@@ -28,7 +28,7 @@ pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub self_check: Mutex<Option<SelfCheckReport>>,
     pub approvals: agent::PendingApprovals,
-    pub turn_locks: ledger_agent_runtime::agent::TurnLocks,
+    pub turn_locks: ledger_agent_runtime::conversation::TurnLocks,
     /// Companion connector host, spawned once at startup (ADR-012).
     pub connector: Arc<dyn ledger_connector_client::ConnectorClient>,
     /// Serializes operations that mutate workspace files: runs, snapshot
@@ -164,7 +164,7 @@ pub fn run() {
                 config: Mutex::new(config),
                 self_check: Mutex::new(self_check),
                 approvals: agent::PendingApprovals::default(),
-                turn_locks: ledger_agent_runtime::agent::TurnLocks::default(),
+                turn_locks: ledger_agent_runtime::conversation::TurnLocks::default(),
                 connector: Arc::new(connector),
                 project_dir_lock: Arc::new(AsyncMutex::new(())),
                 http: reqwest::Client::builder()
