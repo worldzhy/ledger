@@ -1,6 +1,5 @@
-// Cleans previous Rust build artifacts, builds the two companion binaries, and
-// stages them where Tauri expects external binaries:
-// src-tauri/binaries/<name>-<target-triple>.
+// Builds the two companion binaries and stages them where Tauri expects
+// external binaries: src-tauri/binaries/<name>-<target-triple>.
 //
 // Tauri copies those files next to the app executable at dev and bundle time.
 // Run through `npm run sidecar:dev` or `npm run sidecar:release`.
@@ -21,8 +20,6 @@ function tool(name) {
 
 const cargo = tool("cargo");
 const rustc = tool("rustc");
-
-execFileSync(cargo, ["clean"], { stdio: "inherit" });
 
 const hostTriple = execFileSync(rustc, ["-vV"], { encoding: "utf8" })
   .split("\n")
