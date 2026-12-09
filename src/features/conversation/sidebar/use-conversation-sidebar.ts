@@ -16,6 +16,7 @@ export type ConversationSidebarOptions = {
   dataFiles: ProjectFile[] | null;
   diffs: DiffRecord[];
   tasksRevision: number;
+  selectedTaskId: string | null;
   importFile: () => Promise<void>;
   insertReference: (text: string) => void;
   previewDiff: (diffId: string) => void;
@@ -143,6 +144,7 @@ export function useConversationSidebar(options: ConversationSidebarOptions) {
     },
     tasks: {
       revision: options.tasksRevision,
+      selectedTaskId: options.selectedTaskId,
       onNewTask: options.onNewTask,
       onOpenTask: options.onOpenTask,
     },

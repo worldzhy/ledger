@@ -743,7 +743,6 @@ export interface AppCopy {
       moreActions: string;
       pinned: string;
       tasks: string;
-      pinnedEmpty: string;
       pin: string;
       unpin: string;
     };

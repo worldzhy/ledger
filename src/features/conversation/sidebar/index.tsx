@@ -26,6 +26,7 @@ export type ConversationSidePanelProps = {
   };
   tasks: {
     revision: number;
+    selectedTaskId: string | null;
     onNewTask: () => void;
     onOpenTask: (taskId: string) => void;
   };
@@ -89,6 +90,7 @@ export function ConversationSidePanel(props: ConversationSidePanelProps) {
             projectDir={props.projectDir}
             disabled={props.busy}
             refreshKey={props.tasks.revision}
+            selectedTaskId={props.tasks.selectedTaskId}
             onOpenTask={props.tasks.onOpenTask}
           />
         )}

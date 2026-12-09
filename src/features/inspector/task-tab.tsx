@@ -167,24 +167,6 @@ export function TaskTab({
   return (
     <div className="space-y-3">
       {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
-      <select
-        className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-xs"
-        aria-label={dict.taskSelectLabel}
-        value={taskId ?? ""}
-        disabled={disabled}
-        onChange={(event) => {
-          onSelectTask(event.target.value);
-          onSelectRun(null);
-          setView("description");
-        }}
-      >
-        {tasks.map((task) => (
-          <option key={task.taskId} value={task.taskId}>
-            {task.name}
-          </option>
-        ))}
-      </select>
-
       {selectedTask && (
         <>
           <div className="flex gap-1 border-b pb-2" aria-label={dict.taskSelectLabel}>

@@ -105,6 +105,15 @@ function renderTaskTab(initialTaskId: string | null = "task-1") {
     const [runId, setRunId] = useState<string | null>(null);
     return (
       <LocaleProvider locale="english">
+        <button onClick={() => setTaskId("task-1")}>Left select task-1</button>
+        <button
+          onClick={() => {
+            setTaskId("task-2");
+            setRunId(null);
+          }}
+        >
+          Left select task-2
+        </button>
         <TaskTab
           taskId={taskId}
           runId={runId}
@@ -151,14 +160,14 @@ describe("TaskTab", () => {
     vi.mocked(api.listTasks).mockResolvedValue([task(), exploring]);
     const { setRevision } = renderTaskTab();
 
-    const selector = await screen.findByRole("combobox", { name: "Task" });
-    await user.selectOptions(selector, "task-2");
-    expect(selector).toHaveValue("task-2");
+    await screen.findByTestId("task-description-preview");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Left select task-2" }));
     expect(screen.getByTestId("task-description-preview")).toHaveTextContent("Exploring description");
 
     setRevision(1);
     await waitFor(() => expect(api.listTasks).toHaveBeenCalledTimes(2));
-    expect(selector).toHaveValue("task-2");
+    expect(screen.getByTestId("task-description-preview")).toHaveTextContent("Exploring description");
 
     await user.click(screen.getByRole("button", { name: "DAG" }));
     expect(screen.getByTestId("dag-panel")).toHaveAttribute("data-graph-nodes", "1");
@@ -217,8 +226,7 @@ describe("TaskTab", () => {
     vi.mocked(api.listTasks).mockResolvedValue([task(), second]);
     const { reopen } = renderTaskTab();
 
-    const selector = await screen.findByRole("combobox", { name: "Task" });
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
     const editor = screen.getByRole("textbox", { name: "Task description" });
     await user.clear(editor);
     await user.type(editor, "Unsaved draft");
@@ -229,9 +237,9 @@ describe("TaskTab", () => {
       expect(screen.getByRole("textbox", { name: "Task description" })).toHaveValue("Unsaved draft");
     }
 
-    await user.selectOptions(selector, "task-2");
+    await user.click(screen.getByRole("button", { name: "Left select task-2" }));
     expect(screen.getByTestId("task-description-preview")).toHaveTextContent("Second description");
-    await user.selectOptions(selector, "task-1");
+    await user.click(screen.getByRole("button", { name: "Left select task-1" }));
     expect(screen.getByRole("textbox", { name: "Task description" })).toHaveValue("Unsaved draft");
 
     reopen(1);

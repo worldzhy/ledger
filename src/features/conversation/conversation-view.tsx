@@ -118,6 +118,7 @@ export function ConversationView({
     dataFiles,
     diffs,
     tasksRevision,
+    selectedTaskId: taskId,
     importFile,
     insertReference,
     previewDiff,

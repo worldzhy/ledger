@@ -37,10 +37,10 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
   };
 }
 
-function renderTasks(onOpenTask = vi.fn()) {
+function renderTasks(onOpenTask = vi.fn(), selectedTaskId: string | null = null) {
   const result = render(
     <LocaleProvider locale="english">
-      <TasksCard projectDir="/project" disabled={false} onOpenTask={onOpenTask} />
+      <TasksCard projectDir="/project" disabled={false} selectedTaskId={selectedTaskId} onOpenTask={onOpenTask} />
     </LocaleProvider>,
   );
   return { ...result, onOpenTask };
@@ -99,7 +99,7 @@ describe("TasksCard", () => {
     ]);
     renderTasks();
 
-    const pinned = await screen.findByRole("region", { name: "Pinned tasks" });
+    const pinned = await screen.findByRole("region", { name: "Pinned" });
     const regular = screen.getByRole("region", { name: "Tasks" });
     expect(within(pinned).getByText("Pinned report")).toBeInTheDocument();
     expect(within(pinned).queryByText("First regular")).not.toBeInTheDocument();
@@ -121,7 +121,7 @@ describe("TasksCard", () => {
     await user.click(moreActions);
     await user.click(screen.getByRole("menuitem", { name: "Pin" }));
     await waitFor(() => expect(api.setTaskPinned).toHaveBeenCalledWith("task-1", true));
-    await within(screen.getByRole("region", { name: "Pinned tasks" })).findByText("Reconcile accounts");
+    await within(screen.getByRole("region", { name: "Pinned" })).findByText("Reconcile accounts");
 
     await user.click(screen.getByRole("button", { name: "More task actions「Reconcile accounts」" }));
     await user.click(await screen.findByRole("menuitem", { name: "Unpin" }));
@@ -129,15 +129,22 @@ describe("TasksCard", () => {
     expect(api.listTasks).toHaveBeenCalledTimes(3);
   });
 
-  it("renders both empty sections", async () => {
+  it("omits the pinned section when no tasks are pinned", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([]);
     renderTasks();
 
     expect(await screen.findByText("No saved tasks yet.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Pinned tasks" })).toBeInTheDocument();
-    expect(screen.getByText("No pinned tasks")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Pinned" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Tasks" })).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("marks the task selected by the parent as current", async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([task(), task({ taskId: "task-2", name: "Second task" })]);
+    renderTasks(vi.fn(), "task-2");
+
+    expect(await screen.findByRole("button", { name: /^Second task/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: /^Reconcile accounts/ })).not.toHaveAttribute("aria-current");
   });
 
   it("opens task details without a bound session and limits archived task actions", async () => {

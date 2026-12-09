@@ -690,7 +690,6 @@ export const zh: AppCopy = {
       moreActions: "更多任务操作",
       pinned: "置顶任务",
       tasks: "任务",
-      pinnedEmpty: "暂无置顶任务",
       pin: "置顶",
       unpin: "取消置顶",
     },
