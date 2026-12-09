@@ -1,22 +1,30 @@
+pub mod app;
 pub mod capabilities;
+pub mod compute;
 pub mod conversation;
 pub mod data;
 pub mod path;
 pub mod policy;
+pub mod project;
+pub mod run;
 pub mod settings;
+pub mod snapshot;
 pub mod task_run;
 pub mod tools;
 pub mod trace;
-pub mod types;
 
+pub use app::*;
 pub use capabilities::*;
+pub use compute::*;
 pub use conversation::*;
 pub use data::*;
+pub use project::*;
+pub use run::*;
 pub use settings::*;
+pub use snapshot::*;
 pub use task_run::*;
 pub use tools::*;
 pub use trace::*;
-pub use types::*;
 
 /// RFC 3339 timestamp with millisecond precision, used by every persisted
 /// record. Single source for the settings and workspace layers.

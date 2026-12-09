@@ -132,7 +132,7 @@ pub struct RunObservation {
     pub exit_code: Option<i32>,
     pub timed_out: bool,
     pub duration_ms: u64,
-    pub artifacts: Vec<crate::types::Artifact>,
+    pub artifacts: Vec<crate::run::Artifact>,
     /// `None` when checks were not evaluated: no check list, or no artifacts
     /// to reconcile.
     pub verification_passed: Option<bool>,
