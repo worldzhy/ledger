@@ -35,6 +35,22 @@ export function ViewShell({
     ? `calc(100% - ${sideWidth + MIN_MAIN + SPLITTER_WIDTH * 2}px)`
     : `calc(100% - ${MIN_MAIN + SPLITTER_WIDTH}px)`;
 
+  // The left pane needs an upper bound too: without it a wide drag shrinks
+  // the main pane below its minimum and invalidates the inspector's max-width.
+  function resizeSide(delta: number) {
+    const maximum = shell.current
+      ? Math.max(
+          MIN_SIDE,
+          shell.current.clientWidth -
+            SHELL_HORIZONTAL_PADDING -
+            MIN_MAIN -
+            SPLITTER_WIDTH * (inspector ? 2 : 1) -
+            (inspector ? inspectorWidth : 0),
+        )
+      : Number.POSITIVE_INFINITY;
+    setSideWidth((width) => Math.min(maximum, Math.max(MIN_SIDE, width + delta)));
+  }
+
   function resizeInspector(delta: number) {
     const available = shell.current
       ? shell.current.clientWidth -
@@ -63,7 +79,7 @@ export function ViewShell({
           <Splitter
             label={dict.shell.resizeLeft}
             onResizeStart={() => setResizing("side")}
-            onResize={(delta) => setSideWidth((width) => Math.max(width + delta, MIN_SIDE))}
+            onResize={resizeSide}
             onResizeEnd={() => setResizing(null)}
           />
         </>

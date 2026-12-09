@@ -66,4 +66,23 @@ describe("ViewShell", () => {
     view.rerender(shell(true));
     expect(inspector).toHaveStyle({ width: "668px" });
   });
+
+  it("caps the dragged side width so the main pane keeps its minimum", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
+    render(shell(true));
+    const aside = screen.getByText("Side").closest("aside");
+    const splitter = screen.getByRole("separator", { name: "Resize left pane" });
+
+    expect(aside).toHaveStyle({ width: "288px" });
+
+    fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 300 });
+    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 5000 });
+
+    // 1440 total - 16 padding - 400 main - 8 splitters - 720 inspector.
+    expect(aside).toHaveStyle({ width: "296px" });
+
+    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 4990 });
+    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 4990 });
+    expect(aside).toHaveStyle({ width: "286px" });
+  });
 });
