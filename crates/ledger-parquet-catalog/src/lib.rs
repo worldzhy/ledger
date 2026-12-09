@@ -13,7 +13,7 @@
 //! NOT here — they belong to connector-client and workbench respectively.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub mod listing;
 pub mod paths;
@@ -40,13 +40,12 @@ pub use transform::{
 
 pub const RESULT_FILE: &str = "result.parquet";
 
-const LEDGER_DIR: &str = ".ledger";
+use ledger_types::path::ledger_dir;
 
-fn ledger_dir(project_dir: &Path) -> PathBuf {
-    project_dir.join(LEDGER_DIR)
-}
-
-fn validate_id(id: &str) -> Result<(), CatalogError> {
+/// Catalog entry names address files and record directories, so they only
+/// need traversal rejection; the stricter identifier whitelist for session
+/// and call directories lives in `ledger_types::is_valid_id`.
+fn validate_entry_name(id: &str) -> Result<(), CatalogError> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
         return Err(CatalogError::InvalidId(id.to_string()));
     }

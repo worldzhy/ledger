@@ -6,7 +6,7 @@
 //! file shapes plus the OS keychain bridge.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -15,18 +15,8 @@ pub mod config;
 pub mod credentials;
 pub mod policy;
 
-/// Per-project ledger root. ADR-029 only moved `ledger.db` and parquet
-/// blob store to `~/.ledger/projects/<name>/`; config files (policy,
-/// connections, model) stay under `project_dir/.ledger/` by convention.
-pub const LEDGER_DIR: &str = ".ledger";
-
-pub fn ledger_dir(project_dir: &Path) -> PathBuf {
-    project_dir.join(LEDGER_DIR)
-}
-
-pub fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-}
+pub use ledger_types::path::{ledger_dir, LEDGER_DIR};
+pub use ledger_types::{now, sha256_hex};
 
 pub fn ensure_dir(path: &Path) -> Result<(), SettingsError> {
     fs::create_dir_all(path)?;
@@ -48,34 +38,15 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsEr
 }
 
 /// Session and call identifiers are used as directory names, so they must be
-/// strictly limited.
+/// strictly limited. The rule itself lives in `ledger_types::is_valid_id`.
 pub fn validate_id(id: &str) -> Result<(), SettingsError> {
-    let valid = !id.is_empty()
-        && id.len() <= 64
-        && id.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '-' || character == '_'
-        });
-    if valid {
+    if ledger_types::is_valid_id(id) {
         Ok(())
     } else {
         Err(SettingsError::InvalidRequest(format!(
             "invalid identifier `{id}`"
         )))
     }
-}
-
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(bytes);
-    hex_encode(&digest)
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
 }
 
 /// Errors raised by the settings plane.

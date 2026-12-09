@@ -9,17 +9,8 @@ use super::paths::parquet_file;
 use super::CatalogError;
 
 fn hash_file(path: &Path) -> Result<String, CatalogError> {
-    use sha2::{Digest, Sha256};
     let bytes = fs::read(path)?;
-    Ok(hex_lower(Sha256::digest(&bytes)))
-}
-
-fn hex_lower(digest: impl AsRef<[u8]>) -> String {
-    digest
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Ok(ledger_types::sha256_hex(&bytes))
 }
 
 /// Resolves an input to a concrete file, checking that its content still

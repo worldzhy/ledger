@@ -65,7 +65,6 @@ pub use transform_run::{
 
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
@@ -92,7 +91,7 @@ fn project_ledger_root(canonical_project_dir: &Path, ledger_home: &Path) -> Resu
             "project path is not valid UTF-8: `{canonical_project_dir:?}`"
         ))
     })?;
-    let key = format!("{:x}", Sha256::digest(path.as_bytes()));
+    let key = ledger_types::sha256_hex(path.as_bytes());
     Ok(ledger_home.join("projects").join(key))
 }
 

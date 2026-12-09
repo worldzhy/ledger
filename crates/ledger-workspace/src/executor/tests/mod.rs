@@ -212,12 +212,7 @@ pub(super) fn stub_error() -> ledger_connector_client::ConnectorClientError {
     }
 }
 
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
-}
+pub(super) use ledger_types::sha256_hex;
 
 /// Seeds a sqlite connection in settings and ledger.db — no credential
 /// needed, so the write-back path resolves it in-process.

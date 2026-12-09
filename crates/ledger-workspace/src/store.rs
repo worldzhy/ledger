@@ -10,18 +10,11 @@ use walkdir::WalkDir;
 
 use crate::error::WorkspaceError;
 
-pub const LEDGER_DIR: &str = ".ledger";
-
-pub fn ledger_dir(project_dir: &Path) -> PathBuf {
-    project_dir.join(LEDGER_DIR)
-}
+pub use ledger_types::path::{ledger_dir, LEDGER_DIR};
+pub use ledger_types::{now, sha256_hex};
 
 pub fn sessions_dir(project_dir: &Path) -> PathBuf {
     ledger_dir(project_dir).join("sessions")
-}
-
-pub fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 pub fn ensure_dir(path: &Path) -> Result<(), WorkspaceError> {
@@ -210,14 +203,9 @@ pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), Workspac
 }
 
 /// Session and call identifiers are used as directory names, so they must be
-/// strictly limited.
+/// strictly limited. The rule itself lives in `ledger_types::is_valid_id`.
 pub fn validate_id(id: &str) -> Result<(), WorkspaceError> {
-    let valid = !id.is_empty()
-        && id.len() <= 64
-        && id.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '-' || character == '_'
-        });
-    if valid {
+    if ledger_types::is_valid_id(id) {
         Ok(())
     } else {
         Err(WorkspaceError::InvalidRequest(format!(
@@ -239,13 +227,6 @@ pub fn relative_path(root: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
-}
-
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
 }
 
 pub fn hash_file(path: &Path) -> Result<String, WorkspaceError> {

@@ -37,16 +37,6 @@ pub enum ContextError {
     Json(#[from] serde_json::Error),
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
 fn relative_path(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -367,7 +357,7 @@ pub fn build(
         String::from("L0+L1+L2")
     };
     let bytes = text.len() as u64;
-    let hash = sha256_hex(text.as_bytes());
+    let hash = ledger_types::sha256_hex(text.as_bytes());
     let estimated_tokens = estimate_tokens(&text);
     Ok(ContextBundle {
         text,

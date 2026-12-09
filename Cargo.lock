@@ -3684,7 +3684,6 @@ dependencies = [
  "rust_xlsxwriter 0.84.2",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "walkdir",
@@ -3805,7 +3804,6 @@ dependencies = [
  "ledger-types",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "thiserror 1.0.69",
@@ -3867,7 +3865,6 @@ dependencies = [
  "ledger-types",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
@@ -3890,13 +3887,11 @@ dependencies = [
 name = "ledger-settings"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "keyring",
  "ledger-error-codes",
  "ledger-types",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
 ]

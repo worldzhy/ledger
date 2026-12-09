@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::{ledger_dir, validate_id, CatalogError};
+use super::{ledger_dir, validate_entry_name, CatalogError};
 
 /// Root of the content-addressed parquet blob store.
 pub fn parquet_root(project_dir: &Path) -> PathBuf {
@@ -28,7 +28,7 @@ pub fn parquet_root(project_dir: &Path) -> PathBuf {
 /// ledger.db). The catalog owns this layout; callers must not compose paths
 /// under `parquet/` themselves.
 pub fn parquet_file(project_dir: &Path, hash: &str) -> Result<PathBuf, CatalogError> {
-    validate_id(hash)?;
+    validate_entry_name(hash)?;
     Ok(parquet_root(project_dir).join(format!("{hash}.parquet")))
 }
 
@@ -41,19 +41,19 @@ pub fn extraction_staging_dir(
     project_dir: &Path,
     extraction_id: &str,
 ) -> Result<PathBuf, CatalogError> {
-    validate_id(extraction_id)?;
+    validate_entry_name(extraction_id)?;
     Ok(tmp_root(project_dir)
         .join("extractions")
         .join(extraction_id))
 }
 
 pub fn diff_staging_dir(project_dir: &Path, diff_id: &str) -> Result<PathBuf, CatalogError> {
-    validate_id(diff_id)?;
+    validate_entry_name(diff_id)?;
     Ok(tmp_root(project_dir).join("diffs").join(diff_id))
 }
 
 pub fn query_staging_dir(project_dir: &Path, query_id: &str) -> Result<PathBuf, CatalogError> {
-    validate_id(query_id)?;
+    validate_entry_name(query_id)?;
     Ok(tmp_root(project_dir).join("queries").join(query_id))
 }
 
@@ -81,10 +81,10 @@ mod tests {
     }
 
     #[test]
-    fn validate_id_rejects_traversal() {
-        assert!(validate_id("..").is_err());
-        assert!(validate_id("../etc").is_err());
-        assert!(validate_id("").is_err());
-        assert!(validate_id("abc").is_ok());
+    fn validate_entry_name_rejects_traversal() {
+        assert!(validate_entry_name("..").is_err());
+        assert!(validate_entry_name("../etc").is_err());
+        assert!(validate_entry_name("").is_err());
+        assert!(validate_entry_name("abc").is_ok());
     }
 }

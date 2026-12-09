@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use ledger_types::sha256_hex;
 use sqlx::SqlitePool;
 use tokio::fs;
 
@@ -122,12 +122,6 @@ pub async fn count_references(pool: &SqlitePool, sha256: &str) -> Result<u64> {
     .fetch_one(pool)
     .await?;
     Ok(row.0 as u64)
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
 }
 
 #[cfg(test)]

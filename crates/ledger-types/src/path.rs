@@ -1,5 +1,13 @@
 use std::path::{Component, Path, PathBuf};
 
+/// Per-project metadata directory. Single source for the settings, workspace
+/// and catalog layers.
+pub const LEDGER_DIR: &str = ".ledger";
+
+pub fn ledger_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join(LEDGER_DIR)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectPathError {
     #[error("absolute paths are not allowed")]

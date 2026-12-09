@@ -14,7 +14,7 @@ use ledger_types::{
     TransformStatus,
 };
 
-use super::{validate_id, CatalogError};
+use super::{validate_entry_name, CatalogError};
 pub const TRANSFORMS_DIR: &str = "transforms";
 pub const EVIDENCE_FILE: &str = "evidence.parquet";
 /// Transform records kept per project before older ones are pruned.
@@ -38,7 +38,7 @@ pub fn load_transform(
     project_dir: &Path,
     transform_id: &str,
 ) -> Result<TransformRecord, CatalogError> {
-    validate_id(transform_id)?;
+    validate_entry_name(transform_id)?;
     let transform_id = transform_id.to_string();
     ledger_db::run_sync(project_dir, move |pool| {
         let transform_id = transform_id.clone();
