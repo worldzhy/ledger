@@ -16,6 +16,7 @@ use ledger_oauth::{
     AuthConfig, OAuthError, OidcVerifier, PkcePair, TokenSet, UserInfo,
 };
 use ledger_settings::credentials::{CredentialStore, KeychainStore};
+use ledger_settings::SettingsError;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -38,15 +39,83 @@ pub const EVENT_DEEP_LINK: &str = "oauth://deep-link";
 /// force the user back to the login page.
 pub const EVENT_AUTH_EXPIRED: &str = "oauth://auth-expired";
 
-/// Keychain references. Stable across releases — changing these orphans
-/// previously stored tokens.
-const KEYCHAIN_ACCESS_TOKEN: &str = "oauth-access-token";
-const KEYCHAIN_REFRESH_TOKEN: &str = "oauth-refresh-token";
-const KEYCHAIN_SCOPE: &str = "oauth-scope";
-const KEYCHAIN_EXPIRES_AT: &str = "oauth-expires-at-ms";
-const KEYCHAIN_ACCOUNT_ID: &str = "oauth-account-id";
-const KEYCHAIN_NAME: &str = "oauth-name";
-const KEYCHAIN_EMAIL: &str = "oauth-email";
+/// Single keychain reference holding the whole session as JSON.
+///
+/// macOS authorizes keychain access per item, so storing each field in its
+/// own item made the first launch show a cascade of keychain prompts; one
+/// item needs at most one authorization. Stable across releases — changing
+/// this orphans previously stored tokens.
+const KEYCHAIN_SESSION: &str = "oauth-session";
+
+/// Per-field references used before the single-item layout. Clearing the
+/// session also deletes these so no orphaned secrets survive.
+const LEGACY_KEYCHAIN_REFERENCES: &[&str] = &[
+    "oauth-access-token",
+    "oauth-refresh-token",
+    "oauth-scope",
+    "oauth-expires-at-ms",
+    "oauth-account-id",
+    "oauth-name",
+    "oauth-email",
+];
+
+/// The persisted session: token set plus verified identity and profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredSession {
+    access_token: String,
+    refresh_token: String,
+    scope: String,
+    expires_at_ms: u64,
+    account_id: String,
+    name: Option<String>,
+    email: Option<String>,
+}
+
+/// Reads the stored session.
+///
+/// `Ok(None)` covers a missing or corrupted item. `Err` means the keychain
+/// itself refused or failed (user denial, locked keychain): callers must not
+/// delete anything in that case, because a denied prompt is not an empty
+/// store.
+fn read_session() -> Result<Option<StoredSession>, SettingsError> {
+    let raw = match KeychainStore::new().get(KEYCHAIN_SESSION) {
+        Ok(raw) => raw,
+        // The store maps a missing item to `Unauthorized`.
+        Err(SettingsError::Unauthorized(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(parse_session(&raw))
+}
+
+/// Empty or corrupted payloads read as "no session": a broken item never
+/// authenticates anyone.
+fn parse_session(raw: &str) -> Option<StoredSession> {
+    if raw.is_empty() {
+        return None;
+    }
+    serde_json::from_str(raw).ok()
+}
+
+fn write_session(session: &StoredSession) -> Result<(), String> {
+    let raw = serde_json::to_string(session).map_err(|error| error.to_string())?;
+    KeychainStore::new()
+        .set(KEYCHAIN_SESSION, &raw)
+        .map_err(|error| error.to_string())
+}
+
+fn expires_at(session: &StoredSession) -> Option<std::time::SystemTime> {
+    std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(session.expires_at_ms))
+}
+
+fn expires_ms(token_set: &TokenSet) -> u64 {
+    token_set
+        .expires_at
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+        .unwrap_or(0)
+}
 
 /// The pending authorize flow held in memory (never persisted).
 ///
@@ -83,10 +152,18 @@ impl Session {
 
     /// Re-reads the keychain, mirrors it and returns the observed state.
     pub fn sync_from_keychain(&self) -> bool {
-        let stored = !KeychainStore::new()
-            .get(KEYCHAIN_ACCESS_TOKEN)
-            .unwrap_or_default()
-            .is_empty();
+        let stored = match read_session() {
+            Ok(Some(_)) => true,
+            Ok(None) => {
+                // No session under the single-item layout: drop any legacy
+                // per-field items so no orphaned secrets survive. The user
+                // signs in again to create the merged item.
+                clear_token_store();
+                false
+            }
+            // A denied or locked keychain must not wipe the stored session.
+            Err(_) => false,
+        };
         self.set_logged_in(stored);
         stored
     }
@@ -233,22 +310,21 @@ pub async fn oauth_handle_callback(
         .map_err(map_oauth_error)?;
 
     // 5. Profile claims are optional and never replace the verified identity.
-    let (name, email) =
-        match fetch_user_profile(&config.base_url, &token_set.access_token, &account_id).await {
-            Some(profile) => {
-                persist_user_profile(&profile);
-                (profile.name, profile.email)
-            }
-            None => {
-                clear_user_profile();
-                (None, None)
-            }
-        };
+    let profile = fetch_user_profile(&config.base_url, &token_set.access_token, &account_id).await;
 
-    // 6. Persist to keychain.
-    persist_token_set(&token_set).map_err(AppError::internal)?;
-    persist_account_id(&account_id);
+    // 6. Persist the whole session as one keychain item.
+    let stored = StoredSession {
+        access_token: token_set.access_token.clone(),
+        refresh_token: token_set.refresh_token.clone(),
+        scope: token_set.scope.clone(),
+        expires_at_ms: expires_ms(&token_set),
+        account_id: account_id.clone(),
+        name: profile.as_ref().and_then(|profile| profile.name.clone()),
+        email: profile.as_ref().and_then(|profile| profile.email.clone()),
+    };
+    write_session(&stored).map_err(AppError::internal)?;
     state.session.set_logged_in(true);
+    let (name, email) = (stored.name, stored.email);
 
     Ok(AuthSnapshot {
         logged_in: true,
@@ -263,12 +339,12 @@ pub async fn oauth_handle_callback(
 #[tauri::command]
 #[specta::specta]
 pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthSnapshot> {
-    let store = KeychainStore::new();
-    let access = store.get(KEYCHAIN_ACCESS_TOKEN).unwrap_or_default();
     // The keychain is the source of truth for the UI probe; mirror it into the
-    // per-command gate so both always agree.
-    state.session.set_logged_in(!access.is_empty());
-    if access.is_empty() {
+    // per-command gate so both always agree. A keychain error reads as logged
+    // out without touching the stored session.
+    let session = read_session().ok().flatten();
+    state.session.set_logged_in(session.is_some());
+    let Some(mut session) = session else {
         return Ok(AuthSnapshot {
             logged_in: false,
             account_id: None,
@@ -277,40 +353,36 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
             scope: None,
             access_expired: false,
         });
-    }
-    let scope = store.get(KEYCHAIN_SCOPE).unwrap_or_default();
-    let account_id = read_account_id();
-    let mut name = read_profile_value(KEYCHAIN_NAME);
-    let mut email = read_profile_value(KEYCHAIN_EMAIL);
-    let expires_at_ms = store.get(KEYCHAIN_EXPIRES_AT).unwrap_or_default();
-    let access_expired = expires_at_ms
-        .parse::<u64>()
-        .ok()
-        .and_then(|millis| {
-            std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis))
-        })
+    };
+    let access_expired = expires_at(&session)
         .map(|expires_at| std::time::SystemTime::now() >= expires_at)
         .unwrap_or(true);
 
     // Backfill profile fields for sessions created before they were persisted.
     // An expired access token is left to the background refresher.
-    if !access_expired && (name.is_none() || email.is_none()) {
-        if let Some(account_id) = account_id.as_deref() {
-            let config = auth_config();
-            if let Some(profile) = fetch_user_profile(&config.base_url, &access, account_id).await {
-                persist_user_profile(&profile);
-                name = profile.name;
-                email = profile.email;
+    if !access_expired && (session.name.is_none() || session.email.is_none()) {
+        let config = auth_config();
+        if let Some(profile) =
+            fetch_user_profile(&config.base_url, &session.access_token, &session.account_id).await
+        {
+            session.name = profile.name;
+            session.email = profile.email;
+            if let Err(error) = write_session(&session) {
+                tracing::warn!(%error, "failed to persist backfilled profile");
             }
         }
     }
 
     Ok(AuthSnapshot {
         logged_in: true,
-        account_id,
-        name,
-        email,
-        scope: if scope.is_empty() { None } else { Some(scope) },
+        account_id: Some(session.account_id),
+        name: session.name,
+        email: session.email,
+        scope: if session.scope.is_empty() {
+            None
+        } else {
+            Some(session.scope)
+        },
         access_expired,
     })
 }
@@ -318,8 +390,11 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
 #[tauri::command]
 #[specta::specta]
 pub async fn oauth_logout(app: AppHandle, state: State<'_, AppState>) -> CommandResult<()> {
-    let store = KeychainStore::new();
-    let refresh = store.get(KEYCHAIN_REFRESH_TOKEN).unwrap_or_default();
+    let refresh = read_session()
+        .ok()
+        .flatten()
+        .map(|session| session.refresh_token)
+        .unwrap_or_default();
     if !refresh.is_empty() {
         let config = auth_config();
         // Best-effort revoke: a network failure here must not block the local
@@ -348,39 +423,12 @@ fn deny_session(app: &AppHandle) {
     }
 }
 
-/// Writes the token set to the keychain.
-fn persist_token_set(token_set: &TokenSet) -> Result<(), String> {
-    let store = KeychainStore::new();
-    store
-        .set(KEYCHAIN_ACCESS_TOKEN, &token_set.access_token)
-        .map_err(|error| error.to_string())?;
-    store
-        .set(KEYCHAIN_REFRESH_TOKEN, &token_set.refresh_token)
-        .map_err(|error| error.to_string())?;
-    store
-        .set(KEYCHAIN_SCOPE, &token_set.scope)
-        .map_err(|error| error.to_string())?;
-    let expires_ms = token_set
-        .expires_at
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis().to_string())
-        .unwrap_or_else(|_| "0".to_string());
-    store
-        .set(KEYCHAIN_EXPIRES_AT, &expires_ms)
-        .map_err(|error| error.to_string())?;
-    Ok(())
-}
-
 /// 进程内共享的 OIDC 验签器：缓存 discovery 结果与 JWKS 公钥（含 kid 轮换时
 /// 重取）。base_url 是常量（NW_BASE_URL），缓存安全。身份只认验签过的
 /// id_token 的 sub（ADR-039）。
 fn oidc_verifier() -> &'static OidcVerifier {
     static VERIFIER: OnceLock<OidcVerifier> = OnceLock::new();
     VERIFIER.get_or_init(|| OidcVerifier::new(NW_CLIENT_ID))
-}
-
-fn persist_account_id(account_id: &str) {
-    let _ = KeychainStore::new().set(KEYCHAIN_ACCOUNT_ID, account_id);
 }
 
 async fn fetch_user_profile(
@@ -401,55 +449,11 @@ async fn fetch_user_profile(
     }
 }
 
-fn persist_user_profile(profile: &UserInfo) {
-    let store = KeychainStore::new();
-    for (reference, value) in [
-        (KEYCHAIN_NAME, profile.name.as_deref()),
-        (KEYCHAIN_EMAIL, profile.email.as_deref()),
-    ] {
-        match value {
-            Some(value) if !value.is_empty() => {
-                let _ = store.set(reference, value);
-            }
-            _ => {
-                let _ = store.delete(reference);
-            }
-        }
-    }
-}
-
-fn clear_user_profile() {
-    let store = KeychainStore::new();
-    for reference in [KEYCHAIN_NAME, KEYCHAIN_EMAIL] {
-        let _ = store.delete(reference);
-    }
-}
-
 fn clear_token_store() {
     let store = KeychainStore::new();
-    for reference in [
-        KEYCHAIN_ACCESS_TOKEN,
-        KEYCHAIN_REFRESH_TOKEN,
-        KEYCHAIN_SCOPE,
-        KEYCHAIN_EXPIRES_AT,
-        KEYCHAIN_ACCOUNT_ID,
-        KEYCHAIN_NAME,
-        KEYCHAIN_EMAIL,
-    ] {
+    let _ = store.delete(KEYCHAIN_SESSION);
+    for reference in LEGACY_KEYCHAIN_REFERENCES {
         let _ = store.delete(reference);
-    }
-}
-
-fn read_account_id() -> Option<String> {
-    read_profile_value(KEYCHAIN_ACCOUNT_ID)
-}
-
-fn read_profile_value(reference: &str) -> Option<String> {
-    let value = KeychainStore::new().get(reference).unwrap_or_default();
-    if value.is_empty() {
-        None
-    } else {
-        Some(value)
     }
 }
 
@@ -483,17 +487,15 @@ fn map_oauth_error(error: OAuthError) -> AppError {
 /// log back in.
 pub fn spawn_refresher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let store = KeychainStore::new();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            let refresh_value = store.get(KEYCHAIN_REFRESH_TOKEN).unwrap_or_default();
-            if refresh_value.is_empty() {
+            let Ok(Some(session)) = read_session() else {
+                continue;
+            };
+            if session.refresh_token.is_empty() {
                 continue;
             }
-            let expires_ms = store.get(KEYCHAIN_EXPIRES_AT).unwrap_or_default();
-            let Some(expires_at) = expires_ms.parse::<u64>().ok().and_then(|millis| {
-                std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis))
-            }) else {
+            let Some(expires_at) = expires_at(&session) else {
                 continue;
             };
             let threshold = expires_at
@@ -508,15 +510,16 @@ pub fn spawn_refresher(app: AppHandle) {
                 .timeout(ledger_oauth::HTTP_TIMEOUT)
                 .build()
                 .expect("refresher http client");
-            match refresh_token(&http, &config, &refresh_value).await {
+            match refresh_token(&http, &config, &session.refresh_token).await {
                 Ok(new_set) => {
-                    if let Err(error) = persist_token_set(&new_set) {
-                        tracing::warn!(%error, "oauth refresher failed to persist new token");
-                        clear_token_store();
-                        deny_session(&app);
-                        let _ = app.emit(EVENT_AUTH_EXPIRED, "persist-failed");
-                        return;
-                    }
+                    let mut updated = StoredSession {
+                        access_token: new_set.access_token.clone(),
+                        refresh_token: new_set.refresh_token.clone(),
+                        scope: new_set.scope.clone(),
+                        expires_at_ms: expires_ms(&new_set),
+                        // Keep the verified identity and profile by default.
+                        ..session
+                    };
                     // 刷新时同样验签新 id_token 的 sub 并更新 keychain；验签失败
                     // 只告警不登出（token 本身由 nw 签发，身份是展示态）。无
                     // id_token 时保留已存 account id（ADR-039）。
@@ -526,7 +529,7 @@ pub fn spawn_refresher(app: AppHandle) {
                                 .verify_id_token(&config.base_url, id_token, None)
                                 .await
                             {
-                                Ok(account_id) => persist_account_id(&account_id),
+                                Ok(account_id) => updated.account_id = account_id,
                                 Err(error) => {
                                     tracing::warn!(
                                         "id_token verification failed during refresh: {error}"
@@ -539,6 +542,13 @@ pub fn spawn_refresher(app: AppHandle) {
                                 "refresh returned no id_token; keeping stored account id"
                             )
                         }
+                    }
+                    if let Err(error) = write_session(&updated) {
+                        tracing::warn!(%error, "oauth refresher failed to persist new token");
+                        clear_token_store();
+                        deny_session(&app);
+                        let _ = app.emit(EVENT_AUTH_EXPIRED, "persist-failed");
+                        return;
                     }
                 }
                 Err(error) => {
@@ -556,6 +566,67 @@ pub fn spawn_refresher(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stored_session() -> StoredSession {
+        StoredSession {
+            access_token: String::from("access"),
+            refresh_token: String::from("refresh"),
+            scope: String::from("openid"),
+            expires_at_ms: 1_800_000_000_000,
+            account_id: String::from("account-1"),
+            name: Some(String::from("World")),
+            email: Some(String::from("world@example.com")),
+        }
+    }
+
+    #[test]
+    fn session_json_round_trips() {
+        let session = stored_session();
+        let raw = serde_json::to_string(&session).expect("serialize session");
+        let parsed = parse_session(&raw).expect("stored session must parse");
+        assert_eq!(parsed.access_token, "access");
+        assert_eq!(parsed.refresh_token, "refresh");
+        assert_eq!(parsed.scope, "openid");
+        assert_eq!(parsed.expires_at_ms, 1_800_000_000_000);
+        assert_eq!(parsed.account_id, "account-1");
+        assert_eq!(parsed.name.as_deref(), Some("World"));
+        assert_eq!(parsed.email.as_deref(), Some("world@example.com"));
+    }
+
+    #[test]
+    fn empty_or_corrupted_payloads_read_as_no_session() {
+        assert!(parse_session("").is_none());
+        assert!(parse_session("not json").is_none());
+        // Missing fields must not deserialize into an authenticated session.
+        assert!(parse_session("{}").is_none());
+    }
+
+    #[test]
+    fn expiry_conversion_covers_boundaries() {
+        let mut session = stored_session();
+        session.expires_at_ms = 0;
+        assert_eq!(expires_at(&session), Some(std::time::UNIX_EPOCH));
+        session.expires_at_ms = u64::MAX;
+        // Far-future expiry still converts on this platform; it simply never
+        // expires in practice.
+        let far_future = expires_at(&session).expect("far-future expiry converts");
+        assert!(far_future > std::time::SystemTime::now());
+
+        let token_set = TokenSet {
+            access_token: String::from("access"),
+            refresh_token: String::from("refresh"),
+            scope: String::from("openid"),
+            id_token: None,
+            expires_at: std::time::UNIX_EPOCH + std::time::Duration::from_millis(42),
+        };
+        assert_eq!(expires_ms(&token_set), 42);
+        // A pre-epoch timestamp must not underflow.
+        let ancient = TokenSet {
+            expires_at: std::time::UNIX_EPOCH - std::time::Duration::from_secs(1),
+            ..token_set
+        };
+        assert_eq!(expires_ms(&ancient), 0);
+    }
 
     fn pending_auth() -> PendingAuth {
         PendingAuth {
