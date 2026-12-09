@@ -16,8 +16,8 @@ export const commands = {
 	projectListFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("project_list_files", undefined, options),
 	/**  Bounded preview of one artifact inside the session workspace. */
 	projectReadArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("project_read_artifact", { path }, options),
-	/**  Read-only provenance graph derived from recorded calls and runs (ADR-005). */
-	appGetTraceGraph: (options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("app_get_trace_graph", undefined, options),
+	/**  Read-only declared lineage for one task run (ADR-005, ADR-016). */
+	taskRunGetTraceGraph: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("task_run_get_trace_graph", { taskRunId }, options),
 	/**  Lists transform result records newest first (ADR-016). */
 	transformList: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("transform_list", undefined, options),
 	/**

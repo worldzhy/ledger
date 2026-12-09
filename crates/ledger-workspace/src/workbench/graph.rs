@@ -3,7 +3,7 @@
 //! used; reads performed by processes inside the container cannot be observed
 //! and are never inferred.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ledger_types::{
     ArtifactChange, DatasetRef, RunRecord, ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph,
@@ -188,6 +188,40 @@ pub fn build(
     TraceGraph {
         nodes: nodes.into_values().collect(),
         edges,
+    }
+}
+
+/// Builds the declared lineage for one task run. Only transforms produced by
+/// that run are roots; their upstream transform and file ancestors provide
+/// context without pulling in unrelated workspace executions.
+pub fn for_task_run(task_run_id: &str, transforms: &[TransformRecord]) -> TraceGraph {
+    let graph = build(&[], &[], transforms);
+    let mut included: BTreeSet<String> = transforms
+        .iter()
+        .filter(|transform| transform.parent_run_id.as_deref() == Some(task_run_id))
+        .map(|transform| transform_node_id(&transform.transform_id))
+        .collect();
+    let mut pending: VecDeque<String> = included.iter().cloned().collect();
+
+    while let Some(node_id) = pending.pop_front() {
+        for edge in graph.edges.iter().filter(|edge| edge.to == node_id) {
+            if included.insert(edge.from.clone()) {
+                pending.push_back(edge.from.clone());
+            }
+        }
+    }
+
+    TraceGraph {
+        nodes: graph
+            .nodes
+            .into_iter()
+            .filter(|node| included.contains(&node.id))
+            .collect(),
+        edges: graph
+            .edges
+            .into_iter()
+            .filter(|edge| included.contains(&edge.from) && included.contains(&edge.to))
+            .collect(),
     }
 }
 
@@ -514,6 +548,48 @@ mod tests {
             .edges
             .iter()
             .any(|edge| edge.from == "run:missing" && edge.to == "transform:a2"));
+    }
+
+    #[test]
+    fn task_run_trace_contains_only_run_outputs_and_their_ancestors() {
+        let upstream = transform(
+            "upstream",
+            Some("old-run"),
+            vec![TransformInput {
+                table: DatasetRef::ProjectFile {
+                    path: String::from("data/in.csv"),
+                    sha256: String::from("x"),
+                },
+                alias: None,
+            }],
+            false,
+        );
+        let current = transform(
+            "current",
+            Some("selected-run"),
+            vec![TransformInput {
+                table: DatasetRef::TransformResult {
+                    transform_id: String::from("upstream"),
+                    semantic_hash: String::from("l"),
+                },
+                alias: None,
+            }],
+            false,
+        );
+        let unrelated = transform("unrelated", Some("other-run"), Vec::new(), false);
+
+        let graph = for_task_run("selected-run", &[upstream, current, unrelated]);
+        let ids: BTreeSet<&str> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
+
+        assert_eq!(
+            ids,
+            BTreeSet::from([
+                "transform:current",
+                "transform:upstream",
+                "file:data/in.csv"
+            ])
+        );
+        assert_eq!(graph.edges.len(), 2);
     }
 
     #[test]

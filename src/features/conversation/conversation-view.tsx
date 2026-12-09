@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, GitBranch, History, ListChecks, Network, PanelRight, Settings2, ShieldCheck, User } from "lucide-react";
+import { Eye, ListChecks, Network, PanelRight, Settings2, ShieldCheck, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -12,7 +12,7 @@ import { ViewShell } from "@/features/shell/view-shell";
 import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { AppSnapshot, ConversationSession, DatasetRef, EngineKind, RunRecord } from "@/lib/generated";
+import type { AppSnapshot, ConversationSession, DatasetRef, EngineKind } from "@/lib/generated";
 
 import { Composer } from "./composer";
 import { MessageList } from "./message-list";
@@ -32,12 +32,10 @@ export function ConversationView({
   projectDir,
   projects,
   disabled,
-  runs,
   inspectorTab,
   onInspectorTabChange,
   settingsState,
   onSettingsStateChange,
-  onOpenRun,
   onSwitchProject,
   onCreateProject,
   onReloadSnapshot,
@@ -51,12 +49,10 @@ export function ConversationView({
   projectDir: string | null;
   projects: string[];
   disabled: boolean;
-  runs: RunRecord[];
   inspectorTab: string | null;
   onInspectorTabChange: (tab: string | null) => void;
   settingsState: SettingsState;
   onSettingsStateChange: (state: SettingsState) => void;
-  onOpenRun: (runId: string) => void;
   onSwitchProject: (path: string) => void;
   onCreateProject: (path: string, example?: string) => Promise<string | null>;
   onReloadSnapshot: () => void;
@@ -92,7 +88,6 @@ export function ConversationView({
     decide,
     importFile,
     insertReference,
-    refreshContext,
   } = useConversation({
     projectDir,
     disabled,
@@ -100,16 +95,10 @@ export function ConversationView({
     onTasksChanged: () => setTasksRevision((current) => current + 1),
   });
 
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [dagTaskId, setDagTaskId] = useState<string | null>(null);
+  const [dagRunId, setDagRunId] = useState<string | null>(null);
   const [scriptSelection, setScriptSelection] = useState<ScriptSelection | null>(null);
   const detailReturnTab = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (activeRunId && !runs.some((run) => run.id === activeRunId)) {
-      setActiveRunId(null);
-    }
-  }, [activeRunId, runs]);
 
   useEffect(() => {
     if (settingsState === null || settingsState === "project") return;
@@ -143,6 +132,9 @@ export function ConversationView({
       })();
     },
     onOpenDag: (taskId) => {
+      if (dagTaskId !== taskId) {
+        setDagRunId(null);
+      }
       setDagTaskId(taskId);
       onInspectorTabChange("dag");
     },
@@ -179,19 +171,30 @@ export function ConversationView({
 
   const TABS: InspectorTab[] = [
     { key: "approvals", label: dict.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
-    { key: "lineage", label: dict.tabs.lineage, icon: <GitBranch className="size-4" /> },
     { key: "dag", label: dict.tabs.dag, icon: <Network className="size-4" /> },
     { key: "review", label: dict.tabs.review, icon: <ListChecks className="size-4" /> },
     { key: "preview", label: dict.tabs.preview, icon: <Eye className="size-4" /> },
-    { key: "runs", label: dict.tabs.runs, icon: <History className="size-4" />, count: runs.length },
   ];
 
-  /** Roll the projectDir back to the snapshot recorded for a run. */
-  async function restoreSnapshot(runId: string) {
-    await api.restoreSnapshot(runId);
-    sidebar.clearPreview();
-    await refreshContext();
-    onRefreshSnapshot();
+  function openTaskRun(taskRunId: string) {
+    void (async () => {
+      try {
+        const tasks = await api.listTasks();
+        const candidates = await Promise.all(
+          tasks.map(async (task) => ({ task, runs: await api.listTaskRunsByTask(task.taskId) })),
+        );
+        const match = candidates.find(({ runs }) => runs.some((run) => run.taskRunId === taskRunId));
+        if (!match) {
+          setCreateError(dict.taskRunNotFound);
+          return;
+        }
+        setDagTaskId(match.task.taskId);
+        setDagRunId(taskRunId);
+        onInspectorTabChange("dag");
+      } catch (caught) {
+        setCreateError(errorMessage(caught));
+      }
+    })();
   }
 
   const settingsOpen = settingsState !== null;
@@ -347,21 +350,12 @@ export function ConversationView({
             onDecide={decide}
             onOpenScript={openScript}
             onPreviewDataset={previewDataset}
-            lineage={{
-              projectDir,
-              refreshKey: `${active?.id ?? ""}:${runs[0]?.id ?? ""}`,
-            }}
-            dag={{ taskId: dagTaskId, onSelectTask: setDagTaskId }}
-            runs={{
-              list: runs,
-              activeRunId,
-              actionsDisabled: locked || workbench.busy !== null,
-              onOpen: (runId) => {
-                setActiveRunId(runId);
-                onOpenRun(runId);
-              },
-              onClose: () => setActiveRunId(null),
-              onRestore: restoreSnapshot,
+            actionsDisabled={locked || workbench.busy !== null}
+            dag={{
+              taskId: dagTaskId,
+              runId: dagRunId,
+              onSelectTask: setDagTaskId,
+              onSelectRun: setDagRunId,
             }}
             preview={{
               workbench,
@@ -376,7 +370,7 @@ export function ConversationView({
               onClear: sidebar.clearPreview,
               onClearDiff: clearDiffPreview,
             }}
-            review={{ onRetryTransform: () => undefined }}
+            review={{ onOpenRun: openTaskRun, onRetryTransform: () => undefined }}
           />
         ) : undefined
       }

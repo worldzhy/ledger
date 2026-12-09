@@ -16,7 +16,7 @@ function interpolate(template: string, vars: Record<string, string | number>): s
   return Object.entries(vars).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), template);
 }
 
-export function TraceCard({ projectDir, refreshKey }: { projectDir: string | null; refreshKey: string | null }) {
+export function TraceCard({ taskRunId, refreshKey }: { taskRunId: string; refreshKey?: number }) {
   const labels = useDictionary().labels;
   const dict = useDictionary().run.trace;
   const [graph, setGraph] = useState<TraceGraph | null>(null);
@@ -27,15 +27,12 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    if (!projectDir) {
-      setGraph(null);
-      setTransforms([]);
-      return;
-    }
+    setGraph(null);
+    setTransforms([]);
     setLoading(true);
     void (async () => {
       try {
-        const [nextGraph, nextTransforms] = await Promise.all([api.traceGraph(), api.listTransforms()]);
+        const [nextGraph, nextTransforms] = await Promise.all([api.taskRunTraceGraph(taskRunId), api.listTransforms()]);
         if (!cancelled) {
           setGraph(nextGraph);
           setTransforms(nextTransforms);
@@ -53,18 +50,14 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
     return () => {
       cancelled = true;
     };
-  }, [projectDir, refreshKey]);
+  }, [taskRunId, refreshKey]);
 
   const nodes = new Map<string, TraceNode>((graph?.nodes ?? []).map((node) => [node.id, node]));
   const records = new Map(transforms.map((record) => [`transform:${record.transformId}`, record]));
-  const transformNodes = (graph?.nodes ?? []).filter((node) => node.kind === "transform");
-  const counts = (graph?.nodes ?? []).reduce(
-    (total, node) => {
-      total[node.kind] += 1;
-      return total;
-    },
-    { toolCall: 0, run: 0, artifact: 0, transform: 0 },
+  const transformNodes = (graph?.nodes ?? []).filter(
+    (node) => node.kind === "transform" && records.get(node.id)?.parentRunId === taskRunId,
   );
+  const artifactCount = (graph?.nodes ?? []).filter((node) => node.kind === "artifact").length;
 
   return (
     <div className="space-y-3">
@@ -75,9 +68,7 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
 
       {error && <ErrorNotice variant="compact" message={error} />}
 
-      {!projectDir ? (
-        <EmptyTrace text={dict.emptySelect} />
-      ) : loading && !graph ? (
+      {loading && !graph ? (
         <EmptyTrace text={dict.emptyLoading} />
       ) : !graph || graph.nodes.length === 0 ? (
         <EmptyTrace text={dict.emptyRecords} />
@@ -85,16 +76,10 @@ export function TraceCard({ projectDir, refreshKey }: { projectDir: string | nul
         <>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="outline">
-              {dict.badgeTransform} {counts.transform}
+              {dict.badgeTransform} {transformNodes.length}
             </Badge>
             <Badge variant="outline">
-              {dict.badgeRun} {counts.run}
-            </Badge>
-            <Badge variant="outline">
-              {dict.badgeArtifact} {counts.artifact}
-            </Badge>
-            <Badge variant="outline">
-              {dict.badgeToolCall} {counts.toolCall}
+              {dict.badgeArtifact} {artifactCount}
             </Badge>
           </div>
 
@@ -165,23 +150,10 @@ function TransformTrace({
   const inputs = incoming
     .map((edge) => nodes.get(edge.from))
     .filter((node): node is TraceNode => node?.kind === "artifact" || node?.kind === "transform");
-  const producerRun = incoming.map((edge) => nodes.get(edge.from)).find((node) => node?.kind === "run");
-  const trigger = producerRun
-    ? graph.edges.find((edge) => edge.to === producerRun.id && edge.kind === "triggered")
-    : undefined;
-  const triggerNode = trigger ? nodes.get(trigger.from) : undefined;
-  const outputs = producerRun
-    ? graph.edges
-        .filter((edge) => edge.from === producerRun.id && (edge.kind === "produced" || edge.kind === "changed"))
-        .map((edge) => nodes.get(edge.to))
-        .filter((node): node is TraceNode => node?.kind === "artifact")
-    : [];
-
-  const outputPaths = new Set(outputs.map((node) => node.label));
+  const outputs: TraceNode[] = [];
   for (const path of [record?.resultRef, record?.evidenceRef]) {
-    if (path && !outputPaths.has(path)) {
+    if (path) {
       outputs.push({ id: `declared:${path}`, kind: "artifact", label: path, detail: dict.declaredArtifact });
-      outputPaths.add(path);
     }
   }
 
@@ -207,18 +179,6 @@ function TransformTrace({
 
       <TraceStage title={dict.stageInputs}>
         {inputs.length > 0 ? <NodeList nodes={inputs} /> : <MutedText text={dict.inputsNone} />}
-      </TraceStage>
-
-      <TraceStage title={dict.stageRun}>
-        {producerRun ? (
-          <div className="space-y-0.5">
-            <p className="break-all font-mono text-[11px]">{producerRun.label}</p>
-            <MutedText text={producerRun.detail} />
-            {triggerNode && <MutedText text={interpolate(dict.triggeredBy, { name: triggerNode.label })} />}
-          </div>
-        ) : (
-          <MutedText text={dict.runNone} />
-        )}
       </TraceStage>
 
       <TraceStage title={dict.stageOutputs}>

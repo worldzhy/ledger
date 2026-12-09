@@ -7,7 +7,10 @@ import {
   CircleX,
   Database,
   FileInput,
+  GitBranch,
+  History,
   Loader2,
+  Network,
   Maximize2,
   Play,
   SkipForward,
@@ -35,14 +38,16 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { declaredScriptSelection, type ScriptSelection } from "@/features/scripts/script-selection";
-import { useDictionary } from "@/i18n/locale";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { DagGraphDto, TaskRunDto } from "@/lib/bindings";
 import type { DatasetRef } from "@/lib/generated";
 
 import { DagResources } from "./dag-resources";
+import { TraceCard } from "./trace-card";
 
 type NodeStatus = "current" | "completed" | "failed" | "pending";
 type EdgeTone = "active" | "completed" | "default" | "selected";
@@ -69,12 +74,14 @@ type DagEdgeData = {
  *
  * React Flow renders the graph; the layout is one column per topological depth
  * (computed in [`positions`]), so a pipeline reads left to right. `dagProgress`
- * comes from the newest deliverable run, so the panel also shows where a
- * stepwise run paused and which datasets the completed nodes produced.
+ * comes from the selected run, so the panel also shows where a stepwise run
+ * paused and which datasets the completed nodes produced.
  */
 export function DagPanel({
   taskId,
   taskName,
+  runId,
+  onSelectRun,
   refreshKey,
   disabled,
   onDone,
@@ -83,6 +90,8 @@ export function DagPanel({
 }: {
   taskId: string;
   taskName: string;
+  runId: string | null;
+  onSelectRun: (runId: string | null) => void;
   refreshKey?: number;
   disabled: boolean;
   onDone: () => void;
@@ -90,25 +99,52 @@ export function DagPanel({
   onPreviewDataset: (dataset: DatasetRef) => void;
 }) {
   const dict = useDictionary().inspector;
+  const formatTime = useFormatTime();
   const canvas = useRef<HTMLDivElement>(null);
+  const currentTaskId = useRef(taskId);
+  const loadRequest = useRef(0);
+  currentTaskId.current = taskId;
   const [graph, setGraph] = useState<DagGraphDto | null>(null);
-  const [run, setRun] = useState<TaskRunDto | null>(null);
+  const [runs, setRuns] = useState<TaskRunDto[]>([]);
+  const [view, setView] = useState<"dag" | "lineage">("dag");
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const run = runs.find((row) => row.taskRunId === runId) ?? null;
+  const writtenRows =
+    run?.writtenRows ??
+    (run?.deliverables.some((item) => item.writtenRows !== null && item.writtenRows !== undefined)
+      ? run.deliverables.reduce((total, item) => total + (item.writtenRows ?? 0), 0)
+      : null);
 
-  const load = useCallback(async () => {
-    const [dag, runs] = await Promise.all([api.taskGraph(taskId), api.listTaskRunsByTask(taskId)]);
-    setGraph(dag);
-    setRun(runs.find((row) => row.phase === "deliverable") ?? null);
-  }, [taskId]);
+  const load = useCallback(
+    async (preferredRunId?: string | null) => {
+      if (currentTaskId.current !== taskId) {
+        return;
+      }
+      const request = ++loadRequest.current;
+      const [dag, nextRuns] = await Promise.all([api.taskGraph(taskId), api.listTaskRunsByTask(taskId)]);
+      if (currentTaskId.current !== taskId || request !== loadRequest.current) {
+        return;
+      }
+      setGraph(dag);
+      setRuns(nextRuns);
+      const nextRun =
+        nextRuns.find((row) => row.taskRunId === preferredRunId) ??
+        nextRuns.find((row) => row.phase === "deliverable") ??
+        nextRuns[0] ??
+        null;
+      onSelectRun(nextRun?.taskRunId ?? null);
+    },
+    [onSelectRun, taskId],
+  );
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
     void (async () => {
       try {
-        await load();
+        await load(runId);
       } catch (caught) {
         if (!cancelled) {
           setError(errorMessage(caught));
@@ -117,6 +153,7 @@ export function DagPanel({
     })();
     return () => {
       cancelled = true;
+      loadRequest.current += 1;
     };
   }, [load, refreshKey]);
 
@@ -125,7 +162,12 @@ export function DagPanel({
   // card alive.
   useEffect(() => {
     setSelected(null);
+    setView("dag");
   }, [taskId]);
+
+  useEffect(() => {
+    setSelected(null);
+  }, [runId]);
 
   const progress = run?.dagProgress ?? null;
   const completed = useMemo(() => new Set(progress?.completedNodes ?? []), [progress]);
@@ -248,126 +290,225 @@ export function DagPanel({
     setBusy(action);
     setError(null);
     try {
+      let nextRun: TaskRunDto | null = null;
       if (action === "full") {
-        await api.taskRunStart(taskId, "full");
+        nextRun = await api.taskRunStart(taskId, "full");
       } else if (action === "stepwise") {
-        await api.taskRunStart(taskId, "stepwise");
+        nextRun = await api.taskRunStart(taskId, "stepwise");
       } else if (run) {
-        await (action === "next" ? api.taskRunNext(run.taskRunId) : api.taskRunAbort(run.taskRunId));
+        nextRun = await (action === "next" ? api.taskRunNext(run.taskRunId) : api.taskRunAbort(run.taskRunId));
       }
-      await load();
+      if (currentTaskId.current !== taskId) {
+        return;
+      }
+      await load(nextRun?.taskRunId ?? run?.taskRunId);
       onDone();
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (currentTaskId.current === taskId) {
+        setError(errorMessage(caught));
+      }
     } finally {
       setBusy(null);
     }
   }
 
-  if (!graph || graph.nodes.length === 0) {
-    return <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.dagNoGraph}</p>;
-  }
-
   return (
     <div className="space-y-3 rounded-lg border bg-card/40 p-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          size="sm"
-          className="h-7 gap-1.5 px-2.5 text-xs"
-          disabled={disabled || busy !== null}
-          onClick={() => void act("full")}
-        >
-          {busy === "full" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
-          {dict.dagRunFull}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-7 gap-1.5 px-2.5 text-xs"
-          disabled={disabled || busy !== null}
-          onClick={() => void act("stepwise")}
-        >
-          {busy === "stepwise" ? <Loader2 className="size-3.5 animate-spin" /> : <SkipForward className="size-3.5" />}
-          {dict.dagRunStep}
-        </Button>
-        {paused && (
-          <>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-7 gap-1.5 px-2.5 text-xs"
-              disabled={disabled || busy !== null}
-              onClick={() => void act("next")}
-            >
-              {busy === "next" ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronRight className="size-3.5" />}
-              {dict.dagNext}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 gap-1.5 px-2.5 text-xs text-destructive"
-              disabled={disabled || busy !== null}
-              onClick={() => void act("abort")}
-            >
-              <CircleStop className="size-3.5" />
-              {dict.dagAbort}
-            </Button>
-          </>
-        )}
-      </div>
-
-      {paused && (
-        <p className="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400">
-          {dict.dagPaused} · {progress?.pausedReason}
-        </p>
-      )}
-
-      <div
-        ref={canvas}
-        className="relative h-[clamp(320px,48vh,560px)] w-full overflow-hidden rounded-lg border bg-muted/20 shadow-inner"
-      >
-        <ReactFlow
-          key={taskId}
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          edgeTypes={EDGE_TYPES}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable
-          minZoom={0.35}
-          maxZoom={1.75}
-          fitView
-          fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
-          proOptions={{ hideAttribution: true }}
-          onNodeClick={(_, node) => setSelected((current) => (current === node.id ? null : node.id))}
-          onNodesChange={handleNodesChange}
-          onPaneClick={() => setSelected(null)}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.25} color="var(--border)" />
-          <DagCanvasControls container={canvas} />
-        </ReactFlow>
-
-        {selected && (
-          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 pr-12">
-            <NodeDetail
-              node={selected}
-              graph={graph}
-              status={statusLabel(statusOf(selected))}
-              output={outputs.get(selected)}
-            />
+      <section className="space-y-2">
+        <h2 className="flex items-center gap-1.5 text-xs font-medium">
+          <History className="size-3.5" />
+          {dict.dagRunsTitle}
+        </h2>
+        {runs.length === 0 ? (
+          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.dagRunsEmpty}</p>
+        ) : (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {runs.map((item) => (
+              <button
+                key={item.taskRunId}
+                type="button"
+                data-testid={`task-run-${item.taskRunId}`}
+                className={`min-w-40 rounded-md border px-2.5 py-2 text-left text-xs ${
+                  item.taskRunId === runId ? "border-primary bg-accent" : "hover:bg-accent/60"
+                }`}
+                onClick={() => onSelectRun(item.taskRunId)}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <Badge variant={item.status === "failed" ? "destructive" : "outline"}>
+                    {dict.dagRunStatuses[item.status] ?? item.status}
+                  </Badge>
+                  <span className="text-[10px] text-muted-foreground">{item.phase}</span>
+                </span>
+                <span className="mt-1.5 block text-[10px] text-muted-foreground">{formatTime(item.startedAt)}</span>
+              </button>
+            ))}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="max-h-64 overflow-y-auto">
-        <DagResources
-          resources={graph.resources}
-          selectedNodeId={selected}
-          onOpenScript={(script) => onOpenScript(declaredScriptSelection({ taskId, name: taskName }, script))}
-          onPreviewDataset={onPreviewDataset}
-        />
-      </div>
+      {run && (
+        <section className="space-y-1.5 rounded-md border bg-background/60 p-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{dict.dagRunDetail}</span>
+            <Badge variant={run.status === "failed" ? "destructive" : "outline"}>
+              {dict.dagRunStatuses[run.status] ?? run.status}
+            </Badge>
+            <span className="break-all font-mono text-[10px] text-muted-foreground">{run.taskRunId}</span>
+          </div>
+          <p className="text-muted-foreground">
+            {dict.dagRunStarted}: {formatTime(run.startedAt)}
+            {run.finishedAt ? ` · ${dict.dagRunFinished}: ${formatTime(run.finishedAt)}` : ""}
+          </p>
+          {writtenRows !== null && (
+            <p className="text-muted-foreground">
+              {dict.dagRunWrittenRows}: {writtenRows}
+            </p>
+          )}
+          {run.errorCode && (
+            <p className="break-all text-destructive">
+              {dict.dagRunError}: {run.errorCode}
+            </p>
+          )}
+        </section>
+      )}
+
+      {run && (
+        <div className="flex gap-1 border-b pb-2">
+          <Button
+            size="sm"
+            variant={view === "dag" ? "secondary" : "ghost"}
+            className="h-7 gap-1.5 px-2.5 text-xs"
+            onClick={() => setView("dag")}
+          >
+            <Network className="size-3.5" />
+            {dict.dagViewDag}
+          </Button>
+          <Button
+            size="sm"
+            variant={view === "lineage" ? "secondary" : "ghost"}
+            className="h-7 gap-1.5 px-2.5 text-xs"
+            onClick={() => setView("lineage")}
+          >
+            <GitBranch className="size-3.5" />
+            {dict.dagViewLineage}
+          </Button>
+        </div>
+      )}
+
+      {view === "lineage" && run ? (
+        <TraceCard taskRunId={run.taskRunId} refreshKey={refreshKey} />
+      ) : !graph || graph.nodes.length === 0 ? (
+        <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.dagNoGraph}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              disabled={disabled || busy !== null}
+              onClick={() => void act("full")}
+            >
+              {busy === "full" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+              {dict.dagRunFull}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              disabled={disabled || busy !== null}
+              onClick={() => void act("stepwise")}
+            >
+              {busy === "stepwise" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <SkipForward className="size-3.5" />
+              )}
+              {dict.dagRunStep}
+            </Button>
+            {paused && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 gap-1.5 px-2.5 text-xs"
+                  disabled={disabled || busy !== null}
+                  onClick={() => void act("next")}
+                >
+                  {busy === "next" ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <ChevronRight className="size-3.5" />
+                  )}
+                  {dict.dagNext}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1.5 px-2.5 text-xs text-destructive"
+                  disabled={disabled || busy !== null}
+                  onClick={() => void act("abort")}
+                >
+                  <CircleStop className="size-3.5" />
+                  {dict.dagAbort}
+                </Button>
+              </>
+            )}
+          </div>
+
+          {paused && (
+            <p className="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400">
+              {dict.dagPaused} · {progress?.pausedReason}
+            </p>
+          )}
+
+          <div
+            ref={canvas}
+            className="relative h-[clamp(320px,48vh,560px)] w-full overflow-hidden rounded-lg border bg-muted/20 shadow-inner"
+          >
+            <ReactFlow
+              key={taskId}
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable
+              minZoom={0.35}
+              maxZoom={1.75}
+              fitView
+              fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
+              proOptions={{ hideAttribution: true }}
+              onNodeClick={(_, node) => setSelected((current) => (current === node.id ? null : node.id))}
+              onNodesChange={handleNodesChange}
+              onPaneClick={() => setSelected(null)}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1.25} color="var(--border)" />
+              <DagCanvasControls container={canvas} />
+            </ReactFlow>
+
+            {selected && (
+              <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 pr-12">
+                <NodeDetail
+                  node={selected}
+                  graph={graph}
+                  status={statusLabel(statusOf(selected))}
+                  output={outputs.get(selected)}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="max-h-64 overflow-y-auto">
+            <DagResources
+              resources={graph.resources}
+              selectedNodeId={selected}
+              onOpenScript={(script) => onOpenScript(declaredScriptSelection({ taskId, name: taskName }, script))}
+              onPreviewDataset={onPreviewDataset}
+            />
+          </div>
+        </>
+      )}
 
       {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
     </div>

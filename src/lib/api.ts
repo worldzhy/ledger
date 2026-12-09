@@ -105,7 +105,7 @@ export const api = {
   importProjectFile: (source: string) => commands.projectImportFile(source),
   listProjectFiles: () => same<ProjectFile[]>(commands.projectListFiles()),
   readArtifact: (path: string) => same<ArtifactPreview>(commands.projectReadArtifact(path)),
-  traceGraph: () => same<TraceGraph>(commands.appGetTraceGraph()),
+  taskRunTraceGraph: (taskRunId: string) => same<TraceGraph>(commands.taskRunGetTraceGraph(taskRunId)),
   listTasks: () => same<TaskDto[]>(commands.taskList()),
   createTask: (name: string, sessionId: string, template: string) =>
     same<TaskDto>(commands.taskCreate(name, sessionId, template)),

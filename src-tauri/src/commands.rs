@@ -6,7 +6,7 @@ use ledger_agent_runtime::snapshot_lifecycle::{
     build_snapshot, cleanup_stale_staging as cleanup_stale,
     restore_snapshot as restore_snapshot_fn, snapshot_usage as snapshot_usage_fn, SnapshotRequest,
 };
-use ledger_agent_runtime::{detect, execute as execution, image, selfcheck};
+use ledger_agent_runtime::{detect, image, selfcheck};
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
     AppSnapshot, ArtifactPreview, EngineKind, EntryAction, LanguagePreference, ReviewEntry,
@@ -291,24 +291,19 @@ pub async fn project_read_artifact(
     .map_err(AppError::from)
 }
 
-/// Read-only provenance graph derived from recorded calls and runs (ADR-005).
+/// Read-only declared lineage for one task run (ADR-005, ADR-016).
 #[tauri::command]
 #[specta::specta]
-pub async fn app_get_trace_graph(state: State<'_, AppState>) -> CommandResult<TraceGraph> {
-    let config = read_config(&state)?;
-    let project_dir = config
-        .project_dir
-        .ok_or_else(|| AppError::invalid_input("select a workspace first"))?;
+pub async fn task_run_get_trace_graph(
+    task_run_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<TraceGraph> {
+    let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        let root = Path::new(&project_dir);
-        let runs = execution::list_runs(root, 20).map_err(|error| error.to_string())?;
-        let calls =
-            ledger_agent_tools::audit::load_tool_calls(root).map_err(|error| error.to_string())?;
-        let transforms =
-            ledger_workspace::transform::list(root).map_err(|error| error.to_string())?;
-        Ok::<_, AppError>(ledger_workspace::workbench::graph::build(
-            &calls,
-            &runs,
+        let transforms = ledger_workspace::transform::list(Path::new(&project_dir))
+            .map_err(|error| error.to_string())?;
+        Ok::<_, AppError>(ledger_workspace::workbench::graph::for_task_run(
+            &task_run_id,
             &transforms,
         ))
     })

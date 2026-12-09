@@ -107,7 +107,7 @@
 | `project_import_file` | command | `source` → `String` | resource / project / ProjectFile | 写 `imports/` | `api.importProjectFile` |
 | `project_list_files` | query | `()` → `ProjectFile[]` | resource / project / ProjectFile 投影 | — | `api.listProjectFiles` |
 | `project_read_artifact` | query | `path` → `ArtifactPreview` | resource / project / 项目内 artifact 预览 | — | `api.readArtifact` |
-| `app_get_trace_graph` | query | `()` → `TraceGraph` | system / app / TraceGraph | — | `api.traceGraph` |
+| `task_run_get_trace_graph` | query | `taskRunId` → `TraceGraph` | resource / task_run / 单次运行声明式血缘投影 | — | `api.taskRunTraceGraph` |
 | `transform_list` | query | `()` → `TransformRecord[]` | resource / transform / TransformRecord | — | `api.listTransforms` |
 | `transform_preview` | query | `transformId,status,limit` → `ArtifactPreview` | resource / transform / TransformRecord 结果预览 | — | `api.previewTransform` |
 | `transform_review_rows` | command | `transformId,rowIds,action,note` → `TransformRecord` | resource / transform / ReviewEntry + 结果行状态 | 原地重写 `result.parquet` 的 `_review_status` 与 `review_counts` | `api.reviewTransformRows` |

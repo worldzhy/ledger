@@ -30,7 +30,7 @@ function task(taskId: string, status = "deliverable"): TaskDto {
 function renderSelection() {
   return renderHook(() => {
     const [taskId, setTaskId] = useState<string | null>(null);
-    const hook = useDeliverableTasks(setTaskId);
+    const hook = useDeliverableTasks(taskId, setTaskId);
     return { taskId, setTaskId, ...hook };
   });
 }
@@ -48,12 +48,13 @@ describe("useDeliverableTasks", () => {
     expect(result.current.tasks.map((task) => task.taskId)).toEqual(["task-1"]);
   });
 
-  it("replaces a selection that is no longer deliverable", async () => {
+  it("keeps a selected archived task available for run-history deep links", async () => {
     vi.mocked(api.listTasks).mockResolvedValue([task("task-1"), task("task-2", "archived")]);
     const { result } = renderSelection();
 
     act(() => result.current.setTaskId("task-2"));
-    await waitFor(() => expect(result.current.taskId).toBe("task-1"));
+    await waitFor(() => expect(result.current.tasks.map((task) => task.taskId)).toEqual(["task-1", "task-2"]));
+    expect(result.current.taskId).toBe("task-2");
   });
 
   it("keeps a selection made while the list was still loading", async () => {

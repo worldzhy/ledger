@@ -232,12 +232,10 @@ function AppShell({
               projectDir={snapshot?.projectDir ?? null}
               projects={snapshot?.projects ?? []}
               disabled={disabled}
-              runs={snapshot?.runs ?? []}
               inspectorTab={inspectorTab}
               onInspectorTabChange={setInspectorTab}
               settingsState={settingsState}
               onSettingsStateChange={setSettingsState}
-              onOpenRun={() => setInspectorTab("runs")}
               onSwitchProject={(path) => {
                 void perform(dict.switchingProject, () => api.openProject(path));
               }}

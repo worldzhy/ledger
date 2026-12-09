@@ -238,22 +238,22 @@ export interface AppCopy {
     allowOnce: string;
     /** Button: deny a tool call */
     deny: string;
-    /** Empty state for the runs tab */
-    noRuns: string;
-    /** Run status: currently running */
-    running: string;
-    /** Run status: timed out */
-    timedOut: string;
-    /** Run status: exit code (e.g. "Exit code 0") */
-    exitCode: string;
-    /** Badge: this run was triggered by re-running a saved task */
-    taskRerun: string;
     /** Empty state for the preview tab */
     noPreview: string;
     /** Empty state for the dag tab */
     loadingPreview: string;
     /** DAG panel: controls, node status and progress labels. */
     dagNoGraph: string;
+    dagRunsTitle: string;
+    dagRunsEmpty: string;
+    dagRunDetail: string;
+    dagRunStarted: string;
+    dagRunFinished: string;
+    dagRunWrittenRows: string;
+    dagRunError: string;
+    dagRunStatuses: Record<string, string>;
+    dagViewDag: string;
+    dagViewLineage: string;
     dagRunFull: string;
     dagRunStep: string;
     dagNext: string;
@@ -298,11 +298,9 @@ export interface AppCopy {
     /** Right panel tab labels */
     tabs: {
       approvals: string;
-      lineage: string;
       dag: string;
       review: string;
       preview: string;
-      runs: string;
     };
     /** Settings panel toggle button */
     settingsToggle: string;
@@ -315,6 +313,7 @@ export interface AppCopy {
     noProject: string;
     /** Header title when project is selected but no active task */
     noActiveTask: string;
+    taskRunNotFound: string;
     /** Right panel toggle button */
     toggleRightPanel: string;
     /** Account menu placeholder */
@@ -772,13 +771,10 @@ export interface AppCopy {
     trace: {
       title: string;
       description: string;
-      emptySelect: string;
       emptyLoading: string;
       emptyRecords: string;
       badgeTransform: string;
-      badgeRun: string;
       badgeArtifact: string;
-      badgeToolCall: string;
       truncatedTransform: string;
       allEdges: string;
       truncatedEdges: string;
@@ -788,12 +784,9 @@ export interface AppCopy {
       rowCountUnit: string;
       rowCountFallback: string;
       stageInputs: string;
-      stageRun: string;
       stageOutputs: string;
       stageReview: string;
       inputsNone: string;
-      runNone: string;
-      triggeredBy: string;
       outputsNone: string;
       reviewFailed: string;
       reviewNoReview: string;

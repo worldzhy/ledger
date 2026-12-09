@@ -242,7 +242,7 @@ export function ReviewPanel({
             <span className="font-mono">
               {dict.nameLabel} {active.name} · {dict.scriptLabel} {active.scriptHash.slice(0, 8)}
             </span>
-            {active.parentRunId ? (
+            {active.kind === "declared" && active.parentRunId ? (
               <Button
                 size="sm"
                 variant="ghost"

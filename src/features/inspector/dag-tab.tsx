@@ -11,25 +11,30 @@ import type { DatasetRef } from "@/lib/generated";
  * The inspector's dag tab: render the selected deliverable task's graph.
  *
  * The selected task id is controlled by the parent: clicking a task in the
- * left sidebar opens this tab with that task selected. When no valid selection
- * exists (first open, or the task left the deliverable state), the tab falls
- * back to the newest deliverable task.
+ * left sidebar opens this tab with that task selected. Non-deliverable tasks
+ * remain readable for run-history deep links. When no valid selection exists,
+ * the tab falls back to the newest deliverable task.
  */
 export function DagTab({
   taskId,
+  runId,
   onSelectTask,
+  onSelectRun,
   disabled,
   onOpenScript,
   onPreviewDataset,
 }: {
   taskId: string | null;
+  runId: string | null;
   onSelectTask: Dispatch<SetStateAction<string | null>>;
+  onSelectRun: Dispatch<SetStateAction<string | null>>;
   disabled: boolean;
   onOpenScript: (selection: ScriptSelection) => void;
   onPreviewDataset: (dataset: DatasetRef) => void;
 }) {
   const dict = useDictionary().inspector;
-  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(onSelectTask);
+  const { tasks, refreshKey, error, clearError, refresh } = useDeliverableTasks(taskId, onSelectTask);
+  const selectedTask = tasks.find((task) => task.taskId === taskId);
 
   if (error) {
     return <ErrorNotice message={error} onDismiss={clearError} />;
@@ -43,7 +48,10 @@ export function DagTab({
         className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-xs"
         value={taskId ?? ""}
         disabled={disabled}
-        onChange={(event) => onSelectTask(event.target.value)}
+        onChange={(event) => {
+          onSelectTask(event.target.value);
+          onSelectRun(null);
+        }}
       >
         {tasks.map((task) => (
           <option key={task.taskId} value={task.taskId}>
@@ -54,9 +62,11 @@ export function DagTab({
       {taskId && (
         <DagPanel
           taskId={taskId}
-          taskName={tasks.find((task) => task.taskId === taskId)?.name ?? taskId}
+          taskName={selectedTask?.name ?? taskId}
+          runId={runId}
+          onSelectRun={onSelectRun}
           refreshKey={refreshKey}
-          disabled={disabled}
+          disabled={disabled || selectedTask?.status !== "deliverable"}
           onDone={refresh}
           onOpenScript={onOpenScript}
           onPreviewDataset={onPreviewDataset}
