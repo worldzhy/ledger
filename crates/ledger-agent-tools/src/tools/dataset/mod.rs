@@ -1,22 +1,21 @@
-//! Orchestration tools: composite operations that combine channel primitives
-//! with business rules (two-phase gates, batch comparison).
+//! Dataset-domain tools operating on locally materialized datasets.
 
 use ledger_types::{DatasetRef, RecordKind, RecordRef};
 
 use crate::error::{workspace_error, ErrorCode, ToolError};
 use ledger_workspace::store;
 
-// Re-export the shared tool-layer symbols for sub-modules.
-pub(crate) use super::super::{bounded_text, parse_args, PreparedCall, Tool, ToolContext};
-// diff relies on shared helpers from the primitive layer.
-pub(crate) use crate::tools::primitive::shared::{agent, dataset, table_ref_schema};
+pub(crate) use super::bounded_text;
+pub(crate) use super::shared::*;
 
 mod diff;
+mod transform;
 
 #[cfg(test)]
 mod tests;
 
 pub use diff::{DatasetDiffTool, DiffInput};
+pub use transform::DatasetTransformTool;
 
 /// Human-readable label for a DatasetRef, used in approval cards and audit.
 pub(super) fn explain(table: &DatasetRef) -> String {

@@ -94,7 +94,7 @@ pub fn denied() -> ApprovalDecision {
 
 /// Companion processes and resource limits the tool registry needs.
 pub struct ToolServices {
-    pub runner: Arc<dyn ledger_agent_tools::tools::primitive::compute::CommandRunner>,
+    pub runner: Arc<dyn ledger_agent_tools::tools::compute::CommandRunner>,
     pub connector: Arc<dyn ledger_connector_client::ConnectorClient>,
     pub limits: ledger_types::ResourceLimits,
 }

@@ -404,7 +404,7 @@ impl AgentRuntime {
                 self.events
                     .emit(AgentEvent::delta(session_id, &assistant_id, text));
             };
-            let chat_request = tools::primitive::model::chat_request(
+            let chat_request = tools::model::chat_request(
                 &endpoint,
                 &system,
                 &session.messages,
@@ -413,7 +413,7 @@ impl AgentRuntime {
             // Audited egress: the serialized body that is actually sent,
             // including the system prompt, history and tool schemas.
             let request_bytes = chat_request.bytes;
-            let outcome = tools::primitive::model::chat_stream_request(
+            let outcome = tools::model::chat_stream_request(
                 &self.http,
                 &endpoint,
                 &api_key,

@@ -1,6 +1,6 @@
 //! Data connections belong to the project project_dir.
 
-use ledger_agent_tools::tools::primitive::connection;
+use ledger_agent_tools::tools::connection;
 use ledger_settings::config;
 use ledger_types::{Connection, ConnectionKind, TestOutcome};
 use ledger_workspace::credentials::{CredentialStore, KeychainStore};

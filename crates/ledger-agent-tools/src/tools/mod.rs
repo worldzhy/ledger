@@ -1,5 +1,12 @@
-pub mod business;
-pub mod primitive;
+pub mod compute;
+pub mod connection;
+pub mod dataset;
+pub mod http;
+pub mod model;
+pub mod project;
+mod shared;
+mod skill;
+mod task;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -152,23 +159,18 @@ impl Registry {
     }
 
     /// Adds `compute.run`, backed by the host's engine adapter.
-    pub fn with_runner(
-        runner: Arc<dyn primitive::compute::CommandRunner>,
-        limits: ResourceLimits,
-    ) -> Self {
+    pub fn with_runner(runner: Arc<dyn compute::CommandRunner>, limits: ResourceLimits) -> Self {
         Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
     }
 
     /// Adds `compute.run` and the connector client the dataset tools use.
     pub fn with_client_and_runner(
         client: Arc<dyn ConnectorClient>,
-        runner: Arc<dyn primitive::compute::CommandRunner>,
+        runner: Arc<dyn compute::CommandRunner>,
         limits: ResourceLimits,
     ) -> Self {
-        let mut tools = Self::capability_tools(client);
-        tools.push(Arc::new(primitive::compute::ComputeRunTool::new(
-            runner, limits,
-        )));
+        let mut tools = Self::standard_tools(client);
+        tools.push(Arc::new(compute::ComputeRunTool::new(runner, limits)));
         Self { tools }
     }
 
@@ -179,21 +181,21 @@ impl Registry {
     /// connector host is available the remote tools fail explicitly.
     pub fn with_client(client: Arc<dyn ConnectorClient>) -> Self {
         Self {
-            tools: Self::capability_tools(client),
+            tools: Self::standard_tools(client),
         }
     }
 
-    fn capability_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
-        use business::entity::{SkillCreateTool, TaskFinalizeTool};
-        use business::orchestration::DatasetDiffTool;
-        use primitive::connection::{
+    fn standard_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
+        use connection::{
             ConnectionCallTool, ConnectionDiscoverTool, ConnectionExtractTool,
             ConnectionPreviewTool,
         };
-        use primitive::dataset::DatasetTransformTool;
-        use primitive::http::HttpFetchTool;
-        use primitive::model::ModelInferTool;
-        use primitive::project::{ProjectReadTool, ProjectWriteTool};
+        use dataset::{DatasetDiffTool, DatasetTransformTool};
+        use http::HttpFetchTool;
+        use model::ModelInferTool;
+        use project::{ProjectReadTool, ProjectWriteTool};
+        use skill::SkillCreateTool;
+        use task::TaskFinalizeTool;
 
         vec![
             Arc::new(ProjectReadTool),

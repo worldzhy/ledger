@@ -2,7 +2,7 @@
 
 use ledger_agent_runtime::run_gate::Execution;
 use ledger_agent_tools::error::ToolError;
-use ledger_agent_tools::tools::primitive::compute::CommandRunner;
+use ledger_agent_tools::tools::compute::CommandRunner;
 use ledger_error_codes::ErrorCode;
 use ledger_types::{RunRecord, RunRequest, SelfCheckReport};
 use tauri::{AppHandle, Manager};

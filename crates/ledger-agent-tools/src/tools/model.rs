@@ -9,7 +9,7 @@ use ledger_types::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::{head, parse_args, PreparedCall, Tool, ToolContext};
+use super::{head, parse_args, transport_label, wire_tool_name, PreparedCall, Tool, ToolContext};
 use crate::audit::{self, ContextManifest};
 use crate::error::ToolError;
 use crate::session;
@@ -189,7 +189,7 @@ impl ModelInferInput {
             reversible: false,
             fields: vec![
                 format!("端点：{}", endpoint.base_url),
-                format!("传输：{}", super::transport_label(&endpoint.base_url)),
+                format!("传输：{}", transport_label(&endpoint.base_url)),
                 format!("模型：{}", endpoint.model),
                 format!("文件：{}（{bytes} 字节）", self.input_path),
                 format!("指令：{}", head(&self.instruction, 160)),
@@ -399,7 +399,7 @@ fn to_wire(message: &ChatMessage) -> Value {
                         json!({
                             "id": call.id,
                             "type": "function",
-                            "function": { "name": super::wire_tool_name(&call.tool), "arguments": call.arguments }
+                            "function": { "name": wire_tool_name(&call.tool), "arguments": call.arguments }
                         })
                     })
                     .collect();
