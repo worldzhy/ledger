@@ -108,8 +108,8 @@ fn write_session(session: &StoredSession) -> Result<(), String> {
 ///
 /// Guards the read-modify-write paths: a logout or a newer refresh during an
 /// await must not be overwritten by a stale write.
-fn session_unchanged(expected: &StoredSession) -> bool {
-    matches!(read_session(), Ok(Some(current)) if current.refresh_token == expected.refresh_token)
+fn session_unchanged(expected_refresh: &str) -> bool {
+    matches!(read_session(), Ok(Some(current)) if current.refresh_token == expected_refresh)
 }
 
 fn expires_at(session: &StoredSession) -> Option<std::time::SystemTime> {
@@ -378,7 +378,7 @@ pub async fn oauth_get_status(state: State<'_, AppState>) -> CommandResult<AuthS
             // The background refresher may have written a newer token set
             // while the profile was fetched; never overwrite it with the
             // stale copy.
-            if session_unchanged(&session) {
+            if session_unchanged(&session.refresh_token) {
                 if let Err(error) = write_session(&session) {
                     tracing::warn!(%error, "failed to persist backfilled profile");
                 }
@@ -525,6 +525,8 @@ pub fn spawn_refresher(app: AppHandle) {
                 .expect("refresher http client");
             match refresh_token(&http, &config, &session.refresh_token).await {
                 Ok(new_set) => {
+                    // Captured before the struct update moves the session.
+                    let expected_refresh = session.refresh_token.clone();
                     let mut updated = StoredSession {
                         access_token: new_set.access_token.clone(),
                         refresh_token: new_set.refresh_token.clone(),
@@ -558,7 +560,7 @@ pub fn spawn_refresher(app: AppHandle) {
                     }
                     // A logout or a newer refresh during the network calls
                     // must not be resurrected by this write.
-                    if !session_unchanged(&session) {
+                    if !session_unchanged(&expected_refresh) {
                         continue;
                     }
                     if let Err(error) = write_session(&updated) {
