@@ -1417,6 +1417,7 @@ export type ToolResult = {
 	/**  Present when the call ran code in the workspace container. */
 	run?: RunObservation | null,
 	durationMs: number,
+	dataset?: DatasetRef | null,
 };
 
 /**  Lifecycle of one tool call. */

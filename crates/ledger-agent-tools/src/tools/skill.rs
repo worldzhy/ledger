@@ -135,6 +135,7 @@ impl Tool for SkillCreateTool {
             error_code: None,
             error_message: None,
             artifact_path: Some(path.to_string_lossy().into_owned()),
+            dataset: None,
             bytes_in: input.content.len() as u64,
             bytes_out: input.content.len() as u64,
             content_hash: Some(store::sha256_hex(input.content.as_bytes())),

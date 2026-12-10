@@ -364,6 +364,7 @@ pub async fn execute_infer(
         error_code: None,
         error_message: None,
         artifact_path: Some(ctx.relative(&artifact)),
+        dataset: None,
         bytes_in,
         bytes_out,
         content_hash: Some(artifact_hash),

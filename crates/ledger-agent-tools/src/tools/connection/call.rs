@@ -175,7 +175,6 @@ impl Tool for ConnectionCallTool {
             "tool": input.name,
             "isError": response.is_error,
             "content": response.content,
-            "artifact": artifact_relative,
         }));
 
         Ok(ToolResult {
@@ -188,6 +187,7 @@ impl Tool for ConnectionCallTool {
             error_code: None,
             error_message: None,
             artifact_path: Some(artifact_relative),
+            dataset: None,
             bytes_in: 0,
             bytes_out: 0,
             content_hash: None,

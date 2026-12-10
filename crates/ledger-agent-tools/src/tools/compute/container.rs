@@ -57,7 +57,7 @@ impl Tool for ComputeRunTool {
             "type": "function",
             "function": {
                 "name": "compute.run",
-                "description": "Run a shell command inside the workspace container. The workspace is mounted read-write and .ledger read-only. Network is off unless explicitly enabled for this run. Returns the exit code, changed artifacts, the verification verdict and bounded stdout/stderr tails.",
+                "description": "Run a shell command inside the workspace container. The workspace is mounted read-write and .ledger read-only. A computePath returned by another tool names a local input for this command, not a project.read path. Network is off unless explicitly enabled for this run. Returns the exit code, changed artifacts, the verification verdict and bounded stdout/stderr tails.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -173,6 +173,7 @@ impl Tool for ComputeRunTool {
             error_code,
             error_message,
             artifact_path: None,
+            dataset: None,
             bytes_in: 0,
             bytes_out: record.stdout.bytes + record.stderr.bytes,
             content_hash: None,

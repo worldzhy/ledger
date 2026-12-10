@@ -154,6 +154,7 @@ impl Tool for ConnectionDiscoverTool {
             error_code: None,
             error_message: None,
             artifact_path: None,
+            dataset: None,
             bytes_in: 0,
             bytes_out: 0,
             content_hash: None,

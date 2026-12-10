@@ -195,6 +195,8 @@ pub struct ToolResult {
     #[serde(default)]
     pub run: Option<RunObservation>,
     pub duration_ms: u64,
+    #[serde(default)]
+    pub dataset: Option<crate::DatasetRef>,
 }
 
 impl ToolResult {
@@ -205,6 +207,7 @@ impl ToolResult {
             error_code: Some(code),
             error_message: Some(message.into()),
             artifact_path: None,
+            dataset: None,
             bytes_in: 0,
             bytes_out: 0,
             content_hash: None,

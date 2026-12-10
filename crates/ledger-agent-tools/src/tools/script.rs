@@ -94,6 +94,7 @@ impl Tool for ScriptWriteTool {
             error_code: None,
             error_message: None,
             artifact_path: None,
+            dataset: None,
             bytes_in: input.source.len() as u64,
             bytes_out: input.source.len() as u64,
             content_hash: Some(script_hash.clone()),

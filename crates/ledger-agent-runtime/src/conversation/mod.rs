@@ -900,8 +900,31 @@ fn db_error(error: ledger_db::DbError) -> ToolError {
     ToolError::Database(error.to_string())
 }
 
+/// Projects the persisted UI/audit result into the model-facing contract
+/// (ADR-046). Protected artifacts remain available to local container code,
+/// but are never advertised as Generated paths accepted by `project.read`.
+fn model_projection(tool: &str, result: &ToolResult) -> serde_json::Value {
+    let mut value = serde_json::to_value(result)
+        .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    if tool != "project.write" {
+        object.remove("artifactPath");
+    }
+    if let Some(path) = result
+        .artifact_path
+        .as_deref()
+        .filter(|path| path.starts_with(".ledger/"))
+    {
+        object.insert(String::from("computePath"), path.into());
+    }
+    value
+}
+
 fn tool_message(call: &ledger_types::ModelToolCall, result: ToolResult) -> ChatMessage {
-    let content = serde_json::to_string(&result).unwrap_or_else(|_| String::from("{}"));
+    let content = serde_json::to_string(&model_projection(call.tool.as_str(), &result))
+        .unwrap_or_else(|_| String::from("{}"));
     ChatMessage {
         id: store::new_id(),
         role: ChatRole::Tool,
@@ -911,5 +934,97 @@ fn tool_message(call: &ledger_types::ModelToolCall, result: ToolResult) -> ChatM
         tool_call_id: Some(call.id.clone()),
         tool_name: Some(call.tool.clone()),
         tool_result: Some(result),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ledger_types::{DatasetRef, ModelEndpoint};
+    use serde_json::{json, Value};
+
+    fn call(tool: &str) -> ledger_types::ModelToolCall {
+        ledger_types::ModelToolCall {
+            id: String::from("call-1"),
+            tool: String::from(tool),
+            arguments: String::from("{}"),
+        }
+    }
+
+    fn artifact_result(path: &str) -> ToolResult {
+        ToolResult {
+            status: ToolStatus::Succeeded,
+            artifact_path: Some(String::from(path)),
+            ..ToolResult::failed(
+                ledger_agent_tools::error::ErrorCode::Internal,
+                "not used",
+                0,
+            )
+        }
+    }
+
+    #[test]
+    fn protected_artifacts_are_compute_inputs_not_generated_read_paths() {
+        for tool in [
+            "dataset.transform",
+            "connection.preview",
+            "http.fetch",
+            "connection.call",
+        ] {
+            let path = ".ledger/sessions/s/artifacts/call-1/result.csv";
+            let message = tool_message(&call(tool), artifact_result(path));
+            let projected: Value = serde_json::from_str(&message.content).expect("tool json");
+            assert!(projected.get("artifactPath").is_none(), "{tool}");
+            assert_eq!(projected["computePath"], path, "{tool}");
+            assert_eq!(
+                message
+                    .tool_result
+                    .as_ref()
+                    .and_then(|result| result.artifact_path.as_deref()),
+                Some(path),
+                "the UI result must retain its artifact path"
+            );
+        }
+    }
+
+    #[test]
+    fn transform_results_include_a_typed_dataset_on_the_model_wire() {
+        let mut result = artifact_result(".ledger/sessions/s/artifacts/call-1/result.csv");
+        result.dataset = Some(DatasetRef::TransformResult {
+            transform_id: String::from("transform-1"),
+            semantic_hash: String::from("semantic-1"),
+        });
+        let message = tool_message(&call("dataset.transform"), result);
+        let projected: Value = serde_json::from_str(&message.content).expect("tool json");
+        assert_eq!(
+            projected["dataset"],
+            json!({
+                "kind": "transformResult",
+                "transformId": "transform-1",
+                "semanticHash": "semantic-1",
+            })
+        );
+
+        let endpoint = ModelEndpoint {
+            id: String::from("local"),
+            label: String::from("Local"),
+            base_url: String::from("https://example.com/v1"),
+            model: String::from("demo"),
+            credential_ref: String::new(),
+        };
+        let request = tools::model::chat_request(&endpoint, "system", &[message], json!([]))
+            .expect("chat request");
+        let wire = serde_json::to_string(&request.body).expect("wire json");
+        assert!(wire.contains("transformResult"));
+        assert!(wire.contains("computePath"));
+        assert!(!wire.contains("artifactPath"));
+    }
+
+    #[test]
+    fn project_write_keeps_its_readable_generated_path() {
+        let message = tool_message(&call("project.write"), artifact_result("out/report.txt"));
+        let projected: Value = serde_json::from_str(&message.content).expect("tool json");
+        assert_eq!(projected["artifactPath"], "out/report.txt");
+        assert!(projected.get("computePath").is_none());
     }
 }

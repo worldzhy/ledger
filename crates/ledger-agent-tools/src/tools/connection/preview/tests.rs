@@ -163,6 +163,14 @@ async fn a_query_is_forwarded_and_rendered_as_csv() {
     assert_eq!(result.status, ToolStatus::Succeeded);
     assert_eq!(result.row_count, Some(2));
     assert_eq!(result.columns.len(), 2);
+    assert_eq!(result.dataset, None);
+    let schema = tool.schema();
+    let description = schema["function"]["description"]
+        .as_str()
+        .expect("description");
+    assert!(description.contains("computePath"));
+    assert!(description.contains("compute.run"));
+    assert!(description.contains("project.read"));
     let artifact = directory
         .path()
         .join(result.artifact_path.as_deref().expect("artifact"));

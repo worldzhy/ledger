@@ -52,6 +52,117 @@
       ],
       "type": "object"
     },
+    "DatasetRef": {
+      "description": "What a diff reads (ADR-013 decision one).",
+      "oneOf": [
+        {
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "extractionId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "extractionBatch",
+              "type": "string"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connectionId",
+            "resource",
+            "extractionId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "importedFileId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "importedFile",
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "importedFileId",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "projectFile",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A product of one transform run (ADR-038). `semantic_hash` is the\ntransform's semantic identity — implementation plus input dataset\nidentities — so it stays stable across re-runs and column review.",
+          "properties": {
+            "kind": {
+              "const": "transformResult",
+              "type": "string"
+            },
+            "semanticHash": {
+              "type": "string"
+            },
+            "transformId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "transformId",
+            "semanticHash"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A backup blob captured by a deliver dry-run (ADR-032). This is the\ninput source for a restore: a deliver whose input is a backup restores\nthe target table to the state captured at dry-run time.",
+          "properties": {
+            "backupId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "backup",
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "backupId",
+            "sha256"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ErrorCode": {
       "description": "Failure code understood by every process of the ingestion pipeline.",
       "oneOf": [
@@ -239,6 +350,17 @@
         "string",
         "null"
       ]
+    },
+    "dataset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DatasetRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "durationMs": {
       "format": "uint64",

@@ -222,7 +222,7 @@ impl Tool for ConnectionExtractTool {
             "bytes": record.bytes,
             "sha256": sha256,
             "fileHash": record.file_hash,
-            "dataset": dataset_ref,
+            "dataset": &dataset_ref,
         }));
 
         Ok(ToolResult {
@@ -231,6 +231,7 @@ impl Tool for ConnectionExtractTool {
             error_code: None,
             error_message: None,
             artifact_path: artifact,
+            dataset: Some(dataset_ref),
             bytes_in: 0,
             bytes_out: record.bytes,
             content_hash: sha256,

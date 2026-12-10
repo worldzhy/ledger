@@ -9,8 +9,8 @@
 
 use async_trait::async_trait;
 use ledger_types::{
-    cell_text, ColumnInfo, ColumnSchema, LogicalType, ToolCategory, ToolResult, ToolStatus,
-    TransformInput, TransformRecord,
+    cell_text, ColumnInfo, ColumnSchema, DatasetRef, LogicalType, ToolCategory, ToolResult,
+    ToolStatus, TransformInput, TransformRecord,
 };
 use ledger_workspace::query::{query as run_query, QueryParams};
 use serde::Deserialize;
@@ -89,7 +89,7 @@ impl Tool for DatasetTransformTool {
             "type": "function",
             "function": {
                 "name": "dataset.transform",
-                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or imported files referenced by importedFileId and sha256). Creates an ad-hoc TransformRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and a UI-only CSV artifactPath, never the data rows. The artifactPath is under protected .ledger storage and must not be passed to project.read. Do not repeat equivalent queries to inspect invisible rows; use deterministic final SQL for the requested transformation.",
+                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or imported files referenced by importedFileId and sha256). Creates an ad-hoc TransformRecord. Returns row count, columns and dataset, a TransformResult DatasetRef that can be passed directly as a later dataset.transform inputs[].table or DAG input. Never returns data rows. The UI-only CSV artifactPath is withheld from the model; its computePath is only for local compute.run processing, never project.read. Do not repeat equivalent queries to inspect invisible rows; use deterministic final SQL for the requested transformation.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -166,6 +166,7 @@ impl Tool for DatasetTransformTool {
         }
 
         let record = outcome.record;
+        let dataset = transform_dataset(&record)?;
         let (columns, values) = read_result(&ctx.project_dir, &record)?;
 
         let artifact = ctx.artifact_file(call_id, "query-result.csv")?;
@@ -185,6 +186,7 @@ impl Tool for DatasetTransformTool {
             error_code: None,
             error_message: None,
             artifact_path: Some(ctx.relative(&artifact)),
+            dataset: Some(dataset),
             bytes_in: 0,
             bytes_out,
             content_hash: Some(content_hash),
@@ -203,6 +205,17 @@ impl Tool for DatasetTransformTool {
             duration_ms: 0,
         })
     }
+}
+
+fn transform_dataset(record: &TransformRecord) -> Result<DatasetRef, ToolError> {
+    let semantic_hash = record
+        .semantic_hash
+        .clone()
+        .ok_or_else(|| ToolError::Protocol(String::from("record has no semantic hash")))?;
+    Ok(DatasetRef::TransformResult {
+        transform_id: record.transform_id.clone(),
+        semantic_hash,
+    })
 }
 
 /// Materialized result read back from the registered parquet: columns plus one
@@ -293,7 +306,8 @@ mod tests {
         let description = schema["function"]["description"]
             .as_str()
             .expect("description");
-        assert!(description.contains("must not be passed to project.read"));
+        assert!(description.contains("TransformResult DatasetRef"));
+        assert!(description.contains("never project.read"));
         assert!(description.contains("Do not repeat equivalent queries"));
     }
 
@@ -366,6 +380,31 @@ mod tests {
             started_at: String::from("2026-12-09T00:00:00Z"),
             finished_at: String::from("2026-12-09T00:00:00Z"),
         }
+    }
+
+    #[test]
+    fn successful_result_exposes_a_reusable_transform_dataset_ref() {
+        let record = transform_record(Some(String::from("result-hash")));
+        let dataset = transform_dataset(&record).expect("dataset ref");
+        assert_eq!(
+            dataset,
+            DatasetRef::TransformResult {
+                transform_id: String::from("transform-test"),
+                semantic_hash: String::from("semantic-hash"),
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(dataset).expect("dataset json"),
+            json!({
+                "kind": "transformResult",
+                "transformId": "transform-test",
+                "semanticHash": "semantic-hash",
+            })
+        );
+
+        let mut missing = record;
+        missing.semantic_hash = None;
+        assert!(transform_dataset(&missing).is_err());
     }
 
     #[test]

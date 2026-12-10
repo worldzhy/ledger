@@ -159,6 +159,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 error_code: None,
                 error_message: None,
                 artifact_path: path,
+                dataset: None,
                 bytes_in: 0,
                 bytes_out,
                 content_hash: record.result_hash,

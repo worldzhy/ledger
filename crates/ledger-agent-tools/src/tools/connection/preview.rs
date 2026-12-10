@@ -107,7 +107,7 @@ impl Tool for ConnectionPreviewTool {
             "type": "function",
             "function": {
                 "name": "connection.preview",
-                "description": "Run a read-only SQL query against a configured database and save the result as a CSV file in the workspace. Returns row count, columns and the file path, never the data rows.",
+                "description": "Run a read-only SQL query against a configured database and save the result as a CSV session artifact. Returns row count and columns, never data rows. The model receives computePath for local compute.run processing only; it must not pass that path to project.read.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -212,6 +212,7 @@ impl Tool for ConnectionPreviewTool {
             error_code: None,
             error_message: None,
             artifact_path: Some(ctx.relative(&artifact)),
+            dataset: None,
             bytes_in: 0,
             bytes_out,
             content_hash: Some(content_hash),

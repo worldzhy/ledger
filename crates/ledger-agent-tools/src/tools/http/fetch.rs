@@ -128,7 +128,7 @@ impl Tool for HttpFetchTool {
             "type": "function",
             "function": {
                 "name": "http.fetch",
-                "description": "Send an HTTP request from the host and save the response body as a session artifact. Returns the status code, byte counts and the file path.",
+                "description": "Send an HTTP request from the host and save the response body as a session artifact. Returns status code, byte counts and computePath for local compute.run processing only. The response body is not returned inline and computePath must not be passed to project.read.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -268,6 +268,7 @@ pub async fn execute(
         error_code: None,
         error_message: None,
         artifact_path: Some(ctx.relative(&artifact)),
+        dataset: None,
         bytes_in,
         bytes_out: written,
         content_hash: Some(content_hash),
@@ -390,6 +391,17 @@ mod tests {
     fn methods_are_limited() {
         assert!(validate_method("GET").is_ok());
         assert!(validate_method("TRACE").is_err());
+    }
+
+    #[test]
+    fn schema_describes_the_protected_artifact_channel() {
+        let schema = HttpFetchTool.schema();
+        let description = schema["function"]["description"]
+            .as_str()
+            .expect("description");
+        assert!(description.contains("computePath"));
+        assert!(description.contains("compute.run"));
+        assert!(description.contains("must not be passed to project.read"));
     }
 
     /// Guards NRM-04b: every `FetchInput` field must be declared in the

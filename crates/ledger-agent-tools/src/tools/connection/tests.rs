@@ -220,6 +220,10 @@ pub(crate) async fn extract(registry: &Registry, ctx: &ToolContext, id: &str) ->
         "{:?}",
         result.error_message
     );
+    assert!(matches!(
+        result.dataset,
+        Some(ledger_types::DatasetRef::ExtractionBatch { .. })
+    ));
     text_of(&result)["extractionId"]
         .as_str()
         .expect("extraction id")
