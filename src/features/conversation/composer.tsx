@@ -8,6 +8,8 @@ import { api, errorMessage } from "@/lib/api";
 import type { ImportedFile, PromptCapabilities } from "@/lib/generated";
 
 type CapabilitySource = "builtin" | "global" | "project";
+// Native caret navigation needs editable text on both sides of an atomic inline token.
+const COMPOSER_CARET_ANCHOR = "\uFEFF";
 type CommandItem = {
   id: string;
   name: string;
@@ -387,6 +389,7 @@ function referenceFilename(raw: string, importedFiles: ImportedFile[] | null, fa
 }
 
 function appendComposerToken(input: HTMLDivElement, raw: string, label: string, kind: "command" | "reference") {
+  input.append(document.createTextNode(COMPOSER_CARET_ANCHOR));
   const token = document.createElement("span");
   token.contentEditable = "false";
   token.dataset.composerRaw = raw;
@@ -394,12 +397,12 @@ function appendComposerToken(input: HTMLDivElement, raw: string, label: string, 
   token.title = raw;
   token.className = "font-sans font-semibold text-foreground";
   token.textContent = label;
-  input.append(token);
+  input.append(token, document.createTextNode(COMPOSER_CARET_ANCHOR));
 }
 
 function readComposerContent(input: HTMLDivElement): string {
   function read(node: Node): string {
-    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+    if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? "").replaceAll(COMPOSER_CARET_ANCHOR, "");
     if (!(node instanceof HTMLElement)) return "";
     const raw = node.dataset.composerRaw;
     if (raw !== undefined) return raw;

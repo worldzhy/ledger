@@ -79,7 +79,7 @@ describe("Composer", () => {
     const editor = screen.getByRole("textbox");
     const selection = window.getSelection();
     expect(editor).toHaveFocus();
-    expect(editor.textContent).toBe("[accounts.xlsx] ");
+    expect(editor.textContent?.replaceAll("\uFEFF", "")).toBe("[accounts.xlsx] ");
     expect(editor.lastChild?.textContent).toBe(" ");
     expect(selection?.anchorNode).toBe(editor);
     expect(selection?.anchorOffset).toBe(editor.childNodes.length);
@@ -97,6 +97,10 @@ describe("Composer", () => {
     expect(token).toHaveAttribute("data-composer-token", "command");
     expect(token).toHaveClass("font-semibold");
     expect(token).toHaveAttribute("title", prompt);
+    expect(token.previousSibling?.nodeType).toBe(Node.TEXT_NODE);
+    expect(token.previousSibling?.textContent).toBe("\uFEFF");
+    expect(token.nextSibling?.nodeType).toBe(Node.TEXT_NODE);
+    expect(token.nextSibling?.textContent).toBe("\uFEFF");
     expect(editor).not.toHaveTextContent("skill_create");
 
     editor.append(document.createTextNode(" 帮我整理每周复盘"));
