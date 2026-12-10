@@ -32,10 +32,10 @@ fn docker_end_to_end() {
     let deps = tempfile::tempdir().expect("deps");
     let request = RunRequest {
         project_dir: workspace.path().to_string_lossy().to_string(),
-        // The second statement tries to erase the ledger directory, which is
-        // mounted read-only and must survive.
+        // Only the Generated staging workdir is writable; writes to the project
+        // root and the surrounding .ledger mount must fail.
         command: String::from(
-            "printf 'hello' > result.txt && rm -rf /workspace/.ledger; printf 'done'",
+            "set -e; printf 'hello' > result.txt; ! printf 'root' > /workspace/forbidden.txt; ! printf 'ledger' > /workspace/.ledger/forbidden.txt; printf 'done'",
         ),
         network: ledger_types::NetworkPolicy::Disabled,
         limits: ledger_types::ResourceLimits::default(),
@@ -60,36 +60,78 @@ fn docker_end_to_end() {
     );
     assert_eq!(record.artifacts.len(), 1);
     assert_eq!(record.artifacts[0].path, "result.txt");
-    assert!(workspace.path().join("result.txt").is_file());
-    assert!(workspace
+    assert!(!workspace.path().join("result.txt").exists());
+    assert!(!workspace.path().join("forbidden.txt").exists());
+    assert!(!workspace.path().join(".ledger/forbidden.txt").exists());
+    assert!(!workspace
+        .path()
+        .join(".ledger/generated/tmp")
+        .join(&record.id)
+        .exists());
+    assert!(workspace.path().join(".ledger/ledger.db").is_file());
+    assert!(!workspace
         .path()
         .join(".ledger")
         .join("runs")
         .join(&record.id)
         .join("run.json")
-        .is_file());
+        .exists());
 
-    assert_eq!(record.mounts.len(), 2);
+    assert_eq!(record.mounts.len(), 3);
+    let root_mount = record
+        .mounts
+        .iter()
+        .find(|mount| mount.container_path == "/workspace")
+        .expect("root mount");
+    assert!(root_mount.read_only);
     let ledger_mount = record
         .mounts
         .iter()
         .find(|mount| mount.container_path == "/workspace/.ledger")
         .expect("ledger mount");
     assert!(ledger_mount.read_only);
+    let generated_mount = record
+        .mounts
+        .iter()
+        .find(|mount| mount.container_path.ends_with(&record.id))
+        .expect("Generated staging mount");
+    assert!(!generated_mount.read_only);
+    assert_eq!(record.working_directory, generated_mount.container_path);
+
+    let content_root = workspace.path().to_path_buf();
+    let content_hash = record.artifacts[0].content_hash.clone();
+    let generated_path = ledger_db::run_sync(workspace.path(), move |pool| {
+        Box::pin(async move {
+            let store = ledger_db::ContentStore::new(&content_root, pool).await?;
+            store.generated_path("result.txt", &content_hash).await
+        })
+    })
+    .expect("resolve committed Generated version");
+    assert_eq!(
+        std::fs::read_to_string(generated_path).expect("content"),
+        "hello"
+    );
 
     let snapshot = record.snapshot.clone().expect("snapshot");
     assert_eq!(snapshot.file_count, 0);
     assert!(std::path::Path::new(&snapshot.path).is_dir());
 
-    ledger_agent_runtime::snapshot::restore(workspace.path(), &snapshot).expect("restore");
+    let snapshot_id = snapshot.id.clone();
+    let snapshot_files = ledger_db::run_sync(workspace.path(), move |pool| {
+        Box::pin(async move { ledger_db::list_run_snapshot_files(&pool, &snapshot_id).await })
+    })
+    .expect("snapshot manifest");
+    ledger_agent_runtime::snapshot::restore(workspace.path(), &snapshot, &snapshot_files)
+        .expect("restore");
     assert!(!workspace.path().join("result.txt").exists());
-    assert!(workspace
+    assert!(workspace.path().join(".ledger/ledger.db").is_file());
+    assert!(!workspace
         .path()
         .join(".ledger")
         .join("runs")
         .join(&record.id)
         .join("run.json")
-        .is_file());
+        .exists());
 }
 
 /// Orphan reclaim: a container whose process was killed must be removable

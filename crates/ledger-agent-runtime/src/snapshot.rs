@@ -1,12 +1,15 @@
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use ledger_db::{SnapshotFileKind, SnapshotFileRow};
 use ledger_types::{SnapshotGranularity, SnapshotInfo, SnapshotUsage};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::error::AgentRuntimeError;
+use crate::project_dir_summary;
 
 /// Directories that never belong to the user's data.
 const EXCLUDED_DIRECTORIES: [&str; 2] = [".ledger", ".git"];
@@ -15,11 +18,20 @@ const EXCLUDED_DIRECTORIES: [&str; 2] = [".ledger", ".git"];
 /// the oldest ones are removed once a run pushes the count past this bound.
 pub const MAX_SNAPSHOTS: usize = 20;
 
+/// A root-file snapshot and the logical versions persisted with its Run.
+pub struct CapturedSnapshot {
+    pub info: SnapshotInfo,
+    pub files: Vec<SnapshotFileRow>,
+}
+
 /// Captures the whole workspace before a run starts (ADR-004).
-///
-/// The snapshot lives outside the copied tree, so a failed run can always be
-/// rolled back by restoring the recorded directory.
 pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, AgentRuntimeError> {
+    capture(root, run_id).map(|snapshot| snapshot.info)
+}
+
+/// Captures root files and their hashes. Generated current versions are read
+/// from SQLite by the Run orchestrator and appended to the same manifest.
+pub fn capture(root: &Path, run_id: &str) -> Result<CapturedSnapshot, AgentRuntimeError> {
     let snapshots = snapshots_directory(root);
     fs::create_dir_all(&snapshots)?;
 
@@ -33,17 +45,50 @@ pub fn create(root: &Path, run_id: &str) -> Result<SnapshotInfo, AgentRuntimeErr
     fs::create_dir_all(&path)?;
 
     let copied = copy_tree(root, &path)?;
+    let files = root_file_manifest(&path)?;
     // Cleanup is best effort: failing to remove an old snapshot must not abort
     // the run that just became recoverable.
     let _ = prune(&snapshots, MAX_SNAPSHOTS);
 
-    Ok(SnapshotInfo {
-        id: run_id.to_string(),
-        granularity: SnapshotGranularity::Full,
-        path: path.to_string_lossy().to_string(),
-        file_count: copied.files,
-        total_bytes: copied.bytes,
+    Ok(CapturedSnapshot {
+        info: SnapshotInfo {
+            id: run_id.to_string(),
+            granularity: SnapshotGranularity::Full,
+            path: path.to_string_lossy().to_string(),
+            file_count: copied.files,
+            total_bytes: copied.bytes,
+        },
+        files,
     })
+}
+
+fn root_file_manifest(snapshot_root: &Path) -> Result<Vec<SnapshotFileRow>, AgentRuntimeError> {
+    let mut files = Vec::new();
+    for item in WalkDir::new(snapshot_root).min_depth(1) {
+        let item = item.map_err(|error| {
+            AgentRuntimeError::Io(
+                error
+                    .into_io_error()
+                    .unwrap_or_else(|| std::io::Error::other("failed to walk a snapshot")),
+            )
+        })?;
+        if !item.file_type().is_file() {
+            continue;
+        }
+        let logical_path = item
+            .path()
+            .strip_prefix(snapshot_root)
+            .map_err(|error| AgentRuntimeError::InvalidSnapshot(error.to_string()))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        files.push(SnapshotFileRow {
+            kind: SnapshotFileKind::Root,
+            logical_path,
+            content_hash: project_dir_summary::hash_file(item.path())?,
+        });
+    }
+    files.sort_by(|left, right| left.logical_path.cmp(&right.logical_path));
+    Ok(files)
 }
 
 /// Disk usage of the snapshots kept for one workspace.
@@ -106,7 +151,11 @@ fn prune(snapshots: &Path, keep: usize) -> Result<(), AgentRuntimeError> {
 ///
 /// `.ledger` and `.git` are preserved, so run records and the snapshot itself
 /// survive a restore.
-pub fn restore(root: &Path, info: &SnapshotInfo) -> Result<(), AgentRuntimeError> {
+pub fn restore(
+    root: &Path,
+    info: &SnapshotInfo,
+    files: &[SnapshotFileRow],
+) -> Result<(), AgentRuntimeError> {
     let snapshot_root = fs::canonicalize(&info.path)
         .map_err(|error| AgentRuntimeError::InvalidSnapshot(format!("`{}`: {error}", info.path)))?;
     let allowed = fs::canonicalize(snapshots_directory(root)).map_err(|error| {
@@ -129,8 +178,54 @@ pub fn restore(root: &Path, info: &SnapshotInfo) -> Result<(), AgentRuntimeError
         )));
     }
 
+    verify_root_manifest(&snapshot_root, files)?;
     remove_contents(root)?;
     copy_tree(&snapshot_root, root)?;
+    Ok(())
+}
+
+fn verify_root_manifest(
+    snapshot_root: &Path,
+    files: &[SnapshotFileRow],
+) -> Result<(), AgentRuntimeError> {
+    let mut expected = BTreeMap::new();
+    for file in files
+        .iter()
+        .filter(|file| file.kind == SnapshotFileKind::Root)
+    {
+        if expected
+            .insert(file.logical_path.as_str(), file.content_hash.as_str())
+            .is_some()
+        {
+            return Err(AgentRuntimeError::InvalidSnapshot(format!(
+                "duplicate Root snapshot path `{}`",
+                file.logical_path
+            )));
+        }
+    }
+
+    for actual in root_file_manifest(snapshot_root)? {
+        match expected.remove(actual.logical_path.as_str()) {
+            Some(expected_hash) if expected_hash == actual.content_hash => {}
+            Some(expected_hash) => {
+                return Err(AgentRuntimeError::InvalidSnapshot(format!(
+                    "Root snapshot file `{}` hash mismatch: expected `{expected_hash}`, found `{}`",
+                    actual.logical_path, actual.content_hash
+                )));
+            }
+            None => {
+                return Err(AgentRuntimeError::InvalidSnapshot(format!(
+                    "unexpected Root snapshot file `{}`",
+                    actual.logical_path
+                )));
+            }
+        }
+    }
+    if let Some(missing) = expected.keys().next() {
+        return Err(AgentRuntimeError::InvalidSnapshot(format!(
+            "missing Root snapshot file `{missing}`"
+        )));
+    }
     Ok(())
 }
 
@@ -233,7 +328,7 @@ mod tests {
         write(&root.join("nested").join("table.csv"), "a,b");
         fs::create_dir_all(root.join("empty")).expect("create empty dir");
 
-        let info = create(root, "run-1").expect("snapshot");
+        let CapturedSnapshot { info, files } = capture(root, "run-1").expect("snapshot");
         assert_eq!(info.file_count, 2);
         assert_eq!(info.total_bytes, 11);
         assert_eq!(info.granularity, SnapshotGranularity::Full);
@@ -243,7 +338,7 @@ mod tests {
         fs::remove_file(root.join("nested").join("table.csv")).expect("remove file");
         fs::remove_dir_all(root.join("empty")).expect("remove empty dir");
 
-        restore(root, &info).expect("restore");
+        restore(root, &info, &files).expect("restore");
 
         assert_eq!(
             fs::read_to_string(root.join("data.txt")).expect("data"),
@@ -258,11 +353,60 @@ mod tests {
     }
 
     #[test]
+    fn restore_rejects_corrupt_snapshots_without_touching_the_workspace() {
+        for corruption in ["tampered", "missing", "extra"] {
+            let directory = tempfile::tempdir().expect("temp dir");
+            let root = directory.path();
+            write(&root.join("data.txt"), "original");
+            let captured = capture(root, "run-1").expect("snapshot");
+            write(&root.join("data.txt"), "current");
+            write(&root.join("added.txt"), "keep");
+
+            let snapshot_root = Path::new(&captured.info.path);
+            match corruption {
+                "tampered" => write(&snapshot_root.join("data.txt"), "tampered"),
+                "missing" => {
+                    fs::remove_file(snapshot_root.join("data.txt")).expect("remove snapshot file");
+                }
+                "extra" => write(&snapshot_root.join("extra.txt"), "extra"),
+                _ => unreachable!(),
+            }
+
+            let result = restore(root, &captured.info, &captured.files);
+            assert!(
+                matches!(result, Err(AgentRuntimeError::InvalidSnapshot(_))),
+                "{corruption} snapshot must be rejected"
+            );
+            assert_eq!(
+                fs::read_to_string(root.join("data.txt")).expect("current data"),
+                "current"
+            );
+            assert_eq!(
+                fs::read_to_string(root.join("added.txt")).expect("added data"),
+                "keep"
+            );
+        }
+    }
+
+    #[test]
+    fn capture_records_root_logical_paths_and_hashes() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path();
+        write(&root.join("nested/data.txt"), "payload");
+
+        let captured = capture(root, "run-1").expect("snapshot");
+        assert_eq!(captured.files.len(), 1);
+        assert_eq!(captured.files[0].kind, SnapshotFileKind::Root);
+        assert_eq!(captured.files[0].logical_path, "nested/data.txt");
+        assert_eq!(captured.files[0].content_hash.len(), 64);
+    }
+
+    #[test]
     fn snapshot_skips_ledger_and_git_directories() {
         let directory = tempfile::tempdir().expect("temp dir");
         let root = directory.path();
         write(&root.join("data.txt"), "payload");
-        write(&root.join(".ledger").join("runs").join("run.json"), "{}");
+        write(&root.join(".ledger").join("ledger.db"), "database");
         write(&root.join(".git").join("config"), "core");
 
         let info = create(root, "run-1").expect("snapshot");
@@ -310,17 +454,17 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let root = directory.path();
         write(&root.join("data.txt"), "original");
-        write(&root.join(".ledger").join("runs").join("run.json"), "{}");
+        write(&root.join(".ledger").join("ledger.db"), "database");
 
-        let info = create(root, "run-1").expect("snapshot");
+        let CapturedSnapshot { info, files } = capture(root, "run-1").expect("snapshot");
         write(&root.join("data.txt"), "changed");
 
-        restore(root, &info).expect("restore");
+        restore(root, &info, &files).expect("restore");
         assert_eq!(
             fs::read_to_string(root.join("data.txt")).expect("data"),
             "original"
         );
-        assert!(root.join(".ledger").join("runs").join("run.json").is_file());
+        assert!(root.join(".ledger").join("ledger.db").is_file());
         assert!(Path::new(&info.path).is_dir());
 
         let outside = tempfile::tempdir().expect("outside dir");
@@ -333,7 +477,7 @@ mod tests {
             total_bytes: 4,
         };
         assert!(matches!(
-            restore(root, &forged),
+            restore(root, &forged, &files),
             Err(AgentRuntimeError::InvalidSnapshot(_))
         ));
         assert!(root.join("data.txt").is_file());
