@@ -192,12 +192,18 @@ export interface SettingsCopy {
     kindSkill: string;
     scopeProject: string;
     scopeGlobal: string;
-    newDraft: string;
+    newCommand: string;
+    newSkill: string;
     loading: string;
-    emptyItems: string;
+    emptyTitleCommand: string;
+    emptyTitleSkill: string;
+    emptyDescriptionCommand: string;
+    emptyDescriptionSkill: string;
     noDescription: string;
-    editTitle: string;
-    newTitle: string;
+    editCommandTitle: string;
+    editSkillTitle: string;
+    editorCommandDescription: string;
+    editorSkillDescription: string;
     nameLabel: string;
     namePlaceholderCommand: string;
     namePlaceholderSkill: string;
@@ -205,7 +211,8 @@ export interface SettingsCopy {
     slugHint: string;
     descriptionLabel: string;
     descriptionPlaceholder: string;
-    contentLabel: string;
+    contentLabelCommand: string;
+    contentLabelSkill: string;
     contentPlaceholderCommand: string;
     contentPlaceholderSkill: string;
     delete: string;
@@ -213,8 +220,10 @@ export interface SettingsCopy {
     cancel: string;
     save: string;
     saving: string;
-    saveOutcome: string;
-    deleteOutcome: string;
+    saveOutcomeCommand: string;
+    saveOutcomeSkill: string;
+    deleteOutcomeCommand: string;
+    deleteOutcomeSkill: string;
   };
   /** Account card in the system settings panel */
   account: {
