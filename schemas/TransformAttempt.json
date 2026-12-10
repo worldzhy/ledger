@@ -453,7 +453,7 @@
       "type": "object"
     },
     "TransformKind": {
-      "description": "How a transform run came to exist: a one-off SQL pass the agent or the user\nissued, or a node declared in a task DAG. Both persist the same authority\nrecord so downstream stages treat them identically.",
+      "description": "How a transform run came to exist: a one-off script the agent or the user\nissued, or a node declared in a task DAG. Both persist the same authority\nrecord so downstream stages treat them identically.",
       "oneOf": [
         {
           "const": "adhoc",
@@ -526,7 +526,7 @@
           ]
         },
         "name": {
-          "description": "Display name: the DAG node id for a declared transform, `adhoc` for a\none-off SQL pass.",
+          "description": "Display name: the DAG node id for a declared transform, or the source\nTransformScript name for a one-off execution.",
           "type": "string"
         },
         "nodeId": {

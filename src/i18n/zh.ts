@@ -369,8 +369,11 @@ export const zh: AppCopy = {
       loadFailed: "脚本文件加载失败",
       kindLabel: "来源",
       adhocLabel: "临时变换",
+      definitionLabel: "转换脚本定义",
+      languageLabel: "语言",
       hashLabel: "脚本哈希",
       startedAtLabel: "开始时间",
+      createdAtLabel: "创建时间",
     },
   },
   conversation: {
@@ -806,7 +809,6 @@ export const zh: AppCopy = {
       connectionRequired: "该备份没有默认连接，请先选择一个目标连接。",
       submit: "创建",
       creating: "创建中…",
-      success: "任务已创建。",
       missingGoal: "请填写一句话目标。",
     },
     trace: {

@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "ScriptLanguage": {
+      "description": "Source language of an immutable transform definition.",
+      "enum": [
+        "sql",
+        "python"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "/schemas/TransformScript.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A named, immutable transform definition. Execution creates a separate\n[`TransformRecord`]; the definition itself has no lifecycle status.",
+  "properties": {
+    "createdAt": {
+      "type": "string"
+    },
+    "language": {
+      "$ref": "#/$defs/ScriptLanguage"
+    },
+    "name": {
+      "type": "string"
+    },
+    "scriptHash": {
+      "type": "string"
+    },
+    "scriptId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "scriptId",
+    "name",
+    "language",
+    "scriptHash",
+    "createdAt"
+  ],
+  "title": "TransformScript",
+  "type": "object"
+}

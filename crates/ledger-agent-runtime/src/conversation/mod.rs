@@ -983,7 +983,10 @@ fn model_projection(tool: &str, result: &ToolResult) -> serde_json::Value {
         .as_deref()
         .filter(|path| path.starts_with(".ledger/"))
     {
-        object.insert(String::from("computePath"), path.into());
+        object.insert(
+            String::from("computePath"),
+            format!("/workspace/{path}").into(),
+        );
     }
     value
 }
@@ -1090,17 +1093,16 @@ mod tests {
 
     #[test]
     fn protected_artifacts_are_compute_inputs_not_generated_read_paths() {
-        for tool in [
-            "dataset.transform",
-            "connection.preview",
-            "http.fetch",
-            "connection.call",
-        ] {
+        for tool in ["connection.preview", "http.fetch", "connection.call"] {
             let path = ".ledger/sessions/s/artifacts/call-1/result.csv";
             let message = tool_message(&call(tool), artifact_result(path));
             let projected: Value = serde_json::from_str(&message.content).expect("tool json");
             assert!(projected.get("artifactPath").is_none(), "{tool}");
-            assert_eq!(projected["computePath"], path, "{tool}");
+            assert_eq!(
+                projected["computePath"],
+                format!("/workspace/{path}"),
+                "{tool}"
+            );
             assert_eq!(
                 message
                     .tool_result
@@ -1113,8 +1115,9 @@ mod tests {
     }
 
     #[test]
-    fn transform_results_include_a_typed_dataset_on_the_model_wire() {
+    fn transform_results_include_only_a_typed_dataset_on_the_model_wire() {
         let mut result = artifact_result(".ledger/sessions/s/artifacts/call-1/result.csv");
+        result.artifact_path = None;
         result.dataset = Some(DatasetRef::TransformResult {
             transform_id: String::from("transform-1"),
             semantic_hash: String::from("semantic-1"),
@@ -1137,11 +1140,13 @@ mod tests {
             model: String::from("demo"),
             credential_ref: String::new(),
         };
+        assert!(projected.get("computePath").is_none());
+
         let request = tools::model::chat_request(&endpoint, "system", &[message], json!([]))
             .expect("chat request");
         let wire = serde_json::to_string(&request.body).expect("wire json");
         assert!(wire.contains("transformResult"));
-        assert!(wire.contains("computePath"));
+        assert!(!wire.contains("computePath"));
         assert!(!wire.contains("artifactPath"));
     }
 

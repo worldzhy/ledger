@@ -389,8 +389,11 @@ export interface AppCopy {
       loadFailed: string;
       kindLabel: string;
       adhocLabel: string;
+      definitionLabel: string;
+      languageLabel: string;
       hashLabel: string;
       startedAtLabel: string;
+      createdAtLabel: string;
     };
   };
   conversation: {
@@ -857,7 +860,6 @@ export interface AppCopy {
       connectionRequired: string;
       submit: string;
       creating: string;
-      success: string;
       missingGoal: string;
     };
     /** TraceCard */

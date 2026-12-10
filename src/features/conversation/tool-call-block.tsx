@@ -1,15 +1,51 @@
-import { Wrench } from "lucide-react";
+import { ChevronRight, FileCode, Wrench } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useDictionary } from "@/i18n/locale";
-import type { ChatMessage, ToolCallRecord } from "@/lib/generated";
+import { transformScriptSelection, type ScriptSelection } from "@/features/scripts/script-selection";
+import { useDictionary, useFormatTime } from "@/i18n/locale";
+import type { ChatMessage, ToolCallRecord, TransformScript } from "@/lib/generated";
 import { formatBytes, toolLabel, toolStatusLabel } from "@/lib/labels";
 
-export function ToolCallBlock({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
+export function ToolCallBlock({
+  message,
+  record,
+  onOpenScript,
+}: {
+  message: ChatMessage;
+  record?: ToolCallRecord;
+  onOpenScript: (selection: ScriptSelection) => void;
+}) {
   const labels = useDictionary().labels;
   const dict = useDictionary().conversation.toolCall;
+  const formatTime = useFormatTime();
   const result = message.toolResult;
+  const script = message.toolName === "script.write" ? parseTransformScript(result?.text) : null;
+
+  if (result?.status === "succeeded" && script) {
+    return (
+      <button
+        type="button"
+        className="w-full rounded-md border bg-card px-3 py-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => onOpenScript(transformScriptSelection(script))}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <FileCode className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{script.name}</span>
+          <Badge variant="outline" className="shrink-0 uppercase">
+            {script.language}
+          </Badge>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        </span>
+        <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted-foreground">
+          <span>{formatTime(script.createdAt)}</span>
+          <span className="font-mono">{script.scriptHash.slice(0, 12)}</span>
+          <Badge variant="success">{toolStatusLabel(labels, result.status)}</Badge>
+        </span>
+      </button>
+    );
+  }
+
   return (
     <div className="rounded-md border bg-card px-3 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -104,4 +140,23 @@ export function ToolCallBlock({ message, record }: { message: ChatMessage; recor
       )}
     </div>
   );
+}
+
+function parseTransformScript(text: string | null | undefined): TransformScript | null {
+  if (!text) return null;
+  try {
+    const value = JSON.parse(text) as Partial<TransformScript>;
+    if (
+      typeof value.scriptId === "string" &&
+      typeof value.name === "string" &&
+      (value.language === "sql" || value.language === "python") &&
+      typeof value.scriptHash === "string" &&
+      typeof value.createdAt === "string"
+    ) {
+      return value as TransformScript;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }

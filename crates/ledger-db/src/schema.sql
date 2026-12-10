@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS transform_run (
     kind            TEXT NOT NULL,        -- 'adhoc' | 'declared'
     node_id         TEXT,                 -- DAG node id; declared only
     parent_run_id   TEXT,                 -- task_run that executed the node; declared only
-    name            TEXT NOT NULL,        -- node id, or 'adhoc'
+    name            TEXT NOT NULL,        -- DAG node id or TransformScript name
     implementation  TEXT NOT NULL,        -- SQL or Python body
     script_hash     TEXT NOT NULL,        -- hash of the implementation
     inputs          TEXT NOT NULL,        -- JSON array of TransformInput
@@ -438,10 +438,22 @@ CREATE TABLE IF NOT EXISTS imported_file (
 );
 
 CREATE TABLE IF NOT EXISTS script (
-    script_hash TEXT PRIMARY KEY CHECK (length(script_hash) = 64 AND script_hash NOT GLOB '*[^0-9a-f]*'),
-    language    TEXT NOT NULL CHECK (language = 'python'),
+    script_hash TEXT NOT NULL CHECK (length(script_hash) = 64 AND script_hash NOT GLOB '*[^0-9a-f]*'),
+    language    TEXT NOT NULL CHECK (language IN ('sql', 'python')),
     source      TEXT NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (script_hash, language)
+);
+
+-- Named immutable definitions for conversational transforms. The source lives
+-- in the script content catalog; repeated writes may share content but not IDs.
+CREATE TABLE IF NOT EXISTS transform_script (
+    script_id   TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    language    TEXT NOT NULL CHECK (language IN ('sql', 'python')),
+    script_hash TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    FOREIGN KEY (script_hash, language) REFERENCES script(script_hash, language)
 );
 
 CREATE TABLE IF NOT EXISTS generated_file_version (

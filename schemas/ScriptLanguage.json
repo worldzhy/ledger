@@ -1,0 +1,11 @@
+{
+  "$id": "/schemas/ScriptLanguage.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Source language of an immutable transform definition.",
+  "enum": [
+    "sql",
+    "python"
+  ],
+  "title": "ScriptLanguage",
+  "type": "string"
+}

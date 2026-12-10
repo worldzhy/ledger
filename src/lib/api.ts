@@ -43,6 +43,7 @@ import type {
   TransformAttempt,
   TransformInput,
   TransformRecord,
+  TransformScript,
   GeneratedFile,
   ImportedFile,
 } from "@/lib/generated";
@@ -120,6 +121,8 @@ export const api = {
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.taskUpdateStatus(taskId, target)),
   setTaskPinned: (taskId: string, pinned: boolean) => same<TaskDto>(commands.taskSetPinned(taskId, pinned)),
   listTaskRunsByTask: (taskId: string) => same<TaskRunDto[]>(commands.taskRunListByTask(taskId)),
+  listTransformScripts: () => same<TransformScript[]>(commands.transformScriptList()),
+  readTransformScript: (scriptId: string) => same<string>(commands.transformScriptRead(scriptId)),
   listTransforms: () => same<TransformRecord[]>(commands.transformList()),
   previewTransform: (transformId: string, status?: string | null, limit?: number) =>
     same<ArtifactPreview>(commands.transformPreview(transformId, status ?? null, limit ?? null)),

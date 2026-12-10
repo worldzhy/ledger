@@ -477,6 +477,43 @@ pub async fn task_run_get_trace_graph(
     .await?
 }
 
+/// Lists immutable conversational transform definitions newest first (ADR-048).
+#[tauri::command]
+#[specta::specta]
+pub async fn transform_script_list(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<ledger_types::TransformScript>> {
+    let project_dir = crate::project::resolve(&state)?;
+    let pool = ledger_db::open(&project_dir)
+        .await
+        .map_err(AppError::from)?;
+    ledger_db::ContentStore::new(&project_dir, pool)
+        .await
+        .map_err(AppError::from)?
+        .list_transform_scripts()
+        .await
+        .map_err(AppError::from)
+}
+
+/// Reads the complete immutable source of one conversational transform (ADR-048).
+#[tauri::command]
+#[specta::specta]
+pub async fn transform_script_read(
+    script_id: String,
+    state: State<'_, AppState>,
+) -> CommandResult<String> {
+    let project_dir = crate::project::resolve(&state)?;
+    let pool = ledger_db::open(&project_dir)
+        .await
+        .map_err(AppError::from)?;
+    ledger_db::ContentStore::new(&project_dir, pool)
+        .await
+        .map_err(AppError::from)?
+        .transform_script_source(&script_id)
+        .await
+        .map_err(AppError::from)
+}
+
 /// Lists transform result records newest first (ADR-016).
 #[tauri::command]
 #[specta::specta]

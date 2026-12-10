@@ -254,6 +254,8 @@ fn session_gated_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + 
         commands::project_list_generated_files,
         commands::project_read_artifact,
         commands::task_run_get_trace_graph,
+        commands::transform_script_list,
+        commands::transform_script_read,
         commands::transform_list,
         commands::transform_preview,
         commands::transform_review_rows,

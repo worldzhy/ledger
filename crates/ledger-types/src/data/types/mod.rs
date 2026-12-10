@@ -42,9 +42,9 @@ pub use logical::{ColumnSchema, LogicalType, ScalarValue, WriteMode};
 pub use refs::{Initiator, RecordKind, RecordRef};
 pub use transform::{
     derive_row_state, Determination, EntryAction, ResolutionAction, ResolutionState, ReviewAction,
-    ReviewCounts, ReviewEntry, ReviewState, RowState, TransformAttempt, TransformInput,
-    TransformKind, TransformRecord, TransformStatus, ADHOC_TRANSFORM_NAME, DETERMINATION_COLUMN,
-    REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
+    ReviewCounts, ReviewEntry, ReviewState, RowState, ScriptLanguage, TransformAttempt,
+    TransformInput, TransformKind, TransformRecord, TransformScript, TransformStatus,
+    DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 
 #[cfg(test)]

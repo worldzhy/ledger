@@ -95,6 +95,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AgentEvent => "AgentEvent",
         TransformStatus => "TransformStatus",
         TransformKind => "TransformKind",
+        ScriptLanguage => "ScriptLanguage",
+        TransformScript => "TransformScript",
         TransformInput => "TransformInput",
         TransformRecord => "TransformRecord",
         TransformAttempt => "TransformAttempt",

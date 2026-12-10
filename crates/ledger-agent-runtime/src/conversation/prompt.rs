@@ -176,24 +176,24 @@ pub(super) fn system_prompt(
                  - connection_discover：读取连接的 catalog，事务化替换 .ledger/ledger.db 中的连接资源快照。\n\
                  - connection_call：在 MCP 连接上调用一个 action。\n\
                  - connection_extract：对已发现的 catalog 抽取批次，产生 ExtractionRecord + watermark + Parquet。\n\
-                 - dataset_transform（仅非任务会话）：对本地已提交数据（抽取批次 / 之前的变换结果 / 导入文件 ImportedFile）执行 DuckDB SQL，产生 TransformRecord（kind=adhoc）与内容寻址 parquet 结果；结果中的 dataset 是 TransformResult DatasetRef，可直接作为后续 dataset_transform 的 inputs[].table 或 DAG 输入。\n\
+                 - dataset_transform（仅非任务会话）：按 scriptId 执行 script_write 已写入的 SQL 或 Python 定义，产生以脚本名命名的 TransformRecord（kind=adhoc）与内容寻址 parquet 结果；结果中的 dataset 是 TransformResult DatasetRef，可直接作为后续 dataset_transform 的 inputs[].table 或 DAG 输入。\n\
                  - dataset_diff：对比两个导入文件或数据集，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它。\n\
                  - http_fetch：HTTP/HTTPS 任意方法请求，响应写入项目目录。\n\
                  - compute_run（仅非任务会话）：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
                  - skill_create：仅在用户明确要求创建技能时使用；global 表示全局技能，project 表示项目技能。\n\
-                 - script_write：登记最大 1 MiB 的不可变 Python 源代码并返回 scriptHash；生成 Python DAG 时必须先调用它，再把 task_update_dag 的 TransformSpec PythonScript.scriptHash 设为返回值，相同源码会复用同一哈希。\n\
+                 - script_write：以有意义的 lowercase kebab-case name、language（sql/python）和 source 写入最大 1 MiB 的不可变脚本定义，返回 scriptId 与 scriptHash，不执行且无需审批。非任务会话先写脚本，再按用户执行意图调用 dataset_transform；生成 Python DAG 时把 TransformSpec PythonScript.scriptHash 设为返回哈希。\n\
                  - task_update_description：在用户确认任务意图发生变化后，无审批更新完整 Markdown 描述；不会修改 DAG。\n\
                  - task_update_dag：在任务会话中无审批保存完整候选 DAG；携带当前描述修订和 DAG 哈希，返回新哈希。\n\
                  - task_finalize：仅在用户明确确认当前候选 DAG 后调用，确认已保存的图并把任务从 exploring 迁移为 deliverable；不接收新图。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n按输入类型选择工具：project_read 仅接受 Generated 逻辑相对路径；只有 project_write 返回的 artifactPath 是该类路径。其他工具结果的 computePath 位于受保护的 .ledger 存储，只能作为 compute_run 的本地输入，禁止传给 project_read。非任务会话中 dataset_transform 返回的 dataset 可直接续用，不需要读取 CSV。",
+                 \n按输入类型选择工具：project_read 仅接受 Generated 逻辑相对路径；只有 project_write 返回的 artifactPath 是该类路径。其他工具结果的 computePath 是容器内 /workspace/.ledger/... 绝对路径，只能原样作为 compute_run 的本地输入，禁止传给 project_read。非任务会话中 dataset_transform 返回的 dataset 可直接续用，不需要读取 CSV。",
             );
             if task.is_some() {
                 text.push_str("用户消息中的 importedFile:<importedFileId>@<sha256> 是 ImportedFile 引用，必须在候选 DAG 的 Extract.connector 中原样传入 kind=importedFile、importedFileId 和 sha256；不得用 project_read 读取，也不得调用 dataset_transform。对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取。\n");
                 text.push_str("工具结果只返回路径、行数与列信息，数据行不会进入对话；不要为查看数据行而读取产物或重复等价查询。清洗、标准化或格式化列时，把确定性的 SQL 或 Python 脚本写入候选 Transform 节点并与用户对齐；规则不明确时先询问用户。不要直接执行最终转换。\n");
             } else {
                 text.push_str("用户消息中的 importedFile:<importedFileId>@<sha256> 是 ImportedFile 引用，必须使用 dataset_transform，并在 DatasetRef 中原样传入 kind=importedFile、importedFileId 和 sha256；不得用 project_read 读取。对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取。\n");
-                text.push_str("工具结果只返回路径、行数与列信息，数据行不会进入对话；不要为查看数据行而读取产物或重复等价查询。清洗、标准化或格式化列时，依据已有 schema、项目规则与用户给定规则直接执行一次确定性的最终 SQL；规则不明确时先询问用户。成功后根据行数与列信息汇报结果并结束，不要尝试读取 CSV 数据行。");
+                text.push_str("工具结果只返回路径、行数与列信息，数据行不会进入对话；不要为查看数据行而读取产物或重复等价查询。清洗、标准化或格式化列时，先根据已有 schema、项目规则与用户给定规则选择 SQL 或 Python，调用 script_write 写入一次确定性的最终脚本，name 必须表达转换含义（例如 format-phone-us），不得使用 adhoc。写完后告知用户脚本已生成并询问是否执行；只有用户明确要求执行时，才用返回的 scriptId 调用 dataset_transform 并传入确定 inputs。成功后根据行数与列信息汇报结果并结束，不要尝试读取 CSV 数据行。");
             }
         }
         Locale::English => {
@@ -266,24 +266,24 @@ pub(super) fn system_prompt(
                  - connection_discover: read a connection's catalog and atomically replace its resource snapshot in .ledger/ledger.db.\n\
                  - connection_call: invoke an action on an MCP connection.\n\
                  - connection_extract: extract a batch from a discovered catalog; produces ExtractionRecord + watermark + Parquet.\n\
-                 - dataset_transform (non-task sessions only): DuckDB SQL over locally-committed data (extraction batches / prior transform results / ImportedFile datasets); produces an ad-hoc TransformRecord plus its parquet result. Its dataset field is a TransformResult DatasetRef that can be passed directly as a later dataset_transform inputs[].table or DAG input.\n\
+                 - dataset_transform (non-task sessions only): execute a SQL or Python definition previously written by script_write, using its scriptId over locally committed datasets. Produces an ad-hoc TransformRecord named after the script plus its parquet result. Its dataset field is a TransformResult DatasetRef reusable as a later dataset_transform inputs[].table or DAG input.\n\
                  - dataset_diff: compare two imported files or datasets; results under .ledger/parquet, shown in the UI Diff results view.\n\
                  - http_fetch: arbitrary HTTP/HTTPS request, response written to project files.\n\
                  - compute_run (non-task sessions only): run commands inside the project container; project dir writable, .ledger read-only, no networking by default.\n\
                  - skill_create: use only when the user explicitly asks to create a skill.\n\
-                 - script_write: register up to 1 MiB of immutable Python source and return its scriptHash; before saving a Python DAG, call script_write and set task_update_dag TransformSpec PythonScript.scriptHash to the returned value. Identical source reuses the same hash.\n\
+                 - script_write: write up to 1 MiB of immutable SQL or Python with a meaningful lowercase kebab-case name, language and source; return scriptId and scriptHash without execution or approval. In non-task sessions write first, then use dataset_transform only when execution is requested. For a Python DAG, set TransformSpec PythonScript.scriptHash to the returned hash.\n\
                  - task_update_description: update the complete Markdown description without an approval card after confirmed task-intent changes; never changes the DAG.\n\
                  - task_update_dag: save the complete candidate DAG in a task session without an approval card, using the current description revision and DAG hash; returns the new hash.\n\
                  - task_finalize: only after the user explicitly confirms the current candidate DAG, confirm the saved graph and move the task from exploring to deliverable; accepts no replacement graph.\n\
                  - model_infer is not available inside the conversation.\n\
-                 \nSelect tools by input type: project_read accepts only Generated logical relative paths, and only project_write returns that kind of artifactPath. A computePath in any other tool result is protected .ledger storage usable only as local compute_run input; never pass it to project_read. In non-task sessions, the dataset returned by dataset_transform is directly reusable without reading CSV.",
+                 \nSelect tools by input type: project_read accepts only Generated logical relative paths, and only project_write returns that kind of artifactPath. A computePath in any other tool result is an absolute /workspace/.ledger/... container path; use it exactly as returned and only as local compute_run input; never pass it to project_read. In non-task sessions, the dataset returned by dataset_transform is directly reusable without reading CSV.",
             );
             if task.is_some() {
                 text.push_str("An importedFile:<importedFileId>@<sha256> reference in the user message is an ImportedFile input: put kind=importedFile and the exact importedFileId and sha256 in the candidate DAG's Extract.connector; never use project_read or dataset_transform for it. Probe external data with connection_preview or extract with connection_discover / connection_extract.\n");
                 text.push_str("Tool results return only paths, row counts and column metadata—data rows never enter the conversation. Never read artifacts or repeat equivalent queries to inspect invisible rows. For cleaning, normalization or formatting, write deterministic SQL or Python into the candidate Transform node and align it with the user; ask first when the rule is ambiguous. Do not execute the final conversion directly.\n");
             } else {
                 text.push_str("An importedFile:<importedFileId>@<sha256> reference in the user message is an ImportedFile input: use dataset_transform with kind=importedFile and the exact importedFileId and sha256 in DatasetRef; never use project_read for it. Probe external data with connection_preview or extract with connection_discover / connection_extract.\n");
-                text.push_str("Tool results return only paths, row counts and column metadata—data rows never enter the conversation. Never read artifacts or repeat equivalent queries to inspect invisible rows. For cleaning, normalization or formatting, use the available schema, project rules and user-supplied rules to run one deterministic final SQL statement; ask the user first when the rule is ambiguous. After success, report the row and column metadata and finish without trying to read CSV data rows.");
+                text.push_str("Tool results return only paths, row counts and column metadata—data rows never enter the conversation. Never read artifacts or repeat equivalent queries to inspect invisible rows. For cleaning, normalization or formatting, choose SQL or Python from the available schema, project rules and user-supplied rules, then call script_write once with deterministic final source and a meaningful name such as format-phone-us; never use adhoc. Tell the user the script is ready and ask whether to execute it. Only when the user explicitly requests execution, call dataset_transform with the returned scriptId and concrete inputs. After success, report row and column metadata and finish without reading CSV rows.");
             }
         }
     }
@@ -415,6 +415,7 @@ mod tests {
         for locale in [Locale::Chinese, Locale::English] {
             let prompt = system_prompt("", None, &[], &[], &[], &[], &[], locale);
             assert!(prompt.contains("computePath"));
+            assert!(prompt.contains("/workspace/.ledger/"));
             assert!(prompt.contains("project_read"));
             assert!(prompt.contains("dataset"));
             match locale {
@@ -422,13 +423,17 @@ mod tests {
                     assert!(prompt.contains("禁止传给 project_read"));
                     assert!(prompt.contains("不要为查看数据行而读取产物或重复等价查询"));
                     assert!(prompt.contains("格式化列时"));
-                    assert!(prompt.contains("确定性的最终 SQL"));
+                    assert!(prompt.contains("确定性的最终脚本"));
+                    assert!(prompt.contains("询问是否执行"));
+                    assert!(prompt.contains("script_write"));
                 }
                 Locale::English => {
                     assert!(prompt.contains("never pass it to project_read"));
                     assert!(prompt.contains("Never read artifacts or repeat equivalent queries"));
                     assert!(prompt.contains("For cleaning, normalization or formatting"));
-                    assert!(prompt.contains("deterministic final SQL"));
+                    assert!(prompt.contains("deterministic final source"));
+                    assert!(prompt.contains("ask whether to execute"));
+                    assert!(prompt.contains("script_write"));
                 }
             }
         }

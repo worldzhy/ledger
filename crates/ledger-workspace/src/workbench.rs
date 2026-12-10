@@ -14,6 +14,7 @@ use std::path::Path;
 
 use ledger_types::{
     ArtifactPreview, Catalog, DatasetRef, ExtractionBatchSummary, Initiator, TransformInput,
+    TransformScript,
 };
 
 use crate::diff::{self, DiffOutcome};
@@ -22,6 +23,7 @@ use crate::extraction::{self, ExtractParams};
 use crate::preview;
 use crate::query::{self, QueryOutcome};
 use crate::store;
+use crate::transform_runner::TransformRunner;
 use ledger_connector_client::ConnectorClient;
 #[cfg(test)]
 use ledger_connector_client::{ConnectorClientError, HostHealth};
@@ -137,23 +139,27 @@ async fn extract_inner(
     Ok(ExtractionBatchSummary::from_record(&record))
 }
 
-/// Runs one ad-hoc SQL transform and always returns a record, succeeded or
-/// failed.
-pub fn query(
+/// Runs one ad-hoc transform and always returns a record, succeeded or failed.
+pub async fn execute(
     project_dir: &Path,
-    sql: String,
+    script: TransformScript,
+    source: String,
     inputs: Vec<TransformInput>,
     max_rows: Option<u64>,
+    runner: &dyn TransformRunner,
 ) -> Result<QueryOutcome, WorkspaceError> {
-    query::query(
+    query::execute(
         project_dir,
+        runner,
         query::QueryParams {
-            sql,
+            script,
+            source,
             inputs,
             max_rows: max_rows.unwrap_or(query::DEFAULT_MAX_ROWS),
             initiator: Initiator::Manual,
         },
     )
+    .await
 }
 
 /// Settles deliverable runs that a dead host process left `running`.

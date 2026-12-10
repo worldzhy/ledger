@@ -1,18 +1,16 @@
-//! Local-DuckDB SQL over already-extracted data.
-//!
-//! Unlike `connection.preview`, this tool targets `DatasetRef` inputs
-//! (extraction batches, transform results, imported files) and always creates
-//! a `TransformRecord` of kind `adhoc` in ledger.db. The result is staged
-//! through `ledger_workspace::query`, committed into the content-addressed
-//! parquet catalog, and a CSV mirror is written to the session artifact
-//! directory so the caller can open the data locally.
+//! Execute an immutable conversational transform over committed datasets.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use ledger_types::{
-    cell_text, ColumnInfo, ColumnSchema, DatasetRef, LogicalType, ToolCategory, ToolResult,
-    ToolStatus, TransformInput, TransformRecord,
+    ColumnInfo, DatasetRef, LogicalType, ToolCategory, ToolResult, ToolStatus, TransformInput,
+    TransformRecord, TransformScript,
 };
-use ledger_workspace::query::{query as run_query, QueryParams};
+use ledger_workspace::query::{execute as run_transform, QueryParams};
+use ledger_workspace::transform_runner::{
+    TransformRunError, TransformRunOutcome, TransformRunRequest, TransformRunner,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -29,7 +27,7 @@ const HARD_MAX_ROWS: u64 = 50_000;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataQueryInput {
-    pub sql: String,
+    pub script_id: String,
     pub inputs: Vec<TransformInput>,
     #[serde(default)]
     pub max_rows: Option<u64>,
@@ -37,10 +35,9 @@ pub struct DataQueryInput {
 
 impl DataQueryInput {
     pub fn prepare(&self, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
-        let sql = self.sql.trim();
-        if sql.is_empty() {
+        if self.script_id.trim().is_empty() {
             return Err(ToolError::InvalidRequest(String::from(
-                "SQL must not be empty",
+                "scriptId must not be empty",
             )));
         }
         validate_inputs(&self.inputs)?;
@@ -48,16 +45,35 @@ impl DataQueryInput {
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
+        let (script, source) = load_script(ctx, &self.script_id)?;
+        let approval_basis = json!({
+            "scriptId": script.script_id,
+            "scriptHash": script.script_hash,
+            "inputs": self.inputs,
+            "maxRows": max_rows,
+        });
+        let request_hash = ledger_types::sha256_hex(
+            serde_json::to_string(&approval_basis)
+                .map_err(|error| ToolError::Protocol(error.to_string()))?
+                .as_bytes(),
+        );
         Ok(PreparedCall {
             tool: String::from("dataset.transform"),
-            target: ctx.project_dir.to_string_lossy().into_owned(),
+            target: script.script_id.clone(),
             category: ToolCategory::LocalWrite,
-            summary: format!("对本地 {} 个输入执行只读查询", self.inputs.len()),
+            summary: format!(
+                "执行 {} 转换 {}，读取本地 {} 个输入",
+                script.language.as_str(),
+                script.name,
+                self.inputs.len()
+            ),
             impact: format!(
-                "最多返回 {max_rows} 行，结果写入会话产物目录；同时生成 TransformRecord 供后续 DAG 使用"
+                "最多返回 {max_rows} 行，结果写入统一 Parquet catalog；同时生成 TransformRecord 供后续转换或 DAG 使用"
             ),
             reversible: true,
             fields: vec![
+                format!("脚本：{} ({})", script.name, script.script_id),
+                format!("Script Hash：{}", script.script_hash),
                 format!(
                     "输入别名：{}",
                     self.inputs
@@ -66,17 +82,25 @@ impl DataQueryInput {
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                format!("SQL：{}", head(sql, 200)),
+                format!("源码：{}", head(&source, 200)),
                 format!("最大行数：{}", max_rows),
             ],
-            permanent_allowed: true,
-            request_hash: String::new(),
+            permanent_allowed: false,
+            request_hash,
             policy: None,
         })
     }
 }
 
-pub struct DatasetTransformTool;
+pub struct DatasetTransformTool {
+    runner: Option<Arc<dyn TransformRunner>>,
+}
+
+impl DatasetTransformTool {
+    pub fn new(runner: Option<Arc<dyn TransformRunner>>) -> Self {
+        Self { runner }
+    }
+}
 
 #[async_trait]
 impl Tool for DatasetTransformTool {
@@ -89,13 +113,13 @@ impl Tool for DatasetTransformTool {
             "type": "function",
             "function": {
                 "name": "dataset.transform",
-                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or imported files referenced by importedFileId and sha256). Creates an ad-hoc TransformRecord. Returns row count, columns and dataset, a TransformResult DatasetRef that can be passed directly as a later dataset.transform inputs[].table or DAG input. Never returns data rows. The UI-only CSV artifactPath is withheld from the model; its computePath is only for local compute.run processing, never project.read. Do not repeat equivalent queries to inspect invisible rows; use deterministic final SQL for the requested transformation.",
+                "description": "Execute a previously written TransformScript by scriptId over locally committed datasets. Call script.write first and ask for execution approval through this tool; do not put SQL or Python source in this call. Supports SQL and Python, creates a named ad-hoc TransformRecord and a unified Parquet result, and returns a reusable TransformResult DatasetRef with row, column, hash and byte metadata. Never returns data rows and does not create CSV or session files. Do not repeat equivalent transforms to inspect invisible rows.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "sql": {
+                        "scriptId": {
                             "type": "string",
-                            "description": "A single SELECT statement. Aliases from the `inputs` array are available as table names."
+                            "description": "The scriptId returned by script.write. Its immutable source and scriptHash are bound into this approval."
                         },
                         "inputs": {
                             "type": "array",
@@ -106,7 +130,7 @@ impl Tool for DatasetTransformTool {
                                 "properties": {
                                     "alias": {
                                         "type": "string",
-                                        "description": "SQL table name for this input; must start with a letter or underscore."
+                                        "description": "Input alias; must start with a letter or underscore. SQL exposes it as a table name."
                                     },
                                     "table": dataset_ref_schema()
                                 }
@@ -118,7 +142,7 @@ impl Tool for DatasetTransformTool {
                             "maximum": 50000
                         }
                     },
-                    "required": ["sql", "inputs"]
+                    "required": ["scriptId", "inputs"]
                 }
             }
         })
@@ -145,65 +169,66 @@ impl Tool for DatasetTransformTool {
             .max_rows
             .unwrap_or(DEFAULT_MAX_ROWS)
             .clamp(1, HARD_MAX_ROWS);
+        let (script, source) = load_script(ctx, &input.script_id)?;
+        let unavailable = UnavailableTransformRunner;
+        let runner = self.runner.as_deref().unwrap_or(&unavailable);
 
-        let outcome = run_query(
+        let outcome = run_transform(
             &ctx.project_dir,
+            runner,
             QueryParams {
-                sql: input.sql,
+                script,
+                source,
                 inputs: input.inputs.clone(),
                 max_rows,
                 initiator: agent(ctx, call_id),
             },
         )
-        .map_err(|e| ToolError::Database(format!("query worker failure: {e}")))?;
+        .await
+        .map_err(|e| ToolError::Database(format!("transform worker failure: {e}")))?;
 
         if outcome.record.status == ledger_types::TransformStatus::Failed {
             let message = outcome
                 .message
                 .clone()
-                .unwrap_or_else(|| String::from("query worker reported failure"));
+                .unwrap_or_else(|| String::from("transform worker reported failure"));
             return Err(ToolError::Protocol(message));
         }
 
-        let record = outcome.record;
-        let dataset = transform_dataset(&record)?;
-        let (columns, values) = read_result(&ctx.project_dir, &record)?;
+        transform_result(outcome.record)
+    }
+}
 
-        let artifact = ctx.artifact_file(call_id, "query-result.csv")?;
-        write_csv(&artifact, &columns, &values)?;
-
-        let content_hash = ledger_workspace::store::hash_file(&artifact)
-            .map_err(|e| ToolError::Protocol(format!("cannot hash CSV artifact: {e}")))?;
-        let bytes_out = std::fs::metadata(&artifact).map(|m| m.len()).unwrap_or(0);
-        let truncated = record
-            .row_count
-            .map(|rows| rows >= max_rows)
-            .unwrap_or(false);
-
-        Ok(ToolResult {
-            protocol: String::from(ledger_types::TOOL_PROTOCOL),
-            status: ToolStatus::Succeeded,
-            error_code: None,
-            error_message: None,
-            artifact_path: Some(ctx.relative(&artifact)),
-            dataset: Some(dataset),
-            bytes_in: 0,
-            bytes_out,
-            content_hash: Some(content_hash),
-            row_count: record.row_count,
-            columns: columns
-                .iter()
-                .map(|column| ColumnInfo {
-                    name: column.name.clone(),
-                    kind: String::from(logical_label(&column.logical_type)),
-                })
-                .collect(),
-            truncated,
-            status_code: None,
-            text: None,
-            run: None,
-            duration_ms: 0,
+fn load_script(ctx: &ToolContext, script_id: &str) -> Result<(TransformScript, String), ToolError> {
+    let project_dir = ctx.project_dir.clone();
+    let script_id = script_id.to_string();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+        Box::pin(async move {
+            let content = ledger_db::ContentStore::new(&project_dir, pool).await?;
+            let script = content
+                .get_transform_script(&script_id)
+                .await?
+                .ok_or_else(|| {
+                    ledger_db::DbError::NotFound(format!("transform script `{script_id}`"))
+                })?;
+            let source = content.transform_script_source(&script.script_id).await?;
+            Ok((script, source))
         })
+    })
+    .map_err(|error| ToolError::InvalidRequest(error.to_string()))
+}
+
+struct UnavailableTransformRunner;
+
+#[async_trait]
+impl TransformRunner for UnavailableTransformRunner {
+    async fn run(
+        &self,
+        _request: TransformRunRequest,
+    ) -> Result<TransformRunOutcome, TransformRunError> {
+        Err(TransformRunError::new(
+            "Python transforms require the application transform runner",
+        ))
     }
 }
 
@@ -218,47 +243,42 @@ fn transform_dataset(record: &TransformRecord) -> Result<DatasetRef, ToolError> 
     })
 }
 
-/// Materialized result read back from the registered parquet: columns plus one
-/// cell vector per row (`None` for null).
-type ResultRows = (
-    Vec<ColumnSchema>,
-    Vec<Vec<Option<ledger_types::ScalarValue>>>,
-);
-
-fn read_result(
-    project_dir: &std::path::Path,
-    record: &TransformRecord,
-) -> Result<ResultRows, ToolError> {
-    let result_hash = record
-        .result_hash
+fn transform_result(record: TransformRecord) -> Result<ToolResult, ToolError> {
+    let dataset = transform_dataset(&record)?;
+    let columns = record
+        .schema
         .as_deref()
-        .ok_or_else(|| ToolError::Protocol(String::from("record has no result hash")))?;
-    let path = ledger_parquet_catalog::resolve_parquet_hash(project_dir, result_hash)
-        .map_err(|e| ToolError::Protocol(format!("cannot resolve transform result: {e}")))?;
-    ledger_parquet_io::read_table(&path)
-        .map_err(|e| ToolError::Protocol(format!("cannot read transform result: {e}")))
-}
+        .ok_or_else(|| ToolError::Protocol(String::from("record has no result schema")))?;
+    let max_rows = record.max_rows.unwrap_or(DEFAULT_MAX_ROWS);
+    let truncated = record
+        .row_count
+        .map(|rows| rows >= max_rows)
+        .unwrap_or(false);
 
-fn write_csv(
-    path: &std::path::Path,
-    columns: &[ColumnSchema],
-    rows: &[Vec<Option<ledger_types::ScalarValue>>],
-) -> Result<(), ToolError> {
-    let mut writer = csv::WriterBuilder::new()
-        .from_path(path)
-        .map_err(|e| ToolError::Protocol(format!("cannot write CSV artifact: {e}")))?;
-    writer
-        .write_record(columns.iter().map(|c| c.name.as_str()))
-        .map_err(|e| ToolError::Protocol(format!("csv header error: {e}")))?;
-    for row in rows {
-        let record: Vec<String> = row.iter().map(cell_text).collect();
-        writer
-            .write_record(record)
-            .map_err(|e| ToolError::Protocol(format!("csv row error: {e}")))?;
-    }
-    writer
-        .flush()
-        .map_err(|e| ToolError::Protocol(format!("csv flush error: {e}")))
+    Ok(ToolResult {
+        protocol: String::from(ledger_types::TOOL_PROTOCOL),
+        status: ToolStatus::Succeeded,
+        error_code: None,
+        error_message: None,
+        artifact_path: None,
+        dataset: Some(dataset),
+        bytes_in: 0,
+        bytes_out: record.bytes.unwrap_or(0),
+        content_hash: record.result_hash.clone(),
+        row_count: record.row_count,
+        columns: columns
+            .iter()
+            .map(|column| ColumnInfo {
+                name: column.name.clone(),
+                kind: String::from(logical_label(&column.logical_type)),
+            })
+            .collect(),
+        truncated,
+        status_code: None,
+        text: None,
+        run: None,
+        duration_ms: 0,
+    })
 }
 
 fn logical_label(logical: &LogicalType) -> &'static str {
@@ -277,80 +297,97 @@ fn logical_label(logical: &LogicalType) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
     use ledger_settings::credentials::MemoryStore;
+    use ledger_types::ScriptLanguage;
 
     #[test]
-    fn schema_declares_data_query() {
-        let tool = DatasetTransformTool;
+    fn schema_declares_script_execution() {
+        let tool = DatasetTransformTool::new(None);
         assert_eq!(tool.name(), "dataset.transform");
         assert!(tool.chat_exposed());
         let schema = tool.schema();
-        assert_eq!(schema["function"]["name"], "dataset.transform");
-        assert!(schema["function"]["parameters"]["properties"]
-            .get("sql")
-            .is_some());
-        assert!(schema["function"]["parameters"]["properties"]
-            .get("inputs")
-            .is_some());
-        let table = &schema["function"]["parameters"]["properties"]["inputs"]["items"]
-            ["properties"]["table"];
+        let properties = &schema["function"]["parameters"]["properties"];
+        assert!(properties.get("scriptId").is_some());
+        assert!(properties.get("sql").is_none());
+        assert!(properties.get("inputs").is_some());
+        let table = &properties["inputs"]["items"]["properties"]["table"];
         assert!(table["properties"]["kind"]["enum"]
             .as_array()
             .expect("dataset kinds")
             .iter()
             .any(|kind| kind == "importedFile"));
-        assert!(table["properties"].get("importedFileId").is_some());
         let description = schema["function"]["description"]
             .as_str()
             .expect("description");
         assert!(description.contains("TransformResult DatasetRef"));
-        assert!(description.contains("never project.read"));
-        assert!(description.contains("Do not repeat equivalent queries"));
+        assert!(description.contains("does not create CSV or session files"));
+        assert!(description.contains("Call script.write first"));
     }
 
     #[test]
-    fn transform_output_is_classified_as_local_write() {
-        let sha = "0".repeat(64);
-        let input: DataQueryInput = parse_args(&json!({
-            "sql": "SELECT 1",
-            "inputs": [{
-                "table": { "kind": "importedFile", "importedFileId": "import-a", "sha256": sha },
-                "alias": "source"
-            }]
-        }))
-        .expect("args");
+    fn empty_inputs_are_rejected_before_script_lookup() {
+        let input = DataQueryInput {
+            script_id: String::from("script-1"),
+            inputs: vec![],
+            max_rows: None,
+        };
         let tmp = tempfile::tempdir().unwrap();
         let ctx = make_ctx(tmp.path());
+        assert!(input.prepare(&ctx).is_err());
+    }
 
+    #[test]
+    fn approval_binds_script_hash_inputs_and_row_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(tmp.path());
+        let source = "SELECT * FROM source";
+        let project_dir = tmp.path().to_path_buf();
+        let pool = ledger_db::run_sync(&project_dir.clone(), move |pool| {
+            Box::pin(async move {
+                let content = ledger_db::ContentStore::new(&project_dir, pool).await?;
+                content
+                    .put_transform_script(
+                        "script-1",
+                        "format-phone-us",
+                        ScriptLanguage::Sql,
+                        source,
+                        "test",
+                    )
+                    .await
+            })
+        })
+        .expect("write script");
+        let sha = "0".repeat(64);
+        let input = DataQueryInput {
+            script_id: pool.script_id.clone(),
+            inputs: vec![TransformInput {
+                table: DatasetRef::ImportedFile {
+                    imported_file_id: String::from("import-a"),
+                    sha256: sha,
+                },
+                alias: Some(String::from("source")),
+            }],
+            max_rows: Some(25),
+        };
         let prepared = input.prepare(&ctx).expect("prepare");
         assert_eq!(prepared.category, ToolCategory::LocalWrite);
-    }
-
-    #[test]
-    fn empty_sql_is_rejected() {
-        let input = DataQueryInput {
-            sql: String::from("   "),
-            inputs: vec![],
-            max_rows: None,
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let ctx = make_ctx(tmp.path());
-        assert!(input.prepare(&ctx).is_err());
-    }
-
-    #[test]
-    fn empty_inputs_is_rejected() {
-        let input = DataQueryInput {
-            sql: String::from("SELECT 1"),
-            inputs: vec![],
-            max_rows: None,
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let ctx = make_ctx(tmp.path());
-        assert!(input.prepare(&ctx).is_err());
+        assert!(!prepared.permanent_allowed);
+        assert!(prepared
+            .fields
+            .iter()
+            .any(|field| field.contains(&pool.script_hash)));
+        let expected = ledger_types::sha256_hex(
+            serde_json::to_string(&json!({
+                "scriptId": pool.script_id,
+                "scriptHash": pool.script_hash,
+                "inputs": input.inputs,
+                "maxRows": 25,
+            }))
+            .unwrap()
+            .as_bytes(),
+        );
+        assert_eq!(prepared.request_hash, expected);
     }
 
     fn transform_record(result_hash: Option<String>) -> TransformRecord {
@@ -359,7 +396,7 @@ mod tests {
             kind: ledger_types::TransformKind::Adhoc,
             node_id: None,
             parent_run_id: None,
-            name: String::from("adhoc"),
+            name: String::from("format-phone-us"),
             implementation: String::from("SELECT 1"),
             script_hash: String::from("script-hash"),
             requires_review: false,
@@ -393,62 +430,33 @@ mod tests {
                 semantic_hash: String::from("semantic-hash"),
             }
         );
-        assert_eq!(
-            serde_json::to_value(dataset).expect("dataset json"),
-            json!({
-                "kind": "transformResult",
-                "transformId": "transform-test",
-                "semanticHash": "semantic-hash",
-            })
-        );
-
         let mut missing = record;
         missing.semantic_hash = None;
         assert!(transform_dataset(&missing).is_err());
     }
 
     #[test]
-    fn read_result_resolves_the_result_hash_through_the_parquet_catalog() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let project_dir = directory.path();
-        let columns = vec![ColumnSchema {
+    fn transform_result_exposes_only_a_dataset_and_parquet_metadata() {
+        let mut record = transform_record(Some(String::from("result-hash")));
+        record.schema = Some(vec![ledger_types::ColumnSchema {
             name: String::from("id"),
             logical_type: LogicalType::Int64,
             nullable: false,
-        }];
-        let rows = vec![vec![Some(ledger_types::ScalarValue::Int64(42))]];
-        let source = project_dir.join("staging.parquet");
-        let mut sink =
-            ledger_parquet_io::BatchSink::create(&source, &columns).expect("create parquet sink");
-        sink.write(&ledger_parquet_io::record_batch(&columns, &rows).expect("record batch"))
-            .expect("write row");
-        let summary = sink.finish().expect("finish parquet");
-        let committed = ledger_parquet_catalog::parquet_file(project_dir, &summary.sha256)
-            .expect("catalog path");
-        std::fs::create_dir_all(committed.parent().expect("catalog parent"))
-            .expect("create catalog directory");
-        std::fs::rename(&summary.path, &committed).expect("commit parquet");
-
-        let (actual_columns, actual_rows) =
-            read_result(project_dir, &transform_record(Some(summary.sha256)))
-                .expect("read content-addressed result");
-        assert_eq!(actual_columns, columns);
-        assert!(actual_rows.len() == rows.len());
-        assert!(actual_rows.iter().zip(&rows).all(|(actual, expected)| {
-            actual.len() == expected.len()
-                && actual
-                    .iter()
-                    .zip(expected)
-                    .all(|(actual, expected)| match (actual, expected) {
-                        (Some(actual), Some(expected)) => actual.value_eq(expected),
-                        (None, None) => true,
-                        _ => false,
-                    })
-        }));
-
-        let error = read_result(project_dir, &transform_record(None))
-            .expect_err("a successful result requires its content hash");
-        assert!(error.to_string().contains("no result hash"));
+        }]);
+        record.bytes = Some(128);
+        let result = transform_result(record).expect("transform result");
+        assert_eq!(result.artifact_path, None);
+        assert_eq!(result.bytes_out, 128);
+        assert_eq!(result.content_hash.as_deref(), Some("result-hash"));
+        assert_eq!(result.row_count, Some(1));
+        assert_eq!(result.columns.len(), 1);
+        assert_eq!(
+            result.dataset,
+            Some(DatasetRef::TransformResult {
+                transform_id: String::from("transform-test"),
+                semantic_hash: String::from("semantic-hash"),
+            })
+        );
     }
 
     fn make_ctx(project_dir: &std::path::Path) -> ToolContext {

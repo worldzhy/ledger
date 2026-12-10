@@ -69,6 +69,7 @@ pub(crate) fn runtime_for(
             runner,
             connector: state.connector.clone(),
             limits: config_snapshot.limits,
+            transform_runner: state.transform_runner.clone(),
         },
         locale,
     ))

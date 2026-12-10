@@ -146,15 +146,40 @@ pub async fn dataset_transform(
     max_rows: Option<u64>,
 ) -> CommandResult<TransformAttempt> {
     let project_dir = project(&state)?;
-    crate::commands::blocking(move || {
-        workbench::query(&project_dir, sql, inputs, max_rows)
-            .map(|outcome| TransformAttempt {
-                record: outcome.record,
-                message: outcome.message,
-            })
-            .map_err(AppError::from)
+    let pool = ledger_db::open(&project_dir)
+        .await
+        .map_err(AppError::from)?;
+    let content = ledger_db::ContentStore::new(&project_dir, pool)
+        .await
+        .map_err(AppError::from)?;
+    let script = content
+        .put_transform_script(
+            &ledger_parquet_catalog::new_record_id(),
+            "manual-sql-transform",
+            ledger_types::ScriptLanguage::Sql,
+            &sql,
+            "manual",
+        )
+        .await
+        .map_err(AppError::from)?;
+    let source = content
+        .transform_script_source(&script.script_id)
+        .await
+        .map_err(AppError::from)?;
+    let outcome = workbench::execute(
+        &project_dir,
+        script,
+        source,
+        inputs,
+        max_rows,
+        state.transform_runner.as_ref(),
+    )
+    .await
+    .map_err(AppError::from)?;
+    Ok(TransformAttempt {
+        record: outcome.record,
+        message: outcome.message,
     })
-    .await?
 }
 
 #[tauri::command]

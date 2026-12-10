@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 import { useDictionary } from "@/i18n/locale";
 import type {
   ApprovalAction,
@@ -26,6 +27,7 @@ export function MessageList({
   restoreCardOpen,
   onCloseRestoreCard,
   onDecide,
+  onOpenScript,
 }: {
   active: ConversationSession | null;
   streaming: Record<string, string>;
@@ -36,6 +38,7 @@ export function MessageList({
   restoreCardOpen: boolean;
   onCloseRestoreCard: () => void;
   onDecide: (id: string, action: ApprovalAction) => void;
+  onOpenScript: (selection: ScriptSelection) => void;
 }) {
   const dict = useDictionary().conversation;
   return (
@@ -45,6 +48,7 @@ export function MessageList({
           key={message.id}
           message={message}
           record={message.toolCallId ? records[message.toolCallId] : undefined}
+          onOpenScript={onOpenScript}
         />
       ))}
       {Object.entries(streaming).map(([messageId, text]) => (
@@ -70,7 +74,15 @@ export function MessageList({
   );
 }
 
-function MessageBubble({ message, record }: { message: ChatMessage; record?: ToolCallRecord }) {
+function MessageBubble({
+  message,
+  record,
+  onOpenScript,
+}: {
+  message: ChatMessage;
+  record?: ToolCallRecord;
+  onOpenScript: (selection: ScriptSelection) => void;
+}) {
   const labels = useDictionary().labels;
   const dict = useDictionary().conversation;
   if (message.role === "user") {
@@ -84,7 +96,7 @@ function MessageBubble({ message, record }: { message: ChatMessage; record?: Too
   }
 
   if (message.role === "tool") {
-    return <ToolCallBlock message={message} record={record} />;
+    return <ToolCallBlock message={message} record={record} onOpenScript={onOpenScript} />;
   }
 
   if (message.role === "system") {

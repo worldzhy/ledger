@@ -12,6 +12,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     listTasks: vi.fn(),
     listTransforms: vi.fn(),
+    listTransformScripts: vi.fn(),
     taskGraph: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
@@ -86,6 +87,7 @@ describe("ScriptsPanel", () => {
   beforeEach(() => {
     vi.mocked(api.listTasks).mockReset().mockResolvedValue([task]);
     vi.mocked(api.listTransforms).mockReset().mockResolvedValue([adhoc]);
+    vi.mocked(api.listTransformScripts).mockReset().mockResolvedValue([]);
     vi.mocked(api.taskGraph).mockReset().mockResolvedValue(graph);
   });
 

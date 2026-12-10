@@ -388,8 +388,11 @@ export const en: AppCopy = {
       loadFailed: "Failed to load the script file",
       kindLabel: "Origin",
       adhocLabel: "Ad hoc transform",
+      definitionLabel: "Transform definition",
+      languageLabel: "Language",
       hashLabel: "Script hash",
       startedAtLabel: "Started",
+      createdAtLabel: "Created",
     },
   },
   conversation: {
@@ -834,7 +837,6 @@ export const en: AppCopy = {
       connectionRequired: "This backup has no default connection; pick a target connection first.",
       submit: "Create",
       creating: "Creating…",
-      success: "Task created.",
       missingGoal: "Please provide a one-line goal.",
     },
     trace: {

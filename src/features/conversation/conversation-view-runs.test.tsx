@@ -10,12 +10,14 @@ import type { ScriptSelection } from "@/features/scripts/script-selection";
 
 import { ConversationView } from "./conversation-view";
 
-const { dagChanged } = vi.hoisted(() => ({
+const { dagChanged, openSession } = vi.hoisted(() => ({
   dagChanged: { current: undefined as ((taskId: string) => void) | undefined },
+  openSession: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
   api: {
+    createSession: vi.fn(),
     listTasks: vi.fn(),
     listTaskRunsByTask: vi.fn(),
     listTransforms: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock("./use-conversation", () => ({
       diffError: null,
       bottom: { hasMore: false, total: 0, next: vi.fn() },
       locked: false,
+      openSession,
       send: vi.fn(),
       decide: vi.fn(),
       importFile: vi.fn(),
@@ -74,7 +77,11 @@ vi.mock("./project-selector", () => ({
     </>
   ),
 }));
-vi.mock("./task-create-card", () => ({ TaskCreateCard: () => null }));
+vi.mock("./task-create-card", () => ({
+  TaskCreateCard: ({ onCreated }: { onCreated: () => void }) => (
+    <button onClick={onCreated}>Finish task creation</button>
+  ),
+}));
 vi.mock("../settings/project-settings", () => ({ ProjectSettings: () => null }));
 vi.mock("../settings/system-settings", () => ({
   SystemSettings: ({ onSetProjectsRoot }: { onSetProjectsRoot: (path: string) => void }) => (
@@ -168,6 +175,15 @@ function renderView(projectDir: string | null = "/project", settingsState: "gene
 
 describe("ConversationView task run selection", () => {
   beforeEach(() => {
+    openSession.mockReset().mockResolvedValue(undefined);
+    vi.mocked(api.createSession).mockReset().mockResolvedValue({
+      id: "session-created",
+      title: "New task",
+      pinned: false,
+      createdAt: "2026-12-10T00:00:00Z",
+      updatedAt: "2026-12-10T00:00:00Z",
+      messages: [],
+    });
     vi.mocked(api.listTasks).mockReset().mockResolvedValue([]);
     vi.mocked(api.listTaskRunsByTask).mockReset().mockResolvedValue([]);
     vi.mocked(api.listTransforms).mockReset().mockResolvedValue([]);
@@ -194,6 +210,17 @@ describe("ConversationView task run selection", () => {
     expect(api.datasetListDiffs).not.toHaveBeenCalled();
     expect(api.listTasks).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("opens the new session and dismisses the creation card after task creation", async () => {
+    const user = userEvent.setup();
+    renderView();
+
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    await user.click(await screen.findByRole("button", { name: "Finish task creation" }));
+
+    expect(openSession).toHaveBeenCalledWith("session-created");
+    expect(screen.queryByRole("button", { name: "Finish task creation" })).not.toBeInTheDocument();
   });
 
   it("clears the selected run whenever a task is opened", async () => {

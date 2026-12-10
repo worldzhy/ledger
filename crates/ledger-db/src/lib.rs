@@ -106,7 +106,7 @@ use sqlx::SqlitePool;
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 /// Opens (or creates) `<project>/.ledger/ledger.db`.
 ///

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, ListPlus, Loader2 } from "lucide-react";
+import { ListPlus, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,29 +19,19 @@ import { BackupRowList } from "./backup-row-list";
  *   per-row connection override) and call `restoreCreateTask`.
  *
  * On submit, `api.createTask` is invoked with the goal as the task name,
- * the new session's id, and the chosen template — then `onTasksChanged`
- * refreshes the left task list.
+ * the new session's id, and the chosen template — then `onCreated` opens
+ * the session and refreshes the left task list.
  */
-export function TaskCreateCard({
-  session,
-  onTasksChanged,
-}: {
-  session: ConversationSession;
-  onTasksChanged: () => void;
-}) {
+export function TaskCreateCard({ session, onCreated }: { session: ConversationSession; onCreated: () => void }) {
   const dict = useDictionary().run.taskCreate;
   const [template, setTemplate] = useState<"execute" | "restore">("execute");
   const [goal, setGoal] = useState("");
   const [selectedBackup, setSelectedBackup] = useState<BackupRowDto | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
-    if (done) {
-      return;
-    }
     const name = goal.trim();
     if (name.length === 0) {
       setError(dict.missingGoal);
@@ -63,27 +53,12 @@ export function TaskCreateCard({
         await api.restoreCreateTask(selectedBackup.backupId, override);
       }
       await api.createTask(name, session.id, template);
-      setDone(true);
-      onTasksChanged();
+      onCreated();
     } catch (caught) {
       setError(commandError(caught).message);
     } finally {
       setSubmitting(false);
     }
-  }
-
-  if (done) {
-    return (
-      <div
-        className="mx-auto max-w-lg rounded-md border bg-card/80 p-4 text-sm shadow-sm"
-        data-testid="task-create-card"
-      >
-        <p className="flex items-center gap-2 text-success">
-          <CheckCircle2 className="size-4" />
-          {dict.success}
-        </p>
-      </div>
-    );
   }
 
   return (

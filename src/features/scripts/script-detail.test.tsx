@@ -84,4 +84,31 @@ describe("ScriptDetail", () => {
     expect(readArtifact).toHaveBeenCalledWith("scripts/resolve.py");
     readArtifact.mockRestore();
   });
+
+  it("loads the complete source of an unexecuted transform definition", async () => {
+    const readTransformScript = vi
+      .spyOn(api, "readTransformScript")
+      .mockResolvedValue("SELECT REGEXP_REPLACE(phone, '[^0-9]', '', 'g') FROM customers");
+    const definition: ScriptSelection = {
+      kind: "definition",
+      script: {
+        scriptId: "script-1",
+        name: "format-phone-us",
+        language: "sql",
+        scriptHash: "a".repeat(64),
+        createdAt: "2026-12-11T00:00:00Z",
+      },
+    };
+    render(
+      <LocaleProvider locale="english">
+        <ScriptDetail selection={definition} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByText(/REGEXP_REPLACE/)).toBeInTheDocument();
+    expect(screen.getByText("format-phone-us")).toBeInTheDocument();
+    expect(screen.getByText("Transform definition")).toBeInTheDocument();
+    expect(readTransformScript).toHaveBeenCalledWith("script-1");
+    readTransformScript.mockRestore();
+  });
 });

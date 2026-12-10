@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use ledger_types::{GeneratedFile, ImportedFile};
+use ledger_types::{GeneratedFile, ImportedFile, ScriptLanguage, TransformScript};
 use sqlx::{Row, SqlitePool};
 use tokio::fs;
 
@@ -123,15 +123,97 @@ impl ContentStore {
     }
 
     pub async fn put_script(&self, source_code: &str, origin: &str) -> Result<String> {
+        self.put_script_in_language(source_code, ScriptLanguage::Python, origin)
+            .await
+    }
+
+    pub async fn put_transform_script(
+        &self,
+        script_id: &str,
+        name: &str,
+        language: ScriptLanguage,
+        source_code: &str,
+        origin: &str,
+    ) -> Result<TransformScript> {
+        validate_id(script_id)?;
+        let script_hash = self
+            .put_script_in_language(source_code, language, origin)
+            .await?;
+        let created_at = ledger_types::now();
+        sqlx::query(
+            "INSERT INTO transform_script (script_id, name, language, script_hash, created_at)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(script_id)
+        .bind(name)
+        .bind(language.as_str())
+        .bind(&script_hash)
+        .bind(&created_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(TransformScript {
+            script_id: script_id.to_string(),
+            name: name.to_string(),
+            language,
+            script_hash,
+            created_at,
+        })
+    }
+
+    pub async fn get_transform_script(&self, script_id: &str) -> Result<Option<TransformScript>> {
+        validate_id(script_id)?;
+        let row = sqlx::query(
+            "SELECT script_id, name, language, script_hash, created_at
+             FROM transform_script WHERE script_id = ?",
+        )
+        .bind(script_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.as_ref().map(transform_script_from_row).transpose()
+    }
+
+    pub async fn list_transform_scripts(&self) -> Result<Vec<TransformScript>> {
+        let rows = sqlx::query(
+            "SELECT script_id, name, language, script_hash, created_at
+             FROM transform_script ORDER BY created_at DESC, script_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(transform_script_from_row).collect()
+    }
+
+    pub async fn transform_script_source(&self, script_id: &str) -> Result<String> {
+        let script = self
+            .get_transform_script(script_id)
+            .await?
+            .ok_or_else(|| DbError::NotFound(format!("transform script `{script_id}`")))?;
+        let path = self
+            .script_path_in_language(&script.script_hash, script.language)
+            .await?;
+        fs::read_to_string(&path)
+            .await
+            .map_err(|error| DbError::Io(format!("cannot read `{path:?}`: {error}")))
+    }
+
+    async fn put_script_in_language(
+        &self,
+        source_code: &str,
+        language: ScriptLanguage,
+        origin: &str,
+    ) -> Result<String> {
         let hash = ledger_types::sha256_hex(source_code.as_bytes());
-        let path = self.root.join("scripts").join(format!("{hash}.py"));
+        let path = self
+            .root
+            .join("scripts")
+            .join(format!("{hash}.{}", language.extension()));
         write_immutable(&path, source_code.as_bytes()).await?;
         sqlx::query(
             "INSERT INTO script (script_hash, language, source, created_at)
-             VALUES (?, 'python', ?, ?)
-             ON CONFLICT(script_hash) DO NOTHING",
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(script_hash, language) DO NOTHING",
         )
         .bind(&hash)
+        .bind(language.as_str())
         .bind(origin)
         .bind(ledger_types::now())
         .execute(&self.pool)
@@ -140,16 +222,30 @@ impl ContentStore {
     }
 
     pub async fn script_path(&self, script_hash: &str) -> Result<PathBuf> {
+        self.script_path_in_language(script_hash, ScriptLanguage::Python)
+            .await
+    }
+
+    async fn script_path_in_language(
+        &self,
+        script_hash: &str,
+        language: ScriptLanguage,
+    ) -> Result<PathBuf> {
         validate_hash(script_hash)?;
-        let exists: Option<String> =
-            sqlx::query_scalar("SELECT script_hash FROM script WHERE script_hash = ?")
-                .bind(script_hash)
-                .fetch_optional(&self.pool)
-                .await?;
+        let exists: Option<String> = sqlx::query_scalar(
+            "SELECT script_hash FROM script WHERE script_hash = ? AND language = ?",
+        )
+        .bind(script_hash)
+        .bind(language.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
         if exists.is_none() {
             return Err(DbError::NotFound(format!("script `{script_hash}`")));
         }
-        let path = self.root.join("scripts").join(format!("{script_hash}.py"));
+        let path = self
+            .root
+            .join("scripts")
+            .join(format!("{script_hash}.{}", language.extension()));
         verify_file(&path, script_hash).await?;
         Ok(path)
     }
@@ -608,6 +704,17 @@ fn imported_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<ImportedFile> {
         size_bytes: row.try_get::<i64, _>("size_bytes")? as u64,
         format: row.try_get("format")?,
         imported_at: row.try_get("imported_at")?,
+    })
+}
+
+fn transform_script_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<TransformScript> {
+    let language: String = row.try_get("language")?;
+    Ok(TransformScript {
+        script_id: row.try_get("script_id")?,
+        name: row.try_get("name")?,
+        language: ScriptLanguage::from_stored(&language).map_err(DbError::Other)?,
+        script_hash: row.try_get("script_hash")?,
+        created_at: row.try_get("created_at")?,
     })
 }
 

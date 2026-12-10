@@ -23,8 +23,8 @@ nodeId?: string | null,
  */
 parentRunId?: string | null, 
 /**
- * Display name: the DAG node id for a declared transform, `adhoc` for a
- * one-off SQL pass.
+ * Display name: the DAG node id for a declared transform, or the source
+ * TransformScript name for a one-off execution.
  */
 name: string, 
 /**

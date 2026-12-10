@@ -58,6 +58,12 @@ impl From<ledger_agent_tools::ToolError> for AppError {
     }
 }
 
+impl From<ledger_db::DbError> for AppError {
+    fn from(error: ledger_db::DbError) -> Self {
+        AppError::from(ledger_workspace::WorkspaceError::from(error))
+    }
+}
+
 impl From<ledger_workspace::WorkspaceError> for AppError {
     fn from(error: ledger_workspace::WorkspaceError) -> Self {
         Self::new(error.error_code(), error.to_string())

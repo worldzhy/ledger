@@ -57,7 +57,7 @@ impl Tool for ComputeRunTool {
             "type": "function",
             "function": {
                 "name": "compute.run",
-                "description": "Run a shell command inside the workspace container. The workspace is mounted read-write and .ledger read-only. A computePath returned by another tool names a local input for this command, not a project.read path. Network is off unless explicitly enabled for this run. Returns the exit code, changed artifacts, the verification verdict and bounded stdout/stderr tails.",
+                "description": "Run a shell command inside the workspace container. The workspace is mounted read-write and .ledger read-only. A computePath returned by another tool is an absolute container path; use it exactly as returned as a local input for this command, not as a project.read path. Network is off unless explicitly enabled for this run. Returns the exit code, changed artifacts, the verification verdict and bounded stdout/stderr tails.",
                 "parameters": {
                     "type": "object",
                     "properties": {

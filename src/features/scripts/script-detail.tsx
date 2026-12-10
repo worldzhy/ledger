@@ -11,38 +11,46 @@ export function ScriptDetail({ selection }: { selection: ScriptSelection }) {
   const dict = useDictionary().inspector.script;
   const formatTime = useFormatTime();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const [fileCode, setFileCode] = useState("");
+  const [loadedCode, setLoadedCode] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
   const selectionKey = scriptSelectionKey(selection);
   const declared = selection.kind === "declared";
+  const definition = selection.kind === "definition";
   const filePath = declared ? selection.script.path : null;
+  const scriptId = definition ? selection.script.scriptId : null;
 
   useEffect(() => {
     let cancelled = false;
     setCopyState("idle");
-    setFileCode("");
+    setLoadedCode("");
     setFileError(null);
-    if (filePath) {
-      void api
-        .readArtifact(filePath)
-        .then((preview) => {
-          if (!cancelled) {
-            setFileCode(preview.text ?? "");
-          }
+    const load = filePath
+      ? () => api.readArtifact(filePath).then((preview) => preview.text ?? "")
+      : scriptId
+        ? () => api.readTransformScript(scriptId)
+        : null;
+    if (load) {
+      void load()
+        .then((source) => {
+          if (!cancelled) setLoadedCode(source);
         })
         .catch((caught) => {
-          if (!cancelled) {
-            setFileError(errorMessage(caught));
-          }
+          if (!cancelled) setFileError(errorMessage(caught));
         });
     }
     return () => {
       cancelled = true;
     };
-  }, [selectionKey, filePath]);
+  }, [selectionKey, filePath, scriptId]);
 
-  const name = declared ? selection.script.name : selection.record.name;
-  const code = filePath ? fileCode : declared ? selection.script.code : selection.record.implementation;
+  const name = declared || definition ? selection.script.name : selection.record.name;
+  const code = declared
+    ? filePath
+      ? loadedCode
+      : selection.script.code
+    : definition
+      ? loadedCode
+      : selection.record.implementation;
 
   async function copyCode() {
     if (!navigator.clipboard) {
@@ -78,6 +86,13 @@ export function ScriptDetail({ selection }: { selection: ScriptSelection }) {
             <DetailField label={dict.taskLabel} value={selection.taskName} />
             <DetailField label={dict.nodeLabel} value={selection.script.nodeId} mono />
             {filePath && <DetailField label={dict.pathLabel} value={filePath} mono />}
+          </>
+        ) : definition ? (
+          <>
+            <DetailField label={dict.kindLabel} value={dict.definitionLabel} />
+            <DetailField label={dict.languageLabel} value={selection.script.language.toUpperCase()} />
+            <DetailField label={dict.hashLabel} value={selection.script.scriptHash.slice(0, 12)} mono />
+            <DetailField label={dict.createdAtLabel} value={formatTime(selection.script.createdAt)} />
           </>
         ) : (
           <>

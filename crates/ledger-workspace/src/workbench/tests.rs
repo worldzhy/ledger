@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use ledger_connector_protocol::{ExtractRequest, ExtractResponse, QueryRequest, QueryResponse};
 use ledger_types::{
     Catalog, ColumnSchema, Connection, ConnectionKind, DiffStatus, ExtractionStatus, LogicalType,
-    PreviewKind, Resource, ResourceKind, ScalarValue, TransformInput, TransformStatus, WriteMode,
+    PreviewKind, Resource, ResourceKind, ScalarValue, ScriptLanguage, TransformInput,
+    TransformScript, TransformStatus, WriteMode,
 };
 use serde_json::{json, Value};
 
@@ -333,6 +334,31 @@ async fn two_batches_diff_with_the_expected_counts() {
     assert!(preview.headers.contains(&String::from("_change_type")));
 }
 
+struct QueryRunner;
+
+#[async_trait]
+impl crate::transform_runner::TransformRunner for QueryRunner {
+    async fn run(
+        &self,
+        _request: crate::transform_runner::TransformRunRequest,
+    ) -> Result<
+        crate::transform_runner::TransformRunOutcome,
+        crate::transform_runner::TransformRunError,
+    > {
+        panic!("SQL queries do not use the transform runner")
+    }
+}
+
+fn query_script(source: &str) -> TransformScript {
+    TransformScript {
+        script_id: String::from("workbench-query"),
+        name: String::from("workbench-query"),
+        language: ScriptLanguage::Sql,
+        script_hash: store::sha256_hex(source.as_bytes()),
+        created_at: String::from("2026-01-01T00:00:00Z"),
+    }
+}
+
 #[tokio::test]
 async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     let id = "fake-wbquery";
@@ -358,12 +384,14 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         prepare_worker(),
         "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running workbench tests"
     );
-    let outcome = query(
+    let source = String::from(
+        "SELECT o.id, c.label FROM orders o \
+         JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
+    );
+    let outcome = execute(
         project_dir,
-        String::from(
-            "SELECT o.id, c.label FROM orders o \
-             JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
-        ),
+        query_script(&source),
+        source,
         vec![
             TransformInput {
                 alias: Some(String::from("orders")),
@@ -375,7 +403,9 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
             },
         ],
         None,
+        &QueryRunner,
     )
+    .await
     .expect("query");
     assert_eq!(
         outcome.record.status,
@@ -417,12 +447,16 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     let error = preview_table(project_dir, &query_ref).expect_err("tampered result");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
-    let failed = query(
+    let source = String::from("SELECT * FROM not_declared");
+    let failed = execute(
         project_dir,
-        String::from("SELECT * FROM not_declared"),
+        query_script(&source),
+        source,
         Vec::new(),
         None,
+        &QueryRunner,
     )
+    .await
     .expect("failed query record");
     assert_eq!(failed.record.status, TransformStatus::Failed);
     assert!(failed.message.is_some());

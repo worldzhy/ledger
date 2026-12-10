@@ -173,13 +173,25 @@ impl Registry {
         Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
     }
 
+    /// Adds the complete application tool surface, including sandboxed Python transforms.
+    pub fn with_services(
+        client: Arc<dyn ConnectorClient>,
+        runner: Arc<dyn compute::CommandRunner>,
+        transform_runner: Arc<dyn ledger_workspace::transform_runner::TransformRunner>,
+        limits: ResourceLimits,
+    ) -> Self {
+        let mut tools = Self::standard_tools(client, Some(transform_runner));
+        tools.push(Arc::new(compute::ComputeRunTool::new(runner, limits)));
+        Self { tools }
+    }
+
     /// Adds `compute.run` and the connector client the dataset tools use.
     pub fn with_client_and_runner(
         client: Arc<dyn ConnectorClient>,
         runner: Arc<dyn compute::CommandRunner>,
         limits: ResourceLimits,
     ) -> Self {
-        let mut tools = Self::standard_tools(client);
+        let mut tools = Self::standard_tools(client, None);
         tools.push(Arc::new(compute::ComputeRunTool::new(runner, limits)));
         Self { tools }
     }
@@ -191,11 +203,14 @@ impl Registry {
     /// connector host is available the remote tools fail explicitly.
     pub fn with_client(client: Arc<dyn ConnectorClient>) -> Self {
         Self {
-            tools: Self::standard_tools(client),
+            tools: Self::standard_tools(client, None),
         }
     }
 
-    fn standard_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
+    fn standard_tools(
+        client: Arc<dyn ConnectorClient>,
+        transform_runner: Option<Arc<dyn ledger_workspace::transform_runner::TransformRunner>>,
+    ) -> Vec<Arc<dyn Tool>> {
         use connection::{
             ConnectionCallTool, ConnectionDiscoverTool, ConnectionExtractTool,
             ConnectionPreviewTool,
@@ -222,7 +237,7 @@ impl Registry {
             Arc::new(ConnectionDiscoverTool::new(client.clone())),
             Arc::new(ConnectionExtractTool::new(client.clone())),
             Arc::new(ConnectionCallTool::new(client.clone())),
-            Arc::new(DatasetTransformTool),
+            Arc::new(DatasetTransformTool::new(transform_runner)),
             Arc::new(DatasetDiffTool),
         ]
     }
@@ -275,7 +290,9 @@ impl Registry {
         };
         let request_hash = store::sha256_hex(arguments.as_bytes());
         let mut prepared = target.prepare(&value, ctx)?;
-        prepared.request_hash = request_hash;
+        if prepared.request_hash.is_empty() {
+            prepared.request_hash = request_hash;
+        }
         Ok(ToolPlan {
             prepared,
             tool: target.clone(),

@@ -30,10 +30,53 @@ pub const REVIEW_ROW_ID_COLUMN: &str = "_row_id";
 /// decision two). Written by the transform at output time; immutable.
 pub const DETERMINATION_COLUMN: &str = "_determination";
 
-/// Display name recorded for an ad-hoc transform, which has no DAG node id.
-pub const ADHOC_TRANSFORM_NAME: &str = "adhoc";
+/// Source language of an immutable transform definition.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ScriptLanguage {
+    Sql,
+    Python,
+}
 
-/// How a transform run came to exist: a one-off SQL pass the agent or the user
+impl ScriptLanguage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sql => "sql",
+            Self::Python => "python",
+        }
+    }
+
+    pub fn from_stored(value: &str) -> Result<Self, String> {
+        match value {
+            "sql" => Ok(Self::Sql),
+            "python" => Ok(Self::Python),
+            _ => Err(format!("unknown script language `{value}`")),
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Sql => "sql",
+            Self::Python => "py",
+        }
+    }
+}
+
+/// A named, immutable transform definition. Execution creates a separate
+/// [`TransformRecord`]; the definition itself has no lifecycle status.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TransformScript {
+    pub script_id: String,
+    pub name: String,
+    pub language: ScriptLanguage,
+    pub script_hash: String,
+    pub created_at: String,
+}
+
+/// How a transform run came to exist: a one-off script the agent or the user
 /// issued, or a node declared in a task DAG. Both persist the same authority
 /// record so downstream stages treat them identically.
 #[derive(
@@ -312,8 +355,8 @@ pub struct TransformRecord {
     /// Task run that executed the node; declared transforms only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_run_id: Option<String>,
-    /// Display name: the DAG node id for a declared transform, `adhoc` for a
-    /// one-off SQL pass.
+    /// Display name: the DAG node id for a declared transform, or the source
+    /// TransformScript name for a one-off execution.
     pub name: String,
     /// Implementation source: the SQL or Python body that produced the result.
     pub implementation: String,

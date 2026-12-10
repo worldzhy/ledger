@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
 import type { ConversationSession } from "@/lib/generated";
@@ -49,12 +50,79 @@ describe("MessageList", () => {
           restoreCardOpen={false}
           onCloseRestoreCard={() => undefined}
           onDecide={() => undefined}
+          onOpenScript={() => undefined}
         />
       </LocaleProvider>,
     );
 
     expect(screen.queryByText("(no text output)")).not.toBeInTheDocument();
     expect(screen.getByText("Transform local dataset")).toBeInTheDocument();
+  });
+
+  it("opens a written transform script from its conversation card", async () => {
+    const script = {
+      scriptId: "script-1",
+      name: "format-phone-us",
+      language: "sql",
+      scriptHash: "a".repeat(64),
+      createdAt: "2026-12-11T00:00:00Z",
+    } as const;
+    const active = {
+      id: "session-1",
+      title: "Conversation",
+      pinned: false,
+      createdAt: "2026-12-11T00:00:00Z",
+      updatedAt: "2026-12-11T00:00:00Z",
+      messages: [
+        {
+          id: "message-script",
+          role: "tool",
+          createdAt: "2026-12-11T00:00:00Z",
+          content: "",
+          toolCalls: [],
+          toolCallId: "call-script",
+          toolName: "script.write",
+          toolResult: {
+            protocol: "ledger.tool.v1",
+            status: "succeeded",
+            errorCode: null,
+            errorMessage: null,
+            artifactPath: null,
+            dataset: null,
+            bytesIn: 20,
+            bytesOut: 20,
+            contentHash: script.scriptHash,
+            rowCount: null,
+            columns: [],
+            truncated: false,
+            statusCode: null,
+            text: JSON.stringify(script),
+            run: null,
+            durationMs: 0,
+          },
+        },
+      ],
+    } as ConversationSession;
+    const onOpenScript = vi.fn();
+    render(
+      <LocaleProvider locale="english">
+        <MessageList
+          active={active}
+          streaming={{}}
+          approvals={[]}
+          records={{}}
+          bottom={{ current: null }}
+          disabled={false}
+          restoreCardOpen={false}
+          onCloseRestoreCard={() => undefined}
+          onDecide={() => undefined}
+          onOpenScript={onOpenScript}
+        />
+      </LocaleProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /format-phone-us/ }));
+    expect(onOpenScript).toHaveBeenCalledWith({ kind: "definition", script });
   });
 });
 

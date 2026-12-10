@@ -92,6 +92,7 @@ export function ConversationView({
     diffError,
     bottom,
     locked,
+    openSession,
     send,
     decide,
     importFile,
@@ -313,7 +314,11 @@ export function ConversationView({
               {creatingInSession ? (
                 <TaskCreateCard
                   session={creatingInSession}
-                  onTasksChanged={() => setTasksRevision((current) => current + 1)}
+                  onCreated={() => {
+                    setTasksRevision((current) => current + 1);
+                    setCreatingInSession(null);
+                    void openSession(creatingInSession.id);
+                  }}
                 />
               ) : (
                 <MessageList
@@ -326,6 +331,7 @@ export function ConversationView({
                   restoreCardOpen={restoreCardOpen}
                   onCloseRestoreCard={closeRestoreCard}
                   onDecide={(id, action) => void decide(id, action)}
+                  onOpenScript={openScript}
                 />
               )}
             </div>

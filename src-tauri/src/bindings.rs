@@ -28,6 +28,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::commands::project_list_generated_files,
             crate::commands::project_read_artifact,
             crate::commands::task_run_get_trace_graph,
+            crate::commands::transform_script_list,
+            crate::commands::transform_script_read,
             crate::commands::transform_list,
             crate::commands::transform_preview,
             crate::commands::transform_review_rows,

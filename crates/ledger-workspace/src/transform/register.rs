@@ -405,7 +405,7 @@ fn derived_row_id(columns: &[ColumnSchema], row: &[Option<ScalarValue>]) -> Stri
 
 /// Rewrites a Parquet table through a sibling file so readers never observe a
 /// partially written result.
-pub(super) fn write_table(
+pub(crate) fn write_table(
     path: &Path,
     columns: &[ColumnSchema],
     rows: &[ledger_parquet_io::Row],
@@ -447,6 +447,17 @@ pub struct RegisterTransform<'a> {
     pub retry_of: Option<RecordRef>,
     pub started_at: &'a str,
     pub finished_at: &'a str,
+}
+
+impl RegisterTransform<'_> {
+    /// Shares the review-safe Parquet rewrite with ad-hoc query finalization.
+    pub(crate) fn write_table(
+        path: &Path,
+        columns: &[ColumnSchema],
+        rows: &[ledger_parquet_io::Row],
+    ) -> Result<(), String> {
+        write_table(path, columns, rows)
+    }
 }
 
 /// Registers one transform product as a first-class dataset (ADR-038).

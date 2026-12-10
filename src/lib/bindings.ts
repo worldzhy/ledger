@@ -20,6 +20,10 @@ export const commands = {
 	projectReadArtifact: (path: string, contentHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("project_read_artifact", { path, contentHash }, options),
 	/**  Read-only declared lineage for one task run (ADR-005, ADR-016). */
 	taskRunGetTraceGraph: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("task_run_get_trace_graph", { taskRunId }, options),
+	/**  Lists immutable conversational transform definitions newest first (ADR-048). */
+	transformScriptList: (options?: InvokeOptions) => __TAURI_INVOKE<TransformScript[]>("transform_script_list", undefined, options),
+	/**  Reads the complete immutable source of one conversational transform (ADR-048). */
+	transformScriptRead: (scriptId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("transform_script_read", { scriptId }, options),
 	/**  Lists transform result records newest first (ADR-016). */
 	transformList: (options?: InvokeOptions) => __TAURI_INVOKE<TransformRecord[]>("transform_list", undefined, options),
 	/**
@@ -1274,6 +1278,9 @@ export type SchemaDeltaEntry = {
 	logicalType: LogicalType,
 };
 
+/**  Source language of an immutable transform definition. */
+export type ScriptLanguage = "sql" | "python";
+
 /**  Result of the first-start self-check container (ADR-003). */
 export type SelfCheckReport = {
 	engine: EngineKind,
@@ -1499,7 +1506,7 @@ export type TransformInput = {
 };
 
 /**
- *  How a transform run came to exist: a one-off SQL pass the agent or the user
+ *  How a transform run came to exist: a one-off script the agent or the user
  *  issued, or a node declared in a task DAG. Both persist the same authority
  *  record so downstream stages treat them identically.
  */
@@ -1522,8 +1529,8 @@ export type TransformRecord = {
 	/**  Task run that executed the node; declared transforms only. */
 	parentRunId?: string | null,
 	/**
-	 *  Display name: the DAG node id for a declared transform, `adhoc` for a
-	 *  one-off SQL pass.
+	 *  Display name: the DAG node id for a declared transform, or the source
+	 *  TransformScript name for a one-off execution.
 	 */
 	name: string,
 	/**  Implementation source: the SQL or Python body that produced the result. */
@@ -1558,6 +1565,18 @@ export type TransformRecord = {
 	maxRows?: number | null,
 	startedAt: string,
 	finishedAt: string,
+};
+
+/**
+ *  A named, immutable transform definition. Execution creates a separate
+ *  [`TransformRecord`]; the definition itself has no lifecycle status.
+ */
+export type TransformScript = {
+	scriptId: string,
+	name: string,
+	language: ScriptLanguage,
+	scriptHash: string,
+	createdAt: string,
 };
 
 /**  Lifecycle state of one project-defined transform run. */

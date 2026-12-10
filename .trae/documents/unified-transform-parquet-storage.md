@@ -31,7 +31,8 @@ Ledger 是应用托管项目，不是通用 IDE 工作区。应用管理的输�
 └── .ledger/
     ├── ledger.db                                # 项目全部结构化状态与当前指针
     ├── imports/<hash>/<filename>              # 不可变外部导入内容
-    ├── scripts/<hash>.py                      # 不可变 Task 脚本
+    ├── scripts/<hash>.sql                     # 不可变 SQL 转换脚本内容
+    ├── scripts/<hash>.py                      # 不可变 Python 转换脚本内容
     ├── generated/
     │   ├── objects/<hash>/<filename>          # 不可变 Generated 内容版本
     │   └── tmp/<runId>/                       # Agent/Run 写入暂存区
@@ -70,7 +71,7 @@ Generated 的当前文件不通过覆盖 `objects/` 表达。SQLite 保存 `logi
 - **Run**：`run`、`run_artifact`、`run_verification`、规则快照、规则结果、依赖和 Snapshot 元数据；产物 `(run_id, path)` 唯一。
 - **ImportedFile**：`imported_file` 表保存 ID、原始文件名、内容哈希、大小、格式和导入时间；DatasetRef 使用 ImportedFile 身份和哈希，不再把导入文件表示为工作区相对路径。
 - **GeneratedFile**：当前表以逻辑路径唯一，保存 current_hash、大小和来源；版本表以 `(logical_path, hash)` 唯一，记录来源会话/Run、创建时间和保留关系。
-- **Script**：保存内容哈希、语言、来源和创建时间；DAG 只引用脚本哈希。
+- **Script / TransformScript**：Script 按 `(script_hash, language)` 保存不可变内容版本；TransformScript 以独立 `script_id` 保存名称、语言、内容哈希和创建时间。DAG 只引用 Python 内容哈希，会话转换按 `script_id` 读取定义。
 - **Connection/Catalog**：连接注册、`connection_catalog`、`connection_resource` 和资源结构进入 SQLite，`(connection_id, resource)` 唯一。
 - **Policy**：项目策略和项目/连接授权进入表，以完整授权键建立唯一约束；凭证仍只放系统钥匙串。
 - **Transform/Parquet**：删除 `result_ref`，只保留 `result_hash`；`evidence_ref` 改为 `evidence_hash`，两者均引用 `parquet(sha256)`；删除 Diff 同类冗余路径字段。
@@ -112,8 +113,8 @@ Generated 的当前文件不通过覆盖 `objects/` 表达。SQLite 保存 `logi
 - 导入文件写入 `.ledger/imports/<hash>/<filename>`；同名不覆盖，相同内容可复用，ImportedFile 记录保存身份和元数据。
 - DatasetRef 增加 ImportedFile 引用；ProjectFile 不再同时承担导入文件和工作区文件两种语义。
 - 上下文采样、Preview、DAG 定稿和执行器通过 ImportedFile 解析器读取并校验哈希。
-- Task 脚本写入 `.ledger/scripts/<hash>.py`；修改产生新哈希和新版本。
-- `PythonScript` 与 `PythonScriptFile` 在定稿时归一为脚本哈希引用；Scripts 面板和执行器共享同一解析契约。
+- SQL 与 Python 脚本分别写入 `.ledger/scripts/<hash>.sql` 和 `<hash>.py`；修改产生新哈希和新版本。`script.write` 另建独立 `transform_script` 命名定义，不使用 Generated 可变路径。
+- `PythonScript` 与 `PythonScriptFile` 在定稿时归一为脚本哈希引用；Scripts 面板和执行器共享同一解析契约。会话卡片按 `scriptId` 预览执行前定义，`dataset.transform` 按同一 ID、哈希和输入执行。
 
 ### 8. Generated 使用逻辑路径与不可变版本
 
@@ -133,7 +134,7 @@ Generated 的当前文件不通过覆盖 `objects/` 表达。SQLite 保存 `logi
 - 提交流程统一为：验证内容与哈希 → 原子 rename → 事务登记索引和领域记录 → 清 staging；失败时回收未引用 blob。
 - 删除 `touch_index` 和 Transform 私有 Parquet 目录。
 - catalog 独占 `ID/DatasetRef → 记录 → 哈希 → 路径 → 内容校验`；业务层不得自行拼路径。
-- 即时转换 CSV 等非 Parquet 会话产物进入 `.ledger/sessions/<sessionId>/`。
+- `dataset.transform` 按 TransformScript 执行 SQL 或 Python，只产生以脚本名命名的 TransformRecord、统一 Parquet 与 DatasetRef，不生成 CSV 会话产物；其他工具的非 Parquet 会话产物仍进入 `.ledger/sessions/<sessionId>/`。
 
 ### 10. 前端、生成物与旧实现清理
 
