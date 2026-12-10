@@ -171,10 +171,15 @@ impl AgentRuntime {
             self.credentials.clone(),
             self.http.clone(),
         )?;
-        // Surface locally-committed extraction batches, transform products and
-        // diff runs so the model knows which DatasetRef inputs `dataset.transform`
-        // can target.
-        let (extraction_batches, transforms, diff_runs) = tokio::join!(
+        // Surface imported files and locally-committed datasets so the model
+        // knows which DatasetRef inputs `dataset.transform` can target.
+        let (imported_files, extraction_batches, transforms, diff_runs) = tokio::join!(
+            {
+                let pd = project_dir.to_path_buf();
+                tokio::task::spawn_blocking(move || {
+                    ledger_workspace::store::list_imported_files(&pd).unwrap_or_default()
+                })
+            },
             ledger_workspace::extraction::list_extractions(project_dir, None, None, 50),
             {
                 let pd = project_dir.to_path_buf();
@@ -189,6 +194,7 @@ impl AgentRuntime {
                 })
             },
         );
+        let imported_files = imported_files.unwrap_or_default();
         let extraction_batches = extraction_batches.unwrap_or_default();
         let transforms = transforms.unwrap_or_default();
         let diff_runs = diff_runs.unwrap_or_default();
@@ -219,6 +225,7 @@ impl AgentRuntime {
             &context_text,
             task_prompt.as_ref(),
             &tool_context.connections,
+            &imported_files,
             &extraction_batches,
             &transforms,
             &diff_runs,

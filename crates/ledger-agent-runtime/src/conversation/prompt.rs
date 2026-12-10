@@ -1,4 +1,4 @@
-use ledger_types::{Connection, Locale};
+use ledger_types::{Connection, ImportedFile, Locale};
 
 fn extraction_status_label(status: ledger_types::ExtractionStatus) -> &'static str {
     match status {
@@ -74,6 +74,7 @@ pub(super) fn system_prompt(
     context: &str,
     task: Option<&TaskPromptContext>,
     connections: &[Connection],
+    imported_files: &[ImportedFile],
     extraction_batches: &[ledger_types::ExtractionBatchSummary],
     transforms: &[ledger_types::TransformRecord],
     diff_runs: &[ledger_types::DiffRecord],
@@ -97,11 +98,19 @@ pub(super) fn system_prompt(
                 }
             }
             text.push_str("\n## 本地已提交数据\n");
-            let any =
-                !extraction_batches.is_empty() || !transforms.is_empty() || !diff_runs.is_empty();
+            let any = !imported_files.is_empty()
+                || !extraction_batches.is_empty()
+                || !transforms.is_empty()
+                || !diff_runs.is_empty();
             if !any {
                 text.push_str("（无；先用 connection_discover / connection_extract / http_fetch 建立数据集，然后用 dataset_transform 做变换）\n");
             } else {
+                for file in imported_files {
+                    text.push_str(&format!(
+                        "- 导入文件 {} | importedFileId {} | sha256 {} | 格式 {}\n",
+                        file.filename, file.imported_file_id, file.content_hash, file.format
+                    ));
+                }
                 for batch in extraction_batches {
                     text.push_str(&format!(
                         "- 抽取批次 {} | 连接 {} | 资源 {} | {} 行 | {}\n",
@@ -148,7 +157,7 @@ pub(super) fn system_prompt(
                  - task_update_description：在用户确认任务意图发生变化后，无审批更新完整 Markdown 描述；不会修改 DAG。\n\
                  - task_finalize：仅在用户确认探索期 dry-run 预览后调用，把定稿的回写定义冻结为任务的 deliverable DAG。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n先用 project_read 查看 Generated 当前内容；对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取；对本地已提交数据用 dataset.transform 做 SQL 变换。\n\
+                 \n按输入类型选择工具：仅当用户显式引用 Generated 逻辑路径或工具已返回该路径时才用 project_read，不要从工作区元数据猜测 Generated 路径。用户消息中的 importedFile:<importedFileId>@<sha256> 是 ImportedFile 引用，必须使用 dataset_transform，并在 DatasetRef 中原样传入 kind=importedFile、importedFileId 和 sha256；不得用 project_read 读取。对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取。\n\
                  工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。",
             );
         }
@@ -168,11 +177,19 @@ pub(super) fn system_prompt(
                 }
             }
             text.push_str("\n## Available local data\n");
-            let any =
-                !extraction_batches.is_empty() || !transforms.is_empty() || !diff_runs.is_empty();
+            let any = !imported_files.is_empty()
+                || !extraction_batches.is_empty()
+                || !transforms.is_empty()
+                || !diff_runs.is_empty();
             if !any {
                 text.push_str("(none yet; use connection_discover / connection_extract / http_fetch to create datasets, then dataset.transform to derive new ones)\n");
             } else {
+                for file in imported_files {
+                    text.push_str(&format!(
+                        "- Imported file {} | importedFileId {} | sha256 {} | format {}\n",
+                        file.filename, file.imported_file_id, file.content_hash, file.format
+                    ));
+                }
                 for batch in extraction_batches {
                     text.push_str(&format!(
                         "- Extraction {} | connection {} | resource {} | {} rows | {}\n",
@@ -219,7 +236,7 @@ pub(super) fn system_prompt(
                  - task_update_description: update the complete Markdown description without an approval card after confirmed task-intent changes; never changes the DAG.\n\
                  - task_finalize: use only after the user confirms the exploring-phase dry-run preview; freeze the accepted write-back plan as the deliverable DAG.\n\
                  - model_infer is not available inside the conversation.\n\
-                 \nStart with project_read to inspect current Generated content; probe external data with connection_preview or extract with connection_discover / connection_extract; derive new local data with dataset.transform.\n\
+                 \nSelect tools by input type: use project_read only for a Generated logical path explicitly referenced by the user or returned by a tool; never infer a Generated path from workspace metadata. An importedFile:<importedFileId>@<sha256> reference in the user message is an ImportedFile input: use dataset_transform with kind=importedFile and the exact importedFileId and sha256 in DatasetRef; never use project_read for it. Probe external data with connection_preview or extract with connection_discover / connection_extract.\n\
                  Tool results return only paths, row counts and column metadata—data rows never enter the conversation.",
             );
         }
@@ -234,7 +251,7 @@ mod tests {
     #[test]
     fn system_prompt_excludes_unregistered_task_create() {
         for locale in [Locale::Chinese, Locale::English] {
-            let prompt = system_prompt("", None, &[], &[], &[], &[], locale);
+            let prompt = system_prompt("", None, &[], &[], &[], &[], &[], locale);
             assert!(!prompt.contains("task_create"));
             assert!(prompt.contains("task_update_description"));
             assert!(prompt.contains("task_finalize"));
@@ -246,7 +263,7 @@ mod tests {
     #[test]
     fn system_prompt_teaches_content_addressed_python_script_flow() {
         for locale in [Locale::Chinese, Locale::English] {
-            let prompt = system_prompt("", None, &[], &[], &[], &[], locale);
+            let prompt = system_prompt("", None, &[], &[], &[], &[], &[], locale);
             assert!(prompt.contains("script_write"));
             assert!(prompt.contains("PythonScript.scriptHash"));
             assert!(!prompt.contains("workspace files"));
@@ -257,11 +274,42 @@ mod tests {
     #[test]
     fn system_prompt_scopes_project_file_tools_to_generated_content() {
         for locale in [Locale::Chinese, Locale::English] {
-            let prompt = system_prompt("", None, &[], &[], &[], &[], locale);
+            let prompt = system_prompt("", None, &[], &[], &[], &[], &[], locale);
             assert!(prompt.contains("Generated"));
             assert!(prompt.contains("objects"));
             assert!(!prompt.contains("读写项目目录内 UTF-8 文本"));
             assert!(!prompt.contains("read/write UTF-8 text inside the project directory"));
+        }
+    }
+
+    #[test]
+    fn system_prompt_routes_imported_file_references_to_dataset_transform() {
+        let imported = ImportedFile {
+            imported_file_id: String::from("billing-accounts"),
+            filename: String::from("billing_accounts.csv"),
+            content_hash: String::from("abc123"),
+            size_bytes: 512,
+            format: String::from("csv"),
+            imported_at: String::from("2026-12-10T00:00:00Z"),
+        };
+        for locale in [Locale::Chinese, Locale::English] {
+            let prompt = system_prompt(
+                "",
+                None,
+                &[],
+                std::slice::from_ref(&imported),
+                &[],
+                &[],
+                &[],
+                locale,
+            );
+            assert!(prompt.contains("billing_accounts.csv"));
+            assert!(prompt.contains("billing-accounts"));
+            assert!(prompt.contains("abc123"));
+            assert!(prompt.contains("importedFile:<importedFileId>@<sha256>"));
+            assert!(prompt.contains("kind=importedFile"));
+            assert!(!prompt.contains("先用 project_read"));
+            assert!(!prompt.contains("Start with project_read"));
         }
     }
 }
