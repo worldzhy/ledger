@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ledger_agent_runtime::run_gate::ContainerExecution;
 use ledger_agent_runtime::snapshot_lifecycle::{
@@ -120,12 +121,13 @@ pub async fn app_open_project(
 #[tauri::command]
 #[specta::specta]
 pub async fn project_create(
-    project_dir: String,
+    project_name: String,
     example: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let requested_root = expand_home(&project_dir);
+    let current = read_config(&state)?;
+    let requested_root = project_target(&current.projects_root, &project_name)?;
     let root = if example.is_some() {
         crate::example_project::next_available_target(&requested_root)?
     } else {
@@ -134,7 +136,7 @@ pub async fn project_create(
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     if !root.is_dir() {
         return Err(AppError::invalid_input(format!(
-            "could not create project directory `{project_dir}`"
+            "could not create project directory `{project_name}`"
         )));
     }
     if let Some(example_id) = example.as_deref() {
@@ -152,6 +154,53 @@ pub async fn project_create(
     storage::save(&app, &config)?;
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app_set_projects_root(
+    path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<AppSnapshot> {
+    let root = expand_home(&path);
+    let metadata = fs::symlink_metadata(&root).map_err(|error| {
+        AppError::invalid_input(format!(
+            "project root `{}` is not accessible: {error}",
+            root.display()
+        ))
+    })?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err(AppError::invalid_input(format!(
+            "project root `{}` must be a directory, not a symbolic link",
+            root.display()
+        )));
+    }
+    let projects_root = fs::canonicalize(&root)
+        .map_err(|error| error.to_string())?
+        .to_string_lossy()
+        .into_owned();
+    let config = update_config(&state, |config| config.projects_root = projects_root)?;
+    storage::save(&app, &config)?;
+    let self_check = read_self_check(&state)?;
+    blocking(move || build_snapshot(config.into(), self_check)).await
+}
+
+fn project_target(projects_root: &str, project_name: &str) -> CommandResult<PathBuf> {
+    let name = project_name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name == ".ledger-archive"
+        || name.contains('/')
+        || name.contains('\\')
+        || Path::new(name).is_absolute()
+    {
+        return Err(AppError::invalid_input(
+            "project name must be a single non-empty directory name",
+        ));
+    }
+    Ok(expand_home(projects_root).join(name))
 }
 
 /// A turn reads and writes the active workspace; switching projects under it
@@ -213,15 +262,122 @@ pub async fn app_remove_project(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<AppSnapshot> {
-    let config = update_config(&state, |config| {
-        config.projects.retain(|item| item != &path);
-        if config.project_dir.as_deref() == Some(path.as_str()) {
-            config.project_dir = None;
-        }
-    })?;
-    storage::save(&app, &config)?;
+    ensure_no_active_turn(&state)?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let config = {
+        let mut guard = state
+            .config
+            .lock()
+            .map_err(|_| AppError::internal("state lock poisoned"))?;
+        archive_configured_project(&mut guard, &path, timestamp, |config| {
+            storage::save(&app, config)
+        })?;
+        guard.clone()
+    };
     let self_check = read_self_check(&state)?;
     blocking(move || build_snapshot(config.into(), self_check)).await
+}
+
+fn archive_configured_project(
+    config: &mut AppConfig,
+    path: &str,
+    timestamp: u128,
+    save: impl FnOnce(&AppConfig) -> Result<(), String>,
+) -> CommandResult<PathBuf> {
+    if !config.projects.iter().any(|item| item == path) {
+        return Err(AppError::not_found(format!(
+            "project `{path}` is not registered"
+        )));
+    }
+    let source = Path::new(path);
+    let archived = archive_project_directory(source, timestamp)?;
+    let original = config.clone();
+    config.projects.retain(|item| item != path);
+    if config.project_dir.as_deref() == Some(path) {
+        config.project_dir = None;
+    }
+    if let Err(save_error) = save(config) {
+        *config = original;
+        if let Err(rollback_error) = fs::rename(&archived, source) {
+            return Err(AppError::internal(format!(
+                "failed to save project removal: {save_error}; also failed to restore `{}` from archive `{}`: {rollback_error}",
+                source.display(),
+                archived.display()
+            )));
+        }
+        return Err(AppError::internal(format!(
+            "failed to save project removal: {save_error}; project directory was restored"
+        )));
+    }
+    Ok(archived)
+}
+
+fn archive_project_directory(source: &Path, timestamp: u128) -> CommandResult<PathBuf> {
+    let metadata = fs::symlink_metadata(source).map_err(|error| {
+        AppError::invalid_input(format!(
+            "project directory `{}` is not accessible: {error}",
+            source.display()
+        ))
+    })?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err(AppError::invalid_input(format!(
+            "project path `{}` must be a directory, not a symbolic link",
+            source.display()
+        )));
+    }
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| AppError::invalid_input("project path must name a directory"))?;
+    let parent = source
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .ok_or_else(|| AppError::invalid_input("project path must have a parent directory"))?;
+    let archive_root = parent.join(".ledger-archive");
+    match fs::symlink_metadata(&archive_root) {
+        Ok(metadata) if !metadata.is_dir() || metadata.file_type().is_symlink() => {
+            return Err(AppError::invalid_input(format!(
+                "archive path `{}` must be a directory, not a symbolic link",
+                archive_root.display()
+            )));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&archive_root).map_err(|error| error.to_string())?;
+        }
+        Err(error) => return Err(error.to_string().into()),
+    }
+
+    let base = format!("{name}-{timestamp}");
+    let mut suffix = 0_u32;
+    let target = loop {
+        let candidate = archive_root.join(if suffix == 0 {
+            base.clone()
+        } else {
+            format!("{base}-{suffix}")
+        });
+        match fs::symlink_metadata(&candidate) {
+            Ok(_) => {
+                suffix = suffix.checked_add(1).ok_or_else(|| {
+                    AppError::internal("project archive directory sequence is exhausted")
+                })?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break candidate,
+            Err(error) => return Err(error.to_string().into()),
+        }
+    };
+    fs::rename(source, &target).map_err(|error| {
+        AppError::internal(format!(
+            "failed to archive `{}` as `{}`: {error}",
+            source.display(),
+            target.display()
+        ))
+    })?;
+    Ok(target)
 }
 
 #[tauri::command]
@@ -427,6 +583,7 @@ impl From<AppConfig> for SnapshotRequest {
             engine: config.engine,
             project_dir: config.project_dir,
             projects: config.projects,
+            projects_root: config.projects_root,
             limits: config.limits,
             language,
             locale,
@@ -857,4 +1014,146 @@ where
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|error| AppError::internal(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_target_accepts_only_a_single_safe_directory_name() {
+        let root = tempdir_path("root");
+        assert_eq!(
+            project_target(root.to_str().expect("utf-8 root"), "  demo  ").expect("valid name"),
+            root.join("demo")
+        );
+        for name in [
+            "",
+            " ",
+            ".",
+            "..",
+            ".ledger-archive",
+            "a/b",
+            "a\\b",
+            "/tmp/demo",
+        ] {
+            assert!(
+                project_target(root.to_str().expect("utf-8 root"), name).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn archive_releases_the_original_path_for_a_blank_same_name_project() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let source = directory.path().join("demo");
+        fs::create_dir(&source).expect("project");
+        fs::write(source.join("marker"), "old data").expect("marker");
+        let mut config = AppConfig {
+            projects: vec![source.to_string_lossy().into_owned()],
+            project_dir: Some(source.to_string_lossy().into_owned()),
+            projects_root: directory.path().to_string_lossy().into_owned(),
+            ..AppConfig::default()
+        };
+
+        let archived = archive_configured_project(
+            &mut config,
+            source.to_str().expect("utf-8 source"),
+            42,
+            |_| Ok(()),
+        )
+        .expect("archive");
+
+        assert!(!source.exists());
+        assert_eq!(
+            fs::read_to_string(archived.join("marker")).expect("archived marker"),
+            "old data"
+        );
+        assert!(config.projects.is_empty());
+        assert_eq!(config.project_dir, None);
+
+        let recreated = project_target(&config.projects_root, "demo").expect("same name target");
+        fs::create_dir(&recreated).expect("blank recreation");
+        assert!(!recreated.join("marker").exists());
+    }
+
+    #[test]
+    fn archive_uses_a_numeric_suffix_when_the_timestamp_target_is_occupied() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let source = directory.path().join("demo");
+        fs::create_dir(&source).expect("project");
+        let archive_root = directory.path().join(".ledger-archive");
+        fs::create_dir(&archive_root).expect("archive root");
+        fs::create_dir(archive_root.join("demo-42")).expect("occupied target");
+
+        let archived = archive_project_directory(&source, 42).expect("archive");
+        assert_eq!(archived, archive_root.join("demo-42-1"));
+    }
+
+    #[test]
+    fn archive_rejects_unregistered_files_roots_and_symlinks() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let file = directory.path().join("file");
+        fs::write(&file, "not a project").expect("file");
+        assert!(archive_project_directory(&file, 42).is_err());
+        assert!(archive_project_directory(Path::new("/"), 42).is_err());
+
+        let source = directory.path().join("registered");
+        fs::create_dir(&source).expect("project");
+        let mut config = AppConfig::default();
+        assert!(archive_configured_project(
+            &mut config,
+            source.to_str().expect("utf-8"),
+            42,
+            |_| Ok(())
+        )
+        .is_err());
+        assert!(source.exists());
+
+        #[cfg(unix)]
+        {
+            let target = directory.path().join("target");
+            let link = directory.path().join("link");
+            fs::create_dir(&target).expect("target");
+            std::os::unix::fs::symlink(&target, &link).expect("symlink");
+            assert!(archive_project_directory(&link, 42).is_err());
+            assert!(target.exists());
+        }
+    }
+
+    #[test]
+    fn archive_restores_the_directory_and_config_when_saving_fails() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let source = directory.path().join("demo");
+        fs::create_dir(&source).expect("project");
+        fs::write(source.join("marker"), "preserved").expect("marker");
+        let original = AppConfig {
+            projects: vec![source.to_string_lossy().into_owned()],
+            project_dir: Some(source.to_string_lossy().into_owned()),
+            ..AppConfig::default()
+        };
+        let mut config = original.clone();
+
+        let error = archive_configured_project(
+            &mut config,
+            source.to_str().expect("utf-8 source"),
+            42,
+            |_| Err(String::from("disk full")),
+        )
+        .expect_err("save failure");
+
+        assert!(error.message.contains("disk full"));
+        assert_eq!(
+            fs::read_to_string(source.join("marker")).expect("restored marker"),
+            "preserved"
+        );
+        assert!(!directory.path().join(".ledger-archive/demo-42").exists());
+        assert_eq!(config.projects, original.projects);
+        assert_eq!(config.project_dir, original.project_dir);
+    }
+
+    fn tempdir_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(name)
+    }
 }

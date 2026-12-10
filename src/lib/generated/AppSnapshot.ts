@@ -15,7 +15,11 @@ export type AppSnapshot = { engines: Array<EngineCandidate>, selectedEngine: Eng
 /**
  * Known project directories, most recently opened first.
  */
-projects: Array<string>, projectDirSummary: ProjectDirSummary | null, limits: ResourceLimits, runs: Array<RunRecord>, 
+projects: Array<string>, 
+/**
+ * Parent directory used for every newly created project.
+ */
+projectsRoot: string, projectDirSummary: ProjectDirSummary | null, limits: ResourceLimits, runs: Array<RunRecord>, 
 /**
  * User-stored language preference (ADR-017 decision one).
  */

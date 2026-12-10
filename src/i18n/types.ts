@@ -23,6 +23,13 @@ export interface SettingsCopy {
     description: string;
     options: LanguageOptionCopy;
   };
+  projectsRoot: {
+    title: string;
+    description: string;
+    chooseTitle: string;
+    change: string;
+    choosing: string;
+  };
   /** Panel title bar */
   title: {
     project: string;
@@ -198,6 +205,8 @@ export interface AppCopy {
     loadingSession: string;
     switchingProject: string;
     creatingProject: string;
+    removingProject: string;
+    savingProjectsRoot: string;
     probingEnvironment: string;
     switchingEngine: string;
     buildingImage: string;
@@ -391,15 +400,19 @@ export interface AppCopy {
     /** Project selector */
     projectSelector: {
       noneSelected: string;
-      chooseTitle: string;
       namePlaceholder: string;
-      pathPlaceholder: string;
-      change: string;
+      createDescription: string;
       confirm: string;
       cancel: string;
       createNew: string;
       createExample: string;
       emptyList: string;
+      removeTitle: string;
+      removeDescription: string;
+      removeAria: string;
+      removeNameLabel: string;
+      removeConfirm: string;
+      removing: string;
     };
     /** Composer */
     composer: {

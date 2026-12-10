@@ -38,6 +38,8 @@ export function ConversationView({
   onSettingsStateChange,
   onSwitchProject,
   onCreateProject,
+  onRemoveProject,
+  onSetProjectsRoot,
   onReloadSnapshot,
   onRefreshSnapshot,
   onSelectEngine,
@@ -54,7 +56,9 @@ export function ConversationView({
   settingsState: SettingsState;
   onSettingsStateChange: (state: SettingsState) => void;
   onSwitchProject: (path: string) => void;
-  onCreateProject: (path: string, example?: string) => Promise<string | null>;
+  onCreateProject: (name: string, example?: string) => Promise<string | null>;
+  onRemoveProject: (path: string) => Promise<string | null>;
+  onSetProjectsRoot: (path: string) => void;
   onReloadSnapshot: () => void;
   onRefreshSnapshot: () => void;
   onSelectEngine: (kind: EngineKind) => void;
@@ -213,12 +217,13 @@ export function ConversationView({
                 projects={projects}
                 value={projectDir}
                 disabled={disabled || locked}
-                onCreate={async (path, example) => {
-                  const failure = await onCreateProject(path, example);
+                onCreate={async (name, example) => {
+                  const failure = await onCreateProject(name, example);
                   if (failure === null) {
                     setTasksRevision((current) => current + 1);
                   }
                 }}
+                onRemove={onRemoveProject}
                 onSelect={(path) => onSwitchProject(path)}
               />
             </div>
@@ -266,6 +271,7 @@ export function ConversationView({
                 capabilitiesRevision={capabilitiesRevision}
                 onRefresh={onRefreshSnapshot}
                 onSelectEngine={onSelectEngine}
+                onSetProjectsRoot={onSetProjectsRoot}
                 onPrepareEnvironment={onPrepareEnvironment}
                 onClose={() => onSettingsStateChange(null)}
               />

@@ -20,6 +20,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::commands::app_prepare_environment,
             crate::commands::app_open_project,
             crate::commands::project_create,
+            crate::commands::app_set_projects_root,
             crate::commands::app_clear_project,
             crate::commands::app_remove_project,
             crate::commands::project_import_file,

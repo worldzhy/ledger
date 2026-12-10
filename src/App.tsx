@@ -239,7 +239,11 @@ function AppShell({
               onSwitchProject={(path) => {
                 void perform(dict.switchingProject, () => api.openProject(path));
               }}
-              onCreateProject={(path, example) => perform(dict.creatingProject, () => api.createProject(path, example))}
+              onCreateProject={(name, example) => perform(dict.creatingProject, () => api.createProject(name, example))}
+              onRemoveProject={(path) => perform(dict.removingProject, () => api.removeProject(path))}
+              onSetProjectsRoot={(path) => {
+                void perform(dict.savingProjectsRoot, () => api.setProjectsRoot(path));
+              }}
               onReloadSnapshot={() => {
                 void (async () => {
                   try {

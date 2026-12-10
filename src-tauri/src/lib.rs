@@ -68,17 +68,32 @@ fn command_requires_session(command: &str) -> bool {
     !SESSION_FREE_COMMANDS.contains(&command)
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
     pub engine: Option<EngineKind>,
     pub project_dir: Option<String>,
     /// Project directories, most recently opened first.
     pub projects: Vec<String>,
+    /// Parent directory used for every newly created project.
+    pub projects_root: String,
     pub limits: ResourceLimits,
     /// Interface language preference (ADR-017 decision one).
     #[serde(default)]
     pub language: LanguagePreference,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            engine: None,
+            project_dir: None,
+            projects: Vec::new(),
+            projects_root: String::from("~"),
+            limits: ResourceLimits::default(),
+            language: LanguagePreference::default(),
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -231,6 +246,7 @@ fn session_gated_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + 
         commands::app_prepare_environment,
         commands::app_open_project,
         commands::project_create,
+        commands::app_set_projects_root,
         commands::app_clear_project,
         commands::app_remove_project,
         commands::project_import_file,

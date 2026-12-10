@@ -9,7 +9,8 @@ export const commands = {
 	appSelectEngine: (kind: EngineKind, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_select_engine", { kind }, options),
 	appPrepareEnvironment: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_prepare_environment", undefined, options),
 	appOpenProject: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_open_project", { projectDir }, options),
-	projectCreate: (projectDir: string, example: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("project_create", { projectDir, example }, options),
+	projectCreate: (projectName: string, example: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("project_create", { projectName, example }, options),
+	appSetProjectsRoot: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_set_projects_root", { path }, options),
 	appClearProject: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_clear_project", undefined, options),
 	appRemoveProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_remove_project", { path }, options),
 	projectImportFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_import_file", { source }, options),
@@ -254,6 +255,8 @@ export type AppSnapshot = {
 	projectDir: string | null,
 	/**  Known project directories, most recently opened first. */
 	projects: string[],
+	/**  Parent directory used for every newly created project. */
+	projectsRoot: string,
 	projectDirSummary: ProjectDirSummary | null,
 	limits: ResourceLimits,
 	runs: RunRecord[],

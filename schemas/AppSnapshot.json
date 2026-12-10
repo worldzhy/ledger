@@ -932,6 +932,10 @@
       },
       "type": "array"
     },
+    "projectsRoot": {
+      "description": "Parent directory used for every newly created project.",
+      "type": "string"
+    },
     "runs": {
       "items": {
         "$ref": "#/$defs/RunRecord"
@@ -964,6 +968,7 @@
     "baseImage",
     "imageReady",
     "projects",
+    "projectsRoot",
     "limits",
     "runs",
     "language",

@@ -50,13 +50,27 @@ vi.mock("./use-conversation", () => ({
 vi.mock("./composer", () => ({ Composer: () => null }));
 vi.mock("./message-list", () => ({ MessageList: () => null }));
 vi.mock("./project-selector", () => ({
-  ProjectSelector: ({ onCreate }: { onCreate: (path: string, example?: string) => Promise<void> }) => (
-    <button onClick={() => void onCreate("~/example01", "example01")}>Create example</button>
+  ProjectSelector: ({
+    onCreate,
+    onRemove,
+  }: {
+    onCreate: (name: string, example?: string) => Promise<void>;
+    onRemove: (path: string) => Promise<string | null>;
+  }) => (
+    <>
+      <button onClick={() => void onCreate("example01", "example01")}>Create example</button>
+      <button onClick={() => void onRemove("/project")}>Remove project</button>
+    </>
   ),
 }));
 vi.mock("./task-create-card", () => ({ TaskCreateCard: () => null }));
 vi.mock("../settings/project-settings", () => ({ ProjectSettings: () => null }));
-vi.mock("../settings/system-settings", () => ({ SystemSettings: () => null, SYSTEM_SECTION_ICONS: {} }));
+vi.mock("../settings/system-settings", () => ({
+  SystemSettings: ({ onSetProjectsRoot }: { onSetProjectsRoot: (path: string) => void }) => (
+    <button onClick={() => onSetProjectsRoot("/new/root")}>Change projects root</button>
+  ),
+  SYSTEM_SECTION_ICONS: {},
+}));
 vi.mock("../run/tasks-card", () => ({
   TasksCard: ({ onOpenTask, refreshKey }: { onOpenTask: (taskId: string) => void; refreshKey: number }) => (
     <div>
@@ -82,7 +96,7 @@ vi.mock("../inspector/inspector-panel", () => ({
     ) : null,
 }));
 
-function renderView(projectDir: string | null = "/project") {
+function renderView(projectDir: string | null = "/project", settingsState: "general" | null = null) {
   const props = {
     name: null,
     email: null,
@@ -90,7 +104,7 @@ function renderView(projectDir: string | null = "/project") {
     projectDir,
     projects: projectDir ? [projectDir] : [],
     disabled: false,
-    settingsState: null,
+    settingsState,
     onSettingsStateChange: vi.fn(),
     onSwitchProject: vi.fn(),
     onCreateProject: vi.fn(),
@@ -98,6 +112,8 @@ function renderView(projectDir: string | null = "/project") {
     onRefreshSnapshot: vi.fn(),
     onSelectEngine: vi.fn(),
     onPrepareEnvironment: vi.fn(),
+    onRemoveProject: vi.fn(),
+    onSetProjectsRoot: vi.fn(),
   };
   function Harness() {
     const [tab, setTab] = useState<string | null>(null);
@@ -173,6 +189,18 @@ describe("ConversationView task run selection", () => {
     await user.click(screen.getByRole("button", { name: "Create example" }));
 
     expect(await screen.findByText("tasks revision: 1")).toBeInTheDocument();
-    expect(props.onCreateProject).toHaveBeenCalledWith("~/example01", "example01");
+    expect(props.onCreateProject).toHaveBeenCalledWith("example01", "example01");
+  });
+
+  it("forwards project removal and projects root changes", async () => {
+    const user = userEvent.setup();
+    const { props } = renderView();
+    props.onRemoveProject.mockResolvedValue(null);
+    await user.click(screen.getByRole("button", { name: "Remove project" }));
+    expect(props.onRemoveProject).toHaveBeenCalledWith("/project");
+
+    const rootView = renderView(null, "general");
+    await user.click(screen.getByRole("button", { name: "Change projects root" }));
+    expect(rootView.props.onSetProjectsRoot).toHaveBeenCalledWith("/new/root");
   });
 });

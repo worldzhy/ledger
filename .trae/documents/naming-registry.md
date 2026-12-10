@@ -89,11 +89,11 @@
 | component / store | SQLite/Parquet 存储公开 API | `ParquetStore`、`Result`（`ledger_db::Result<T>` 公开错误别名） | public API / contract | parquet catalog、各持久化 adapter |
 | component / tauri-host | 宿主组合根与 adapter | `PendingApproval`、`PendingApprovals`、`TauriEvents`、`TauriApproval`、`ToolServices`、`RuntimePaths`、`EngineRunner`、`TransformContainerRunner`、`AppError`、`CommandResult` | public API / contract | src-tauri runtime；不把宿主机制泄漏为业务 namespace |
 
-## 2. IPC 完整映射（74/74）
+## 2. IPC 完整映射（75/75）
 
 所有项 `surface=IPC`。`api.*` 是手写适配器消费者；`bindings.ts` 是生成消费者，改名时必须同步 handler、bindings、api 与实际 UI 调用。目标名遵循 namespace 前缀与 `task_run` 最长前缀；新增的 `get/list` 只用于当前缺少谓词的查询名。`data_*` 11 项按 ADR-036 补记拆分为 `connection_*` / `dataset_*`（NRM-12）：IPC 跟随来源判据，同一操作允许跨面同名——§0.1 已规定同名不同 surface 是不同注册项。
 
-### 2.1 app / project / transform / snapshot（18）
+### 2.1 app / project / transform / snapshot（19）
 
 | 当前名 | kind | 参数 → 返回 | axis / namespace / owner | secondary_effects | consumers |
 |---|---|---|---|---|---|
@@ -101,9 +101,10 @@
 | `app_select_engine` | command | `kind` → `AppSnapshot` | system / app / AppConfig.engine | 清 self-check；探测 agent-runtime | `api.selectEngine` |
 | `app_prepare_environment` | command | `()` → `AppSnapshot` | system / app / 环境准备投影 | 写 self-check、image/cache | `api.prepareEnvironment` |
 | `app_open_project` | command | `projectDir` → `AppSnapshot` | system / app / 当前项目与最近项目 | 清 stale staging；读 self-check | `api.openProject` |
-| `project_create` | command | `projectDir, example` → `AppSnapshot` | resource / project / Project | 写 AppConfig 当前/最近项目与 `.ledger/policy.json` | `api.createProject` |
+| `project_create` | command | `projectName, example` → `AppSnapshot` | resource / project / Project | 在 AppConfig.projectsRoot 下创建项目；写当前/最近项目与 `.ledger/policy.json` | `api.createProject` |
+| `app_set_projects_root` | command | `path` → `AppSnapshot` | system / app / AppConfig.projectsRoot | 写项目根目录设置 | `api.setProjectsRoot` |
 | `app_clear_project` | command | `()` → `AppSnapshot` | system / app / 当前项目选择 | — | `api.clearProject` |
-| `app_remove_project` | command | `path` → `AppSnapshot` | system / app / 最近项目列表 | 可同时清当前项目选择 | `api.removeProject` |
+| `app_remove_project` | command | `path` → `AppSnapshot` | system / app / 最近项目列表 | 将项目目录移入同级 `.ledger-archive`；可同时清当前项目选择 | `api.removeProject` |
 | `project_import_file` | command | `source` → `String` | resource / project / ProjectFile | 写 `imports/` | `api.importProjectFile` |
 | `project_list_files` | query | `()` → `ProjectFile[]` | resource / project / ProjectFile 投影 | — | `api.listProjectFiles` |
 | `project_read_artifact` | query | `path` → `ArtifactPreview` | resource / project / 项目内 artifact 预览 | — | `api.readArtifact` |

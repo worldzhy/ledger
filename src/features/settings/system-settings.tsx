@@ -1,5 +1,9 @@
-import { Blocks, Cable, Camera, CircleUserRound, Container, Settings2, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
+import { Blocks, Cable, Camera, CircleUserRound, Container, Folder, Settings2, type LucideIcon } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { EngineCard } from "@/features/run/engine-card";
 import { EnvironmentCard } from "@/features/run/environment-card";
 import { SnapshotUsageCard } from "@/features/run/snapshot-usage-card";
@@ -30,6 +34,7 @@ type Props = {
   capabilitiesRevision: number;
   onRefresh: () => void;
   onSelectEngine: (kind: EngineKind) => void;
+  onSetProjectsRoot: (path: string) => void;
   onPrepareEnvironment: () => Promise<string | null>;
   onClose: () => void;
 };
@@ -46,6 +51,7 @@ export function SystemSettings({
   capabilitiesRevision,
   onRefresh,
   onSelectEngine,
+  onSetProjectsRoot,
   onPrepareEnvironment,
   onClose,
 }: Props) {
@@ -65,13 +71,16 @@ export function SystemSettings({
         {section === "general" && (
           <Section description={settingsCopy.sections.generalDescription}>
             {snapshot ? (
-              <LanguageCard
-                preference={snapshot.language}
-                disabled={disabled}
-                onSelect={(preference: LanguagePreference) => {
-                  void api.setLanguage(preference).then(onRefresh);
-                }}
-              />
+              <div className="space-y-6">
+                <LanguageCard
+                  preference={snapshot.language}
+                  disabled={disabled}
+                  onSelect={(preference: LanguagePreference) => {
+                    void api.setLanguage(preference).then(onRefresh);
+                  }}
+                />
+                <ProjectsRootCard root={snapshot.projectsRoot} disabled={disabled} onSelect={onSetProjectsRoot} />
+              </div>
             ) : (
               <Placeholder>{settingsCopy.sections.generalPlaceholder}</Placeholder>
             )}
@@ -126,6 +135,52 @@ export function SystemSettings({
         )}
       </div>
     </SettingsPanel>
+  );
+}
+
+function ProjectsRootCard({
+  root,
+  disabled,
+  onSelect,
+}: {
+  root: string;
+  disabled: boolean;
+  onSelect: (path: string) => void;
+}) {
+  const dict = useDictionary().settings.projectsRoot;
+  const [choosing, setChoosing] = useState(false);
+
+  async function chooseRoot() {
+    setChoosing(true);
+    try {
+      const selected = await pickDirectory({ directory: true, multiple: false, title: dict.chooseTitle });
+      if (typeof selected === "string") onSelect(selected);
+    } finally {
+      setChoosing(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <Folder className="size-4 text-muted-foreground" />
+        {dict.title}
+      </div>
+      <p className="text-xs text-muted-foreground">{dict.description}</p>
+      <div className="flex gap-2">
+        <Input readOnly value={root} aria-label={dict.title} className="h-7 flex-1 text-xs" />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-3 text-xs"
+          disabled={disabled || choosing}
+          onClick={() => void chooseRoot()}
+        >
+          {choosing ? dict.choosing : dict.change}
+        </Button>
+      </div>
+    </div>
   );
 }
 

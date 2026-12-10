@@ -20,6 +20,8 @@ pub struct AppSnapshot {
     pub project_dir: Option<String>,
     /// Known project directories, most recently opened first.
     pub projects: Vec<String>,
+    /// Parent directory used for every newly created project.
+    pub projects_root: String,
     pub project_dir_summary: Option<ProjectDirSummary>,
     pub limits: ResourceLimits,
     pub runs: Vec<RunRecord>,
