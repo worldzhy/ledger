@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { BookOpen, Paperclip, Send, SquarePlus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { Textarea } from "@/components/ui/textarea";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { PromptCapabilities } from "@/lib/generated";
@@ -49,7 +48,7 @@ export function Composer({
   onImportFile: () => void;
 }) {
   const dict = useDictionary().conversation.composer;
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState<PromptCapabilities>({ commands: [], skills: [] });
   const [capabilityError, setCapabilityError] = useState<string | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
@@ -83,9 +82,14 @@ export function Composer({
 
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.slice(1) : null;
   const query = slashQuery?.trim().toLowerCase() ?? "";
-  const commands = [...builtinCommands(dict.builtin), ...catalog.commands].filter(
+  const availableCommands = [...builtinCommands(dict.builtin), ...catalog.commands];
+  const commands = availableCommands.filter(
     (command) => command.name.toLowerCase().includes(query) || command.id.toLowerCase().includes(query),
   );
+  const activeCommand =
+    availableCommands
+      .filter((command) => draft.startsWith(command.content))
+      .sort((left, right) => right.content.length - left.content.length)[0] ?? null;
   const skills = catalog.skills.filter(
     (skill) => skill.name.toLowerCase().includes(query) || skill.id.toLowerCase().includes(query),
   );
@@ -98,7 +102,6 @@ export function Composer({
     onChange(command.content);
     setDismissed(true);
     inputRef.current?.focus();
-    inputRef.current?.setSelectionRange(command.content.length, command.content.length);
   }
 
   function selectOption(index: number) {
@@ -199,16 +202,17 @@ export function Composer({
           </div>
         )}
 
-        <Textarea
-          ref={inputRef}
-          value={draft}
+        <ComposerEditor
+          inputRef={inputRef}
+          draft={draft}
+          command={activeCommand}
+          referenceLabel={dict.importFile}
           placeholder={dict.placeholder}
-          disabled={locked}
-          aria-expanded={menuOpen}
-          aria-controls={menuOpen ? "composer-capabilities" : undefined}
-          aria-activedescendant={menuOpen && optionCount > 0 ? `composer-option-${currentIndex}` : undefined}
-          onChange={(event) => {
-            onChange(event.target.value);
+          locked={locked}
+          menuOpen={menuOpen}
+          activeDescendant={menuOpen && optionCount > 0 ? `composer-option-${currentIndex}` : undefined}
+          onChange={(value) => {
+            onChange(value);
             setActiveIndex(0);
             setDismissed(false);
           }}
@@ -258,6 +262,134 @@ export function Composer({
       {hasApprovals && <p className="text-xs text-muted-foreground">{dict.pendingApprovals}</p>}
     </div>
   );
+}
+
+function ComposerEditor({
+  inputRef,
+  draft,
+  command,
+  referenceLabel,
+  placeholder,
+  locked,
+  menuOpen,
+  activeDescendant,
+  onChange,
+  onBlur,
+  onKeyDown,
+}: {
+  inputRef: RefObject<HTMLDivElement | null>;
+  draft: string;
+  command: CommandItem | null;
+  referenceLabel: string;
+  placeholder: string;
+  locked: boolean;
+  menuOpen: boolean;
+  activeDescendant: string | undefined;
+  onChange: (value: string) => void;
+  onBlur: () => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  const lastInput = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || lastInput.current === draft) {
+      lastInput.current = null;
+      return;
+    }
+    const focused = document.activeElement === input;
+    renderComposerContent(input, draft, command, referenceLabel);
+    if (focused) moveCaretToEnd(input);
+  }, [command?.content, command?.name, draft, inputRef, referenceLabel]);
+
+  return (
+    <div className="relative">
+      {draft.length === 0 && (
+        <span className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">{placeholder}</span>
+      )}
+      <div
+        ref={inputRef}
+        role="textbox"
+        aria-multiline="true"
+        aria-label={placeholder}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? "composer-capabilities" : undefined}
+        aria-activedescendant={activeDescendant}
+        aria-disabled={locked}
+        contentEditable={locked ? "false" : "plaintext-only"}
+        suppressContentEditableWarning
+        className={`min-h-24 w-full whitespace-pre-wrap break-words rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+          locked ? "cursor-not-allowed opacity-50" : ""
+        }`}
+        onInput={(event) => {
+          const value = readComposerContent(event.currentTarget);
+          lastInput.current = value;
+          onChange(value);
+        }}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+      />
+    </div>
+  );
+}
+
+function renderComposerContent(
+  input: HTMLDivElement,
+  draft: string,
+  command: CommandItem | null,
+  referenceLabel: string,
+) {
+  input.replaceChildren();
+  let remaining = draft;
+  if (command && draft.startsWith(command.content)) {
+    appendComposerToken(input, command.content, `/ ${command.name}`, "command");
+    remaining = draft.slice(command.content.length);
+  }
+
+  const referencePattern = /(?:\[引用\]|\[ref\]) importedFile:[^\s]+|(?:\[引用\]|\[ref\]) [^\n]+/g;
+  let position = 0;
+  for (const match of remaining.matchAll(referencePattern)) {
+    const index = match.index;
+    if (index > position) input.append(document.createTextNode(remaining.slice(position, index)));
+    appendComposerToken(input, match[0], referenceLabel, "reference");
+    position = index + match[0].length;
+  }
+  if (position < remaining.length) input.append(document.createTextNode(remaining.slice(position)));
+}
+
+function appendComposerToken(input: HTMLDivElement, raw: string, label: string, kind: "command" | "reference") {
+  const token = document.createElement("span");
+  token.contentEditable = "false";
+  token.dataset.composerRaw = raw;
+  token.dataset.composerToken = kind;
+  token.title = raw;
+  token.className = "font-sans font-semibold text-foreground";
+  token.textContent = label;
+  input.append(token);
+}
+
+function readComposerContent(input: HTMLDivElement): string {
+  function read(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+    if (!(node instanceof HTMLElement)) return "";
+    const raw = node.dataset.composerRaw;
+    if (raw !== undefined) return raw;
+    if (node.tagName === "BR") return node.parentNode?.childNodes.length === 1 ? "" : "\n";
+    const content = Array.from(node.childNodes).map(read).join("");
+    const block = node !== input && (node.tagName === "DIV" || node.tagName === "P");
+    return block && node.previousSibling ? `\n${content}` : content;
+  }
+  return Array.from(input.childNodes).map(read).join("");
+}
+
+function moveCaretToEnd(input: HTMLDivElement) {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(input);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
 }
 
 function CapabilityGroup({ label, children }: { label: string; children: React.ReactNode }) {
