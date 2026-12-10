@@ -41,7 +41,7 @@ impl FetchInput {
         let category = if method == "GET" || method == "HEAD" {
             ToolCategory::InboundRead
         } else {
-            ToolCategory::OutboundWrite
+            ToolCategory::OutboundDataTransfer
         };
 
         let mut body_bytes = 0u64;
@@ -98,10 +98,10 @@ impl FetchInput {
             category,
             summary: format!("向 {display} 发送 {method} 请求"),
             impact: match (&self.body_path, category) {
-                (Some(path), ToolCategory::OutboundWrite) => format!(
+                (Some(path), ToolCategory::OutboundDataTransfer) => format!(
                     "会把文件 {path}（{body_bytes} 字节）发送到外部系统，响应最多保存 {max_bytes} 字节"
                 ),
-                (_, ToolCategory::OutboundWrite) => format!(
+                (_, ToolCategory::OutboundDataTransfer) => format!(
                     "会把 {body_bytes} 字节请求体发送到外部系统，响应最多保存 {max_bytes} 字节"
                 ),
                 _ => format!("只读取外部数据，响应最多保存 {max_bytes} 字节"),

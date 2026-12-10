@@ -95,7 +95,7 @@ mod tests {
             &mut policy,
             "http.fetch",
             "https://api.example.com",
-            ToolCategory::OutboundWrite,
+            ToolCategory::OutboundDataTransfer,
         ));
         policy.context.samples.rows = 5;
         policy.context.samples.columns = vec![String::from("order_id")];
@@ -112,7 +112,7 @@ mod tests {
             &mut loaded,
             "http.fetch",
             "https://api.example.com",
-            ToolCategory::OutboundWrite,
+            ToolCategory::OutboundDataTransfer,
         ));
         save(project_dir, &loaded).expect("revoke");
         assert!(load(project_dir).expect("load revoked").grants.is_empty());

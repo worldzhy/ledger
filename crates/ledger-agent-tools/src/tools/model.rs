@@ -180,7 +180,7 @@ impl ModelInferInput {
         Ok(PreparedCall {
             tool: String::from("model.infer"),
             target: endpoint.id.clone(),
-            category: ToolCategory::OutboundWrite,
+            category: ToolCategory::OutboundDataTransfer,
             summary: format!("把文件原文发送给 {} 做一次性推理", endpoint.label),
             impact: format!(
                 "会向 {} 发送文件原文（{bytes} 字节）及指令与包装提示；结果只写入会话产物，不会自动执行或写回业务系统",

@@ -972,7 +972,7 @@ export interface AppCopy {
     action: Record<"allowOnce" | "allowProject" | "deny", string>;
     policyActionRead: string;
     policyActionWrite: string;
-    toolCategory: Record<"inboundRead" | "outboundWrite" | "localRead" | "localWrite" | "execute", string>;
+    toolCategory: Record<"inboundRead" | "outboundDataTransfer" | "localRead" | "localWrite" | "execute", string>;
     resourceKind: Record<"table" | "objectPrefix" | "httpResource" | "mcpAction", string>;
     writeMode: Record<"replace" | "append", string>;
     extractionStatus: Record<"committed" | "failed", string>;

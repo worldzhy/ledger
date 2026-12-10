@@ -9,15 +9,13 @@ use ts_rs::TS;
 pub const TOOL_PROTOCOL: &str = "1";
 
 /// Direction of a tool call across the workspace boundary.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ToolCategory {
     /// Reading from an external system into the workspace.
     InboundRead,
-    /// Writing to an external system or sending data out.
-    OutboundWrite,
+    /// Sending data to an external system or triggering an external action.
+    OutboundDataTransfer,
     /// Reading a file that already lives in the workspace.
     LocalRead,
     /// Creating or changing a file inside the workspace.
@@ -26,11 +24,37 @@ pub enum ToolCategory {
     Execute,
 }
 
+impl<'de> Deserialize<'de> for ToolCategory {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        match value.as_str() {
+            "inboundRead" => Ok(Self::InboundRead),
+            "outboundDataTransfer" | "outboundWrite" => Ok(Self::OutboundDataTransfer),
+            "localRead" => Ok(Self::LocalRead),
+            "localWrite" => Ok(Self::LocalWrite),
+            "execute" => Ok(Self::Execute),
+            _ => Err(serde::de::Error::unknown_variant(
+                &value,
+                &[
+                    "inboundRead",
+                    "outboundDataTransfer",
+                    "localRead",
+                    "localWrite",
+                    "execute",
+                ],
+            )),
+        }
+    }
+}
+
 impl ToolCategory {
     pub fn label(self) -> &'static str {
         match self {
             ToolCategory::InboundRead => "入站读取",
-            ToolCategory::OutboundWrite => "出站写入",
+            ToolCategory::OutboundDataTransfer => "数据外发",
             ToolCategory::LocalRead => "本地读取",
             ToolCategory::LocalWrite => "本地写入",
             ToolCategory::Execute => "容器执行",
@@ -320,5 +344,21 @@ impl ToolCallRecord {
         self.duration_ms = duration_ms;
         self.finished_at = finished_at.into();
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outbound_data_transfer_reads_legacy_values_and_writes_the_new_value() {
+        let category: ToolCategory =
+            serde_json::from_str("\"outboundWrite\"").expect("legacy category");
+        assert_eq!(category, ToolCategory::OutboundDataTransfer);
+        assert_eq!(
+            serde_json::to_string(&category).expect("category"),
+            "\"outboundDataTransfer\""
+        );
     }
 }

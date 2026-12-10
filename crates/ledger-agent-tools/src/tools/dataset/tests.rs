@@ -3,7 +3,9 @@
 //! Shared fakes and helpers live in `connection::tests`; this module re-uses
 //! them via `pub(crate)`.
 
-use ledger_types::{Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef, ToolStatus};
+use ledger_types::{
+    Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef, ToolCategory, ToolStatus,
+};
 use serde_json::json;
 
 use super::validate_diff_retry;
@@ -171,6 +173,7 @@ fn a_local_diff_is_never_granted_permanently() {
     .expect("args");
     let prepared = input.prepare(&ctx).expect("prepare");
     assert_eq!(prepared.tool, "dataset.diff");
+    assert_eq!(prepared.category, ToolCategory::LocalWrite);
     assert!(!prepared.permanent_allowed);
     assert!(prepared.policy.is_none());
 }

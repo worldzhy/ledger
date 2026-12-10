@@ -39,14 +39,14 @@ impl DiffInput {
         Ok(PreparedCall {
             tool: String::from("dataset.diff"),
             target: String::from("project"),
-            category: ToolCategory::InboundRead,
+            category: ToolCategory::LocalWrite,
             summary: format!("比较{}与{}", explain(&self.left), explain(&self.right)),
             impact: String::from(
                 "只读两侧本地输入，结果写入 .ledger/parquet（内容寻址），不改动输入",
             ),
             reversible: true,
             fields,
-            // Local read-only diff: audited, but never granted permanently.
+            // Local diff output is audited, but never granted permanently.
             permanent_allowed: false,
             request_hash: String::new(),
             policy: None,

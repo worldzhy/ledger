@@ -970,7 +970,7 @@ export const en: AppCopy = {
     policyActionWrite: "Write",
     toolCategory: {
       inboundRead: "Inbound read",
-      outboundWrite: "Outbound write",
+      outboundDataTransfer: "Outbound data transfer",
       localRead: "Local read",
       localWrite: "Local write",
       execute: "Container execution",

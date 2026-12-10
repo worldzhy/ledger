@@ -118,8 +118,8 @@
           "type": "string"
         },
         {
-          "const": "outboundWrite",
-          "description": "Writing to an external system or sending data out.",
+          "const": "outboundDataTransfer",
+          "description": "Sending data to an external system or triggering an external action.",
           "type": "string"
         },
         {

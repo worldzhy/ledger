@@ -943,7 +943,7 @@ export const zh: AppCopy = {
     policyActionWrite: "写入",
     toolCategory: {
       inboundRead: "入站读取",
-      outboundWrite: "出站写入",
+      outboundDataTransfer: "数据外发",
       localRead: "本地读取",
       localWrite: "本地写入",
       execute: "容器执行",

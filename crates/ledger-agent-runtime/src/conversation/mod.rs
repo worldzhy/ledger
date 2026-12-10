@@ -319,7 +319,7 @@ impl AgentRuntime {
         let mut chat_prepared = PreparedCall {
             tool: String::from("model.chat"),
             target: credentials::destination_key(&endpoint.id, "", &endpoint.base_url),
-            category: ToolCategory::OutboundWrite,
+            category: ToolCategory::OutboundDataTransfer,
             summary,
             impact,
             reversible: true,
@@ -689,12 +689,12 @@ impl AgentRuntime {
                 0,
             );
             // `model.infer` is the only chat-hidden tool and it plans as an
-            // outbound write, so no plan exists to read the category from.
+            // outbound data transfer, so no plan exists to read the category from.
             let record = ToolCallRecord::start(
                 &call.id,
                 &call.tool,
                 "",
-                ToolCategory::OutboundWrite,
+                ToolCategory::OutboundDataTransfer,
                 session_id,
                 &started_at,
             )

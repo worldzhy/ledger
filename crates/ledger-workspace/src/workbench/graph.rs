@@ -402,7 +402,7 @@ mod tests {
         let mut read = call("c1", "project_dir.read", "data/in.csv");
         read.category = ToolCategory::InboundRead;
         let mut write = call("c2", "project_dir.write", "scripts/build.py");
-        write.category = ToolCategory::OutboundWrite;
+        write.category = ToolCategory::OutboundDataTransfer;
         let graph = build(&[read, write], &[], &[]);
 
         assert_eq!(graph.nodes.len(), 4);

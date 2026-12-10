@@ -51,7 +51,7 @@ impl DataQueryInput {
         Ok(PreparedCall {
             tool: String::from("dataset.transform"),
             target: ctx.project_dir.to_string_lossy().into_owned(),
-            category: ToolCategory::LocalRead,
+            category: ToolCategory::LocalWrite,
             summary: format!("对本地 {} 个输入执行只读查询", self.inputs.len()),
             impact: format!(
                 "最多返回 {max_rows} 行，结果写入会话产物目录；同时生成 TransformRecord 供后续 DAG 使用"
@@ -290,6 +290,24 @@ mod tests {
             .iter()
             .any(|kind| kind == "importedFile"));
         assert!(table["properties"].get("importedFileId").is_some());
+    }
+
+    #[test]
+    fn transform_output_is_classified_as_local_write() {
+        let sha = "0".repeat(64);
+        let input: DataQueryInput = parse_args(&json!({
+            "sql": "SELECT 1",
+            "inputs": [{
+                "table": { "kind": "importedFile", "importedFileId": "import-a", "sha256": sha },
+                "alias": "source"
+            }]
+        }))
+        .expect("args");
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = make_ctx(tmp.path());
+
+        let prepared = input.prepare(&ctx).expect("prepare");
+        assert_eq!(prepared.category, ToolCategory::LocalWrite);
     }
 
     #[test]

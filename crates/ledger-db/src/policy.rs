@@ -179,7 +179,7 @@ mod tests {
         PolicyGrant {
             tool: String::from("http.fetch"),
             target: target.to_string(),
-            category: ToolCategory::OutboundWrite,
+            category: ToolCategory::OutboundDataTransfer,
             created_at: String::from("2026-12-09T00:00:00Z"),
         }
     }
@@ -248,7 +248,7 @@ mod tests {
             &mut policy,
             "http.fetch",
             "https://example.com",
-            ToolCategory::OutboundWrite,
+            ToolCategory::OutboundDataTransfer,
         ));
         assert!(ledger_types::policy::revoke_connection(
             &mut policy,

@@ -39,7 +39,7 @@ impl CallInput {
         Ok(PreparedCall {
             tool: String::from("connection.call"),
             target: destination(connection, &resolved.auth),
-            category: ToolCategory::OutboundWrite,
+            category: ToolCategory::OutboundDataTransfer,
             summary: format!(
                 "在 {}（{}）上调用动作型工具 {}",
                 connection.label,

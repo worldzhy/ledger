@@ -1387,8 +1387,8 @@ export type TestOutcome = {
 export type ToolCategory = 
 /**  Reading from an external system into the workspace. */
 "inboundRead" | 
-/**  Writing to an external system or sending data out. */
-"outboundWrite" | 
+/**  Sending data to an external system or triggering an external action. */
+"outboundDataTransfer" | 
 /**  Reading a file that already lives in the workspace. */
 "localRead" | 
 /**  Creating or changing a file inside the workspace. */

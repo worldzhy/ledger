@@ -3,4 +3,4 @@
 /**
  * Direction of a tool call across the workspace boundary.
  */
-export type ToolCategory = "inboundRead" | "outboundWrite" | "localRead" | "localWrite" | "execute";
+export type ToolCategory = "inboundRead" | "outboundDataTransfer" | "localRead" | "localWrite" | "execute";
