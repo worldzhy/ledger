@@ -185,6 +185,34 @@ fn empty_results_preserve_the_result_schema() {
 }
 
 #[test]
+fn hugeint_sums_convert_to_canonical_decimals() {
+    let directory = TempDir::new().expect("temp");
+    let response = run(request(
+        directory.path(),
+        "SELECT sum(amount) AS total FROM (VALUES (10), (20)) AS sales(amount)",
+        Vec::new(),
+        10,
+    ))
+    .expect("query");
+
+    assert_eq!(
+        response.schema[0].logical_type,
+        LogicalType::Decimal {
+            precision: 38,
+            scale: 0,
+        }
+    );
+    let (_, rows) = read_table(&directory.path().join("result.parquet")).expect("result");
+    assert_row(
+        &rows[0],
+        vec![Some(ScalarValue::Decimal {
+            unscaled: 30,
+            scale: 0,
+        })],
+    );
+}
+
+#[test]
 fn scalar_results_convert_to_canonical_values() {
     let directory = TempDir::new().expect("temp");
     run(request(

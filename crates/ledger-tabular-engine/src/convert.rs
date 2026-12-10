@@ -43,6 +43,11 @@ pub(crate) fn canonical_type(
         ffi::DUCKDB_TYPE_DUCKDB_TYPE_FLOAT | ffi::DUCKDB_TYPE_DUCKDB_TYPE_DOUBLE => {
             LogicalType::Double
         }
+        // DuckDB exposes HUGEINT through Arrow as Decimal128(38, 0).
+        ffi::DUCKDB_TYPE_DUCKDB_TYPE_HUGEINT => LogicalType::Decimal {
+            precision: 38,
+            scale: 0,
+        },
         ffi::DUCKDB_TYPE_DUCKDB_TYPE_DECIMAL => {
             // SAFETY: the type id was just checked, so decimal metadata is valid.
             let precision = unsafe { ffi::duckdb_decimal_width(logical) } as u32;

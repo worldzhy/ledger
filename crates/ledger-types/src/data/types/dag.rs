@@ -302,7 +302,11 @@ pub struct ExtractNodeConfig {
 
 /// How an extract node pulls data from outside the graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ConnectorSource {
     /// A connector resource pull (e.g. a SQL table, an API endpoint).
     Connector {
@@ -391,7 +395,11 @@ pub struct TransformNodeConfig {
 ///   the script, environment variables pointing at the upstream parquet and
 ///   the expected output path, and waiting for it to exit successfully.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(tag = "mode", rename_all = "camelCase")]
+#[serde(
+    tag = "mode",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum TransformSpec {
     /// Primary path: DuckDB SQL with inline `read_parquet` + trailing
     /// `COPY TO ... (FORMAT PARQUET)`. Executed in-process via the Rust FFI.
@@ -420,7 +428,11 @@ pub struct LoadNodeConfig {
 
 /// Where a non-extract node's input dataset comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum InputPort {
     /// Consumes the output of another node in this graph. A directed edge
     /// from `from_node` must exist.
@@ -537,7 +549,7 @@ mod tests {
     fn an_omitted_mcp_argument_object_round_trips_as_empty() {
         let json = serde_json::json!({
             "kind": "mcp",
-            "connection_id": "snow",
+            "connectionId": "snow",
             "tool": "sql_exec_tool"
         });
         let source: ConnectorSource =
@@ -552,6 +564,34 @@ mod tests {
             stored.get("arguments").is_none(),
             "an empty argument object stays out of the stored DAG"
         );
+    }
+
+    #[test]
+    fn tagged_node_fields_round_trip_in_camel_case() {
+        let connector = serde_json::json!({
+            "kind": "importedFile",
+            "importedFileId": "import-1",
+            "sha256": "abc"
+        });
+        let decoded: ConnectorSource =
+            serde_json::from_value(connector.clone()).expect("decode imported file");
+        assert_eq!(serde_json::to_value(decoded).expect("encode"), connector);
+
+        let transform = serde_json::json!({
+            "mode": "pythonScript",
+            "scriptHash": "abc"
+        });
+        let decoded: TransformSpec =
+            serde_json::from_value(transform.clone()).expect("decode Python transform");
+        assert_eq!(serde_json::to_value(decoded).expect("encode"), transform);
+
+        let input = serde_json::json!({
+            "kind": "upstream",
+            "fromNode": "transform-1"
+        });
+        let decoded: InputPort =
+            serde_json::from_value(input.clone()).expect("decode upstream input");
+        assert_eq!(serde_json::to_value(decoded).expect("encode"), input);
     }
 
     #[test]

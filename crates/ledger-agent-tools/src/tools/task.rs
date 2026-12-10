@@ -23,7 +23,7 @@ fn current_task(ctx: &ToolContext) -> Result<ledger_db::TaskRow, ToolError> {
     })
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct FinalizeTaskInput {
     expected_description_revision: i64,
@@ -107,31 +107,7 @@ impl Tool for TaskFinalizeTool {
             "function": {
                 "name": "task.finalize",
                 "description": "Freeze the exploring-phase delivery the user just accepted as the task's deliverable DAG and transition the task exploring -> deliverable. Call this only after the user has confirmed the dry-run preview; the frozen graph is what every future deliverable task_run replays. Imported files use DatasetRef kind importedFile with importedFileId and sha256; Python transform nodes reference an immutable registered script by scriptHash.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "expectedDescriptionRevision": {
-                            "type": "integer",
-                            "description": "The current task description revision supplied in the system prompt."
-                        },
-                        "dag": {
-                            "type": "object",
-                            "description": "The finalized DAG graph (nodes + edges) to freeze.",
-                            "properties": {
-                                "nodes": {
-                                    "type": "array",
-                                    "description": "Graph nodes: extract (source), transform (middle), load (sink)."
-                                },
-                                "edges": {
-                                    "type": "array",
-                                    "description": "Directed edges between nodes."
-                                }
-                            },
-                            "required": ["nodes", "edges"]
-                        }
-                    },
-                    "required": ["expectedDescriptionRevision", "dag"]
-                }
+                "parameters": schemars::schema_for!(FinalizeTaskInput)
             }
         })
     }
@@ -503,6 +479,43 @@ mod tests {
                 to_node: String::from("load-1"),
             }],
         }
+    }
+
+    #[test]
+    fn finalize_schema_exposes_complete_camel_case_dag_contract() {
+        let schema = TaskFinalizeTool.schema();
+        let parameters = &schema["function"]["parameters"];
+        let definitions = parameters["$defs"]
+            .as_object()
+            .expect("finalizer schema definitions");
+
+        for name in [
+            "TaskGraph",
+            "GraphNode",
+            "GraphEdge",
+            "ExtractNodeConfig",
+            "TransformNodeConfig",
+            "LoadNodeConfig",
+            "ConnectorSource",
+            "TransformSpec",
+            "InputPort",
+        ] {
+            assert!(definitions.contains_key(name), "missing definition {name}");
+        }
+        for field in ["fromNode", "toNode"] {
+            assert!(definitions["GraphEdge"]["properties"].get(field).is_some());
+        }
+        let connector = definitions["ConnectorSource"].to_string();
+        assert!(connector.contains("\"connectionId\""));
+        assert!(connector.contains("\"importedFileId\""));
+        assert!(!connector.contains("\"connection_id\""));
+        assert!(!connector.contains("\"imported_file_id\""));
+        let transform = definitions["TransformSpec"].to_string();
+        assert!(transform.contains("\"scriptHash\""));
+        assert!(!transform.contains("\"script_hash\""));
+        let input = definitions["InputPort"].to_string();
+        assert!(input.contains("\"fromNode\""));
+        assert!(!input.contains("\"from_node\""));
     }
 
     #[test]
