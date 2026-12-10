@@ -51,6 +51,7 @@ export function TaskTab({
   disabled,
   onOpenScript,
   onPreviewDataset,
+  onCompareRuns,
 }: {
   taskId: string | null;
   runId: string | null;
@@ -62,6 +63,7 @@ export function TaskTab({
   disabled: boolean;
   onOpenScript: (selection: ScriptSelection) => void;
   onPreviewDataset: (dataset: DatasetRef) => void;
+  onCompareRuns: (comparison: { leftRunId: string; rightRunId: string }) => void;
 }) {
   const dict = useDictionary().inspector;
   const [tasks, setTasks] = useState<TaskDto[]>([]);
@@ -232,6 +234,7 @@ export function TaskTab({
               refreshKey={refreshKey}
               disabled={disabled || archived}
               onDone={refresh}
+              onCompareRuns={onCompareRuns}
             />
           ) : graph ? (
             <div className="rounded-lg border bg-card/40 p-3">

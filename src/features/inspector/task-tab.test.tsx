@@ -125,6 +125,7 @@ function renderTaskTab(initialTaskId: string | null = "task-1") {
           disabled={false}
           onOpenScript={onOpenScript}
           onPreviewDataset={onPreviewDataset}
+          onCompareRuns={vi.fn()}
         />
       </LocaleProvider>
     );

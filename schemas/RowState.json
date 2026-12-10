@@ -1,7 +1,7 @@
 {
   "$id": "/schemas/RowState.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Unified row state derived from `_determination` + `reviews.jsonl`\n(ADR-040 decision four).",
+  "description": "Unified row state derived from `_determination` + `review_entry`\n(ADR-040 decision four).",
   "oneOf": [
     {
       "const": "review_pending",

@@ -107,7 +107,7 @@ function AppShell({
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [settingsState, setSettingsState] = useState<SettingsState>(null);
-  const [inspectorTab, setInspectorTab] = useState<string | null>("approvals");
+  const [inspectorTab, setInspectorTab] = useState<string | null>("task");
 
   const perform = useCallback(
     async (
@@ -271,5 +271,5 @@ function AppShell({
 }
 
 function isRunRecord(value: AppSnapshot | RunRecord | string | void): value is RunRecord {
-  return !!value && typeof value !== "string" && "runDirectory" in value;
+  return !!value && typeof value !== "string" && "artifacts" in value && "startedAt" in value;
 }

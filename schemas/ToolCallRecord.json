@@ -165,7 +165,7 @@
   },
   "$id": "/schemas/ToolCallRecord.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One line of `tool-calls.jsonl` (ADR-007 decision four).",
+  "description": "Immutable audit record for one tool call, persisted in SQLite.",
   "properties": {
     "approval": {
       "anyOf": [
@@ -256,7 +256,7 @@
       ]
     },
     "runId": {
-      "description": "Set when the call is triggered by a run instead of a conversation.",
+      "description": "Set when the call produced or belongs to an independent container run.",
       "type": [
         "string",
         "null"
@@ -273,6 +273,13 @@
     },
     "target": {
       "type": "string"
+    },
+    "taskRunId": {
+      "description": "Set when the call belongs to a task run.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "tool": {
       "type": "string"

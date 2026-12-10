@@ -27,11 +27,7 @@ contentHash: string,
  */
 dependencyLockHash: string | null, 
 /**
- * Directory holding the record and captured streams.
- */
-runDirectory: string, 
-/**
- * Workspace snapshot taken before the run; older records have none.
+ * Workspace snapshot taken before the run.
  */
 snapshot: SnapshotInfo | null, 
 /**

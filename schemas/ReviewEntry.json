@@ -1,7 +1,7 @@
 {
   "$defs": {
     "EntryAction": {
-      "description": "Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).\n\n`Takeover` is an inter-phase transition (review → resolution), not an\ninternal action of either phase. `Revert` is universal.",
+      "description": "Top-level action recorded in `review_entry` (ADR-040 decision three).\n\n`Takeover` is an inter-phase transition (review → resolution), not an\ninternal action of either phase. `Revert` is universal.",
       "oneOf": [
         {
           "enum": [
@@ -76,7 +76,7 @@
   },
   "$id": "/schemas/ReviewEntry.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One appended line of `reviews.jsonl`: an immutable audit entry for a\nrow-level review action on one transform result (ADR-040 decision four).",
+  "description": "One immutable, ordered row-level review action on a transform result.",
   "properties": {
     "action": {
       "$ref": "#/$defs/EntryAction"
@@ -93,16 +93,26 @@
         "null"
       ]
     },
-    "resultRef": {
-      "description": "Result file the row belongs to, relative to the transform directory.",
+    "resultHash": {
+      "description": "Content hash of the immutable result being reviewed.",
       "type": "string"
     },
     "rowId": {
       "type": "string"
+    },
+    "sequence": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transformId": {
+      "type": "string"
     }
   },
   "required": [
-    "resultRef",
+    "transformId",
+    "sequence",
+    "resultHash",
     "rowId",
     "action",
     "actor",

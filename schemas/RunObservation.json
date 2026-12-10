@@ -31,7 +31,8 @@
       "description": "What kind of change a run produced on a workspace file.",
       "enum": [
         "created",
-        "modified"
+        "modified",
+        "deleted"
       ],
       "type": "string"
     }

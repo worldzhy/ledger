@@ -3,12 +3,13 @@ import { useEffect, useState } from "react";
 
 import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
 import { api } from "@/lib/api";
-import type { BackupRowDto, ExtractionBatchSummary, TransformRecord } from "@/lib/bindings";
+import type { BackupRowDto, DatasetRef, ExtractionBatchSummary, TransformRecord } from "@/lib/bindings";
 import { formatBytes } from "@/lib/labels";
 
 export type ParquetPanelProps = {
   batches: ExtractionBatchSummary[];
   backups: BackupRowDto[];
+  onPreview: (dataset: DatasetRef) => void;
 };
 
 type SidebarDict = ReturnType<typeof useDictionary>["conversation"]["sidebar"]["parquet"];
@@ -20,14 +21,20 @@ function BatchRow({
   dict,
   localeTag,
   formatTime,
+  onPreview,
 }: {
   batch: ExtractionBatchSummary;
   dict: SidebarDict;
   localeTag: string;
   formatTime: FormatTimeFn;
+  onPreview: (dataset: DatasetRef) => void;
 }) {
   return (
-    <div className="rounded-md px-2 py-1.5">
+    <button
+      type="button"
+      className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      onClick={() => onPreview(batch.table)}
+    >
       <div className="flex items-center gap-1.5">
         <Database className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{batch.resource}</span>
@@ -36,20 +43,32 @@ function BatchRow({
       <p className="mt-0.5 pl-5 text-[10px] text-muted-foreground">
         {batch.connectionId} · {batch.rowCount.toLocaleString(localeTag)} {dict.rowsUnit} · {formatBytes(batch.bytes)}
       </p>
-    </div>
+    </button>
   );
 }
 
-function BackupRow({ backup, formatTime }: { backup: BackupRowDto; formatTime: FormatTimeFn }) {
+function BackupRow({
+  backup,
+  formatTime,
+  onPreview,
+}: {
+  backup: BackupRowDto;
+  formatTime: FormatTimeFn;
+  onPreview: (dataset: DatasetRef) => void;
+}) {
   return (
-    <div className="rounded-md px-2 py-1.5">
+    <button
+      type="button"
+      className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      onClick={() => onPreview({ kind: "backup", backupId: backup.backupId, sha256: backup.fileHash })}
+    >
       <div className="flex items-center gap-1.5">
         <Archive className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{backup.targetTable}</span>
         <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{formatTime(backup.finishedAt)}</span>
       </div>
       <p className="mt-0.5 pl-5 text-[10px] text-muted-foreground">{backup.connectionId ?? "—"}</p>
-    </div>
+    </button>
   );
 }
 
@@ -58,14 +77,29 @@ function TransformRow({
   dict,
   localeTag,
   formatTime,
+  onPreview,
 }: {
   transform: TransformRecord;
   dict: SidebarDict;
   localeTag: string;
   formatTime: FormatTimeFn;
+  onPreview: (dataset: DatasetRef) => void;
 }) {
+  const dataset = transform.semanticHash
+    ? {
+        kind: "transformResult" as const,
+        transformId: transform.transformId,
+        semanticHash: transform.semanticHash,
+      }
+    : null;
+
   return (
-    <div className="rounded-md px-2 py-1.5">
+    <button
+      type="button"
+      className="w-full rounded-md px-2 py-1.5 text-left hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+      disabled={!dataset}
+      onClick={() => dataset && onPreview(dataset)}
+    >
       <div className="flex items-center gap-1.5">
         <Workflow className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{transform.name}</span>
@@ -76,11 +110,11 @@ function TransformRow({
       <p className="mt-0.5 pl-5 text-[10px] text-muted-foreground">
         {(transform.rowCount ?? 0).toLocaleString(localeTag)} {dict.rowsUnit} · {formatBytes(transform.bytes ?? 0)}
       </p>
-    </div>
+    </button>
   );
 }
 
-export function ParquetPanel({ batches, backups }: ParquetPanelProps) {
+export function ParquetPanel({ batches, backups, onPreview }: ParquetPanelProps) {
   const dict = useDictionary().conversation.sidebar.parquet;
   const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const formatTime = useFormatTime();
@@ -121,6 +155,7 @@ export function ParquetPanel({ batches, backups }: ParquetPanelProps) {
                 dict={dict}
                 localeTag={localeTag}
                 formatTime={formatTime}
+                onPreview={onPreview}
               />
             ))}
           </div>
@@ -142,6 +177,7 @@ export function ParquetPanel({ batches, backups }: ParquetPanelProps) {
                 dict={dict}
                 localeTag={localeTag}
                 formatTime={formatTime}
+                onPreview={onPreview}
               />
             ))}
           </div>
@@ -157,7 +193,7 @@ export function ParquetPanel({ batches, backups }: ParquetPanelProps) {
         ) : (
           <div className="space-y-0.5">
             {backups.map((backup) => (
-              <BackupRow key={backup.backupId} backup={backup} formatTime={formatTime} />
+              <BackupRow key={backup.backupId} backup={backup} formatTime={formatTime} onPreview={onPreview} />
             ))}
           </div>
         )}

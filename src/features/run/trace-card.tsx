@@ -151,9 +151,17 @@ function TransformTrace({
     .map((edge) => nodes.get(edge.from))
     .filter((node): node is TraceNode => node?.kind === "artifact" || node?.kind === "transform");
   const outputs: TraceNode[] = [];
-  for (const path of [record?.resultRef, record?.evidenceRef]) {
-    if (path) {
-      outputs.push({ id: `declared:${path}`, kind: "artifact", label: path, detail: dict.declaredArtifact });
+  for (const [label, hash] of [
+    ["result", record?.resultHash],
+    ["evidence", record?.evidenceHash],
+  ] as const) {
+    if (hash) {
+      outputs.push({
+        id: `declared:${label}:${hash}`,
+        kind: "artifact",
+        label: `${label} · ${hash}`,
+        detail: dict.declaredArtifact,
+      });
     }
   }
 

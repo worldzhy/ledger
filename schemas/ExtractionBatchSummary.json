@@ -29,6 +29,26 @@
         },
         {
           "properties": {
+            "importedFileId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "importedFile",
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "importedFileId",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "kind": {
               "const": "projectFile",
               "type": "string"

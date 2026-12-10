@@ -8,8 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ledger_types::{
-    ConnectorSource, DatasetRef, GraphEdge, GraphNode, OutputPort, TaskGraph, TransformInput,
-    TransformNodeConfig, TransformSpec,
+    ConnectorSource, DatasetRef, GraphEdge, GraphNode, ImportedFile, OutputPort, TaskGraph,
+    TransformInput, TransformNodeConfig, TransformSpec,
 };
 use ledger_workspace::store;
 
@@ -81,46 +81,23 @@ pub fn scaffold(example: &str, target_dir: &Path) -> CommandResult<()> {
 }
 
 fn scaffold_example01(target_dir: &Path) -> CommandResult<()> {
-    fs::create_dir_all(target_dir.join("data")).map_err(|error| error.to_string())?;
-    fs::create_dir_all(target_dir.join("scripts")).map_err(|error| error.to_string())?;
-    fs::create_dir_all(target_dir.join(".ledger")).map_err(|error| error.to_string())?;
-
-    write(
-        target_dir.join("data/billing_accounts.csv"),
-        include_str!("../../examples/example01/data/billing_accounts.csv"),
-    )?;
-    write(
-        target_dir.join("data/booking_accounts.csv"),
-        include_str!("../../examples/example01/data/booking_accounts.csv"),
-    )?;
-    write_bytes(
-        target_dir.join("data/email_aliases.xlsx"),
-        include_bytes!("../../examples/example01/data/email_aliases.xlsx"),
-    )?;
-    write_bytes(
-        target_dir.join("data/device_fingerprints.xlsx"),
-        include_bytes!("../../examples/example01/data/device_fingerprints.xlsx"),
-    )?;
-    write(
-        target_dir.join("scripts/resolve_accounts.py"),
-        include_str!("../../examples/example01/scripts/resolve_accounts.py"),
-    )?;
-    write(target_dir.join(".gitignore"), "outputs/\n")?;
+    fs::create_dir_all(target_dir).map_err(|error| error.to_string())?;
+    write(target_dir.join(".gitignore"), ".ledger/\n")?;
     seed_example01_task(target_dir)?;
     Ok(())
 }
 
-fn local_file_extract(id: &str, path: &str, bytes: &[u8]) -> (GraphNode, DatasetRef) {
-    let dataset = DatasetRef::ProjectFile {
-        path: path.to_string(),
-        sha256: store::sha256_hex(bytes),
+fn imported_extract(id: &str, file: &ImportedFile) -> (GraphNode, DatasetRef) {
+    let dataset = DatasetRef::ImportedFile {
+        imported_file_id: file.imported_file_id.clone(),
+        sha256: file.content_hash.clone(),
     };
     (
         GraphNode::Extract(ledger_types::ExtractNodeConfig {
             id: id.to_string(),
-            connector: ConnectorSource::ProjectFile {
-                path: path.to_string(),
-                sha256: store::sha256_hex(bytes),
+            connector: ConnectorSource::ImportedFile {
+                imported_file_id: file.imported_file_id.clone(),
+                sha256: file.content_hash.clone(),
             },
             output: OutputPort {
                 name: id.to_string(),
@@ -131,28 +108,18 @@ fn local_file_extract(id: &str, path: &str, bytes: &[u8]) -> (GraphNode, Dataset
     )
 }
 
-fn example01_graph() -> TaskGraph {
+fn example01_graph(files: &[ImportedFile], script_hash: &str) -> TaskGraph {
+    let file = |filename: &str| {
+        files
+            .iter()
+            .find(|file| file.filename == filename)
+            .unwrap_or_else(|| panic!("missing bundled import `{filename}`"))
+    };
     let sources = [
-        local_file_extract(
-            "billing_accounts",
-            "data/billing_accounts.csv",
-            include_bytes!("../../examples/example01/data/billing_accounts.csv"),
-        ),
-        local_file_extract(
-            "booking_accounts",
-            "data/booking_accounts.csv",
-            include_bytes!("../../examples/example01/data/booking_accounts.csv"),
-        ),
-        local_file_extract(
-            "email_aliases",
-            "data/email_aliases.xlsx",
-            include_bytes!("../../examples/example01/data/email_aliases.xlsx"),
-        ),
-        local_file_extract(
-            "device_fingerprints",
-            "data/device_fingerprints.xlsx",
-            include_bytes!("../../examples/example01/data/device_fingerprints.xlsx"),
-        ),
+        imported_extract("billing_accounts", file("billing_accounts.csv")),
+        imported_extract("booking_accounts", file("booking_accounts.csv")),
+        imported_extract("email_aliases", file("email_aliases.xlsx")),
+        imported_extract("device_fingerprints", file("device_fingerprints.xlsx")),
     ];
     let inputs = sources
         .iter()
@@ -172,11 +139,8 @@ fn example01_graph() -> TaskGraph {
     nodes.push(GraphNode::Transform(TransformNodeConfig {
         id: String::from("resolve_accounts"),
         inputs,
-        transform: TransformSpec::PythonScriptFile {
-            path: String::from("scripts/resolve_accounts.py"),
-            sha256: store::sha256_hex(include_bytes!(
-                "../../examples/example01/scripts/resolve_accounts.py"
-            )),
+        transform: TransformSpec::PythonScript {
+            script_hash: script_hash.to_string(),
         },
         requires_review: true,
         reviewable_columns: vec![String::from("classification")],
@@ -191,17 +155,49 @@ fn example01_graph() -> TaskGraph {
 }
 
 fn seed_example01_task(target_dir: &Path) -> CommandResult<()> {
-    let graph = serde_json::to_value(example01_graph()).map_err(|error| error.to_string())?;
     let task_id = store::new_id();
     let created_at = store::now();
-    ledger_db::run_sync(target_dir, move |pool| {
+    let project_dir = target_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
         Box::pin(async move {
+            let content = ledger_db::ContentStore::new(&project_dir, pool.clone()).await?;
+            let files = vec![
+                content.put_imported(
+                    "example01-billing-accounts",
+                    "billing_accounts.csv",
+                    "csv",
+                    include_bytes!("../../examples/example01/imports/billing_accounts.csv"),
+                ).await?,
+                content.put_imported(
+                    "example01-booking-accounts",
+                    "booking_accounts.csv",
+                    "csv",
+                    include_bytes!("../../examples/example01/imports/booking_accounts.csv"),
+                ).await?,
+                content.put_imported(
+                    "example01-email-aliases",
+                    "email_aliases.xlsx",
+                    "xlsx",
+                    include_bytes!("../../examples/example01/imports/email_aliases.xlsx"),
+                ).await?,
+                content.put_imported(
+                    "example01-device-fingerprints",
+                    "device_fingerprints.xlsx",
+                    "xlsx",
+                    include_bytes!("../../examples/example01/imports/device_fingerprints.xlsx"),
+                ).await?,
+            ];
+            let script_hash = content.put_script(
+                include_str!("../../examples/example01/scripts/resolve_accounts.py"),
+                "example01",
+            ).await?;
+            let graph = serde_json::to_value(example01_graph(&files, &script_hash))?;
             ledger_db::insert_task(
                 &pool,
                 &ledger_db::TaskRow {
                     task_id,
                     name: String::from("Resolve duplicate accounts"),
-                    command: String::from("python3 scripts/resolve_accounts.py"),
+                    command: String::from("python3 resolve_accounts.py"),
                     network: String::from("disabled"),
                     origin_run_id: String::new(),
                     provenance: Some(serde_json::json!({ "example": "example01" })),
@@ -215,7 +211,6 @@ fn seed_example01_task(target_dir: &Path) -> CommandResult<()> {
                 },
             )
             .await
-            .map_err(|error| ledger_db::DbError::Other(error.to_string()))
         })
     })
     .map_err(|error| AppError::invalid_input(format!("seed example task: {error}")))?;
@@ -228,19 +223,12 @@ fn write(path: std::path::PathBuf, contents: &str) -> CommandResult<()> {
     })
 }
 
-fn write_bytes(path: std::path::PathBuf, contents: &[u8]) -> CommandResult<()> {
-    fs::write(&path, contents).map_err(|error| {
-        AppError::invalid_input(format!("failed to write {}: {error}", path.display()))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn verify_file(project_dir: &Path, path: &str, sha256: &str) {
-        let resolved = store::resolve_within(project_dir, path).expect("resolve file");
-        assert_eq!(store::hash_file(&resolved).expect("hash file"), sha256);
+    fn verify_file(path: &Path, sha256: &str) {
+        assert_eq!(store::hash_file(path).expect("hash file"), sha256);
     }
 
     #[test]
@@ -278,20 +266,25 @@ mod tests {
     fn example01_scaffold_seeds_a_complete_loadable_task() {
         let directory = tempfile::tempdir().expect("temp dir");
         scaffold("example01", directory.path()).expect("scaffold");
-        let tasks = ledger_db::run_sync(directory.path(), |pool| {
+        let project_dir = directory.path().to_path_buf();
+        let (tasks, files) = ledger_db::run_sync(&project_dir.clone(), move |pool| {
             Box::pin(async move {
-                ledger_db::list_tasks(&pool)
-                    .await
-                    .map_err(|error| ledger_db::DbError::Other(error.to_string()))
+                let tasks = ledger_db::list_tasks(&pool).await?;
+                let content = ledger_db::ContentStore::new(&project_dir, pool).await?;
+                let files = content.list_imported().await?;
+                Ok((tasks, files))
             })
         })
-        .expect("list tasks");
+        .expect("load example records");
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].status, "deliverable");
         let graph = ledger_workspace::dag::load_runnable(directory.path(), &tasks[0].task_id)
             .expect("load finalized")
             .expect("preseeded DAG");
-        assert_eq!(graph, example01_graph());
+        let expected_script_hash = store::sha256_hex(include_bytes!(
+            "../../examples/example01/scripts/resolve_accounts.py"
+        ));
+        assert_eq!(graph, example01_graph(&files, &expected_script_hash));
         assert_eq!(graph.nodes.len(), 5);
         assert_eq!(graph.edges.len(), 4);
         let transform = graph.nodes.iter().find_map(|node| match node {
@@ -302,17 +295,44 @@ mod tests {
         assert_eq!(transform.inputs.len(), 4);
         assert!(transform.requires_review);
         assert_eq!(transform.reviewable_columns, ["classification"]);
-        let TransformSpec::PythonScriptFile { path, sha256 } = &transform.transform else {
-            panic!("example must reference its disk script")
+        let TransformSpec::PythonScript { script_hash } = &transform.transform else {
+            panic!("example must reference its immutable script")
         };
-        verify_file(directory.path(), path, sha256);
+        assert_eq!(script_hash, &expected_script_hash);
+        verify_file(
+            &directory
+                .path()
+                .join(".ledger/scripts")
+                .join(format!("{script_hash}.py")),
+            script_hash,
+        );
+        assert!(directory.path().join(".ledger/ledger.db").is_file());
+        assert!(directory.path().join(".ledger/generated/objects").is_dir());
+        assert!(directory.path().join(".ledger/generated/tmp").is_dir());
         for node in &graph.nodes {
             if let GraphNode::Extract(config) = node {
-                let ConnectorSource::ProjectFile { path, sha256 } = &config.connector else {
-                    panic!("all example sources are workspace files")
+                let ConnectorSource::ImportedFile {
+                    imported_file_id,
+                    sha256,
+                } = &config.connector
+                else {
+                    panic!("all example sources are imported files")
                 };
-                verify_file(directory.path(), path, sha256);
+                let file = files
+                    .iter()
+                    .find(|file| &file.imported_file_id == imported_file_id)
+                    .expect("import metadata");
+                verify_file(
+                    &directory
+                        .path()
+                        .join(".ledger/imports")
+                        .join(sha256)
+                        .join(&file.filename),
+                    sha256,
+                );
             }
         }
+        assert!(!directory.path().join("original").exists());
+        assert!(!directory.path().join("scripts").exists());
     }
 }

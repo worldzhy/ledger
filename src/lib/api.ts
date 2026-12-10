@@ -43,7 +43,8 @@ import type {
   TransformAttempt,
   TransformInput,
   TransformRecord,
-  ProjectFile,
+  GeneratedFile,
+  ImportedFile,
 } from "@/lib/generated";
 
 /** Structured error returned by every Tauri command. */
@@ -104,8 +105,10 @@ export const api = {
   clearProject: () => same<AppSnapshot>(commands.appClearProject()),
   removeProject: (path: string) => same<AppSnapshot>(commands.appRemoveProject(path)),
   importProjectFile: (source: string) => commands.projectImportFile(source),
-  listProjectFiles: () => same<ProjectFile[]>(commands.projectListFiles()),
-  readArtifact: (path: string) => same<ArtifactPreview>(commands.projectReadArtifact(path)),
+  listImportedFiles: () => same<ImportedFile[]>(commands.projectListImportedFiles()),
+  listGeneratedFiles: () => same<GeneratedFile[]>(commands.projectListGeneratedFiles()),
+  readArtifact: (path: string, contentHash?: string) =>
+    same<ArtifactPreview>(commands.projectReadArtifact(path, contentHash ?? null)),
   taskRunTraceGraph: (taskRunId: string) => same<TraceGraph>(commands.taskRunGetTraceGraph(taskRunId)),
   listTasks: () => same<TaskDto[]>(commands.taskList()),
   updateTaskDescription: (taskId: string, description: string, expectedDescriptionRevision: number) =>

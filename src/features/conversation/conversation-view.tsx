@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Eye, ListChecks, Network, PanelRight, Settings2, ShieldCheck, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Eye, ClipboardList, PanelRight, Settings2, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -10,6 +10,7 @@ import { InspectorPanel, type InspectorTab, type InspectorTabKey } from "@/featu
 import { ProjectSelector } from "@/features/conversation/project-selector";
 import { ViewShell } from "@/features/shell/view-shell";
 import type { ScriptSelection } from "@/features/scripts/script-selection";
+import type { RunComparison } from "@/features/run/run-diff-panel";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { AppSnapshot, ConversationSession, DatasetRef, EngineKind } from "@/lib/generated";
@@ -80,8 +81,10 @@ export function ConversationView({
     clearError,
     restoreCardOpen,
     closeRestoreCard,
-    dataFiles,
+    importedFiles,
+    generatedFiles,
     diffs,
+    runDiff,
     previewDiff,
     diffPreview,
     clearDiffPreview,
@@ -103,7 +106,11 @@ export function ConversationView({
   const [taskRunId, setTaskRunId] = useState<string | null>(null);
   const [taskOpenRevision, setTaskOpenRevision] = useState(0);
   const [scriptSelection, setScriptSelection] = useState<ScriptSelection | null>(null);
-  const detailReturnTab = useRef<string | null>(null);
+  const [runComparison, setRunComparison] = useState<RunComparison | null>(null);
+
+  useEffect(() => {
+    setRunComparison(null);
+  }, [projectDir]);
 
   useEffect(() => {
     if (settingsState === null || settingsState === "project") return;
@@ -119,13 +126,15 @@ export function ConversationView({
     projectDir,
     locked,
     loading: false,
-    dataFiles,
+    importedFiles,
+    generatedFiles,
     diffs,
     tasksRevision,
     selectedTaskId: taskId,
     importFile,
     insertReference,
     previewDiff,
+    onPreviewDataset: previewDataset,
     onNewTask: () => {
       void (async () => {
         setCreateError(null);
@@ -140,6 +149,7 @@ export function ConversationView({
     onOpenTask: (taskId) => {
       setTaskId(taskId);
       setTaskRunId(null);
+      setRunComparison(null);
       setTaskOpenRevision((current) => current + 1);
       onInspectorTabChange("task");
     },
@@ -147,23 +157,27 @@ export function ConversationView({
     onInspectorTab: onInspectorTabChange,
     onOpenScript: openScript,
     onClearScriptSelection: () => setScriptSelection(null),
+    onClearRunComparison: () => setRunComparison(null),
   });
   const { workbench } = sidebar;
 
   function openScript(selection: ScriptSelection) {
-    if (!scriptSelection) {
-      detailReturnTab.current = inspectorTab;
-    }
+    setRunComparison(null);
     setScriptSelection(selection);
     onInspectorTabChange("preview");
   }
 
-  function closeScript() {
+  function compareRuns(comparison: RunComparison) {
     setScriptSelection(null);
-    onInspectorTabChange(detailReturnTab.current);
+    setRunComparison(comparison);
+    sidebar.clearPreview();
+    workbench.clearPreview();
+    clearDiffPreview();
+    onInspectorTabChange("preview");
   }
 
   function previewDataset(dataset: DatasetRef) {
+    setRunComparison(null);
     setScriptSelection(null);
     sidebar.clearPreview();
     clearDiffPreview();
@@ -175,32 +189,9 @@ export function ConversationView({
   const dict = useDictionary().conversation;
 
   const TABS: InspectorTab[] = [
-    { key: "approvals", label: dict.tabs.approvals, icon: <ShieldCheck className="size-4" />, count: approvals.length },
-    { key: "task", label: dict.tabs.task, icon: <Network className="size-4" /> },
-    { key: "review", label: dict.tabs.review, icon: <ListChecks className="size-4" /> },
+    { key: "task", label: dict.tabs.task, icon: <ClipboardList className="size-4" /> },
     { key: "preview", label: dict.tabs.preview, icon: <Eye className="size-4" /> },
   ];
-
-  function openTaskRun(taskRunId: string) {
-    void (async () => {
-      try {
-        const tasks = await api.listTasks();
-        const candidates = await Promise.all(
-          tasks.map(async (task) => ({ task, runs: await api.listTaskRunsByTask(task.taskId) })),
-        );
-        const match = candidates.find(({ runs }) => runs.some((run) => run.taskRunId === taskRunId));
-        if (!match) {
-          setCreateError(dict.taskRunNotFound);
-          return;
-        }
-        setTaskId(match.task.taskId);
-        setTaskRunId(taskRunId);
-        onInspectorTabChange("task");
-      } catch (caught) {
-        setCreateError(errorMessage(caught));
-      }
-    })();
-  }
 
   const settingsOpen = settingsState !== null;
   const hasProject = !!projectDir;
@@ -301,7 +292,7 @@ export function ConversationView({
                   className="h-7 w-7 shrink-0"
                   aria-label={dict.toggleRightPanel}
                   disabled={disabled}
-                  onClick={() => onInspectorTabChange(currentTab ? null : "approvals")}
+                  onClick={() => onInspectorTabChange(currentTab ? null : "task")}
                 >
                   <PanelRight className="size-3.5" />
                 </Button>
@@ -351,17 +342,14 @@ export function ConversationView({
         )
       }
       inspector={
-        settingsOpen ? undefined : currentTab ? (
+        settingsOpen || !projectDir ? undefined : currentTab ? (
           <InspectorPanel
             tabs={TABS}
             tab={currentTab}
             onSelect={(key) => onInspectorTabChange(key)}
-            approvals={approvals}
-            onDecide={decide}
             onOpenScript={openScript}
             onPreviewDataset={previewDataset}
             actionsDisabled={locked || workbench.busy !== null}
-            hasProject={hasProject}
             task={{
               taskId,
               runId: taskRunId,
@@ -369,12 +357,14 @@ export function ConversationView({
               openRevision: taskOpenRevision,
               onSelectTask: setTaskId,
               onSelectRun: setTaskRunId,
+              onCompareRuns: compareRuns,
               onTasksChanged: () => setTasksRevision((current) => current + 1),
             }}
             preview={{
               workbench,
               script: scriptSelection,
-              onCloseScript: closeScript,
+              runComparison,
+              runDiff,
               artifact: sidebar.preview,
               error: sidebar.previewError,
               loading: sidebar.previewLoading,
@@ -384,7 +374,6 @@ export function ConversationView({
               onClear: sidebar.clearPreview,
               onClearDiff: clearDiffPreview,
             }}
-            review={{ onOpenRun: openTaskRun, onRetryTransform: () => undefined }}
           />
         ) : undefined
       }

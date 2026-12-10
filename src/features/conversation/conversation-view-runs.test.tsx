@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
 import { api } from "@/lib/api";
-import type { TransformRecord } from "@/lib/bindings";
+import type { ArtifactPreview, TransformRecord } from "@/lib/bindings";
 
 import { ConversationView } from "./conversation-view";
 
@@ -17,6 +17,7 @@ vi.mock("@/lib/api", () => ({
     backupList: vi.fn(),
     connections: vi.fn(),
     datasetListDiffs: vi.fn(),
+    datasetPreview: vi.fn(),
   },
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
 }));
@@ -33,7 +34,8 @@ vi.mock("./use-conversation", () => ({
     clearError: vi.fn(),
     restoreCardOpen: false,
     closeRestoreCard: vi.fn(),
-    dataFiles: [],
+    importedFiles: [],
+    generatedFiles: [],
     diffs: [],
     previewDiff: vi.fn(),
     diffPreview: null,
@@ -93,6 +95,8 @@ vi.mock("../inspector/inspector-panel", () => ({
         <span>selected run: {task.runId ?? "none"}</span>
         <button onClick={() => task.onSelectRun("run-1")}>select run</button>
       </div>
+    ) : tab === "preview" ? (
+      <div>Preview panel</div>
     ) : null,
 }));
 
@@ -108,15 +112,15 @@ function renderView(projectDir: string | null = "/project", settingsState: "gene
     onSettingsStateChange: vi.fn(),
     onSwitchProject: vi.fn(),
     onCreateProject: vi.fn(),
+    onRemoveProject: vi.fn(),
+    onSetProjectsRoot: vi.fn(),
     onReloadSnapshot: vi.fn(),
     onRefreshSnapshot: vi.fn(),
     onSelectEngine: vi.fn(),
     onPrepareEnvironment: vi.fn(),
-    onRemoveProject: vi.fn(),
-    onSetProjectsRoot: vi.fn(),
   };
   function Harness() {
-    const [tab, setTab] = useState<string | null>(null);
+    const [tab, setTab] = useState<string | null>("task");
     return (
       <LocaleProvider locale="english">
         <ConversationView {...props} inspectorTab={tab} onInspectorTabChange={setTab} />
@@ -134,6 +138,17 @@ describe("ConversationView task run selection", () => {
     vi.mocked(api.backupList).mockReset().mockResolvedValue([]);
     vi.mocked(api.connections).mockReset().mockResolvedValue([]);
     vi.mocked(api.datasetListDiffs).mockReset().mockResolvedValue([]);
+    vi.mocked(api.datasetPreview)
+      .mockReset()
+      .mockResolvedValue({
+        path: "transforms/transform-1/result.parquet",
+        kind: "table",
+        bytes: 5718,
+        truncated: false,
+        text: null,
+        headers: [],
+        rows: [],
+      } as ArtifactPreview);
   });
 
   it("does not query project data without an active project", () => {
@@ -160,7 +175,7 @@ describe("ConversationView task run selection", () => {
     expect(screen.getByText("selected run: none")).toBeInTheDocument();
   });
 
-  it("loads current transform results when the Parquet panel opens", async () => {
+  it("loads current transform results when Data sources opens", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listTransforms).mockResolvedValue([
       {
@@ -169,15 +184,42 @@ describe("ConversationView task run selection", () => {
         status: "succeeded",
         rowCount: 12,
         bytes: 5718,
+        semanticHash: "semantic-1",
         finishedAt: "2026-12-09T11:50:36.993Z",
       } as TransformRecord,
     ]);
     renderView();
 
-    await user.click(screen.getByRole("button", { name: "Parquet" }));
+    await user.click(screen.getByRole("button", { name: "Data sources" }));
 
-    expect(await screen.findByText("Transform results（1）")).toBeInTheDocument();
+    expect(await screen.findByText("Generated files（1）")).toBeInTheDocument();
     expect(screen.getByText("resolve_accounts")).toBeInTheDocument();
+  });
+
+  it("opens the preview panel when a transformed file is clicked", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listTransforms).mockResolvedValue([
+      {
+        transformId: "transform-1",
+        name: "resolve_accounts",
+        status: "succeeded",
+        rowCount: 12,
+        bytes: 5718,
+        semanticHash: "semantic-1",
+        finishedAt: "2026-12-09T11:50:36.993Z",
+      } as TransformRecord,
+    ]);
+    renderView();
+
+    await user.click(screen.getByRole("button", { name: "Data sources" }));
+    await user.click(await screen.findByRole("button", { name: /resolve_accounts/ }));
+
+    expect(api.datasetPreview).toHaveBeenCalledWith({
+      kind: "transformResult",
+      transformId: "transform-1",
+      semanticHash: "semantic-1",
+    });
+    expect(await screen.findByText("Preview panel")).toBeInTheDocument();
   });
 
   it("refreshes tasks after creating an example in the current project", async () => {

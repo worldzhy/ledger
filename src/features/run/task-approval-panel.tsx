@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, FlaskConical, Loader2, Play, RotateCcw, ShieldCheck, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,7 @@ import { api, errorMessage } from "@/lib/api";
 import type { DeliverableDto, TaskRunDto } from "@/lib/bindings";
 
 /**
- * Approval surface for one finalized task's write-back.
+ * Approval surface for the selected task run's write-back.
  *
  * A run is the whole graph; each load node inside it is an independent sink
  * with its own plan, dry-run measurement and approval. The preview pass runs the
@@ -21,53 +21,26 @@ import type { DeliverableDto, TaskRunDto } from "@/lib/bindings";
  */
 export function TaskApprovalPanel({
   taskId,
-  refreshKey,
+  run,
   disabled,
   onDone,
 }: {
   taskId: string;
-  refreshKey?: number;
+  run: TaskRunDto;
   disabled: boolean;
-  onDone: () => void;
+  onDone: (run: TaskRunDto) => void | Promise<void>;
 }) {
   const dict = useDictionary().run.taskApproval;
   const strategyDict = useDictionary().run.tasks;
-  const [run, setRun] = useState<TaskRunDto | null>(null);
-  const [latest, setLatest] = useState<TaskRunDto | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const [pending, runs] = await Promise.all([api.taskRunListPending(), api.listTaskRunsByTask(taskId)]);
-    setRun(pending.find((row) => row.taskId === taskId) ?? null);
-    // The history is newest-first; the first deliverable row is the last run.
-    setLatest(runs.find((row) => row.phase === "deliverable") ?? null);
-  }, [taskId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    void (async () => {
-      try {
-        await load();
-      } catch (caught) {
-        if (!cancelled) {
-          setError(errorMessage(caught));
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [load, refreshKey]);
 
   async function preview() {
     setBusy("preview");
     setError(null);
     try {
-      await api.taskRunPreview(taskId);
-      await load();
-      onDone();
+      const nextRun = await api.taskRunPreview(taskId);
+      await onDone(nextRun);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -76,15 +49,11 @@ export function TaskApprovalPanel({
   }
 
   async function approve(sink: DeliverableDto) {
-    if (!run) {
-      return;
-    }
     setBusy(`approve:${sink.nodeId}`);
     setError(null);
     try {
-      await api.taskRunApprove(run.taskRunId, sink.nodeId);
-      await load();
-      onDone();
+      const nextRun = await api.taskRunApprove(run.taskRunId, sink.nodeId);
+      await onDone(nextRun);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -96,9 +65,8 @@ export function TaskApprovalPanel({
     setBusy("execute");
     setError(null);
     try {
-      await api.taskRunStart(taskId);
-      await load();
-      onDone();
+      const nextRun = await api.taskRunStart(taskId);
+      await onDone(nextRun);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -107,15 +75,11 @@ export function TaskApprovalPanel({
   }
 
   async function cancel() {
-    if (!run) {
-      return;
-    }
     setBusy("cancel");
     setError(null);
     try {
-      await api.taskRunCancel(run.taskRunId);
-      await load();
-      onDone();
+      const nextRun = await api.taskRunCancel(run.taskRunId);
+      await onDone(nextRun);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -123,9 +87,11 @@ export function TaskApprovalPanel({
     }
   }
 
-  const sinks = run?.deliverables ?? [];
+  const sinks = run.deliverables;
   const readyToExecute =
-    sinks.length > 0 && sinks.every((sink) => sink.status === "approved" || sink.status === "completed");
+    run.status === "awaiting_confirmation" &&
+    sinks.length > 0 &&
+    sinks.every((sink) => sink.status === "approved" || sink.status === "completed");
 
   return (
     <div className="mt-2 space-y-2 rounded-md border border-border bg-background/60 p-2.5">
@@ -134,11 +100,9 @@ export function TaskApprovalPanel({
       <div className="flex items-center gap-2 text-[11px] font-medium text-foreground">
         <ShieldCheck className="size-3.5" />
         <span>{dict.title}</span>
-        {run ? (
-          <Badge variant="secondary" className="border border-primary/30 bg-primary/10 px-1.5 text-[10px] text-primary">
-            {statusLabel(dict, run.status)}
-          </Badge>
-        ) : null}
+        <Badge variant="secondary" className="border border-primary/30 bg-primary/10 px-1.5 text-[10px] text-primary">
+          {statusLabel(dict, run.status)}
+        </Badge>
       </div>
 
       {sinks.length === 0 ? (
@@ -231,24 +195,6 @@ export function TaskApprovalPanel({
         </div>
       )}
 
-      {!run && latest && (
-        <p
-          className={
-            latest.status === "failed"
-              ? "text-[11px] break-words text-destructive"
-              : "text-[11px] break-words text-muted-foreground"
-          }
-        >
-          {latest.status === "completed"
-            ? dict.lastCompleted.replace("{rows}", String(latest.writtenRows ?? 0))
-            : latest.status === "failed"
-              ? `${dict.lastFailed}${latest.errorCode ? `: ${latest.errorCode}` : ""}`
-              : latest.status === "cancelled"
-                ? dict.lastCancelled
-                : dict.lastRunning}
-        </p>
-      )}
-
       <div className="flex items-center gap-1.5">
         <Button
           size="sm"
@@ -273,7 +219,7 @@ export function TaskApprovalPanel({
           size="sm"
           variant="ghost"
           className="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
-          disabled={disabled || busy !== null || !run}
+          disabled={disabled || busy !== null || run.status !== "awaiting_confirmation"}
           onClick={() => void cancel()}
         >
           <X className="size-3" />

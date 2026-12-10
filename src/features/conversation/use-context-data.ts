@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useDictionary } from "@/i18n/locale";
+import { executeDatasetDiff } from "@/features/dataset/dataset-diff";
 import type {
   ArtifactPreview,
   ConversationSession,
+  DatasetRef,
   DiffRecord,
-  ProjectFile,
+  GeneratedFile,
+  ImportedFile,
   ProjectPolicy,
   ToolCallRecord,
 } from "@/lib/generated";
@@ -19,13 +22,14 @@ type ContextDataOptions = {
 };
 
 /**
- * Everything the context panel shows for the active session: project files,
- * policy, tasks and diff results. A session change clears the diff preview so
+ * Everything the context panel shows for the active session: imported and
+ * generated files, policy and diff results. A session change clears the preview so
  * one session never shows another session's comparison.
  */
 export function useContextData({ projectDir, active, onError, onBusy }: ContextDataOptions) {
   const dict = useDictionary().conversation.busy;
-  const [dataFiles, setDataFiles] = useState<ProjectFile[] | null>(null);
+  const [importedFiles, setImportedFiles] = useState<ImportedFile[] | null>(null);
+  const [generatedFiles, setGeneratedFiles] = useState<GeneratedFile[]>([]);
   const [policy, setPolicy] = useState<ProjectPolicy | null>(null);
   const [diffs, setDiffs] = useState<DiffRecord[]>([]);
   const [diffPreview, setDiffPreview] = useState<ArtifactPreview | null>(null);
@@ -40,18 +44,21 @@ export function useContextData({ projectDir, active, onError, onBusy }: ContextD
 
   const reload = useCallback(async () => {
     if (!projectDir) {
-      setDataFiles([]);
+      setImportedFiles([]);
+      setGeneratedFiles([]);
       setPolicy(null);
       setDiffs([]);
       return;
     }
     try {
-      const [files, nextPolicy, nextDiffs] = await Promise.all([
-        api.listProjectFiles(),
+      const [nextImportedFiles, nextGeneratedFiles, nextPolicy, nextDiffs] = await Promise.all([
+        api.listImportedFiles(),
+        api.listGeneratedFiles(),
         api.projectPolicy(),
         api.datasetListDiffs(),
       ]);
-      setDataFiles(files);
+      setImportedFiles(nextImportedFiles);
+      setGeneratedFiles(nextGeneratedFiles);
       setPolicy(nextPolicy);
       setDiffs(nextDiffs);
     } catch (caught) {
@@ -62,6 +69,12 @@ export function useContextData({ projectDir, active, onError, onBusy }: ContextD
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const runDiff = useCallback(async (left: DatasetRef, right: DatasetRef, keyColumns: string[]) => {
+    const { attempt, diffs } = await executeDatasetDiff(left, right, keyColumns);
+    setDiffs(diffs);
+    return attempt;
+  }, []);
 
   const previewDiff = useCallback(
     async (diffId: string) => {
@@ -99,10 +112,12 @@ export function useContextData({ projectDir, active, onError, onBusy }: ContextD
   }, []);
 
   return {
-    dataFiles,
+    importedFiles,
+    generatedFiles,
     policy,
     diffs,
     reload,
+    runDiff,
     previewDiff,
     applyDiffRecord,
     diffPreview,

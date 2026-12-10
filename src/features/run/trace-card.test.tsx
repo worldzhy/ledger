@@ -23,8 +23,8 @@ function record(transformId: string, name: string, parentRunId: string): Transfo
     status: "succeeded",
     startedAt: "2026-12-09T00:00:00Z",
     rowCount: 1,
-    resultRef: `${transformId}.parquet`,
-    evidenceRef: null,
+    resultHash: `${transformId}-result-hash`,
+    evidenceHash: null,
   } as TransformRecord;
 }
 

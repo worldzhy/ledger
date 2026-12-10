@@ -228,19 +228,10 @@ fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-/// Writes the baseline `.ledger/` skeleton every new project needs, so the
-/// first snapshot read of `policy.json` does not surface an io error on a
-/// freshly created empty directory.
+/// Initializes the project's only structured-state authority.
 fn initialize_project_skeleton(project_dir: &Path) -> CommandResult<()> {
-    let ledger_dir = project_dir.join(".ledger");
-    fs::create_dir_all(&ledger_dir).map_err(|error| error.to_string())?;
-    let policy_path = ledger_dir.join("policy.json");
-    if !policy_path.exists() {
-        let default = ledger_types::ProjectPolicy::default();
-        let text = serde_json::to_string_pretty(&default).map_err(|error| error.to_string())?;
-        fs::write(&policy_path, text).map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    ledger_db::run_sync(project_dir, |_pool| Box::pin(async { Ok(()) }))
+        .map_err(|error| AppError::from(error.to_string()))
 }
 
 #[tauri::command]
@@ -385,7 +376,7 @@ fn archive_project_directory(source: &Path, timestamp: u128) -> CommandResult<Pa
 pub async fn project_import_file(
     source: String,
     state: State<'_, AppState>,
-) -> CommandResult<String> {
+) -> CommandResult<ledger_types::ImportedFile> {
     let project_dir = crate::project::resolve(&state)?;
     let source = PathBuf::from(source);
     blocking(move || store::import_file(&project_dir, &source))
@@ -395,11 +386,21 @@ pub async fn project_import_file(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn project_list_files(
+pub async fn project_list_imported_files(
     state: State<'_, AppState>,
-) -> CommandResult<Vec<ledger_types::ProjectFile>> {
+) -> CommandResult<Vec<ledger_types::ImportedFile>> {
     let project_dir = crate::project::resolve(&state)?;
-    let files = blocking(move || store::list_project_files(&project_dir)).await?;
+    let files = blocking(move || store::list_imported_files(&project_dir)).await?;
+    files.map_err(AppError::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn project_list_generated_files(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<ledger_types::GeneratedFile>> {
+    let project_dir = crate::project::resolve(&state)?;
+    let files = blocking(move || store::list_generated_files(&project_dir)).await?;
     files.map_err(AppError::from)
 }
 
@@ -441,12 +442,17 @@ fn deps_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
 #[specta::specta]
 pub async fn project_read_artifact(
     path: String,
+    content_hash: Option<String>,
     state: State<'_, AppState>,
 ) -> CommandResult<ArtifactPreview> {
     let project_dir = crate::project::resolve(&state)?;
     blocking(move || {
-        ledger_workspace::preview::read_internal(Path::new(&project_dir), &path)
-            .map_err(|error| error.to_string())
+        ledger_workspace::preview::read_internal(
+            Path::new(&project_dir),
+            &path,
+            content_hash.as_deref(),
+        )
+        .map_err(|error| error.to_string())
     })
     .await?
     .map_err(AppError::from)

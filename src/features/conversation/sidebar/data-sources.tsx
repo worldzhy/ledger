@@ -1,13 +1,22 @@
 import { useState, type ReactNode } from "react";
 
-import { Archive, CheckCircle2, ChevronRight, Database, FolderOpen, Globe, Plus, Upload } from "lucide-react";
+import { Archive, ChevronRight, Database, Globe, Plus } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { useDictionary, useFormatTime, useLocale } from "@/i18n/locale";
-import type { Connection, DatasetRef, DiffRecord, ExtractionBatchSummary, ProjectFile } from "@/lib/generated";
-import { formatBytes } from "@/lib/labels";
+import { useDictionary } from "@/i18n/locale";
+import type {
+  Connection,
+  DatasetRef,
+  DiffRecord,
+  ExtractionBatchSummary,
+  GeneratedFile,
+  ImportedFile,
+  TransformRecord,
+} from "@/lib/generated";
+
+import { LocalFiles } from "./local-files";
 
 export type CatalogMap = Record<
   string,
@@ -24,17 +33,20 @@ export type TestMap = Record<string, { ok: boolean; detail: string } | undefined
 type SidebarDict = ReturnType<typeof useDictionary>["conversation"]["sidebar"]["dataSources"];
 
 export type DataSourcesProps = {
-  dataFiles: ProjectFile[] | null;
+  importedFiles: ImportedFile[] | null;
+  generatedFiles: GeneratedFile[];
   diffs: DiffRecord[];
   connections: Connection[];
   catalogs: CatalogMap;
   batches: ExtractionBatchSummary[];
+  transforms: TransformRecord[];
   testResults: TestMap;
   busy: boolean;
   onImport: () => void;
   onInsert: (text: string) => void;
-  onPreview: (path: string) => void;
+  onPreview: (path: string, contentHash: string) => void;
   onPreviewDiff: (diffId: string) => void;
+  onPreviewDataset: (dataset: DatasetRef) => void;
   onDiscoverOne: (connectionId: string) => void;
   onTestConnection: (connectionId: string) => void;
   onExtractOne: (connectionId: string, resource: string) => void;
@@ -43,17 +55,20 @@ export type DataSourcesProps = {
 };
 
 export function DataSources({
-  dataFiles,
+  importedFiles,
+  generatedFiles,
   diffs,
   connections,
   catalogs,
   batches,
+  transforms,
   testResults,
   busy,
   onImport,
   onInsert,
   onPreview,
   onPreviewDiff,
+  onPreviewDataset,
   onDiscoverOne,
   onTestConnection,
   onExtractOne,
@@ -61,8 +76,6 @@ export function DataSources({
   onOpenSettings,
 }: DataSourcesProps) {
   const dict = useDictionary().conversation.sidebar.dataSources;
-  const formatTime = useFormatTime();
-  const localeTag = useLocale().locale === "chinese" ? "zh-CN" : "en-US";
   const databaseConns = connections.filter(
     (c) => c.kind === "postgres" || c.kind === "sqlite" || c.kind === "snowflake",
   );
@@ -71,55 +84,19 @@ export function DataSources({
 
   return (
     <div className="space-y-4">
-      <section className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-medium">
-            <FolderOpen className="size-3.5" />
-            {dict.localFiles}
-            {dataFiles && dataFiles.length > 0 && (
-              <Badge variant="outline" className="h-5 px-1 text-[10px]">
-                {dataFiles.length}
-              </Badge>
-            )}
-          </div>
-          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={busy} onClick={onImport}>
-            <Upload className="size-3" />
-            {dict.import}
-          </Button>
-        </div>
-        {dataFiles === null ? (
-          <p className="text-[11px] text-muted-foreground">{dict.readingFiles}</p>
-        ) : dataFiles.length === 0 ? (
-          <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.noFiles}</p>
-        ) : (
-          <div className="space-y-0.5">
-            {dataFiles.slice(0, 6).map((file) => (
-              <div key={file.path} className="flex items-center gap-1 rounded-md hover:bg-accent">
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 px-2 py-1 text-left disabled:opacity-50"
-                  disabled={busy}
-                  onClick={() => onPreview(file.path)}
-                >
-                  <span className="block break-all font-mono text-[11px]">{file.path}</span>
-                  <span className="block text-[10px] text-muted-foreground">
-                    {formatBytes(file.bytes)} · {formatTime(file.modifiedAt)}
-                  </span>
-                </button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 shrink-0 px-2 text-[10px]"
-                  disabled={busy}
-                  onClick={() => onInsert(`${dict.referencePrefix} ${file.path}`)}
-                >
-                  {dict.reference}
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <LocalFiles
+        importedFiles={importedFiles}
+        generatedFiles={generatedFiles}
+        batches={batches}
+        transforms={transforms}
+        diffs={diffs}
+        busy={busy}
+        onImport={onImport}
+        onInsert={onInsert}
+        onPreview={onPreview}
+        onPreviewDataset={onPreviewDataset}
+        onPreviewDiff={onPreviewDiff}
+      />
 
       <ConnectionsGroup
         dict={dict}
@@ -170,59 +147,6 @@ export function DataSources({
       />
 
       {connections.length === 0 && <p className="px-2 py-1 text-[11px] text-muted-foreground">{dict.noConnections}</p>}
-
-      {batches.length > 0 && (
-        <section className="space-y-1">
-          <h3 className="text-[11px] font-medium text-muted-foreground">
-            {dict.batchesTitle}（{batches.length}）
-          </h3>
-          <div className="space-y-0.5">
-            {batches.slice(0, 8).map((batch) => (
-              <button
-                key={batch.extractionId}
-                type="button"
-                className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
-                disabled={busy || batch.status !== "committed"}
-                onClick={() => onPreviewBatch(batch)}
-              >
-                <CheckCircle2 className="size-3 shrink-0 text-success" />
-                <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{batch.resource}</span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">
-                  {batch.rowCount.toLocaleString(localeTag)} {dict.rowsSuffix}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {diffs.length > 0 && (
-        <section className="space-y-1">
-          <h3 className="text-[11px] font-medium text-muted-foreground">
-            {dict.diffsTitle}（{diffs.length}）
-          </h3>
-          <div className="space-y-0.5">
-            {diffs.slice(0, 3).map((diff) => (
-              <button
-                key={diff.diffId}
-                type="button"
-                className="w-full rounded-md px-2 py-1 text-left hover:bg-accent disabled:opacity-50"
-                disabled={busy}
-                onClick={() => onPreviewDiff(diff.diffId)}
-              >
-                <span className="block break-all font-mono text-[10px]">
-                  {refLabel(dict, diff.left)} ↔ {refLabel(dict, diff.right)}
-                </span>
-                <span className="block text-[10px] text-muted-foreground">
-                  {diff.status === "succeeded" && diff.counts
-                    ? `+${diff.counts.added} −${diff.counts.removed} ~${diff.counts.changed}`
-                    : (diff.errorCode ?? diff.status)}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }
@@ -402,17 +326,4 @@ function ConnectionRow({
       )}
     </div>
   );
-}
-
-function refLabel(dict: SidebarDict, ref: DatasetRef) {
-  switch (ref.kind) {
-    case "transformResult":
-      return dict.refTransform.replace("{id}", ref.transformId.slice(-6));
-    case "backup":
-      return dict.refBackup.replace("{id}", ref.backupId.slice(-6));
-    case "extractionBatch":
-      return dict.refBatch.replace("{id}", ref.extractionId.slice(-6));
-    case "projectFile":
-      return ref.path.split("/").pop() ?? ref.path;
-  }
 }

@@ -13,10 +13,11 @@ export const commands = {
 	appSetProjectsRoot: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_set_projects_root", { path }, options),
 	appClearProject: (options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_clear_project", undefined, options),
 	appRemoveProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AppSnapshot>("app_remove_project", { path }, options),
-	projectImportFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_import_file", { source }, options),
-	projectListFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFile[]>("project_list_files", undefined, options),
+	projectImportFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportedFile>("project_import_file", { source }, options),
+	projectListImportedFiles: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedFile[]>("project_list_imported_files", undefined, options),
+	projectListGeneratedFiles: (options?: InvokeOptions) => __TAURI_INVOKE<GeneratedFile[]>("project_list_generated_files", undefined, options),
 	/**  Bounded preview of one artifact inside the session workspace. */
-	projectReadArtifact: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("project_read_artifact", { path }, options),
+	projectReadArtifact: (path: string, contentHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("project_read_artifact", { path, contentHash }, options),
 	/**  Read-only declared lineage for one task run (ADR-005, ADR-016). */
 	taskRunGetTraceGraph: (taskRunId: string, options?: InvokeOptions) => __TAURI_INVOKE<TraceGraph>("task_run_get_trace_graph", { taskRunId }, options),
 	/**  Lists transform result records newest first (ADR-016). */
@@ -299,7 +300,7 @@ export type Artifact = {
 };
 
 /**  What kind of change a run produced on a workspace file. */
-export type ArtifactChange = "created" | "modified";
+export type ArtifactChange = "created" | "modified" | "deleted";
 
 /**  Bounded preview of one artifact; bulk data stays on disk (ADR-006). */
 export type ArtifactPreview = {
@@ -612,20 +613,20 @@ export type DagResourcesDto = {
 };
 
 /**
- *  Full source of one transform node, projected for the script library and
- *  detail view. This is a read model, not a separately stored script entity.
+ *  Full source of one transform node, projected from inline SQL or immutable
+ *  Script content for the script library and detail view.
  */
 export type DagScriptDto = {
 	nodeId: string,
 	name: string,
 	language: string,
 	code: string,
-	/**  Workspace-relative path for a file-backed script; inline scripts omit it. */
+	/**  Optional display path; content-addressed scripts omit it. */
 	path: string | null,
 };
 
 /**  What a diff reads (ADR-013 decision one). */
-export type DatasetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "projectFile"; path: string; sha256: string } | 
+export type DatasetRef = { kind: "extractionBatch"; connectionId: string; resource: string; extractionId: string } | { kind: "importedFile"; importedFileId: string; sha256: string } | { kind: "projectFile"; path: string; sha256: string } | 
 /**
  *  A product of one transform run (ADR-038). `semantic_hash` is the
  *  transform's semantic identity — implementation plus input dataset
@@ -783,8 +784,6 @@ export type DiffRecord = {
 	keyColumns?: string[] | null,
 	schemaDelta?: SchemaDelta | null,
 	counts?: DiffCounts | null,
-	/**  Relative path of `result.parquet`; success only. */
-	resultRef?: string | null,
 	resultHash?: string | null,
 	outputHash?: string | null,
 	status: DiffStatus,
@@ -825,7 +824,7 @@ export type EngineCandidate = {
 export type EngineKind = "docker" | "podman";
 
 /**
- *  Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).
+ *  Top-level action recorded in `review_entry` (ADR-040 decision three).
  * 
  *  `Takeover` is an inter-phase transition (review → resolution), not an
  *  internal action of either phase. `Revert` is universal.
@@ -901,6 +900,25 @@ export type ExtractionBatchSummary = {
 };
 
 export type ExtractionStatus = "committed" | "failed";
+
+/**  Current projection of an application-managed generated file. */
+export type GeneratedFile = {
+	logicalPath: string,
+	currentHash: string,
+	sizeBytes: number,
+	source: string,
+	updatedAt: string,
+};
+
+/**  Metadata for one immutable external file imported into the project. */
+export type ImportedFile = {
+	importedFileId: string,
+	filename: string,
+	contentHash: string,
+	sizeBytes: number,
+	format: string,
+	importedAt: string,
+};
 
 /**  Who triggered a data event (ADR-014 decision two). */
 export type Initiator = { kind: "agent"; sessionId: string; toolCallId: string } | { kind: "manual" };
@@ -1010,13 +1028,6 @@ export type ProjectDirSummary = {
 	totalBytes: number,
 };
 
-/**  One data file the conversation may reference, as listed from the project directory. */
-export type ProjectFile = {
-	path: string,
-	bytes: number,
-	modifiedAt: string,
-};
-
 export type ProjectPolicy = {
 	version?: number,
 	grants?: PolicyGrant[],
@@ -1118,13 +1129,12 @@ export type ReviewCounts = {
 	resolved: number,
 };
 
-/**
- *  One appended line of `reviews.jsonl`: an immutable audit entry for a
- *  row-level review action on one transform result (ADR-040 decision four).
- */
+/**  One immutable, ordered row-level review action on a transform result. */
 export type ReviewEntry = {
-	/**  Result file the row belongs to, relative to the transform directory. */
-	resultRef: string,
+	transformId: string,
+	sequence: number,
+	/**  Content hash of the immutable result being reviewed. */
+	resultHash: string,
 	rowId: string,
 	action: EntryAction,
 	actor: string,
@@ -1225,9 +1235,7 @@ export type RunRecord = {
 	contentHash: string,
 	/**  Hash of the dependency lock file found in the workspace, if any. */
 	dependencyLockHash: string | null,
-	/**  Directory holding the record and captured streams. */
-	runDirectory: string,
-	/**  Workspace snapshot taken before the run; older records have none. */
+	/**  Workspace snapshot taken before the run. */
 	snapshot?: SnapshotInfo | null,
 	/**  Dependencies installed before the run; older records have none. */
 	dependencies?: DependencyInfo | null,
@@ -1421,7 +1429,7 @@ export type TraceEdge = {
 	/**  Node identifier the flow ends at. */
 	to: string,
 	kind: TraceEdgeKind,
-	/**  What was observed, e.g. `read data/in.csv`. */
+	/**  What was observed, e.g. `read imported-file <id>@<hash>`. */
 	detail: string,
 };
 
@@ -1530,16 +1538,14 @@ export type TransformRecord = {
 	rowCount?: number | null,
 	/**  Size of `result.parquet` in bytes; success only. */
 	bytes?: number | null,
-	/**  Relative path of `result.parquet`; success only. */
-	resultRef?: string | null,
 	resultHash?: string | null,
 	/**
 	 *  Semantic hash over the implementation, inputs and parameters; `None` on
 	 *  failure.
 	 */
 	semanticHash?: string | null,
-	/**  Relative path of `evidence.parquet`; success only (ADR-016 decision six). */
-	evidenceRef?: string | null,
+	/**  Content hash of `evidence.parquet`; success only. */
+	evidenceHash?: string | null,
 	/**  Present only when `requires_review` is true. */
 	reviewCounts?: ReviewCounts | null,
 	status: TransformStatus,
@@ -1559,8 +1565,8 @@ export type TransformStatus = "succeeded" | "failed";
 export type VerificationResult = {
 	/**  Hash of the rules copy captured before the run started. */
 	rulesHash: string,
-	/**  Workspace-relative path of that copy. */
-	rulesPath: string,
+	/**  Canonical JSON of the declared rules captured before the run started. */
+	rulesSnapshot: string,
 	/**  False when the run produced no artifacts, so checks were not applied. */
 	applicable?: boolean,
 	passed: boolean,

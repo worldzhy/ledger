@@ -49,6 +49,8 @@ export type { EntryAction } from "./EntryAction";
 export type { ErrorCode } from "./ErrorCode";
 export type { ExtractionBatchSummary } from "./ExtractionBatchSummary";
 export type { ExtractionStatus } from "./ExtractionStatus";
+export type { GeneratedFile } from "./GeneratedFile";
+export type { ImportedFile } from "./ImportedFile";
 export type { Initiator } from "./Initiator";
 export type { LanguagePreference } from "./LanguagePreference";
 export type { Locale } from "./Locale";

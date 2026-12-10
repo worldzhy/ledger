@@ -14,8 +14,4 @@ export type DiffRecord = { diffId: string, left: DatasetRef, right: DatasetRef,
 /**
  * Present once the inputs parsed; empty means set comparison.
  */
-keyColumns?: Array<string> | null, schemaDelta?: SchemaDelta | null, counts?: DiffCounts | null, 
-/**
- * Relative path of `result.parquet`; success only.
- */
-resultRef?: string | null, resultHash?: string | null, outputHash?: string | null, status: DiffStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, startedAt: string, finishedAt: string, };
+keyColumns?: Array<string> | null, schemaDelta?: SchemaDelta | null, counts?: DiffCounts | null, resultHash?: string | null, outputHash?: string | null, status: DiffStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, startedAt: string, finishedAt: string, };

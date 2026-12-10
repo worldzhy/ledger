@@ -31,7 +31,8 @@
       "description": "What kind of change a run produced on a workspace file.",
       "enum": [
         "created",
-        "modified"
+        "modified",
+        "deleted"
       ],
       "type": "string"
     },
@@ -524,14 +525,14 @@
           "description": "Hash of the rules copy captured before the run started.",
           "type": "string"
         },
-        "rulesPath": {
-          "description": "Workspace-relative path of that copy.",
+        "rulesSnapshot": {
+          "description": "Canonical JSON of the declared rules captured before the run started.",
           "type": "string"
         }
       },
       "required": [
         "rulesHash",
-        "rulesPath",
+        "rulesSnapshot",
         "passed",
         "evaluatedAt",
         "durationMs",
@@ -675,10 +676,6 @@
     "network": {
       "$ref": "#/$defs/NetworkPolicy"
     },
-    "runDirectory": {
-      "description": "Directory holding the record and captured streams.",
-      "type": "string"
-    },
     "snapshot": {
       "anyOf": [
         {
@@ -689,7 +686,7 @@
         }
       ],
       "default": null,
-      "description": "Workspace snapshot taken before the run; older records have none."
+      "description": "Workspace snapshot taken before the run."
     },
     "startedAt": {
       "type": "string"
@@ -745,8 +742,7 @@
     "stdout",
     "stderr",
     "artifacts",
-    "contentHash",
-    "runDirectory"
+    "contentHash"
   ],
   "title": "RunRecord",
   "type": "object"

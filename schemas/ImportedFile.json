@@ -1,0 +1,37 @@
+{
+  "$id": "/schemas/ImportedFile.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Metadata for one immutable external file imported into the project.",
+  "properties": {
+    "contentHash": {
+      "type": "string"
+    },
+    "filename": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string"
+    },
+    "importedAt": {
+      "type": "string"
+    },
+    "importedFileId": {
+      "type": "string"
+    },
+    "sizeBytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "importedFileId",
+    "filename",
+    "contentHash",
+    "sizeBytes",
+    "format",
+    "importedAt"
+  ],
+  "title": "ImportedFile",
+  "type": "object"
+}

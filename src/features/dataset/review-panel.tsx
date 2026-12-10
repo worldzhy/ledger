@@ -35,12 +35,12 @@ function countsLabel(
  * rows (resolve with a final value).
  */
 export function ReviewPanel({
+  taskRunId,
   disabled,
-  onOpenRun,
   onRetryTransform,
 }: {
+  taskRunId: string;
   disabled: boolean;
-  onOpenRun: (runId: string) => void;
   onRetryTransform: (transformId: string) => void | Promise<void>;
 }) {
   const labels = useDictionary().labels;
@@ -58,7 +58,10 @@ export function ReviewPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const tracked = useMemo(() => records.filter((record) => record.requiresReview), [records]);
+  const tracked = useMemo(
+    () => records.filter((record) => record.requiresReview && record.parentRunId === taskRunId),
+    [records, taskRunId],
+  );
   const active = tracked.find((record) => record.transformId === selectedId) ?? null;
 
   const currentVersions = useMemo(() => {
@@ -242,17 +245,6 @@ export function ReviewPanel({
             <span className="font-mono">
               {dict.nameLabel} {active.name} · {dict.scriptLabel} {active.scriptHash.slice(0, 8)}
             </span>
-            {active.kind === "declared" && active.parentRunId ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-6 text-xs"
-                disabled={disabled || busy}
-                onClick={() => onOpenRun(active.parentRunId!)}
-              >
-                {dict.openRun}
-              </Button>
-            ) : null}
             <Button
               size="sm"
               variant="outline"

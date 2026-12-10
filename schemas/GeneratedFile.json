@@ -1,0 +1,33 @@
+{
+  "$id": "/schemas/GeneratedFile.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Current projection of an application-managed generated file.",
+  "properties": {
+    "currentHash": {
+      "type": "string"
+    },
+    "logicalPath": {
+      "type": "string"
+    },
+    "sizeBytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "source": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "logicalPath",
+    "currentHash",
+    "sizeBytes",
+    "source",
+    "updatedAt"
+  ],
+  "title": "GeneratedFile",
+  "type": "object"
+}

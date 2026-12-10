@@ -71,9 +71,8 @@ export function PromptCapabilitiesCard({
   }, [source, capabilitiesRevision]);
 
   const locked = disabled || loading || busy !== null;
-  const scopeLabel = source === "project" ? dict.scopeProject : dict.scopeGlobal;
   const kindLabelFor = (value: PromptCapabilityKind) => (value === "command" ? dict.kindCommand : dict.kindSkill);
-  const labelFor = (value: PromptCapabilityKind) => `${scopeLabel}${kindLabelFor(value)}`;
+  const labelFor = (value: PromptCapabilityKind) => kindLabelFor(value);
   const items = catalog ? (kind === "command" ? catalog.commands : catalog.skills) : [];
 
   const selectKind = (next: PromptCapabilityKind) => {

@@ -1,27 +1,16 @@
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useDictionary } from "@/i18n/locale";
 import type { ArtifactPreview } from "@/lib/generated";
-import { formatBytes, previewKindLabel } from "@/lib/labels";
+import { formatBytes } from "@/lib/labels";
 
-export function ArtifactPreviewPanel({ preview, onClose }: { preview: ArtifactPreview; onClose: () => void }) {
-  const labels = useDictionary().labels;
+export function ArtifactPreviewPanel({ preview }: { preview: ArtifactPreview }) {
   const dict = useDictionary().run.preview;
   return (
     <div className="space-y-2 rounded-md border p-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="break-all font-mono text-xs">{preview.path}</div>
-          <div className="text-xs text-muted-foreground">
-            {formatBytes(preview.bytes)}
-            {preview.truncated ? dict.truncated : ""}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline">{previewKindLabel(labels, preview.kind)}</Badge>
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            {dict.close}
-          </Button>
+      <div className="min-w-0 space-y-1">
+        <div className="break-all font-mono text-xs">{preview.path}</div>
+        <div className="text-xs text-muted-foreground">
+          {formatBytes(preview.bytes)}
+          {preview.truncated ? dict.truncated : ""}
         </div>
       </div>
       {preview.kind === "table" ? (

@@ -6,7 +6,7 @@ import type { ToolCategory } from "./ToolCategory";
 import type { ToolStatus } from "./ToolStatus";
 
 /**
- * One line of `tool-calls.jsonl` (ADR-007 decision four).
+ * Immutable audit record for one tool call, persisted in SQLite.
  */
 export type ToolCallRecord = { id: string, tool: string, target: string, category: ToolCategory, 
 /**
@@ -18,6 +18,10 @@ requestSummary: string,
  */
 requestHash: string, approval: ApprovalDecision | null, authorization: AuthorizationSource | null, status: ToolStatus, bytesIn: number, bytesOut: number, artifactPath: string | null, artifactHash: string | null, rowCount: number | null, errorCode: ErrorCode | null, errorMessage: string | null, startedAt: string, finishedAt: string, durationMs: number, sessionId: string, 
 /**
- * Set when the call is triggered by a run instead of a conversation.
+ * Set when the call produced or belongs to an independent container run.
  */
-runId: string | null, };
+runId: string | null, 
+/**
+ * Set when the call belongs to a task run.
+ */
+taskRunId: string | null, };

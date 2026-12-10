@@ -30,7 +30,6 @@ vi.mock("@/lib/api", () => ({
     runModelInfer: vi.fn(),
     importProjectFile: vi.fn(),
     contextRecords: vi.fn(),
-    listProjectFiles: vi.fn(),
     projectPolicy: vi.fn(),
     datasetListDiffs: vi.fn(),
     readArtifact: vi.fn(),
@@ -73,7 +72,7 @@ function wrapWithProvider() {
   return ({ children }: { children: ReactNode }) => <LocaleProvider locale="chinese">{children}</LocaleProvider>;
 }
 
-/** A succeeded tool record shaped like `tool-calls.jsonl` lines. */
+/** A succeeded tool record as persisted in the SQLite audit log. */
 function toolRecord(tool: string, status = "succeeded"): ToolCallRecord {
   return {
     id: "call-1",

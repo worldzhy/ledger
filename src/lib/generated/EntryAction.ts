@@ -3,7 +3,7 @@ import type { ResolutionAction } from "./ResolutionAction";
 import type { ReviewAction } from "./ReviewAction";
 
 /**
- * Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).
+ * Top-level action recorded in `review_entry` (ADR-040 decision three).
  *
  * `Takeover` is an inter-phase transition (review → resolution), not an
  * internal action of either phase. `Revert` is universal.

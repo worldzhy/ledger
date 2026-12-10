@@ -50,20 +50,16 @@ inputs: Array<TransformInput>, schema?: Array<ColumnSchema> | null, rowCount?: n
 /**
  * Size of `result.parquet` in bytes; success only.
  */
-bytes?: number | null, 
-/**
- * Relative path of `result.parquet`; success only.
- */
-resultRef?: string | null, resultHash?: string | null, 
+bytes?: number | null, resultHash?: string | null, 
 /**
  * Semantic hash over the implementation, inputs and parameters; `None` on
  * failure.
  */
 semanticHash?: string | null, 
 /**
- * Relative path of `evidence.parquet`; success only (ADR-016 decision six).
+ * Content hash of `evidence.parquet`; success only.
  */
-evidenceRef?: string | null, 
+evidenceHash?: string | null, 
 /**
  * Present only when `requires_review` is true.
  */

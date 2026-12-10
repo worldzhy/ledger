@@ -3,4 +3,4 @@
 /**
  * What kind of change a run produced on a workspace file.
  */
-export type ArtifactChange = "created" | "modified";
+export type ArtifactChange = "created" | "modified" | "deleted";

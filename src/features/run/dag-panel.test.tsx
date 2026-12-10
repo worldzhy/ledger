@@ -138,6 +138,7 @@ function renderPanel(taskId = "task-1", confirmationRequired = false) {
 }
 
 function renderRuns(taskId = "task-1", initialRunId: string | null = null) {
+  const onCompareRuns = vi.fn();
   function Harness({ id }: { id: string }) {
     const [runId, setRunId] = useState<string | null>(initialRunId);
     return (
@@ -148,6 +149,7 @@ function renderRuns(taskId = "task-1", initialRunId: string | null = null) {
         onSelectRun={setRunId}
         disabled={false}
         onDone={vi.fn()}
+        onCompareRuns={onCompareRuns}
       />
     );
   }
@@ -159,6 +161,7 @@ function renderRuns(taskId = "task-1", initialRunId: string | null = null) {
   );
   return {
     ...result,
+    onCompareRuns,
     selectTask: (next: string) =>
       result.rerender(
         <LocaleProvider locale="english">
@@ -238,6 +241,23 @@ describe("DAG definition and task runs", () => {
     await user.click(screen.getByRole("button", { name: "Lineage" }));
     expect(screen.getByText("Lineage for run-old")).toBeInTheDocument();
     expect(screen.queryByText("Lineage for run-new")).not.toBeInTheDocument();
+  });
+
+  it("compares exactly two selected runs with the earlier run on the left", async () => {
+    const user = userEvent.setup();
+    const earlier = { ...taskRun("run-old"), startedAt: "2026-12-08T00:00:00Z" };
+    const later = { ...taskRun("run-new"), startedAt: "2026-12-09T00:00:00Z" };
+    vi.mocked(api.listTaskRunsByTask).mockResolvedValue([later, earlier]);
+    const { onCompareRuns } = renderRuns();
+
+    const compare = await screen.findByRole("button", { name: "Compare" });
+    expect(compare).toBeDisabled();
+    await user.click(screen.getByLabelText("Select run for comparison: run-new"));
+    await user.click(screen.getByLabelText("Select run for comparison: run-old"));
+    expect(compare).toBeEnabled();
+    await user.click(compare);
+
+    expect(onCompareRuns).toHaveBeenCalledWith({ leftRunId: "run-old", rightRunId: "run-new" });
   });
 
   it("starts a run directly from the DAG definition", async () => {

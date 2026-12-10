@@ -98,7 +98,7 @@ pub async fn connection_save(
     } else {
         file.connections.push(connection.clone());
     }
-    config::save_connections(&project_dir, &file).map_err(|error| error.to_string())?;
+    config::save_connection(&project_dir, &connection).map_err(|error| error.to_string())?;
 
     if let Some(credential) = credential {
         KeychainStore::new()
@@ -123,7 +123,7 @@ pub async fn connection_delete(
         .map(|connection| connection.credential_ref.clone());
     file.connections
         .retain(|connection| connection.connection_id != id);
-    config::save_connections(&project_dir, &file).map_err(|error| error.to_string())?;
+    config::delete_connection(&project_dir, &id).map_err(|error| error.to_string())?;
     if let Some(reference) = credential_ref.filter(|reference| !reference.trim().is_empty()) {
         let _ = KeychainStore::new().delete(&reference);
     }
@@ -134,11 +134,10 @@ pub async fn connection_delete(
 #[specta::specta]
 pub async fn connection_test(state: State<'_, AppState>, id: String) -> CommandResult<TestOutcome> {
     let project_dir = project::resolve(&state)?;
-    let file = config::load_connections(&project_dir).map_err(|error| error.to_string())?;
-    let connection = file
-        .connections
-        .iter()
-        .find(|connection| connection.connection_id == id)
-        .ok_or_else(|| AppError::not_found(format!("connection `{id}` not found")))?;
-    Ok(connection::test(connection, &KeychainStore::new(), state.connector.as_ref()).await)
+    let connection =
+        config::resolve_connection(&project_dir, &id).map_err(|error| match error {
+            ledger_settings::SettingsError::InvalidRequest(message) => AppError::not_found(message),
+            other => AppError::from(other),
+        })?;
+    Ok(connection::test(&connection, &KeychainStore::new(), state.connector.as_ref()).await)
 }

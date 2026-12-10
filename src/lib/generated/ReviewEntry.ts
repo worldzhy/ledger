@@ -2,11 +2,10 @@
 import type { EntryAction } from "./EntryAction";
 
 /**
- * One appended line of `reviews.jsonl`: an immutable audit entry for a
- * row-level review action on one transform result (ADR-040 decision four).
+ * One immutable, ordered row-level review action on a transform result.
  */
-export type ReviewEntry = { 
+export type ReviewEntry = { transformId: string, sequence: number, 
 /**
- * Result file the row belongs to, relative to the transform directory.
+ * Content hash of the immutable result being reviewed.
  */
-resultRef: string, rowId: string, action: EntryAction, actor: string, at: string, note?: string | null, };
+resultHash: string, rowId: string, action: EntryAction, actor: string, at: string, note?: string | null, };

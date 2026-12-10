@@ -16,7 +16,9 @@ use crate::AppState;
 #[tauri::command]
 #[specta::specta]
 pub async fn conversation_create(state: State<'_, AppState>) -> CommandResult<ConversationSession> {
-    session::create(&project::project(&state)?).map_err(AppError::from)
+    session::create(&project::project(&state)?)
+        .await
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -26,7 +28,9 @@ pub async fn conversation_load(
     session_id: String,
 ) -> CommandResult<ConversationSession> {
     let project_dir = project::resolve(&state)?;
-    session::load(&project_dir, &session_id).map_err(AppError::from)
+    session::load(&project_dir, &session_id)
+        .await
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -36,8 +40,9 @@ pub async fn conversation_list_context_records(
     session_id: String,
 ) -> CommandResult<Vec<ledger_types::ContextRecord>> {
     let project_dir = project::resolve(&state)?;
-    let dir = session::dir(&project_dir, &session_id).map_err(AppError::from)?;
-    store::read_jsonl(&dir.join(audit::CONTEXT_FILE)).map_err(AppError::from)
+    audit::load_context_records(&project_dir, &session_id)
+        .await
+        .map_err(AppError::from)
 }
 
 fn capability_root(

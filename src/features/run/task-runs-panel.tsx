@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, CircleStop, GitBranch, History, Loader2, Network } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  CircleStop,
+  GitBranch,
+  GitCompareArrows,
+  History,
+  ListChecks,
+  Loader2,
+  Network,
+  ShieldCheck,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { ReviewPanel } from "@/features/dataset/review-panel";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 import type { DagGraphDto, TaskRunDto } from "@/lib/bindings";
 
 import { DagGraph } from "./dag-graph";
+import { TaskApprovalPanel } from "./task-approval-panel";
 import { TraceCard } from "./trace-card";
 
 export function TaskRunsPanel({
@@ -19,6 +32,7 @@ export function TaskRunsPanel({
   refreshKey,
   disabled,
   onDone,
+  onCompareRuns,
 }: {
   taskId: string;
   graph: DagGraphDto | null;
@@ -27,6 +41,7 @@ export function TaskRunsPanel({
   refreshKey?: number;
   disabled: boolean;
   onDone: () => void;
+  onCompareRuns: (comparison: { leftRunId: string; rightRunId: string }) => void;
 }) {
   const dict = useDictionary().inspector;
   const formatTime = useFormatTime();
@@ -34,7 +49,8 @@ export function TaskRunsPanel({
   const loadRequest = useRef(0);
   currentTaskId.current = taskId;
   const [runs, setRuns] = useState<TaskRunDto[]>([]);
-  const [view, setView] = useState<"dag" | "lineage">("dag");
+  const [compareRunIds, setCompareRunIds] = useState<string[]>([]);
+  const [view, setView] = useState<"dag" | "lineage" | "approvals" | "review">("dag");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = runs.find((row) => row.taskRunId === runId) ?? null;
@@ -78,6 +94,7 @@ export function TaskRunsPanel({
 
   useEffect(() => {
     setRuns([]);
+    setCompareRunIds([]);
     setView("dag");
   }, [taskId]);
 
@@ -101,39 +118,82 @@ export function TaskRunsPanel({
     }
   }
 
+  async function completeApprovalAction(nextRun: TaskRunDto) {
+    await load(nextRun.taskRunId);
+    onSelectRun(nextRun.taskRunId);
+    onDone();
+  }
+
+  function compareSelectedRuns() {
+    const [left, right] = runs
+      .filter((item) => compareRunIds.includes(item.taskRunId))
+      .sort((left, right) => left.startedAt.localeCompare(right.startedAt));
+    if (left && right) {
+      onCompareRuns({ leftRunId: left.taskRunId, rightRunId: right.taskRunId });
+    }
+  }
+
   return (
     <div className="space-y-3 rounded-lg border bg-card/40 p-3">
       {!run ? (
         <section className="space-y-2">
-          <h2 className="flex items-center gap-1.5 text-xs font-medium">
-            <History className="size-3.5" />
-            {dict.dagRunsTitle}
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-medium">
+              <History className="size-3.5" />
+              {dict.dagRunsTitle}
+            </h2>
+            {runs.length > 1 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                disabled={compareRunIds.length !== 2}
+                onClick={compareSelectedRuns}
+              >
+                <GitCompareArrows className="size-3.5" />
+                {dict.dagRunsCompare}
+              </Button>
+            )}
+          </div>
+          {runs.length > 1 && <p className="text-[10px] text-muted-foreground">{dict.dagRunsCompareHint}</p>}
           {runs.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.dagRunsEmpty}</p>
           ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
+            <ul className="divide-y divide-border rounded-md border border-border/70">
               {runs.map((item) => (
-                <button
-                  key={item.taskRunId}
-                  type="button"
-                  data-testid={`task-run-${item.taskRunId}`}
-                  className="min-w-0 rounded-md border px-2.5 py-2 text-left text-xs hover:bg-accent/60"
-                  onClick={() => onSelectRun(item.taskRunId)}
-                >
-                  <span className="flex items-center justify-between gap-2">
+                <li key={item.taskRunId} className="flex items-center gap-2 px-2.5">
+                  <input
+                    type="checkbox"
+                    className="size-3.5 shrink-0 accent-primary"
+                    aria-label={`${dict.dagRunCompareSelect}: ${item.taskRunId}`}
+                    checked={compareRunIds.includes(item.taskRunId)}
+                    disabled={!compareRunIds.includes(item.taskRunId) && compareRunIds.length >= 2}
+                    onChange={() =>
+                      setCompareRunIds((current) =>
+                        current.includes(item.taskRunId)
+                          ? current.filter((id) => id !== item.taskRunId)
+                          : [...current, item.taskRunId],
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    data-testid={`task-run-${item.taskRunId}`}
+                    className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2 text-left text-xs hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                    onClick={() => onSelectRun(item.taskRunId)}
+                  >
                     <Badge variant={item.status === "failed" ? "destructive" : "outline"}>
                       {dict.dagRunStatuses[item.status] ?? item.status}
                     </Badge>
-                    <span className="text-[10px] text-muted-foreground">{item.phase}</span>
-                  </span>
-                  <span className="mt-1.5 block truncate font-mono text-[10px] text-muted-foreground">
-                    {item.taskRunId}
-                  </span>
-                  <span className="mt-1 block text-[10px] text-muted-foreground">{formatTime(item.startedAt)}</span>
-                </button>
+                    <span className="min-w-0">
+                      <span className="block truncate font-mono text-[10px]">{item.taskRunId}</span>
+                      <span className="block text-[10px] text-muted-foreground">{item.phase}</span>
+                    </span>
+                    <span className="text-[10px] tabular-nums text-muted-foreground">{formatTime(item.startedAt)}</span>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </section>
       ) : (
@@ -188,10 +248,32 @@ export function TaskRunsPanel({
               <GitBranch className="size-3.5" />
               {dict.dagViewLineage}
             </Button>
+            <Button
+              size="sm"
+              variant={view === "approvals" ? "secondary" : "ghost"}
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => setView("approvals")}
+            >
+              <ShieldCheck className="size-3.5" />
+              {dict.dagViewApprovals}
+            </Button>
+            <Button
+              size="sm"
+              variant={view === "review" ? "secondary" : "ghost"}
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => setView("review")}
+            >
+              <ListChecks className="size-3.5" />
+              {dict.dagViewReview}
+            </Button>
           </div>
 
           {view === "lineage" ? (
             <TraceCard taskRunId={run.taskRunId} refreshKey={refreshKey} />
+          ) : view === "approvals" ? (
+            <TaskApprovalPanel taskId={taskId} run={run} disabled={disabled} onDone={completeApprovalAction} />
+          ) : view === "review" ? (
+            <ReviewPanel taskRunId={run.taskRunId} disabled={disabled} onRetryTransform={() => undefined} />
           ) : !graph || graph.nodes.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">{dict.dagNoGraph}</p>
           ) : (

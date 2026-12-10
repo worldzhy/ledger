@@ -236,11 +236,15 @@ export function useConversation({
     setBusy(files.length > 1 ? dict.importFiles.replace("{count}", String(files.length)) : dict.importOneFile);
     setError(null);
     try {
-      const imported: string[] = [];
+      const imported = [];
       for (const file of files) {
         imported.push(await api.importProjectFile(file));
       }
-      insertReference(imported.map((relative) => `${dict.referencePrefix} ${relative}`).join("\n"));
+      insertReference(
+        imported
+          .map((file) => `${dict.referencePrefix} importedFile:${file.importedFileId}@${file.contentHash}`)
+          .join("\n"),
+      );
       await contextData.reload();
     } catch (caught) {
       setError(errorMessage(caught));
@@ -287,10 +291,12 @@ export function useConversation({
     openRestoreCard: () => setRestoreCardOpen(true),
     closeRestoreCard: () => setRestoreCardOpen(false),
     clearError: () => setError(null),
-    dataFiles: contextData.dataFiles,
+    importedFiles: contextData.importedFiles,
+    generatedFiles: contextData.generatedFiles,
     refreshContext: contextData.reload,
     policy: contextData.policy,
     diffs: contextData.diffs,
+    runDiff: contextData.runDiff,
     previewDiff: contextData.previewDiff,
     diffPreview: contextData.diffPreview,
     clearDiffPreview: contextData.clearDiffPreview,

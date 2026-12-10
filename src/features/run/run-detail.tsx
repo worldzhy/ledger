@@ -43,7 +43,7 @@ export function RunDetail({
   disabled: boolean;
   onBack: () => void;
   onRestore: (runId: string) => Promise<void>;
-  onPreview: (path: string) => void;
+  onPreview: (path: string, contentHash: string) => void;
 }) {
   const labels = useDictionary().labels;
   const dict = useDictionary().run.detail;
@@ -140,7 +140,7 @@ export function RunDetail({
               </span>
             </div>
             <p className="break-all font-mono text-[10px] text-muted-foreground">
-              {verification.rulesPath} · {shortHash(verification.rulesHash)}
+              rules · {shortHash(verification.rulesHash)}
             </p>
             <ul className="divide-y rounded-md border">
               {verification.rules.map((rule) => (
@@ -207,7 +207,7 @@ export function RunDetail({
                   size="sm"
                   variant="ghost"
                   className="h-6 shrink-0 px-2 text-[11px]"
-                  onClick={() => onPreview(artifact.path)}
+                  onClick={() => onPreview(artifact.path, artifact.contentHash)}
                 >
                   {dict.preview}
                 </Button>
@@ -279,9 +279,6 @@ export function RunDetail({
       <Section title={dict.sectionOutput}>
         <Stream label="stdout" stream={run.stdout} />
         <Stream label="stderr" stream={run.stderr} />
-        <Field label={dict.outputRunDir} mono>
-          {run.runDirectory}
-        </Field>
       </Section>
     </div>
   );

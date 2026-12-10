@@ -1,14 +1,13 @@
-import { ArrowLeft, Check, Copy, FileCode } from "lucide-react";
+import { Check, Copy, FileCode } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 
 import { scriptSelectionKey, type ScriptSelection } from "./script-selection";
 
-export function ScriptDetail({ selection, onClose }: { selection: ScriptSelection; onClose: () => void }) {
+export function ScriptDetail({ selection }: { selection: ScriptSelection }) {
   const dict = useDictionary().inspector.script;
   const formatTime = useFormatTime();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -43,7 +42,6 @@ export function ScriptDetail({ selection, onClose }: { selection: ScriptSelectio
   }, [selectionKey, filePath]);
 
   const name = declared ? selection.script.name : selection.record.name;
-  const language = declared ? selection.script.language : "sql";
   const code = filePath ? fileCode : declared ? selection.script.code : selection.record.implementation;
 
   async function copyCode() {
@@ -61,25 +59,16 @@ export function ScriptDetail({ selection, onClose }: { selection: ScriptSelectio
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <header className="shrink-0 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onClose}>
-            <ArrowLeft className="size-3.5" />
-            {dict.back}
-          </Button>
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyCode()}>
-            {copyState === "copied" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            {dict.copy}
-          </Button>
-        </div>
+      <header className="shrink-0">
         <div className="flex min-w-0 items-center gap-2">
           <FileCode className="size-4 shrink-0 text-muted-foreground" />
           <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={name}>
             {name}
           </h2>
-          <Badge variant="outline" className="shrink-0 uppercase">
-            {language}
-          </Badge>
+          <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" onClick={() => void copyCode()}>
+            {copyState === "copied" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {dict.copy}
+          </Button>
         </div>
       </header>
 

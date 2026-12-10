@@ -73,14 +73,14 @@
       "description": "Hash of the rules copy captured before the run started.",
       "type": "string"
     },
-    "rulesPath": {
-      "description": "Workspace-relative path of that copy.",
+    "rulesSnapshot": {
+      "description": "Canonical JSON of the declared rules captured before the run started.",
       "type": "string"
     }
   },
   "required": [
     "rulesHash",
-    "rulesPath",
+    "rulesSnapshot",
     "passed",
     "evaluatedAt",
     "durationMs",

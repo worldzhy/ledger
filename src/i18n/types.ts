@@ -282,12 +282,6 @@ export interface AppCopy {
     cardCloseAria: string;
   };
   inspector: {
-    /** Empty state for the approvals tab */
-    noApprovals: string;
-    /** Button: approve a tool call once */
-    allowOnce: string;
-    /** Button: deny a tool call */
-    deny: string;
     /** Empty state for the preview tab */
     noPreview: string;
     loadingPreview: string;
@@ -319,14 +313,38 @@ export interface AppCopy {
     dagRunsTitle: string;
     dagRunsEmpty: string;
     dagRunsBack: string;
+    dagRunsCompare: string;
+    dagRunsCompareHint: string;
+    dagRunCompareSelect: string;
     dagRunDetail: string;
     dagRunStarted: string;
     dagRunFinished: string;
     dagRunWrittenRows: string;
     dagRunError: string;
     dagRunStatuses: Record<string, string>;
+    runComparison: {
+      title: string;
+      leftRun: string;
+      rightRun: string;
+      tabsLabel: string;
+      loading: string;
+      noPairs: string;
+      keyLabel: string;
+      keyPlaceholder: string;
+      compare: string;
+      comparing: string;
+      failed: string;
+      added: string;
+      removed: string;
+      changed: string;
+      unchanged: string;
+      leftOnly: string;
+      rightOnly: string;
+    };
     dagViewDag: string;
     dagViewLineage: string;
+    dagViewApprovals: string;
+    dagViewReview: string;
     dagRunFull: string;
     dagRunStep: string;
     dagNext: string;
@@ -351,9 +369,8 @@ export interface AppCopy {
     dagRoleSource: string;
     dagRoleTarget: string;
     dagDatasetPending: string;
-    /** Read-only script renderer inside the shared details tab. */
+    /** Read-only script renderer inside the shared preview tab. */
     script: {
-      back: string;
       copy: string;
       copied: string;
       copyFailed: string;
@@ -370,9 +387,7 @@ export interface AppCopy {
   conversation: {
     /** Right panel tab labels */
     tabs: {
-      approvals: string;
       task: string;
-      review: string;
       preview: string;
     };
     /** Settings panel toggle button */
@@ -386,7 +401,6 @@ export interface AppCopy {
     noProject: string;
     /** Header title when project is selected but no active task */
     noActiveTask: string;
-    taskRunNotFound: string;
     /** Right panel toggle button */
     toggleRightPanel: string;
     /** Account menu placeholder */
@@ -581,6 +595,11 @@ export interface AppCopy {
         import: string;
         readingFiles: string;
         noFiles: string;
+        importedFilesTitle: string;
+        generatedFilesTitle: string;
+        noGeneratedFiles: string;
+        diffResultsTitle: string;
+        noDiffResults: string;
         reference: string;
         referencePrefix: string;
         groupDatabase: string;
@@ -588,9 +607,7 @@ export interface AppCopy {
         groupApi: string;
         connect: string;
         noConnections: string;
-        batchesTitle: string;
         rowsSuffix: string;
-        diffsTitle: string;
         statusUntested: string;
         discoverTables: string;
         testConnection: string;
@@ -602,7 +619,7 @@ export interface AppCopy {
         refTransform: string;
         refBatch: string;
         refBackup: string;
-        refNone: string;
+        refImported: string;
       };
     };
     /** Session list */
@@ -705,7 +722,6 @@ export interface AppCopy {
       };
       nameLabel: string;
       scriptLabel: string;
-      openRun: string;
       retry: string;
       staleNotice: string;
       staleCurrent: string;
@@ -823,10 +839,6 @@ export interface AppCopy {
       rePreview: string;
       execute: string;
       cancel: string;
-      lastCompleted: string;
-      lastFailed: string;
-      lastCancelled: string;
-      lastRunning: string;
     };
     /** In-flow TaskCreateCard (new-session guided create) */
     taskCreate: {
@@ -873,7 +885,6 @@ export interface AppCopy {
     /** ArtifactPreviewPanel */
     preview: {
       truncated: string;
-      close: string;
       noTable: string;
       binary: string;
     };
@@ -938,7 +949,6 @@ export interface AppCopy {
       restoreAction: string;
       snapshotNone: string;
       sectionOutput: string;
-      outputRunDir: string;
       streamEmpty: string;
       streamTooLarge: string;
     };
@@ -972,7 +982,6 @@ export interface AppCopy {
     tableRefTransformResult: string;
     tableRefBackup: string;
     checkStatus: Record<"passed" | "failed" | "error", string>;
-    previewKind: Record<"table" | "text" | "binary", string>;
     traceEdge: Record<"consumed" | "produced" | "triggered" | "changed", string>;
   };
 }

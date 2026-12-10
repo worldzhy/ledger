@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useDictionary } from "@/i18n/locale";
+import { executeDatasetDiff } from "@/features/dataset/dataset-diff";
 import { api, errorMessage } from "@/lib/api";
 import type {
   ArtifactPreview,
@@ -204,8 +205,12 @@ export function useDatasetWorkbench(projectDir: string | null) {
   const runDiff = useCallback(
     async (left: DatasetRef, right: DatasetRef, keyColumns: string[]) => {
       await run(dict.busyRunDiff, async () => {
-        const attempt = await api.datasetDiff(left, right, keyColumns.length > 0 ? keyColumns : undefined);
-        setDiffs(await api.datasetListDiffs());
+        const { attempt, diffs } = await executeDatasetDiff(
+          left,
+          right,
+          keyColumns.length > 0 ? keyColumns : undefined,
+        );
+        setDiffs(diffs);
         if (attempt.record.status === "failed") {
           setError(attempt.message ?? dict.diffFailed.replace("{code}", attempt.record.errorCode ?? "UNKNOWN"));
         }
@@ -262,7 +267,7 @@ export function useDatasetWorkbench(projectDir: string | null) {
     previewDataset,
     previewTable,
     previewDiff,
-    closePreview: () => setPreview(null),
+    clearPreview: () => setPreview(null),
   };
 }
 

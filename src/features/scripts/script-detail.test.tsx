@@ -22,11 +22,10 @@ const selection: ScriptSelection = {
 };
 
 describe("ScriptDetail", () => {
-  it("shows the complete source and returns to the previous context", async () => {
-    const onClose = vi.fn();
+  it("shows the complete source without return navigation or a language badge", () => {
     render(
       <LocaleProvider locale="english">
-        <ScriptDetail selection={selection} onClose={onClose} />
+        <ScriptDetail selection={selection} />
       </LocaleProvider>,
     );
 
@@ -35,9 +34,8 @@ describe("ScriptDetail", () => {
     );
     expect(screen.getByText("Monthly report")).toBeInTheDocument();
     expect(screen.getByText("transform-1")).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    expect(screen.queryByText("sql")).not.toBeInTheDocument();
   });
 
   it("copies the full source and keeps the result visible", async () => {
@@ -45,7 +43,7 @@ describe("ScriptDetail", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(
       <LocaleProvider locale="english">
-        <ScriptDetail selection={selection} onClose={() => undefined} />
+        <ScriptDetail selection={selection} />
       </LocaleProvider>,
     );
 
@@ -77,7 +75,7 @@ describe("ScriptDetail", () => {
     };
     render(
       <LocaleProvider locale="english">
-        <ScriptDetail selection={fileSelection} onClose={() => undefined} />
+        <ScriptDetail selection={fileSelection} />
       </LocaleProvider>,
     );
 

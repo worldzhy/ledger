@@ -54,7 +54,7 @@ function preview(): ArtifactPreview {
 function renderPanel() {
   return render(
     <LocaleProvider locale="chinese">
-      <ReviewPanel disabled={false} onOpenRun={() => {}} onRetryTransform={async () => {}} />
+      <ReviewPanel taskRunId="run-1" disabled={false} onRetryTransform={async () => {}} />
     </LocaleProvider>,
   );
 }
@@ -94,6 +94,19 @@ describe("ReviewPanel", () => {
     await user.click(filters[0]);
 
     await waitFor(() => expect(api.previewTransform).toHaveBeenCalledWith("a1", "rejected", 100));
+  });
+
+  it("only shows reviewable results produced by the selected task run", async () => {
+    vi.mocked(api.listTransforms).mockResolvedValue([
+      record(),
+      record({ transformId: "a2", parentRunId: "run-2", name: "other_run" }),
+    ]);
+    vi.mocked(api.previewTransform).mockResolvedValue(preview());
+
+    renderPanel();
+
+    expect(await screen.findByText("sales")).toBeInTheDocument();
+    expect(screen.queryByText("other_run")).not.toBeInTheDocument();
   });
 
   it("keeps the reviewable result visible when the write-back fails", async () => {

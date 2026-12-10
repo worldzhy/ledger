@@ -10,9 +10,9 @@ export type VerificationResult = {
  */
 rulesHash: string, 
 /**
- * Workspace-relative path of that copy.
+ * Canonical JSON of the declared rules captured before the run started.
  */
-rulesPath: string, 
+rulesSnapshot: string, 
 /**
  * False when the run produced no artifacts, so checks were not applied.
  */

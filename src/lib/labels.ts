@@ -10,7 +10,6 @@ import type {
   ExtractionStatus,
   NetworkPolicy,
   PolicyAction,
-  PreviewKind,
   ResolutionState,
   ResourceKind,
   ResourceLimits,
@@ -155,6 +154,8 @@ export function tableRefLabel(dict: Dict, table: DatasetRef): string {
       return `${table.resource} · ${table.extractionId}`;
     case "projectFile":
       return table.path;
+    case "importedFile":
+      return table.importedFileId;
     case "transformResult":
       return `${dict.tableRefTransformResult} ${table.transformId}`;
     case "backup":
@@ -164,10 +165,6 @@ export function tableRefLabel(dict: Dict, table: DatasetRef): string {
 
 export function checkStatusLabel(dict: Dict, status: CheckStatus): string {
   return dict.checkStatus[status];
-}
-
-export function previewKindLabel(dict: Dict, kind: PreviewKind): string {
-  return dict.previewKind[kind];
 }
 
 export function traceEdgeLabel(dict: Dict, kind: TraceEdgeKind): string {
