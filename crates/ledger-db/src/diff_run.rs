@@ -15,7 +15,6 @@ pub struct DiffRunRow {
     pub key_columns: Option<Value>,
     pub schema_delta: Option<Value>,
     pub counts: Option<Value>,
-    pub result_ref: Option<String>,
     pub result_hash: Option<String>,
     pub output_hash: Option<String>,
     pub status: String,
@@ -27,7 +26,7 @@ pub struct DiffRunRow {
 }
 
 const SELECT_COLS: &str = "diff_id, left, right, key_columns, schema_delta, counts,
-    result_ref, result_hash, output_hash, status, error_code, initiated_by, retry_of,
+    result_hash, output_hash, status, error_code, initiated_by, retry_of,
     started_at, finished_at";
 
 /// Inserts a diff_run row. The caller is responsible for having already
@@ -36,9 +35,9 @@ pub async fn insert(pool: &SqlitePool, row: &DiffRunRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO diff_run (
             diff_id, left, right, key_columns, schema_delta, counts,
-            result_ref, result_hash, output_hash, status, error_code, initiated_by,
+            result_hash, output_hash, status, error_code, initiated_by,
             retry_of, started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.diff_id)
     .bind(&row.left)
@@ -46,7 +45,6 @@ pub async fn insert(pool: &SqlitePool, row: &DiffRunRow) -> Result<()> {
     .bind(&row.key_columns)
     .bind(&row.schema_delta)
     .bind(&row.counts)
-    .bind(&row.result_ref)
     .bind(&row.result_hash)
     .bind(&row.output_hash)
     .bind(&row.status)
@@ -68,7 +66,6 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<DiffRunRow> {
         key_columns: r.try_get("key_columns")?,
         schema_delta: r.try_get("schema_delta")?,
         counts: r.try_get("counts")?,
-        result_ref: r.try_get("result_ref")?,
         result_hash: r.try_get("result_hash")?,
         output_hash: r.try_get("output_hash")?,
         status: r.try_get("status")?,

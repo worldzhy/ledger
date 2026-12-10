@@ -18,7 +18,7 @@ use super::refs::{Initiator, RecordRef};
 /// Result column carrying the per-row review state (ADR-016 decision four).
 ///
 /// This column is the transform's immutable initial marker (always `"pending"`).
-/// The current row state is derived from `reviews.jsonl` (ADR-040 decision four).
+/// The current row state is derived from `review_entry` (ADR-040 decision four).
 pub const REVIEW_STATUS_COLUMN: &str = "_review_status";
 
 /// Result column carrying the stable per-row identity that review actions
@@ -145,7 +145,7 @@ pub enum ResolutionAction {
     Resolve { column: String, value: String },
 }
 
-/// Top-level action recorded in `reviews.jsonl` (ADR-040 decision three).
+/// Top-level action recorded in `review_entry` (ADR-040 decision three).
 ///
 /// `Takeover` is an inter-phase transition (review → resolution), not an
 /// internal action of either phase. `Revert` is universal.
@@ -198,7 +198,7 @@ impl ResolutionState {
     }
 }
 
-/// Unified row state derived from `_determination` + `reviews.jsonl`
+/// Unified row state derived from `_determination` + `review_entry`
 /// (ADR-040 decision four).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
@@ -269,13 +269,14 @@ pub struct ReviewCounts {
     pub resolved: u64,
 }
 
-/// One appended line of `reviews.jsonl`: an immutable audit entry for a
-/// row-level review action on one transform result (ADR-040 decision four).
+/// One immutable, ordered row-level review action on a transform result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewEntry {
-    /// Result file the row belongs to, relative to the transform directory.
-    pub result_ref: String,
+    pub transform_id: String,
+    pub sequence: u64,
+    /// Content hash of the immutable result being reviewed.
+    pub result_hash: String,
     pub row_id: String,
     pub action: EntryAction,
     pub actor: String,
@@ -332,18 +333,15 @@ pub struct TransformRecord {
     /// Size of `result.parquet` in bytes; success only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
-    /// Relative path of `result.parquet`; success only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_hash: Option<String>,
     /// Semantic hash over the implementation, inputs and parameters; `None` on
     /// failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub semantic_hash: Option<String>,
-    /// Relative path of `evidence.parquet`; success only (ADR-016 decision six).
+    /// Content hash of `evidence.parquet`; success only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence_ref: Option<String>,
+    pub evidence_hash: Option<String>,
     /// Present only when `requires_review` is true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_counts: Option<ReviewCounts>,

@@ -370,7 +370,7 @@ mod tests {
         .expect("insert deliverable");
         sqlx::query(
             "INSERT INTO parquet (sha256, size_bytes, created_at)
-             VALUES ('hash-001', 0, '2026-12-01T00:00:00Z')",
+             VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 0, '2026-12-01T00:00:00Z')",
         )
         .execute(&pool)
         .await
@@ -378,7 +378,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO backup
              (backup_id, file_hash, task_run_id, target_table, started_at, finished_at)
-             VALUES ('backup-001', 'hash-001', 'run-001', 'accounts', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+             VALUES ('backup-001', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'run-001', 'accounts', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
         )
         .execute(&pool)
         .await

@@ -24,17 +24,23 @@ pub fn parquet_root(project_dir: &Path) -> PathBuf {
 
 /// One content-addressed parquet file: `.ledger/parquet/<hash>.parquet`.
 ///
-/// `hash` is the hex digest (any prefix length the caller recorded in
-/// ledger.db). The catalog owns this layout; callers must not compose paths
-/// under `parquet/` themselves.
+/// `hash` is the complete lowercase SHA-256 recorded in ledger.db. The catalog
+/// owns this layout; callers must not compose paths under `parquet/` themselves.
 pub fn parquet_file(project_dir: &Path, hash: &str) -> Result<PathBuf, CatalogError> {
     validate_entry_name(hash)?;
+    if hash.len() != 64
+        || !hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(CatalogError::InvalidId(hash.to_string()));
+    }
     Ok(parquet_root(project_dir).join(format!("{hash}.parquet")))
 }
 
 /// Root of the scratch area for not-yet-finalized artifacts.
 pub fn tmp_root(project_dir: &Path) -> PathBuf {
-    ledger_dir(project_dir).join("tmp")
+    parquet_root(project_dir).join("tmp")
 }
 
 pub fn extraction_staging_dir(
@@ -57,6 +63,19 @@ pub fn query_staging_dir(project_dir: &Path, query_id: &str) -> Result<PathBuf, 
     Ok(tmp_root(project_dir).join("queries").join(query_id))
 }
 
+pub fn transform_staging_dir(
+    project_dir: &Path,
+    transform_id: &str,
+) -> Result<PathBuf, CatalogError> {
+    validate_entry_name(transform_id)?;
+    Ok(tmp_root(project_dir).join("transforms").join(transform_id))
+}
+
+pub fn review_staging_dir(project_dir: &Path, transform_id: &str) -> Result<PathBuf, CatalogError> {
+    validate_entry_name(transform_id)?;
+    Ok(tmp_root(project_dir).join("reviewed").join(transform_id))
+}
+
 /// `<UTC timestamp>-<6 hex>`, used for extraction, diff and query identities.
 pub fn new_record_id() -> String {
     let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ");
@@ -70,14 +89,21 @@ mod tests {
 
     #[test]
     fn parquet_file_is_content_addressed() {
-        let path = parquet_file(Path::new("/work"), "abc123").unwrap();
-        assert_eq!(path, Path::new("/work/.ledger/parquet/abc123.parquet"));
+        let hash = "a".repeat(64);
+        let path = parquet_file(Path::new("/work"), &hash).unwrap();
+        assert_eq!(
+            path,
+            Path::new("/work/.ledger/parquet").join(format!("{hash}.parquet"))
+        );
     }
 
     #[test]
     fn staging_lives_under_tmp() {
         let staging = extraction_staging_dir(Path::new("/work"), "ext-1").unwrap();
-        assert_eq!(staging, Path::new("/work/.ledger/tmp/extractions/ext-1"));
+        assert_eq!(
+            staging,
+            Path::new("/work/.ledger/parquet/tmp/extractions/ext-1")
+        );
     }
 
     #[test]

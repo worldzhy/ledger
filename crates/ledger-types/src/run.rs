@@ -16,6 +16,7 @@ use crate::snapshot::SnapshotInfo;
 pub enum ArtifactChange {
     Created,
     Modified,
+    Deleted,
 }
 
 /// A file produced or changed by one run.
@@ -58,9 +59,7 @@ pub struct RunRecord {
     pub content_hash: String,
     /// Hash of the dependency lock file found in the workspace, if any.
     pub dependency_lock_hash: Option<String>,
-    /// Directory holding the record and captured streams.
-    pub run_directory: String,
-    /// Workspace snapshot taken before the run; older records have none.
+    /// Workspace snapshot taken before the run.
     #[serde(default)]
     pub snapshot: Option<SnapshotInfo>,
     /// Dependencies installed before the run; older records have none.
@@ -105,8 +104,8 @@ pub struct CheckRuleResult {
 pub struct VerificationResult {
     /// Hash of the rules copy captured before the run started.
     pub rules_hash: String,
-    /// Workspace-relative path of that copy.
-    pub rules_path: String,
+    /// Canonical JSON of the declared rules captured before the run started.
+    pub rules_snapshot: String,
     /// False when the run produced no artifacts, so checks were not applied.
     #[serde(default = "default_true")]
     pub applicable: bool,

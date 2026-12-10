@@ -523,62 +523,19 @@ fn auth_value(auth: &str) -> serde_json::Value {
     }
 }
 
-// --- Connection metadata primitives (ADR-024 decision ten) ---------------
-//
-// `connection_dir`/`catalog_file`/`read_catalog` are about "one connection's
-// on-disk state", so they live next to the client instead of in the parquet
-// catalog. Watermarks stay in workbench/extraction because they track
-// extraction progress, not connection identity.
+// --- Connection catalog projection (ADR-044) ------------------------------
 
-/// `.ledger/connections/` root.
-pub fn connections_root(project_dir: &Path) -> PathBuf {
-    project_dir.join(".ledger").join("connections")
-}
-
-/// One connection's directory, after validating the id.
-pub fn connection_dir(
-    project_dir: &Path,
-    connection_id: &str,
-) -> Result<PathBuf, ConnectorClientError> {
-    validate_id(connection_id)?;
-    Ok(connections_root(project_dir).join(connection_id))
-}
-
-/// `catalog.json` inside one connection's directory.
-pub fn catalog_file(
-    project_dir: &Path,
-    connection_id: &str,
-) -> Result<PathBuf, ConnectorClientError> {
-    Ok(connection_dir(project_dir, connection_id)?.join("catalog.json"))
-}
-
-/// Reads the stored catalog of one connection, if discovery has run.
+/// Reads the current catalog snapshot of one connection from the project DB.
 pub fn read_catalog(
     project_dir: &Path,
     connection_id: &str,
 ) -> Result<Option<ledger_types::Catalog>, ConnectorClientError> {
-    let path = catalog_file(project_dir, connection_id)?;
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let text = std::fs::read_to_string(&path)?;
-    let catalog: ledger_types::Catalog = serde_json::from_str(&text)?;
-    Ok(Some(catalog))
-}
-
-fn validate_id(id: &str) -> Result<(), ConnectorClientError> {
-    let valid = !id.is_empty()
-        && id.len() <= 64
-        && id.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '-' || character == '_'
-        });
-    if valid {
-        Ok(())
-    } else {
-        Err(ConnectorClientError::InvalidRequest(format!(
-            "invalid identifier `{id}`"
-        )))
-    }
+    ledger_settings::catalog::load(project_dir, connection_id).map_err(|error| match error {
+        ledger_settings::SettingsError::InvalidRequest(message) => {
+            ConnectorClientError::InvalidRequest(message)
+        }
+        other => client_error(ErrorCode::Internal, other.to_string()),
+    })
 }
 
 #[cfg(test)]

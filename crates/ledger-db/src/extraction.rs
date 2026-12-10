@@ -223,7 +223,7 @@ mod tests {
             ("ext-new", "orders", "2026-06-01T00:00:00Z"),
             ("ext-cust", "customers", "2026-03-01T00:00:00Z"),
         ] {
-            let hash = format!("{id}-hash");
+            let hash = ledger_types::sha256_hex(id.as_bytes());
             sqlx::query("INSERT INTO parquet (sha256, size_bytes, created_at) VALUES (?, 1024, datetime('now'))")
                 .bind(&hash)
                 .execute(&pool).await.expect("parquet");

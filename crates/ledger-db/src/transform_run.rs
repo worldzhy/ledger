@@ -29,11 +29,9 @@ pub struct TransformRunRow {
     pub schema: Option<Value>,
     pub row_count: Option<i64>,
     pub bytes: Option<i64>,
-    pub result_ref: Option<String>,
     pub result_hash: Option<String>,
     pub semantic_hash: Option<String>,
-    pub evidence_ref: Option<String>,
-    pub review_counts: Option<Value>,
+    pub evidence_hash: Option<String>,
     pub max_rows: Option<i64>,
     pub started_at: String,
     pub finished_at: String,
@@ -41,7 +39,7 @@ pub struct TransformRunRow {
 
 const SELECT_COLS: &str = "transform_id, kind, node_id, parent_run_id, name, implementation,
     script_hash, inputs, requires_review, reviewable_columns, status, error_code, initiated_by, retry_of, schema,
-    row_count, bytes, result_ref, result_hash, semantic_hash, evidence_ref, review_counts,
+    row_count, bytes, result_hash, semantic_hash, evidence_hash,
     max_rows, started_at, finished_at";
 
 /// Inserts a transform_run row. The caller is responsible for having already
@@ -51,9 +49,9 @@ pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
         "INSERT INTO transform_run (
             transform_id, kind, node_id, parent_run_id, name, implementation, script_hash,
             inputs, requires_review, reviewable_columns, status, error_code, initiated_by, retry_of, schema,
-            row_count, bytes, result_ref, result_hash, semantic_hash, evidence_ref,
-            review_counts, max_rows, started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            row_count, bytes, result_hash, semantic_hash, evidence_hash,
+            max_rows, started_at, finished_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.transform_id)
     .bind(&row.kind)
@@ -72,11 +70,9 @@ pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
     .bind(&row.schema)
     .bind(row.row_count)
     .bind(row.bytes)
-    .bind(&row.result_ref)
     .bind(&row.result_hash)
     .bind(&row.semantic_hash)
-    .bind(&row.evidence_ref)
-    .bind(&row.review_counts)
+    .bind(&row.evidence_hash)
     .bind(row.max_rows)
     .bind(&row.started_at)
     .bind(&row.finished_at)
@@ -104,11 +100,9 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TransformRunRow> {
         schema: r.try_get("schema")?,
         row_count: r.try_get("row_count")?,
         bytes: r.try_get("bytes")?,
-        result_ref: r.try_get("result_ref")?,
         result_hash: r.try_get("result_hash")?,
         semantic_hash: r.try_get("semantic_hash")?,
-        evidence_ref: r.try_get("evidence_ref")?,
-        review_counts: r.try_get("review_counts")?,
+        evidence_hash: r.try_get("evidence_hash")?,
         max_rows: r.try_get("max_rows")?,
         started_at: r.try_get("started_at")?,
         finished_at: r.try_get("finished_at")?,
@@ -167,27 +161,5 @@ pub async fn delete(pool: &SqlitePool, transform_id: &str) -> Result<()> {
         .bind(transform_id)
         .execute(pool)
         .await?;
-    Ok(())
-}
-
-/// Refreshes the review bookkeeping after a row-level review action.
-pub async fn update_review(
-    pool: &SqlitePool,
-    transform_id: &str,
-    review_counts: Option<&Value>,
-    row_count: Option<u64>,
-    result_hash: Option<&str>,
-) -> Result<()> {
-    sqlx::query(
-        "UPDATE transform_run
-         SET review_counts = ?, row_count = ?, result_hash = ?
-         WHERE transform_id = ?",
-    )
-    .bind(review_counts)
-    .bind(row_count.map(|n| n as i64))
-    .bind(result_hash)
-    .bind(transform_id)
-    .execute(pool)
-    .await?;
     Ok(())
 }

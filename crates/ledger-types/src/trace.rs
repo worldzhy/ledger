@@ -83,7 +83,7 @@ pub struct TraceEdge {
     /// Node identifier the flow ends at.
     pub to: String,
     pub kind: TraceEdgeKind,
-    /// What was observed, e.g. `read data/in.csv`.
+    /// What was observed, e.g. `read imported-file <id>@<hash>`.
     pub detail: String,
 }
 

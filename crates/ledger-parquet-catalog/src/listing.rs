@@ -61,7 +61,6 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
             .counts
             .as_ref()
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
-        result_ref: row.result_ref.clone(),
         result_hash: row.result_hash.clone(),
         output_hash: row.output_hash.clone(),
         status,
@@ -82,7 +81,10 @@ fn row_to_diff_record(row: &ledger_db::DiffRunRow) -> Result<DiffRecord, Catalog
 
 /// Reclaims a blob only after the caller has deleted its metadata row and no
 /// extraction, diff, transform, or backup row still references the hash.
-fn reclaim_parquet_if_unreferenced(project_dir: &Path, hash: &str) -> Result<(), CatalogError> {
+pub(crate) fn reclaim_parquet_if_unreferenced(
+    project_dir: &Path,
+    hash: &str,
+) -> Result<(), CatalogError> {
     let hash_owned = hash.to_string();
     let ref_count = ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move { ledger_db::count_parquet_references(&pool, &hash_owned).await })
@@ -237,12 +239,16 @@ pub fn prune_extractions(project_dir: &Path) -> Result<(), CatalogError> {
 
 /// Removes staging directories older than 24 hours that never committed.
 ///
-/// ADR-032: staging lives under `.ledger/tmp/`.
+/// ADR-044: staging lives under `.ledger/parquet/tmp/`.
 pub fn cleanup_stale_staging(project_dir: &Path) -> Result<(), CatalogError> {
     let roots = [
         tmp_root(project_dir).join("extractions"),
         tmp_root(project_dir).join("diffs"),
         tmp_root(project_dir).join("queries"),
+        tmp_root(project_dir).join("transforms"),
+        tmp_root(project_dir).join("reviewed"),
+        tmp_root(project_dir).join("backups"),
+        tmp_root(project_dir).join("dag"),
     ];
     let now = SystemTime::now();
     for root in roots {
@@ -286,7 +292,6 @@ mod tests {
             key_columns: None,
             schema_delta: None,
             counts: None,
-            result_ref: Some("result.parquet".to_string()),
             result_hash: None,
             output_hash: None,
             status: "succeeded".to_string(),

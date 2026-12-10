@@ -204,7 +204,7 @@ impl ToolResult {
     }
 }
 
-/// One line of `tool-calls.jsonl` (ADR-007 decision four).
+/// Immutable audit record for one tool call, persisted in SQLite.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCallRecord {
@@ -230,8 +230,10 @@ pub struct ToolCallRecord {
     pub finished_at: String,
     pub duration_ms: u64,
     pub session_id: String,
-    /// Set when the call is triggered by a run instead of a conversation.
+    /// Set when the call produced or belongs to an independent container run.
     pub run_id: Option<String>,
+    /// Set when the call belongs to a task run.
+    pub task_run_id: Option<String>,
 }
 
 impl ToolCallRecord {
@@ -267,6 +269,7 @@ impl ToolCallRecord {
             duration_ms: 0,
             session_id: session_id.to_string(),
             run_id: None,
+            task_run_id: None,
         }
     }
 

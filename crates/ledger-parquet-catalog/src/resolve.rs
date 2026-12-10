@@ -13,6 +13,21 @@ fn hash_file(path: &Path) -> Result<String, CatalogError> {
     Ok(ledger_types::sha256_hex(&bytes))
 }
 
+/// Resolves a complete content hash through the canonical Parquet path and
+/// rejects missing or mutated blobs.
+pub fn resolve_parquet_hash(project_dir: &Path, hash: &str) -> Result<PathBuf, CatalogError> {
+    let path = parquet_file(project_dir, hash)?;
+    if !path.is_file() {
+        return Err(CatalogError::NotFound);
+    }
+    if hash_file(&path)? != hash {
+        return Err(CatalogError::InputChanged(
+            "parquet blob no longer matches its hash".to_string(),
+        ));
+    }
+    Ok(path)
+}
+
 /// Resolves an input to a concrete file, checking that its content still
 /// matches the recorded hash (ADR-013 decision one).
 pub fn resolve_dataset_ref(
@@ -47,18 +62,29 @@ pub fn resolve_dataset_ref(
             let file_hash = record.1.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("extraction record has no file hash".to_string())
             })?;
-            let path = parquet_file(project_dir, file_hash)?;
-            if !path.is_file() {
-                // R10-06: blob missing on disk — return NotFound instead of a
-                // generic Io from hash_file.
-                return Err(CatalogError::NotFound);
-            }
-            if hash_file(&path)? != file_hash {
-                return Err(CatalogError::InputChanged(
-                    "batch file no longer matches its manifest".to_string(),
-                ));
-            }
-            path
+            resolve_parquet_hash(project_dir, file_hash)?
+        }
+        DatasetRef::ImportedFile {
+            imported_file_id,
+            sha256,
+        } => {
+            let project = project_dir.to_path_buf();
+            let id = imported_file_id.clone();
+            let expected_for_store = sha256.clone();
+            let project_for_store = project.clone();
+            ledger_db::run_sync(&project, move |pool| {
+                Box::pin(async move {
+                    let store = ledger_db::ContentStore::new(&project_for_store, pool).await?;
+                    store.imported_path(&id, &expected_for_store).await
+                })
+            })
+            .map_err(|error| match error {
+                ledger_db::DbError::NotFound(_) => CatalogError::NotFound,
+                ledger_db::DbError::Other(message) if message.contains("hash mismatch") => {
+                    CatalogError::InputChanged(message)
+                }
+                other => CatalogError::Io(std::io::Error::other(other.to_string())),
+            })?
         }
         DatasetRef::ProjectFile { path, sha256 } => {
             let relative = Path::new(path);
@@ -102,22 +128,10 @@ pub fn resolve_dataset_ref(
                     "transform result no longer matches its reference".to_string(),
                 ));
             }
-            let result_ref = record.result_ref.as_deref().ok_or_else(|| {
-                CatalogError::Conflict("transform record has no result".to_string())
-            })?;
-            let path = super::transform::transform_dir(project_dir, transform_id).join(result_ref);
-            if !path.is_file() {
-                return Err(CatalogError::NotFound);
-            }
             let result_hash = record.result_hash.as_deref().ok_or_else(|| {
                 CatalogError::Conflict("transform record has no result hash".to_string())
             })?;
-            if hash_file(&path)? != result_hash {
-                return Err(CatalogError::InputChanged(
-                    "transform result no longer matches its manifest".to_string(),
-                ));
-            }
-            path
+            resolve_parquet_hash(project_dir, result_hash)?
         }
         DatasetRef::Backup { backup_id, sha256 } => {
             // ADR-032: a backup references the unified parquet blob store.
@@ -132,21 +146,50 @@ pub fn resolve_dataset_ref(
                 })
             })
             .map_err(|e| CatalogError::Io(std::io::Error::other(e.to_string())))?;
-            let file_hash = row.file_hash;
-            let path = parquet_file(project_dir, &file_hash)?;
-            if !path.is_file() {
-                return Err(CatalogError::NotFound);
-            }
-            let actual_hash = hash_file(&path)?;
-            if actual_hash != file_hash || actual_hash != *sha256 {
+            if row.file_hash != *sha256 {
                 return Err(CatalogError::InputChanged(
-                    "backup blob no longer matches its manifest or reference".to_string(),
+                    "backup reference no longer matches its manifest".to_string(),
                 ));
             }
-            path
+            resolve_parquet_hash(project_dir, &row.file_hash)?
         }
     };
     Ok(path)
+}
+
+/// Resolves a succeeded transform's immutable result blob.
+pub fn resolve_transform_result(
+    project_dir: &Path,
+    transform_id: &str,
+) -> Result<PathBuf, CatalogError> {
+    let record = super::transform::load_transform(project_dir, transform_id)?;
+    if record.status != ledger_types::TransformStatus::Succeeded {
+        return Err(CatalogError::Conflict(
+            "transform did not produce a result".to_string(),
+        ));
+    }
+    let hash = record
+        .result_hash
+        .as_deref()
+        .ok_or_else(|| CatalogError::Conflict("transform record has no result hash".to_string()))?;
+    resolve_parquet_hash(project_dir, hash)
+}
+
+/// Resolves a transform's immutable evidence blob.
+pub fn resolve_transform_evidence(
+    project_dir: &Path,
+    transform_id: &str,
+) -> Result<PathBuf, CatalogError> {
+    let record = super::transform::load_transform(project_dir, transform_id)?;
+    if record.status != ledger_types::TransformStatus::Succeeded {
+        return Err(CatalogError::Conflict(
+            "transform did not produce evidence".to_string(),
+        ));
+    }
+    let hash = record.evidence_hash.as_deref().ok_or_else(|| {
+        CatalogError::Conflict("transform record has no evidence hash".to_string())
+    })?;
+    resolve_parquet_hash(project_dir, hash)
 }
 
 /// Whether any diff record references this input.
@@ -258,16 +301,7 @@ pub fn resolve_diff_result(project_dir: &Path, diff_id: &str) -> Result<PathBuf,
         .result_hash
         .as_deref()
         .ok_or_else(|| CatalogError::Conflict("diff record has no result hash".to_string()))?;
-    let path = parquet_file(project_dir, result_hash)?;
-    if !path.is_file() {
-        return Err(CatalogError::NotFound);
-    }
-    if hash_file(&path)? != result_hash {
-        return Err(CatalogError::InputChanged(
-            "diff result no longer matches its manifest".to_string(),
-        ));
-    }
-    Ok(path)
+    resolve_parquet_hash(project_dir, result_hash)
 }
 
 #[cfg(test)]
@@ -296,5 +330,32 @@ mod tests {
                 "{path} must be rejected before reading the outside file"
             );
         }
+    }
+
+    #[test]
+    fn imported_file_refs_resolve_by_identity_and_detect_tampering() {
+        let project = tempfile::tempdir().expect("project");
+        let project_dir = project.path().to_path_buf();
+        let imported = ledger_db::run_sync(&project_dir.clone(), move |pool| {
+            Box::pin(async move {
+                let store = ledger_db::ContentStore::new(&project_dir, pool).await?;
+                store
+                    .put_imported("import-1", "input.csv", "csv", b"id\n1\n")
+                    .await
+            })
+        })
+        .expect("import");
+        let dataset = DatasetRef::ImportedFile {
+            imported_file_id: imported.imported_file_id,
+            sha256: imported.content_hash.clone(),
+        };
+        let path = resolve_dataset_ref(project.path(), &dataset).expect("resolve import");
+        assert_eq!(fs::read(&path).expect("read import"), b"id\n1\n");
+
+        fs::write(&path, b"tampered").expect("tamper");
+        assert!(matches!(
+            resolve_dataset_ref(project.path(), &dataset),
+            Err(CatalogError::InputChanged(_))
+        ));
     }
 }

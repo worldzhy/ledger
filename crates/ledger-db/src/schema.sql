@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS extraction (
 
 -- parquet: unified content-addressed index of every parquet file.
 CREATE TABLE IF NOT EXISTS parquet (
-    sha256     TEXT PRIMARY KEY,            -- full 64-char hash; filename = first 12
+    sha256     TEXT PRIMARY KEY CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
     size_bytes INTEGER NOT NULL,
     row_count  INTEGER,
     created_at TEXT NOT NULL
@@ -70,8 +70,7 @@ CREATE TABLE IF NOT EXISTS diff_run (
     key_columns   TEXT,                   -- JSON array
     schema_delta  TEXT,                   -- JSON
     counts        TEXT,                   -- JSON
-    result_ref    TEXT,                   -- relative path of result.parquet
-    result_hash   TEXT,                   -- FK -> parquet(sha256)
+    result_hash   TEXT CHECK (result_hash IS NULL OR (length(result_hash) = 64 AND result_hash NOT GLOB '*[^0-9a-f]*')),
     output_hash   TEXT,
     status        TEXT NOT NULL,          -- succeeded / failed
     error_code    TEXT,
@@ -85,8 +84,8 @@ CREATE TABLE IF NOT EXISTS diff_run (
 -- transform_run: one transform execution — the T stage of every ETL path.
 --
 -- Ad-hoc SQL (`kind = 'adhoc'`) and declared DAG nodes (`kind = 'declared'`)
--- share one table so a transform product is always resolvable the same way:
--- `.ledger/transforms/<transform_id>/result.parquet`, pinned by semantic hash.
+-- share one table so a transform product is always resolved by result_hash
+-- through the content-addressed parquet catalog.
 CREATE TABLE IF NOT EXISTS transform_run (
     transform_id    TEXT PRIMARY KEY,
     kind            TEXT NOT NULL,        -- 'adhoc' | 'declared'
@@ -105,15 +104,16 @@ CREATE TABLE IF NOT EXISTS transform_run (
     schema          TEXT,                 -- JSON array of ColumnSchema
     row_count       INTEGER,
     bytes           INTEGER,              -- size of result.parquet
-    result_ref      TEXT,                 -- relative path of result.parquet
-    result_hash     TEXT,                 -- FK -> parquet(sha256)
+    result_hash     TEXT CHECK (result_hash IS NULL OR (length(result_hash) = 64 AND result_hash NOT GLOB '*[^0-9a-f]*')),
     semantic_hash   TEXT,
-    evidence_ref    TEXT,                 -- relative path of evidence.parquet
-    review_counts   TEXT,                 -- JSON
+    evidence_hash   TEXT CHECK (evidence_hash IS NULL OR (length(evidence_hash) = 64 AND evidence_hash NOT GLOB '*[^0-9a-f]*')),
     max_rows        INTEGER,              -- ad-hoc row cap
     started_at      TEXT NOT NULL,
     finished_at     TEXT NOT NULL,
-    FOREIGN KEY (result_hash) REFERENCES parquet(sha256)
+    UNIQUE (transform_id, result_hash),
+    CHECK ((status = 'succeeded' AND result_hash IS NOT NULL) OR (status = 'failed' AND result_hash IS NULL)),
+    FOREIGN KEY (result_hash) REFERENCES parquet(sha256),
+    FOREIGN KEY (evidence_hash) REFERENCES parquet(sha256)
 );
 
 -- task: repeatable task aligned to the Task state machine (exploring -> deliverable -> archived).
@@ -205,6 +205,12 @@ CREATE TABLE IF NOT EXISTS task_run_deliverable (
     FOREIGN KEY (task_run_id) REFERENCES task_run(task_run_id)
 );
 
+CREATE TRIGGER IF NOT EXISTS transform_result_immutable
+BEFORE UPDATE OF result_hash, evidence_hash, semantic_hash ON transform_run
+BEGIN
+    SELECT RAISE(ABORT, 'transform result hashes are immutable');
+END;
+
 -- backup: before-image captured during deliver dry-run (ADR-032).
 -- connection_id is a soft reference (no FK) so deleting a connection must
 -- not break backup history.
@@ -220,3 +226,304 @@ CREATE TABLE IF NOT EXISTS backup (
     FOREIGN KEY (file_hash) REFERENCES parquet(sha256),
     FOREIGN KEY (task_run_id) REFERENCES task_run(task_run_id)
 );
+
+-- Conversation state and model/tool transcript. Messages are incrementally
+-- appended; tool calls requested by the model remain separate from audit rows.
+CREATE TABLE IF NOT EXISTS conversation_session (
+    session_id TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    pinned     INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversation_message (
+    message_id   TEXT PRIMARY KEY,
+    session_id   TEXT NOT NULL,
+    ordinal      INTEGER NOT NULL CHECK (ordinal >= 0),
+    role         TEXT NOT NULL CHECK (role IN ('system', 'user', 'assistant', 'tool')),
+    created_at   TEXT NOT NULL,
+    content      TEXT NOT NULL,
+    tool_call_id TEXT,
+    tool_name    TEXT,
+    tool_result  TEXT,
+    UNIQUE (session_id, ordinal),
+    FOREIGN KEY (session_id) REFERENCES conversation_session(session_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS message_tool_call (
+    session_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    ordinal    INTEGER NOT NULL CHECK (ordinal >= 0),
+    call_id    TEXT NOT NULL,
+    tool       TEXT NOT NULL,
+    arguments  TEXT NOT NULL,
+    PRIMARY KEY (message_id, ordinal),
+    UNIQUE (message_id, call_id),
+    FOREIGN KEY (message_id) REFERENCES conversation_message(message_id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id) REFERENCES conversation_session(session_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tool_call (
+    call_id         TEXT PRIMARY KEY,
+    session_id      TEXT NOT NULL,
+    message_id      TEXT,
+    run_id          TEXT,
+    task_run_id     TEXT,
+    tool            TEXT NOT NULL,
+    target          TEXT NOT NULL,
+    category        TEXT NOT NULL,
+    request_summary TEXT NOT NULL,
+    request_hash    TEXT NOT NULL,
+    approval        TEXT,
+    authorization   TEXT,
+    status          TEXT NOT NULL,
+    bytes_in        INTEGER NOT NULL,
+    bytes_out       INTEGER NOT NULL,
+    artifact_path   TEXT,
+    artifact_hash   TEXT,
+    row_count       INTEGER,
+    error_code      TEXT,
+    error_message   TEXT,
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT NOT NULL,
+    duration_ms     INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES conversation_session(session_id),
+    FOREIGN KEY (message_id) REFERENCES conversation_message(message_id)
+);
+
+CREATE TABLE IF NOT EXISTS context_record (
+    context_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id       TEXT NOT NULL,
+    run_id           TEXT,
+    endpoint         TEXT NOT NULL,
+    model            TEXT NOT NULL,
+    layers           TEXT NOT NULL,
+    files            INTEGER NOT NULL,
+    bytes            INTEGER NOT NULL,
+    hash             TEXT NOT NULL,
+    rules_version    TEXT NOT NULL,
+    recorded_at      TEXT NOT NULL,
+    estimated_tokens INTEGER NOT NULL DEFAULT 0,
+    token_budget     INTEGER,
+    trimmed_files    INTEGER NOT NULL DEFAULT 0,
+    compressed_files INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (session_id) REFERENCES conversation_session(session_id)
+);
+
+CREATE TABLE IF NOT EXISTS context_file_detail (
+    context_id        INTEGER NOT NULL,
+    ordinal           INTEGER NOT NULL,
+    path              TEXT NOT NULL,
+    layers            TEXT NOT NULL,
+    columns           INTEGER NOT NULL,
+    rows              INTEGER NOT NULL,
+    sampled_rows      INTEGER NOT NULL,
+    sampled_columns   TEXT NOT NULL,
+    sensitive_columns TEXT NOT NULL,
+    estimated_tokens  INTEGER NOT NULL DEFAULT 0,
+    document          TEXT,
+    PRIMARY KEY (context_id, ordinal),
+    FOREIGN KEY (context_id) REFERENCES context_record(context_id) ON DELETE CASCADE
+);
+
+-- Independent container Run aggregate. task_run remains a separate aggregate.
+CREATE TABLE IF NOT EXISTS run (
+    run_id               TEXT PRIMARY KEY,
+    started_at           TEXT NOT NULL,
+    finished_at          TEXT NOT NULL,
+    duration_ms          INTEGER NOT NULL,
+    engine               TEXT NOT NULL,
+    engine_version       TEXT NOT NULL,
+    image                TEXT NOT NULL,
+    image_digest         TEXT NOT NULL,
+    network              TEXT NOT NULL,
+    limits               TEXT NOT NULL,
+    command              TEXT NOT NULL,
+    task_id              TEXT,
+    working_directory    TEXT NOT NULL,
+    exit_code            INTEGER,
+    timed_out            INTEGER NOT NULL CHECK (timed_out IN (0, 1)),
+    stdout_path          TEXT NOT NULL,
+    stderr_path          TEXT NOT NULL,
+    content_hash         TEXT NOT NULL,
+    dependency_lock_hash TEXT,
+    dependencies         TEXT,
+    deliver              TEXT
+);
+
+CREATE TABLE IF NOT EXISTS run_mount (
+    run_id  TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    mount   TEXT NOT NULL,
+    PRIMARY KEY (run_id, ordinal),
+    FOREIGN KEY (run_id) REFERENCES run(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS run_artifact (
+    run_id       TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    size_bytes   INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,
+    change       TEXT NOT NULL CHECK (change IN ('created', 'modified', 'deleted')),
+    PRIMARY KEY (run_id, path),
+    FOREIGN KEY (run_id) REFERENCES run(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS run_verification (
+    run_id       TEXT PRIMARY KEY,
+    rules_hash   TEXT NOT NULL,
+    rules        TEXT NOT NULL,
+    applicable   INTEGER NOT NULL CHECK (applicable IN (0, 1)),
+    passed       INTEGER NOT NULL CHECK (passed IN (0, 1)),
+    evaluated_at TEXT NOT NULL,
+    duration_ms  INTEGER NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES run(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS run_rule_result (
+    run_id  TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    rule    TEXT NOT NULL,
+    target  TEXT NOT NULL,
+    status  TEXT NOT NULL CHECK (status IN ('passed', 'failed', 'error')),
+    detail  TEXT NOT NULL,
+    PRIMARY KEY (run_id, ordinal),
+    FOREIGN KEY (run_id) REFERENCES run_verification(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS snapshot (
+    snapshot_id TEXT PRIMARY KEY,
+    run_id      TEXT NOT NULL UNIQUE,
+    granularity TEXT NOT NULL CHECK (granularity = 'full'),
+    path        TEXT NOT NULL,
+    file_count  INTEGER NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES run(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS snapshot_file (
+    snapshot_id  TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('root', 'generated')),
+    logical_path TEXT NOT NULL,
+    content_hash TEXT NOT NULL CHECK (length(content_hash) = 64 AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (snapshot_id, kind, logical_path),
+    FOREIGN KEY (snapshot_id) REFERENCES snapshot(snapshot_id) ON DELETE CASCADE
+);
+
+-- Review is an ordered, immutable database log. It never rewrites Parquet.
+CREATE TABLE IF NOT EXISTS review_entry (
+    transform_id TEXT NOT NULL,
+    sequence     INTEGER NOT NULL CHECK (sequence >= 0),
+    result_hash  TEXT NOT NULL CHECK (length(result_hash) = 64 AND result_hash NOT GLOB '*[^0-9a-f]*'),
+    row_id       TEXT NOT NULL,
+    action       TEXT NOT NULL,
+    actor        TEXT NOT NULL,
+    at           TEXT NOT NULL,
+    note         TEXT,
+    PRIMARY KEY (transform_id, sequence),
+    FOREIGN KEY (transform_id, result_hash)
+        REFERENCES transform_run(transform_id, result_hash)
+);
+
+-- Imported files and Task scripts are immutable content versions. Their
+-- catalog owns physical paths; callers use ids/logical paths plus hashes.
+CREATE TABLE IF NOT EXISTS imported_file (
+    imported_file_id TEXT PRIMARY KEY,
+    filename         TEXT NOT NULL,
+    content_hash     TEXT NOT NULL CHECK (length(content_hash) = 64 AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    size_bytes       INTEGER NOT NULL,
+    format           TEXT NOT NULL,
+    imported_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS script (
+    script_hash TEXT PRIMARY KEY CHECK (length(script_hash) = 64 AND script_hash NOT GLOB '*[^0-9a-f]*'),
+    language    TEXT NOT NULL CHECK (language = 'python'),
+    source      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS generated_file_version (
+    logical_path TEXT NOT NULL,
+    content_hash TEXT NOT NULL CHECK (length(content_hash) = 64 AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    size_bytes   INTEGER NOT NULL,
+    session_id   TEXT,
+    run_id       TEXT,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (logical_path, content_hash)
+);
+
+CREATE TABLE IF NOT EXISTS generated_file (
+    logical_path TEXT PRIMARY KEY,
+    current_hash TEXT NOT NULL CHECK (length(current_hash) = 64 AND current_hash NOT GLOB '*[^0-9a-f]*'),
+    size_bytes   INTEGER NOT NULL,
+    source       TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    FOREIGN KEY (logical_path, current_hash)
+        REFERENCES generated_file_version(logical_path, content_hash)
+);
+
+-- Connection discovery snapshots and project policy share the project DB.
+CREATE TABLE IF NOT EXISTS connection_catalog (
+    connection_id TEXT PRIMARY KEY,
+    discovered_at TEXT NOT NULL,
+    fingerprint   TEXT NOT NULL,
+    FOREIGN KEY (connection_id) REFERENCES connection(connection_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS connection_resource (
+    connection_id TEXT NOT NULL,
+    resource      TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    write_mode    TEXT NOT NULL,
+    schema        TEXT,
+    primary_key   TEXT NOT NULL,
+    PRIMARY KEY (connection_id, resource),
+    FOREIGN KEY (connection_id) REFERENCES connection_catalog(connection_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS project_policy (
+    policy_id INTEGER PRIMARY KEY CHECK (policy_id = 1),
+    version   INTEGER NOT NULL,
+    context   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS policy_grant (
+    tool       TEXT NOT NULL,
+    target     TEXT NOT NULL,
+    category   TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (tool, target, category)
+);
+
+CREATE TABLE IF NOT EXISTS connection_policy_grant (
+    connection_id TEXT NOT NULL,
+    resource      TEXT NOT NULL,
+    action        TEXT NOT NULL CHECK (action IN ('read', 'write')),
+    fingerprint   TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (connection_id, resource, action, fingerprint),
+    FOREIGN KEY (connection_id) REFERENCES connection(connection_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER IF NOT EXISTS tool_call_immutable_update
+BEFORE UPDATE ON tool_call BEGIN SELECT RAISE(ABORT, 'tool_call is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS tool_call_immutable_delete
+BEFORE DELETE ON tool_call BEGIN SELECT RAISE(ABORT, 'tool_call is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS context_record_immutable_update
+BEFORE UPDATE ON context_record BEGIN SELECT RAISE(ABORT, 'context_record is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS context_record_immutable_delete
+BEFORE DELETE ON context_record BEGIN SELECT RAISE(ABORT, 'context_record is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS review_entry_immutable_update
+BEFORE UPDATE ON review_entry BEGIN SELECT RAISE(ABORT, 'review_entry is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS review_entry_immutable_delete
+BEFORE DELETE ON review_entry BEGIN SELECT RAISE(ABORT, 'review_entry is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS run_verification_immutable_update
+BEFORE UPDATE ON run_verification BEGIN SELECT RAISE(ABORT, 'run_verification is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS run_verification_immutable_delete
+BEFORE DELETE ON run_verification BEGIN SELECT RAISE(ABORT, 'run_verification is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS run_rule_result_immutable_update
+BEFORE UPDATE ON run_rule_result BEGIN SELECT RAISE(ABORT, 'run_rule_result is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS run_rule_result_immutable_delete
+BEFORE DELETE ON run_rule_result BEGIN SELECT RAISE(ABORT, 'run_rule_result is immutable'); END;

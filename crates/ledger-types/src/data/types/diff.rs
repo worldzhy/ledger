@@ -79,9 +79,6 @@ pub struct DiffRecord {
     pub schema_delta: Option<SchemaDelta>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counts: Option<DiffCounts>,
-    /// Relative path of `result.parquet`; success only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

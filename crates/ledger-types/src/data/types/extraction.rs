@@ -95,6 +95,10 @@ pub enum DatasetRef {
         resource: String,
         extraction_id: String,
     },
+    ImportedFile {
+        imported_file_id: String,
+        sha256: String,
+    },
     ProjectFile {
         path: String,
         sha256: String,

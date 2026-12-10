@@ -37,7 +37,13 @@ impl ParquetStore {
         if !path.exists() {
             // Write to temp then rename atomically (same pattern as
             // postgres/sqlite snapshot_pg_rows).
-            let tmp = path.with_extension("parquet.tmp");
+            let tmp_dir = self.dir.join("tmp");
+            fs::create_dir_all(&tmp_dir).await.map_err(|error| {
+                DbError::Io(format!(
+                    "cannot create parquet tmp dir `{tmp_dir:?}`: {error}"
+                ))
+            })?;
+            let tmp = tmp_dir.join(format!("{hash}.parquet.tmp"));
             fs::write(&tmp, bytes).await.map_err(|error| {
                 DbError::Io(format!("cannot write temp parquet `{tmp:?}`: {error}"))
             })?;
@@ -72,24 +78,32 @@ impl ParquetStore {
             .map_err(|error| DbError::Io(format!("cannot read `{path:?}`: {error}")))
     }
 
-    /// Ensures the `parquet` index row exists for an already-computed hash,
-    /// without moving bytes into the content-addressed store.
-    ///
-    /// Used by the ADR-029 transition period: upstream callers still keep
-    /// parquet files under `.ledger/...`, but child tables reference
-    /// `parquet(sha256)` via FK, so we need a stub index row. When the
-    /// read path is migrated to ledger.db, [`put`](Self::put) replaces this.
-    pub async fn touch_index(
-        &self,
-        sha256: &str,
-        size_bytes: i64,
-        row_count: Option<i64>,
-    ) -> Result<()> {
+    /// Verifies and indexes a blob already committed at its content-addressed
+    /// path. The file's actual size and hash are authoritative.
+    pub async fn index(&self, sha256: &str, row_count: Option<i64>) -> Result<i64> {
+        if sha256.len() != 64
+            || !sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(DbError::Other(format!("invalid SHA-256 `{sha256}`")));
+        }
+        let path = self.file_path(sha256);
+        let bytes = fs::read(&path).await.map_err(|error| {
+            DbError::Io(format!("cannot read committed parquet `{path:?}`: {error}"))
+        })?;
+        let actual = sha256_hex(&bytes);
+        if actual != sha256 {
+            return Err(DbError::Other(format!(
+                "committed parquet hash mismatch: expected `{sha256}`, found `{actual}`"
+            )));
+        }
+        let size_bytes = bytes.len() as i64;
         sqlx::query(
             "INSERT INTO parquet (sha256, size_bytes, row_count, created_at)
              VALUES (?, ?, ?, datetime('now'))
              ON CONFLICT(sha256) DO UPDATE SET
-                size_bytes = MAX(parquet.size_bytes, excluded.size_bytes),
+                size_bytes = excluded.size_bytes,
                 row_count = COALESCE(excluded.row_count, parquet.row_count)",
         )
         .bind(sha256)
@@ -97,7 +111,7 @@ impl ParquetStore {
         .bind(row_count)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(size_bytes)
     }
 
     fn file_path(&self, hash: &str) -> PathBuf {
@@ -112,9 +126,10 @@ pub async fn count_references(pool: &SqlitePool, sha256: &str) -> Result<u64> {
         "SELECT
              (SELECT COUNT(*) FROM extraction WHERE file_hash = ?) +
              (SELECT COUNT(*) FROM diff_run WHERE result_hash = ?) +
-             (SELECT COUNT(*) FROM transform_run WHERE result_hash = ?) +
+             (SELECT COUNT(*) FROM transform_run WHERE result_hash = ? OR evidence_hash = ?) +
              (SELECT COUNT(*) FROM backup WHERE file_hash = ?)",
     )
+    .bind(sha256)
     .bind(sha256)
     .bind(sha256)
     .bind(sha256)
@@ -152,6 +167,7 @@ mod tests {
         let files: Vec<_> = std::fs::read_dir(dir.path().join(".ledger").join("parquet"))
             .expect("read_dir")
             .filter_map(|e| e.ok())
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
             .collect();
         assert_eq!(files.len(), 1);
     }

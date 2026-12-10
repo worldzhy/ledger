@@ -1,9 +1,9 @@
 //! Workspace settings: model endpoints, connection registry, policy and
-//! credential store (ADR-024 decision twelve).
+//! credential store (ADR-024 decision twelve, ADR-044).
 //!
-//! These are the panels the settings UI reads and writes. They own the
-//! `.ledger/model.json`, `.ledger/connections.json`, `.ledger/policy.json`
-//! file shapes plus the OS keychain bridge.
+//! Model endpoints remain application-level JSON configuration. Project
+//! connections, catalogs and policies live only in `.ledger/ledger.db`; the
+//! OS keychain remains the sole credential store.
 
 use std::fs;
 use std::path::Path;
@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+pub mod catalog;
 pub mod config;
 pub mod credentials;
 pub mod policy;
@@ -58,6 +59,8 @@ pub enum SettingsError {
     Unauthorized(String),
     #[error("credential error: {0}")]
     Credential(String),
+    #[error("database: {0}")]
+    Database(#[from] ledger_db::DbError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("json: {0}")]

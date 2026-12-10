@@ -20,8 +20,8 @@ pub struct ResolvedConnection {
     pub auth: String,
 }
 
-/// Resolves the connection id from the caller's snapshot, falling back to the
-/// saved connections on disk.
+/// Resolves the connection id from the caller's database-loaded cache, falling
+/// back to the current project database snapshot.
 pub fn connection(
     project_dir: &Path,
     connection_id: &str,

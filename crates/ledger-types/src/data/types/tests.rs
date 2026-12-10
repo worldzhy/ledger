@@ -136,10 +136,9 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
         schema: None,
         row_count: Some(2),
         bytes: Some(1024),
-        result_ref: Some("result.parquet".into()),
         result_hash: Some("rh".into()),
         semantic_hash: Some("lh".into()),
-        evidence_ref: Some("evidence.parquet".into()),
+        evidence_hash: Some("eh".into()),
         review_counts: Some(ReviewCounts {
             review_pending: 2,
             accepted: 0,

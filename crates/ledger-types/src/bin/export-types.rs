@@ -121,6 +121,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         PromptCapabilitySource => "PromptCapabilitySource",
         TestOutcome => "TestOutcome",
         ProjectFile => "ProjectFile",
+        ImportedFile => "ImportedFile",
+        GeneratedFile => "GeneratedFile",
         WriteMode => "WriteMode",
         ConnectionKind => "ConnectionKind",
         ConnectionTransport => "ConnectionTransport",
