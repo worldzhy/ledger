@@ -1,33 +1,18 @@
-//! Path and record storage for transform results (ADR-024 decision five).
-//!
-//! ADR-029: transform records live in `transform_run` rows; the on-disk
-//! directory `.ledger/transforms/<id>/` holds only the copied parquet shards
-//! (`result.parquet` / `evidence.parquet`). These helpers thin-wrap the DB so
-//! callers (retention, reference checking) do not need to know about the
-//! split.
+//! Transform records and their content-addressed Parquet projections.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use ledger_types::{
-    DatasetRef, Initiator, RecordRef, ReviewCounts, TransformInput, TransformKind, TransformRecord,
-    TransformStatus,
+    derive_row_state, DatasetRef, Determination, EntryAction, Initiator, RecordRef, ReviewCounts,
+    ReviewEntry, RowState, ScalarValue, TransformInput, TransformKind, TransformRecord,
+    TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
 };
 
 use super::{validate_entry_name, CatalogError};
-pub const TRANSFORMS_DIR: &str = "transforms";
-pub const EVIDENCE_FILE: &str = "evidence.parquet";
+
 /// Transform records kept per project before older ones are pruned.
 pub const RETAINED_TRANSFORMS_PER_PROJECT: usize = 50;
-
-fn transforms_root(project_dir: &Path) -> PathBuf {
-    super::ledger_dir(project_dir).join(TRANSFORMS_DIR)
-}
-
-/// Directory holding one transform record's copied parquet artifacts.
-pub fn transform_dir(project_dir: &Path, transform_id: &str) -> PathBuf {
-    transforms_root(project_dir).join(transform_id)
-}
 
 fn db_error(error: ledger_db::DbError) -> CatalogError {
     CatalogError::Conflict(format!("ledger.db: {error}"))
@@ -39,6 +24,7 @@ pub fn load_transform(
     transform_id: &str,
 ) -> Result<TransformRecord, CatalogError> {
     validate_entry_name(transform_id)?;
+    let project = project_dir.to_path_buf();
     let transform_id = transform_id.to_string();
     ledger_db::run_sync(project_dir, move |pool| {
         let transform_id = transform_id.clone();
@@ -49,7 +35,13 @@ pub fn load_transform(
                 .ok_or_else(|| {
                     ledger_db::DbError::Other(format!("transform `{transform_id}` not found"))
                 })?;
-            row_to_record(&row).map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
+            let entries = if row.requires_review {
+                ledger_db::review::list(&pool, &transform_id).await?
+            } else {
+                Vec::new()
+            };
+            row_to_record(&project, &row, &entries)
+                .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))
         })
     })
     .map_err(db_error)
@@ -67,6 +59,7 @@ pub fn list_transforms_by_kind(
     kind: Option<TransformKind>,
 ) -> Result<Vec<TransformRecord>, CatalogError> {
     let limit = RETAINED_TRANSFORMS_PER_PROJECT * 2;
+    let project = project_dir.to_path_buf();
     ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move {
             let rows = match kind {
@@ -78,8 +71,13 @@ pub fn list_transforms_by_kind(
             .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             let mut out = Vec::with_capacity(rows.len());
             for row in rows {
+                let entries = if row.requires_review {
+                    ledger_db::review::list(&pool, &row.transform_id).await?
+                } else {
+                    Vec::new()
+                };
                 out.push(
-                    row_to_record(&row)
+                    row_to_record(&project, &row, &entries)
                         .map_err(|e| ledger_db::DbError::Other(format!("row decode: {e}")))?,
                 );
             }
@@ -89,13 +87,10 @@ pub fn list_transforms_by_kind(
     .map_err(db_error)
 }
 
-/// Removes transform records beyond the retention bound.
-///
-/// A record still referenced as an input by another transform is kept so
-/// provenance never dangles — both when a record cites a prior transform record
-/// directly and when a DAG transform cites its upstream product as a
-/// [`DatasetRef::TransformResult`] table (ADR-038). Failures are ignored:
-/// retention must not fail a completed run.
+/// Removes transform records beyond the retention bound. A record still
+/// referenced by another transform or a frozen task is kept. Records with an
+/// immutable Review audit log are also kept. Unreferenced result and evidence
+/// blobs are reclaimed only after their row is deleted.
 pub fn prune_transforms(project_dir: &Path) -> Result<(), CatalogError> {
     let records = list_transforms(project_dir)?;
     if records.len() <= RETAINED_TRANSFORMS_PER_PROJECT {
@@ -109,10 +104,7 @@ pub fn prune_transforms(project_dir: &Path) -> Result<(), CatalogError> {
             _ => None,
         })
         .collect();
-    // A frozen task DAG pins the products it delivers or consumes, so it is a
-    // reference just like another transform's input.
     let dags = super::resolve::task_dags(project_dir)?;
-    // Newest-first ordering (list_transforms already sorts by started_at desc).
     for record in records.iter().skip(RETAINED_TRANSFORMS_PER_PROJECT) {
         if referenced.contains(record.transform_id.as_str()) {
             continue;
@@ -128,22 +120,31 @@ pub fn prune_transforms(project_dir: &Path) -> Result<(), CatalogError> {
         {
             continue;
         }
-        let _ = std::fs::remove_dir_all(transform_dir(project_dir, &record.transform_id));
         let id = record.transform_id.clone();
-        let _ = ledger_db::run_sync(project_dir, move |pool| {
+        let deleted = ledger_db::run_sync(project_dir, move |pool| {
             let id = id.clone();
             Box::pin(async move {
-                let _ = ledger_db::delete_transform_run(&pool, &id).await;
-                Ok(())
+                if ledger_db::review::has_entries(&pool, &id).await? {
+                    return Ok(false);
+                }
+                ledger_db::delete_transform_run(&pool, &id).await?;
+                Ok(true)
             })
-        });
+        })
+        .map_err(db_error)?;
+        if deleted {
+            for hash in [&record.result_hash, &record.evidence_hash]
+                .into_iter()
+                .flatten()
+            {
+                let _ = super::listing::reclaim_parquet_if_unreferenced(project_dir, hash);
+            }
+        }
     }
     Ok(())
 }
 
-/// Whether any transform record declares this table as an input. Retention and
-/// deletion use it so a batch or transform product a transform consumed is
-/// never removed underneath its record (ADR-016 decision six).
+/// Whether any transform record declares this table as an input.
 pub fn referenced_by_transform(
     project_dir: &Path,
     table: &DatasetRef,
@@ -156,18 +157,71 @@ pub fn referenced_by_transform(
     Ok(false)
 }
 
+fn derive_review_counts(
+    project_dir: &Path,
+    row: &ledger_db::TransformRunRow,
+    entries: &[ReviewEntry],
+) -> Result<Option<ReviewCounts>, String> {
+    if !row.requires_review || row.status != TransformStatus::Succeeded.as_str() {
+        return Ok(None);
+    }
+    let hash = row
+        .result_hash
+        .as_deref()
+        .ok_or_else(|| String::from("reviewable transform has no result hash"))?;
+    let path = super::resolve::resolve_parquet_hash(project_dir, hash)
+        .map_err(|error| error.to_string())?;
+    let (columns, rows) =
+        ledger_parquet_io::read_table(&path).map_err(|error| error.to_string())?;
+    let id_index = columns
+        .iter()
+        .position(|column| column.name == REVIEW_ROW_ID_COLUMN)
+        .ok_or_else(|| String::from("reviewable result has no row ids"))?;
+    let determination_index = columns
+        .iter()
+        .position(|column| column.name == DETERMINATION_COLUMN)
+        .ok_or_else(|| String::from("reviewable result has no determination column"))?;
+
+    let mut last: HashMap<&str, &EntryAction> = HashMap::new();
+    for entry in entries {
+        last.insert(&entry.row_id, &entry.action);
+    }
+    let mut counts = ReviewCounts::default();
+    for row in rows {
+        let row_id = match row.get(id_index) {
+            Some(Some(ScalarValue::String(id))) => id.as_str(),
+            _ => "",
+        };
+        let determination = row
+            .get(determination_index)
+            .and_then(|cell| cell.as_ref())
+            .and_then(|cell| match cell {
+                ScalarValue::String(label) => Some(Determination::from_label(label)),
+                _ => None,
+            })
+            .unwrap_or(Determination::Determined);
+        match derive_row_state(determination, last.get(row_id).copied()) {
+            RowState::ReviewPending => counts.review_pending += 1,
+            RowState::Accepted => counts.accepted += 1,
+            RowState::Rejected => counts.rejected += 1,
+            RowState::ResolutionPending => counts.resolution_pending += 1,
+            RowState::Resolved => counts.resolved += 1,
+        }
+    }
+    Ok(Some(counts))
+}
+
 /// Converts a ledger.db `transform_run` row back into the workspace record.
-/// Kept here so the catalog crate can read transforms without pulling the
-/// workspace crate in.
-fn row_to_record(row: &ledger_db::TransformRunRow) -> Result<TransformRecord, String> {
+fn row_to_record(
+    project_dir: &Path,
+    row: &ledger_db::TransformRunRow,
+    entries: &[ReviewEntry],
+) -> Result<TransformRecord, String> {
     let inputs: Vec<TransformInput> =
         serde_json::from_value(row.inputs.clone()).map_err(|e| format!("decode inputs: {e}"))?;
     let reviewable_columns: Vec<String> = serde_json::from_value(row.reviewable_columns.clone())
         .map_err(|e| format!("decode reviewable columns: {e}"))?;
-    let review_counts: Option<ReviewCounts> = row
-        .review_counts
-        .as_ref()
-        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let review_counts = derive_review_counts(project_dir, row, entries)?;
     let error_code = row.error_code.as_ref().map(|s| {
         serde_json::from_value(serde_json::json!(s)).unwrap_or(ledger_types::ErrorCode::Internal)
     });
@@ -195,10 +249,9 @@ fn row_to_record(row: &ledger_db::TransformRunRow) -> Result<TransformRecord, St
         schema,
         row_count: row.row_count.map(|n| n as u64),
         bytes: row.bytes.map(|n| n as u64),
-        result_ref: row.result_ref.clone(),
         result_hash: row.result_hash.clone(),
         semantic_hash: row.semantic_hash.clone(),
-        evidence_ref: row.evidence_ref.clone(),
+        evidence_hash: row.evidence_hash.clone(),
         review_counts,
         status: TransformStatus::from_stored(&row.status)?,
         error_code,

@@ -17,7 +17,6 @@ fn seed_record_with_hash(
     let mut record = stored_record(id, started_at, inputs);
     record.semantic_hash = semantic_hash.map(str::to_string);
     let project_dir_owned = project_dir.to_path_buf();
-    let id_owned = id.to_string();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let record = record.clone();
         Box::pin(async move {
@@ -42,11 +41,9 @@ fn seed_record_with_hash(
                 schema: None,
                 row_count: None,
                 bytes: None,
-                result_ref: None,
                 result_hash: None,
                 semantic_hash: record.semantic_hash.clone(),
-                evidence_ref: None,
-                review_counts: None,
+                evidence_hash: None,
                 max_rows: None,
                 started_at: record.started_at.clone(),
                 finished_at: record.finished_at.clone(),
@@ -58,7 +55,6 @@ fn seed_record_with_hash(
         })
     })
     .expect("seed row");
-    fs::create_dir_all(dir(project_dir, &id_owned)).expect("dir");
 }
 
 fn delete_record(project_dir: &Path, id: &str) {
@@ -162,12 +158,11 @@ fn assert_retention_outcome(project_dir: &Path, oldest: &str) {
         "referenced record must survive retention"
     );
 
-    // a01 is unreferenced and beyond retention → DB row gone, dir removed.
+    // a01 is unreferenced and beyond retention → DB row gone.
     assert!(
         !record_exists(project_dir, "a01"),
         "unreferenced a01 should be pruned from DB"
     );
-    assert!(!dir(project_dir, "a01").is_dir());
 }
 
 #[test]
@@ -243,5 +238,71 @@ fn retention_keeps_transforms_a_finalized_task_delivers() {
         "a product a finalized task delivers must survive retention"
     );
     assert!(!record_exists(&project_dir, "a01"));
-    assert!(!dir(&project_dir, "a01").is_dir());
+}
+
+#[test]
+fn retention_keeps_transforms_with_review_audit_entries() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path().to_path_buf();
+    let reviewed = register_reviewable(&project_dir);
+    apply_entry_action(
+        &project_dir,
+        &reviewed.transform_id,
+        &[String::from("r1")],
+        EntryAction::Review(ReviewAction::Accept),
+        None,
+    )
+    .expect("review entry");
+    for index in 0..RETAINED_TRANSFORMS_PER_PROJECT {
+        seed_record(
+            &project_dir,
+            &format!("a{index:02}"),
+            &format!("2026-02-01T00:{index:02}:00Z"),
+            Vec::new(),
+        );
+    }
+
+    prune_transforms(&project_dir).expect("reviewed transform must be skipped, not deleted");
+
+    assert!(record_exists(&project_dir, &reviewed.transform_id));
+    assert_eq!(
+        review_entries(&project_dir, &reviewed.transform_id)
+            .expect("review entries")
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn retention_propagates_transform_delete_failures() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path().to_path_buf();
+    for index in 0..=RETAINED_TRANSFORMS_PER_PROJECT {
+        seed_record(
+            &project_dir,
+            &format!("a{index:02}"),
+            &format!("2026-01-01T00:{index:02}:00Z"),
+            Vec::new(),
+        );
+    }
+    let project = project_dir.clone();
+    ledger_db::run_sync(&project, move |pool| {
+        Box::pin(async move {
+            sqlx::query(
+                "CREATE TRIGGER reject_retention_delete
+                 BEFORE DELETE ON transform_run
+                 WHEN OLD.transform_id = 'a00'
+                 BEGIN SELECT RAISE(ABORT, 'retention blocked'); END",
+            )
+            .execute(&pool)
+            .await?;
+            Ok(())
+        })
+    })
+    .expect("protect oldest transform");
+
+    let error = prune_transforms(&project_dir).expect_err("delete failure must be reported");
+
+    assert!(error.to_string().contains("retention blocked"));
+    assert!(record_exists(&project_dir, "a00"));
 }
