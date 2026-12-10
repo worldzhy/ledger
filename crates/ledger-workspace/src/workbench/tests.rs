@@ -160,16 +160,18 @@ impl ConnectorClient for FakeConnector {
 /// Locks are global per (connection, resource); every test picks its own id so
 /// parallel runs cannot collide.
 fn save_profile(project_dir: &Path, id: &str) {
-    let mut file = config::ConnectionsFile::default();
-    file.connections.push(Connection {
-        connection_id: id.to_string(),
-        label: String::from("fake"),
-        kind: ConnectionKind::Sqlite,
-        endpoint: String::new(),
-        credential_ref: String::new(),
-        transport: Default::default(),
-    });
-    config::save_connections(project_dir, &file).expect("connections");
+    config::save_connection(
+        project_dir,
+        &Connection {
+            connection_id: id.to_string(),
+            label: String::from("fake"),
+            kind: ConnectionKind::Sqlite,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        },
+    )
+    .expect("connections");
 }
 
 /// The test binary lives under `target/debug/build/...`, so the worker is not

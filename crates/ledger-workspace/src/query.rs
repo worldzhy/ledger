@@ -81,10 +81,9 @@ pub fn query(project_dir: &Path, params: QueryParams) -> Result<QueryOutcome, Wo
                 schema: None,
                 row_count: None,
                 bytes: None,
-                result_ref: None,
                 result_hash: None,
                 semantic_hash: None,
-                evidence_ref: None,
+                evidence_hash: None,
                 review_counts: None,
                 status: TransformStatus::Failed,
                 error_code: Some(error.code),
@@ -146,10 +145,9 @@ fn attempt(
         schema: Some(response.schema),
         row_count: Some(response.row_count),
         bytes: Some(response.bytes),
-        result_ref: None,
         result_hash: Some(response.result_hash),
         semantic_hash: None,
-        evidence_ref: None,
+        evidence_hash: None,
         review_counts: None,
         status: TransformStatus::Succeeded,
         error_code: None,
@@ -313,7 +311,6 @@ mod tests {
         assert_eq!(stored.kind, "adhoc");
         assert_eq!(stored.status, "failed");
         assert!(stored.schema.is_none());
-        assert!(stored.result_ref.is_none());
         assert!(stored.result_hash.is_none());
     }
 }

@@ -90,24 +90,19 @@ async fn python_transform_completes_while_command_owns_workspace_lock() {
         "import os, shutil\n\
          shutil.copyfile(os.environ[\"LEDGER_INPUT_PATH\"], os.environ[\"LEDGER_OUTPUT_PATH\"])\n",
     );
-    std::fs::write(project_dir.join("script.py"), &script).expect("script file");
-    let script_hash = crate::store::sha256_hex(script.as_bytes());
+    let script_hash = register_script(project_dir, &script);
+    let extract = imported_file_extract(project_dir, "extract-1", "input.parquet", &sha256);
+    let dataset = output_dataset(&extract);
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-1", "input.parquet", &sha256),
+            extract,
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-py"),
                 inputs: vec![TransformInput {
-                    table: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256: sha256.clone(),
-                    },
+                    table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::PythonScriptFile {
-                    path: String::from("script.py"),
-                    sha256: script_hash,
-                },
+                transform: TransformSpec::PythonScript { script_hash },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {
@@ -148,8 +143,7 @@ async fn python_transform_completes_while_command_owns_workspace_lock() {
         vec![String::from("extract-1"), String::from("transform-py")]
     );
 
-    let output_path = project_dir
-        .join("tmp")
+    let output_path = ledger_parquet_catalog::tmp_root(project_dir)
         .join("dag")
         .join("run-py-1")
         .join("transform-py")
@@ -183,22 +177,20 @@ async fn python_transform_failure_surfaces_stderr() {
     )
     .expect("write input parquet");
     let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
+    let script_hash = register_script(project_dir, "import sys; sys.exit(\"boom\")\n");
+    let extract = imported_file_extract(project_dir, "extract-1", "input.parquet", &sha256);
+    let dataset = output_dataset(&extract);
 
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-1", "input.parquet", &sha256),
+            extract,
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-py"),
                 inputs: vec![TransformInput {
-                    table: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256: sha256.clone(),
-                    },
+                    table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::PythonScript {
-                    script: String::from("import sys; sys.exit(\"boom\")\n"),
-                },
+                transform: TransformSpec::PythonScript { script_hash },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {
@@ -256,34 +248,34 @@ async fn transform_translates_declared_paths_and_scopes_manifest() {
     let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
 
     // The historical output location the agent embeds in its COPY target.
-    let agent_output = project_dir
-        .join("tmp")
+    let agent_output = ledger_parquet_catalog::tmp_root(project_dir)
         .join("dag")
         .join("run-xlate-1")
         .join("transform-1.parquet");
-    let input_host = input_path.to_string_lossy().into_owned();
     let output_host = agent_output.to_string_lossy().into_owned();
 
     let capture = Arc::new(Mutex::new(None));
     let runner = CapturingRunner {
         last: capture.clone(),
     };
+    let extract = imported_file_extract(project_dir, "extract-1", "input.parquet", &sha256);
+    let dataset = output_dataset(&extract);
+    let declared_input = ledger_parquet_catalog::resolve_dataset_ref(project_dir, &dataset)
+        .expect("resolve declared input");
+    let input_host = declared_input.to_string_lossy().into_owned();
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-1", "input.parquet", &sha256),
+            extract,
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 inputs: vec![TransformInput {
-                    table: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256: sha256.clone(),
-                    },
+                    table: dataset,
                     alias: None,
                 }],
                 transform: TransformSpec::Sql {
                     query: format!(
                         "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
-                        input_path.display(),
+                        declared_input.display(),
                         agent_output.display()
                     ),
                 },
@@ -353,8 +345,7 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
     let dir = tempfile::tempdir().expect("temp dir");
     let project_dir = dir.path();
     seed_task_run(project_dir, "run-multi-input").await;
-    let mut datasets = Vec::new();
-    let mut paths = Vec::new();
+    let mut extracts = Vec::new();
     for (name, value) in [("first", 1), ("second", 2)] {
         let path = project_dir.join(format!("{name}.parquet"));
         ledger_tabular_engine::sql::run_executor_sql(
@@ -367,12 +358,20 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
         )
         .expect("write input parquet");
         let sha256 = sha256_hex(&std::fs::read(&path).expect("read input"));
-        datasets.push(DatasetRef::ProjectFile {
-            path: format!("{name}.parquet"),
-            sha256,
-        });
-        paths.push(path);
+        extracts.push(imported_file_extract(
+            project_dir,
+            &format!("extract-{name}"),
+            &format!("{name}.parquet"),
+            &sha256,
+        ));
     }
+    let datasets: Vec<DatasetRef> = extracts.iter().map(output_dataset).collect();
+    let paths: Vec<PathBuf> = datasets
+        .iter()
+        .map(|dataset| {
+            ledger_parquet_catalog::resolve_dataset_ref(project_dir, dataset).expect("input path")
+        })
+        .collect();
 
     struct FirstInputRunner {
         seen: Arc<Mutex<Option<TransformRunRequest>>>,
@@ -395,39 +394,30 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
     }
     let seen = Arc::new(Mutex::new(None));
     let runner = FirstInputRunner { seen: seen.clone() };
-    let extract = |id: &str, dataset: &DatasetRef| {
-        let DatasetRef::ProjectFile { path, sha256 } = dataset else {
-            unreachable!()
-        };
-        project_file_extract(id, path, sha256)
-    };
-    let graph = TaskGraph {
-        nodes: vec![
-            extract("extract-first", &datasets[0]),
-            extract("extract-second", &datasets[1]),
-            GraphNode::Transform(TransformNodeConfig {
-                id: String::from("transform-1"),
-                inputs: vec![
-                    TransformInput {
-                        table: datasets[0].clone(),
-                        alias: Some(String::from("left")),
-                    },
-                    TransformInput {
-                        table: datasets[1].clone(),
-                        alias: Some(String::from("right")),
-                    },
-                ],
-                transform: TransformSpec::PythonScript {
-                    script: String::from("runner is mocked"),
-                },
-                requires_review: false,
-                reviewable_columns: Vec::new(),
-                output: OutputPort {
-                    name: String::from("output"),
-                    dataset_ref: None,
-                },
-            }),
+    let script_hash = register_script(project_dir, "runner is mocked");
+    let mut nodes = extracts;
+    nodes.push(GraphNode::Transform(TransformNodeConfig {
+        id: String::from("transform-1"),
+        inputs: vec![
+            TransformInput {
+                table: datasets[0].clone(),
+                alias: Some(String::from("left")),
+            },
+            TransformInput {
+                table: datasets[1].clone(),
+                alias: Some(String::from("right")),
+            },
         ],
+        transform: TransformSpec::PythonScript { script_hash },
+        requires_review: false,
+        reviewable_columns: Vec::new(),
+        output: OutputPort {
+            name: String::from("output"),
+            dataset_ref: None,
+        },
+    }));
+    let graph = TaskGraph {
+        nodes,
         edges: vec![
             GraphEdge {
                 from_node: String::from("extract-first"),
@@ -463,6 +453,16 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
         manifest["inputs"],
         serde_json::json!(["/work/inputs/0.parquet", "/work/inputs/1.parquet"])
     );
+    let input_ids: Vec<&str> = datasets
+        .iter()
+        .map(|dataset| match dataset {
+            DatasetRef::ImportedFile {
+                imported_file_id, ..
+            } => imported_file_id.as_str(),
+            _ => unreachable!(),
+        })
+        .collect();
+    assert_eq!(manifest["input_ids"], serde_json::json!(input_ids));
     let output = preview
         .state
         .node_outputs
@@ -487,7 +487,7 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
 }
 
 #[tokio::test]
-async fn python_script_file_drift_refuses_execution() {
+async fn python_script_drift_refuses_execution() {
     let dir = tempfile::tempdir().expect("temp dir");
     let project_dir = dir.path();
     seed_task_run(project_dir, "run-script-drift").await;
@@ -502,24 +502,20 @@ async fn python_script_file_drift_refuses_execution() {
     )
     .expect("write input parquet");
     let input_hash = sha256_hex(&std::fs::read(&input_path).expect("read input"));
-    std::fs::write(project_dir.join("script.py"), "original").expect("script");
-    let script_hash = crate::store::sha256_hex(b"original");
-    let dataset = DatasetRef::ProjectFile {
-        path: String::from("input.parquet"),
-        sha256: input_hash.clone(),
-    };
+    let script_hash = register_script(project_dir, "original");
+    let extract = imported_file_extract(project_dir, "extract-1", "input.parquet", &input_hash);
+    let dataset = output_dataset(&extract);
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-1", "input.parquet", &input_hash),
+            extract,
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 inputs: vec![TransformInput {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::PythonScriptFile {
-                    path: String::from("script.py"),
-                    sha256: script_hash,
+                transform: TransformSpec::PythonScript {
+                    script_hash: script_hash.clone(),
                 },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
@@ -534,7 +530,13 @@ async fn python_script_file_drift_refuses_execution() {
             to_node: String::from("transform-1"),
         }],
     };
-    std::fs::write(project_dir.join("script.py"), "changed").expect("modify script");
+    std::fs::write(
+        project_dir
+            .join(".ledger/scripts")
+            .join(format!("{script_hash}.py")),
+        "changed",
+    )
+    .expect("modify script");
     let error = execute_graph(
         &UnavailableConnectorClient::new(),
         project_dir,
@@ -546,8 +548,52 @@ async fn python_script_file_drift_refuses_execution() {
     )
     .await
     .expect_err("modified script must not run");
-    assert!(error.to_string().contains("script.py"));
+    assert!(error.to_string().contains(&script_hash));
     assert!(error.to_string().contains("hash mismatch"));
+}
+
+#[tokio::test]
+async fn missing_python_script_refuses_execution() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let project_dir = dir.path();
+    seed_task_run(project_dir, "run-script-missing").await;
+    let script_hash = register_script(project_dir, "registered but deleted");
+    std::fs::remove_file(
+        project_dir
+            .join(".ledger/scripts")
+            .join(format!("{script_hash}.py")),
+    )
+    .expect("delete registered script content");
+    let graph = TaskGraph {
+        nodes: vec![GraphNode::Transform(TransformNodeConfig {
+            id: String::from("transform-1"),
+            inputs: Vec::new(),
+            transform: TransformSpec::PythonScript {
+                script_hash: script_hash.clone(),
+            },
+            requires_review: false,
+            reviewable_columns: Vec::new(),
+            output: OutputPort {
+                name: String::from("output"),
+                dataset_ref: None,
+            },
+        })],
+        edges: Vec::new(),
+    };
+
+    let error = execute_graph(
+        &UnavailableConnectorClient::new(),
+        project_dir,
+        &MockTransformRunner,
+        &graph,
+        ExecutionMode::Full,
+        "run-script-missing",
+        None,
+    )
+    .await
+    .expect_err("missing script content must not run");
+    assert!(error.to_string().contains(&script_hash));
+    assert!(error.to_string().contains("cannot read"));
 }
 
 /// A reference to a path the agent did NOT declare must not be translated:
@@ -571,38 +617,38 @@ async fn transform_leaves_undeclared_path_untouched_and_fails() {
     .expect("write input parquet");
     let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
 
-    let agent_output = project_dir
-        .join("tmp")
+    let agent_output = ledger_parquet_catalog::tmp_root(project_dir)
         .join("dag")
         .join("run-xlate-2")
         .join("transform-1.parquet");
     // A path the agent references but never declared: never mounted, never
     // translated, and reading it fails.
     let undeclared = project_dir.join("undeclared.csv");
-    let input_host = input_path.to_string_lossy().into_owned();
     let undeclared_host = undeclared.to_string_lossy().into_owned();
 
     let capture = Arc::new(Mutex::new(None));
     let runner = CapturingRunner {
         last: capture.clone(),
     };
+    let extract = imported_file_extract(project_dir, "extract-1", "input.parquet", &sha256);
+    let dataset = output_dataset(&extract);
+    let declared_input = ledger_parquet_catalog::resolve_dataset_ref(project_dir, &dataset)
+        .expect("resolve declared input");
+    let input_host = declared_input.to_string_lossy().into_owned();
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-1", "input.parquet", &sha256),
+            extract,
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 inputs: vec![TransformInput {
-                    table: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256: sha256.clone(),
-                    },
+                    table: dataset,
                     alias: None,
                 }],
                 transform: TransformSpec::Sql {
                     query: format!(
                         "COPY (SELECT id FROM read_parquet('{}') \
                      UNION ALL SELECT id FROM read_csv('{}')) TO '{}' (FORMAT PARQUET)",
-                        input_path.display(),
+                        declared_input.display(),
                         undeclared.display(),
                         agent_output.display()
                     ),

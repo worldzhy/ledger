@@ -18,59 +18,42 @@ use crate::error::AgentRuntimeError;
 
 /// Project-level check list at the workspace root.
 pub const CHECKS_FILE: &str = "ledger.checks.json";
-const RULES_COPY: &str = "checks.json";
 const FLOAT_TOLERANCE: f64 = 1e-6;
 
-/// Rule file captured before the run starts.
+/// Rules captured in memory before the run starts. The canonical JSON is
+/// persisted with the run verification; no run-directory copy is created.
 #[derive(Debug, Clone)]
 pub struct PreparedChecks {
     pub rules_hash: String,
-    /// Workspace-relative path of the copy inside the run directory.
-    pub relative_path: String,
-    copy_path: PathBuf,
+    pub rules_snapshot: String,
+    source: Vec<u8>,
 }
 
-/// Copies `ledger.checks.json` into the run directory, if present.
-pub fn prepare(
-    root: &Path,
-    run_directory: &Path,
-) -> Result<Option<PreparedChecks>, AgentRuntimeError> {
+/// Captures `ledger.checks.json`, if present.
+pub fn prepare(root: &Path) -> Result<Option<PreparedChecks>, AgentRuntimeError> {
     let source = root.join(CHECKS_FILE);
     if !source.is_file() {
         return Ok(None);
     }
     let bytes = fs::read(&source)?;
-    let copy_path = run_directory.join(RULES_COPY);
-    fs::write(&copy_path, &bytes)?;
+    let rules_snapshot = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(value) => serde_json::to_string(&value)?,
+        Err(_) => String::from("null"),
+    };
     Ok(Some(PreparedChecks {
         rules_hash: sha256(&bytes),
-        relative_path: relative(root, &copy_path),
-        copy_path,
+        rules_snapshot,
+        source: bytes,
     }))
 }
 
-/// Evaluates the captured rule copy against the workspace.
+/// Evaluates captured rules against logical files in the supplied Generated
+/// staging directory (or another explicit logical-file root in tests).
 pub fn evaluate(root: &Path, prepared: &PreparedChecks) -> VerificationResult {
     let started = Instant::now();
     let evaluated_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
 
-    let bytes = match fs::read(&prepared.copy_path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return verdict(
-                prepared,
-                evaluated_at,
-                started,
-                vec![error_rule(
-                    0,
-                    "checks",
-                    CHECKS_FILE,
-                    format!("无法读取规则复制件：{error}"),
-                )],
-            )
-        }
-    };
-    let file = match serde_json::from_slice::<ChecksFile>(&bytes) {
+    let file = match serde_json::from_slice::<ChecksFile>(&prepared.source) {
         Ok(file) => file,
         Err(error) => {
             return verdict(
@@ -110,7 +93,7 @@ fn verdict(
 ) -> VerificationResult {
     VerificationResult {
         rules_hash: prepared.rules_hash.clone(),
-        rules_path: prepared.relative_path.clone(),
+        rules_snapshot: prepared.rules_snapshot.clone(),
         applicable: true,
         passed: !rules.is_empty() && rules.iter().all(|rule| rule.status == CheckStatus::Passed),
         evaluated_at,
@@ -492,13 +475,6 @@ fn resolve(root: &Path, file: &str) -> Result<PathBuf, RuleFailure> {
     Ok(full)
 }
 
-fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .to_string()
-}
-
 fn sha256(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -526,11 +502,7 @@ mod tests {
     }
 
     fn run(root: &Path) -> VerificationResult {
-        let run_directory = root.join(".ledger").join("runs").join("test");
-        fs::create_dir_all(&run_directory).expect("run dir");
-        let prepared = prepare(root, &run_directory)
-            .expect("prepare")
-            .expect("rules");
+        let prepared = prepare(root).expect("prepare").expect("rules");
         evaluate(root, &prepared)
     }
 
@@ -555,18 +527,54 @@ mod tests {
             .iter()
             .all(|rule| rule.status == CheckStatus::Passed));
         assert_eq!(verification.rules_hash.len(), 64);
-        assert_eq!(verification.rules_path, ".ledger/runs/test/checks.json");
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&verification.rules_snapshot).expect("canonical rules json");
+        assert_eq!(snapshot["rules"].as_array().map(Vec::len), Some(7));
+        assert!(!directory
+            .path()
+            .join(".ledger/runs/test/checks.json")
+            .exists());
+    }
+
+    #[test]
+    fn captured_snapshot_is_canonical_json_without_a_rules_copy() {
+        let directory = workspace(
+            r#"{ "rules": [ { "file": "sales.csv", "equals": 2, "type": "rowCount" } ] }"#,
+        );
+        let prepared = prepare(directory.path()).expect("prepare").expect("rules");
+
+        assert_eq!(
+            prepared.rules_snapshot,
+            r#"{"rules":[{"equals":2,"file":"sales.csv","type":"rowCount"}]}"#
+        );
+        assert!(!directory
+            .path()
+            .join(".ledger/runs/test/checks.json")
+            .exists());
+    }
+
+    #[test]
+    fn evaluation_uses_staging_logical_files_not_the_project_root() {
+        let directory =
+            workspace(r#"{"rules":[{"type":"rowCount","file":"sales.csv","equals":2}]}"#);
+        let prepared = prepare(directory.path()).expect("prepare").expect("rules");
+        let staging = tempfile::tempdir().expect("staging");
+        fs::write(staging.path().join("sales.csv"), "month,amount\n1,10\n").expect("staged");
+
+        let verification = evaluate(staging.path(), &prepared);
+        assert!(!verification.passed);
+        assert_eq!(verification.rules[0].status, CheckStatus::Failed);
+        assert_eq!(
+            fs::read_to_string(directory.path().join("sales.csv")).expect("root unchanged"),
+            "month,amount\n1,10\n2,20\n"
+        );
     }
 
     #[test]
     fn rule_file_rewrite_during_the_run_does_not_change_the_verdict() {
         let directory =
             workspace(r#"{"rules":[{"type":"rowCount","file":"sales.csv","equals":2}]}"#);
-        let run_directory = directory.path().join(".ledger/runs/test");
-        fs::create_dir_all(&run_directory).expect("run dir");
-        let prepared = prepare(directory.path(), &run_directory)
-            .expect("prepare")
-            .expect("rules");
+        let prepared = prepare(directory.path()).expect("prepare").expect("rules");
 
         fs::write(
             directory.path().join(CHECKS_FILE),

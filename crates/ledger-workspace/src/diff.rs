@@ -98,7 +98,6 @@ pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, Works
                 key_columns,
                 schema_delta: None,
                 counts: None,
-                result_ref: None,
                 result_hash: None,
                 output_hash: None,
                 status: DiffStatus::Failed,
@@ -108,10 +107,8 @@ pub fn diff(project_dir: &Path, params: DiffParams) -> Result<DiffOutcome, Works
                 started_at,
                 finished_at: store::now(),
             };
-            // ADR-029: no manifest.json — the record lives in ledger.db.
-            // Failed branch: no result.parquet, so pass an empty dir; the
-            // mirror skips touch_index when result_hash is None.
-            mirror_to_db(project_dir, &record, &staging)?;
+            // Failed attempts have no result blob to commit.
+            mirror_to_db(project_dir, &record)?;
             // Failed branch: no result_hash, skip commit (staging cleaned up
             // by cleanup_stale_staging).
             Ok(DiffOutcome {
@@ -166,7 +163,6 @@ fn attempt(
         key_columns: Some(response.key_columns),
         schema_delta: Some(response.schema_delta),
         counts: Some(response.counts),
-        result_ref: Some(catalog::RESULT_FILE.to_string()),
         result_hash: Some(response.result_hash),
         output_hash: Some(response.output_hash),
         status: DiffStatus::Succeeded,
@@ -176,11 +172,13 @@ fn attempt(
         started_at: started_at.to_string(),
         finished_at: store::now(),
     };
-    // ADR-029: no manifest.json — the record lives in ledger.db.
-    mirror_to_db(project_dir, &record, staging).map_err(DiffAttemptError::from_error)?;
-    // ADR-032: staging parquet moves into content-addressed blob store.
+    // Commit and index the immutable blob before publishing the domain row.
     let result_hash = record.result_hash.clone().unwrap_or_default();
-    catalog::commit_staging(project_dir, staging, &result_hash)?;
+    let row_count = ledger_parquet_io::num_rows(&result_path)
+        .ok()
+        .map(|count| count as i64);
+    catalog::commit_staging(project_dir, staging, &result_hash, row_count)?;
+    mirror_to_db(project_dir, &record).map_err(DiffAttemptError::from_error)?;
     Ok(record)
 }
 
@@ -271,37 +269,13 @@ fn resolve_keys(
 
 /// ADR-029: mirrors the diff record into ledger.db. Source of truth.
 /// Failure here is fatal — the registration does not commit without it.
-/// `result_dir` is the directory containing `result.parquet` (staging pre-commit).
-fn mirror_to_db(
-    project_dir: &Path,
-    record: &DiffRecord,
-    result_dir: &Path,
-) -> Result<(), WorkspaceError> {
+fn mirror_to_db(project_dir: &Path, record: &DiffRecord) -> Result<(), WorkspaceError> {
     use crate::error::{workspace_error, ErrorCode};
     let record = record.clone();
-    let result_dir = result_dir.to_path_buf();
     let project_dir_owned = project_dir.to_path_buf();
-    ledger_db::run_sync(&project_dir_owned.clone(), move |pool| {
+    ledger_db::run_sync(&project_dir_owned, move |pool| {
         let record = record.clone();
-        let project_dir_owned = project_dir_owned.clone();
-        let result_dir = result_dir.clone();
         Box::pin(async move {
-            // Touch result.parquet index row before inserting (FK on result_hash).
-            if let (Some(hash), Some(result_ref)) = (&record.result_hash, &record.result_ref) {
-                let size = std::fs::metadata(result_dir.join(result_ref))
-                    .map(|m| m.len() as i64)
-                    .unwrap_or(0);
-                let store = ledger_db::ParquetStore::new(&project_dir_owned, pool.clone())
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
-                let row_count = ledger_parquet_io::num_rows(&result_dir.join(result_ref))
-                    .ok()
-                    .map(|n| n as i64);
-                store
-                    .touch_index(hash, size, row_count)
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
-            }
             let row = ledger_db::DiffRunRow {
                 diff_id: record.diff_id.clone(),
                 left: serde_json::to_value(&record.left)
@@ -320,7 +294,6 @@ fn mirror_to_db(
                     .counts
                     .as_ref()
                     .and_then(|v| serde_json::to_value(v).ok()),
-                result_ref: record.result_ref.clone(),
                 result_hash: record.result_hash.clone(),
                 output_hash: record.output_hash.clone(),
                 status: format!("{:?}", record.status).to_lowercase(),

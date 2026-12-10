@@ -214,19 +214,47 @@ pub(super) fn stub_error() -> ledger_connector_client::ConnectorClientError {
 
 pub(super) use ledger_types::sha256_hex;
 
+pub(super) fn register_script(project_dir: &Path, source: &str) -> String {
+    let project = project_dir.to_path_buf();
+    let source = source.to_string();
+    ledger_db::run_sync(&project, {
+        let project = project.clone();
+        move |pool| {
+            Box::pin(async move {
+                let store = ledger_db::ContentStore::new(&project, pool).await?;
+                store.put_script(&source, "test").await
+            })
+        }
+    })
+    .expect("register immutable script")
+}
+
+pub(super) fn output_dataset(node: &GraphNode) -> DatasetRef {
+    match node {
+        GraphNode::Extract(config) => config
+            .output
+            .dataset_ref
+            .clone()
+            .expect("extract output dataset"),
+        _ => panic!("expected an extract node"),
+    }
+}
+
 /// Seeds a sqlite connection in settings and ledger.db — no credential
 /// needed, so the write-back path resolves it in-process.
 pub(super) fn seed_connection(project_dir: &Path) {
-    let mut file = ledger_settings::config::ConnectionsFile::default();
-    file.connections.push(ledger_types::Connection {
-        connection_id: String::from("conn"),
-        label: String::from("sqlite"),
-        kind: ledger_types::ConnectionKind::Sqlite,
-        endpoint: String::from(":memory:"),
-        credential_ref: String::new(),
-        transport: Default::default(),
-    });
-    ledger_settings::config::save_connections(project_dir, &file).expect("save connections");
+    ledger_settings::config::save_connection(
+        project_dir,
+        &ledger_types::Connection {
+            connection_id: String::from("conn"),
+            label: String::from("sqlite"),
+            kind: ledger_types::ConnectionKind::Sqlite,
+            endpoint: String::from(":memory:"),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        },
+    )
+    .expect("save connections");
 }
 
 /// Seeds a running task_run row so dag_state persistence has a target.
@@ -266,19 +294,28 @@ pub(super) async fn seed_task_run_with_status(
         .expect("seed task_run");
 }
 
-pub(super) fn project_file_extract(id: &str, path: &str, sha256: &str) -> GraphNode {
+pub(super) fn imported_file_extract(
+    project_dir: &Path,
+    id: &str,
+    path: &str,
+    sha256: &str,
+) -> GraphNode {
+    let imported = crate::store::import_file(project_dir, &project_dir.join(path))
+        .expect("import extract input");
+    assert_eq!(imported.content_hash, sha256);
+    let dataset = DatasetRef::ImportedFile {
+        imported_file_id: imported.imported_file_id.clone(),
+        sha256: imported.content_hash.clone(),
+    };
     GraphNode::Extract(ExtractNodeConfig {
         id: id.to_string(),
-        connector: ConnectorSource::ProjectFile {
-            path: path.to_string(),
-            sha256: sha256.to_string(),
+        connector: ConnectorSource::ImportedFile {
+            imported_file_id: imported.imported_file_id,
+            sha256: imported.content_hash,
         },
         output: OutputPort {
             name: id.to_string(),
-            dataset_ref: Some(DatasetRef::ProjectFile {
-                path: path.to_string(),
-                sha256: sha256.to_string(),
-            }),
+            dataset_ref: Some(dataset),
         },
     })
 }

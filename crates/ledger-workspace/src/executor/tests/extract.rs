@@ -72,18 +72,20 @@ async fn extract_node_runs_an_mcp_tool_and_keeps_its_observed_schema() {
 fn seed_mcp_connection(project_dir: &Path, connection_id: &str, tool: &str) {
     use ledger_types::{Catalog, ConnectionKind, ConnectionTransport, Resource, ResourceKind};
 
-    let mut file = ledger_settings::config::ConnectionsFile::default();
-    file.connections.push(ledger_types::Connection {
-        connection_id: connection_id.to_string(),
-        label: String::from("snowflake-mcp"),
-        kind: ConnectionKind::Mcp,
-        endpoint: String::new(),
-        credential_ref: String::new(),
-        transport: ConnectionTransport::Mcp {
-            url: String::from("https://snowflake.example.invalid/mcp"),
+    ledger_settings::config::save_connection(
+        project_dir,
+        &ledger_types::Connection {
+            connection_id: connection_id.to_string(),
+            label: String::from("snowflake-mcp"),
+            kind: ConnectionKind::Mcp,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: ConnectionTransport::Mcp {
+                url: String::from("https://snowflake.example.invalid/mcp"),
+            },
         },
-    });
-    ledger_settings::config::save_connections(project_dir, &file).expect("save connections");
+    )
+    .expect("save connections");
 
     let catalog = Catalog {
         connection_id: connection_id.to_string(),
@@ -97,11 +99,7 @@ fn seed_mcp_connection(project_dir: &Path, connection_id: &str, tool: &str) {
         discovered_at: String::from("2026-12-01T00:00:00Z"),
         fingerprint: String::from("mcp-fingerprint"),
     };
-    let path =
-        ledger_connector_client::catalog_file(project_dir, connection_id).expect("catalog path");
-    std::fs::create_dir_all(path.parent().expect("catalog dir")).expect("catalog dir");
-    std::fs::write(&path, serde_json::to_vec(&catalog).expect("catalog json"))
-        .expect("write catalog");
+    ledger_settings::catalog::replace(project_dir, &catalog).expect("write catalog");
 }
 
 #[tokio::test]
@@ -156,11 +154,22 @@ async fn resumed_success_clears_failed_node_from_the_final_projection() {
     let project_dir = dir.path();
     seed_task_run(project_dir, "run-resume-failed").await;
     let contents = b"id,name\n1,Ada\n";
+    std::fs::write(project_dir.join("input.csv"), contents).expect("seed import source");
     let sha256 = ledger_types::sha256_hex(contents);
     let graph = TaskGraph {
-        nodes: vec![project_file_extract("extract-1", "input.csv", &sha256)],
+        nodes: vec![imported_file_extract(
+            project_dir,
+            "extract-1",
+            "input.csv",
+            &sha256,
+        )],
         edges: Vec::new(),
     };
+    let imported_path = project_dir
+        .join(".ledger/imports")
+        .join(&sha256)
+        .join("input.csv");
+    std::fs::remove_file(&imported_path).expect("remove imported content");
     let client = UnavailableConnectorClient::new();
 
     execute_graph(
@@ -184,7 +193,7 @@ async fn resumed_success_clears_failed_node_from_the_final_projection() {
             .expect("decode failed state");
     assert_eq!(failed_state.failed_nodes, vec![String::from("extract-1")]);
 
-    std::fs::write(project_dir.join("input.csv"), contents).expect("restore project file");
+    std::fs::write(&imported_path, contents).expect("restore imported content");
     let resumed = execute_graph(
         &client,
         project_dir,

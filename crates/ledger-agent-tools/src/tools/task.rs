@@ -106,7 +106,7 @@ impl Tool for TaskFinalizeTool {
             "type": "function",
             "function": {
                 "name": "task.finalize",
-                "description": "Freeze the exploring-phase delivery the user just accepted as the task's deliverable DAG and transition the task exploring -> deliverable. Call this only after the user has confirmed the dry-run preview; the frozen graph is what every future deliverable task_run replays.",
+                "description": "Freeze the exploring-phase delivery the user just accepted as the task's deliverable DAG and transition the task exploring -> deliverable. Call this only after the user has confirmed the dry-run preview; the frozen graph is what every future deliverable task_run replays. Imported files use DatasetRef kind importedFile with importedFileId and sha256; Python transform nodes reference an immutable registered script by scriptHash.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -373,6 +373,9 @@ fn describe_dataset(source: &DatasetRef) -> String {
             extraction_id,
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
         DatasetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
+        DatasetRef::ImportedFile {
+            imported_file_id, ..
+        } => format!("导入文件 {imported_file_id}"),
         DatasetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
         DatasetRef::TransformResult { transform_id, .. } => format!("变换结果 {transform_id}"),
     }
@@ -389,16 +392,18 @@ mod tests {
 
     fn context(project_dir: &std::path::Path) -> ToolContext {
         // A configured connection profile so `ctx.connection("conn")` resolves.
-        let mut file = ledger_settings::config::ConnectionsFile::default();
-        file.connections.push(Connection {
-            connection_id: String::from("conn"),
-            label: String::from("fake"),
-            kind: ConnectionKind::Sqlite,
-            endpoint: String::from("memory"),
-            credential_ref: String::new(),
-            transport: Default::default(),
-        });
-        ledger_settings::config::save_connections(project_dir, &file).expect("connections");
+        ledger_settings::config::save_connection(
+            project_dir,
+            &Connection {
+                connection_id: String::from("conn"),
+                label: String::from("fake"),
+                kind: ConnectionKind::Sqlite,
+                endpoint: String::from("memory"),
+                credential_ref: String::new(),
+                transport: Default::default(),
+            },
+        )
+        .expect("connections");
         ToolContext::load(
             project_dir,
             &project_dir.join("global"),
@@ -593,13 +598,13 @@ mod tests {
             )
             .is_err());
 
-        // A non-deliverable direct dataset fails at prepare time (a project
+        // A non-deliverable direct dataset fails at prepare time (an imported
         // file is not an extraction batch, transform result or backup).
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
             c.input = InputPort::Dataset {
-                dataset: DatasetRef::ProjectFile {
-                    path: String::from("x.parquet"),
+                dataset: DatasetRef::ImportedFile {
+                    imported_file_id: String::from("import-1"),
                     sha256: String::from("abc"),
                 },
             };

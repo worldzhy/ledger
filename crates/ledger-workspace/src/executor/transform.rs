@@ -15,6 +15,46 @@ use ledger_parquet_catalog as catalog;
 
 use super::runtime::NodeRuntime;
 
+fn load_python_script(project_dir: &Path, script_hash: &str) -> Result<String, WorkspaceError> {
+    let project = project_dir.to_path_buf();
+    let hash = script_hash.to_string();
+    let path = ledger_db::run_sync(&project, {
+        let project = project.clone();
+        let hash = hash.clone();
+        move |pool| {
+            Box::pin(async move {
+                let store = ledger_db::ContentStore::new(&project, pool).await?;
+                store.script_path(&hash).await
+            })
+        }
+    })
+    .map_err(|error| {
+        workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("resolve python script `{script_hash}`: {error}"),
+        )
+    })?;
+    let bytes = std::fs::read(&path).map_err(|error| {
+        workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("read python script `{script_hash}`: {error}"),
+        )
+    })?;
+    let actual_hash = ledger_types::sha256_hex(&bytes);
+    if actual_hash != script_hash {
+        return Err(workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("python script `{script_hash}` hash mismatch: found `{actual_hash}`"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| {
+        workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("python script `{script_hash}` is not UTF-8: {error}"),
+        )
+    })
+}
+
 fn resolve_transform_inputs(
     project_dir: &Path,
     graph: &TaskGraph,
@@ -92,6 +132,16 @@ pub(super) async fn execute_transform(
     task_run_id: &str,
 ) -> Result<NodeRuntime, WorkspaceError> {
     let resolved_inputs = resolve_transform_inputs(project_dir, graph, config, registry)?;
+    let input_ids = resolved_inputs
+        .iter()
+        .map(|(input, _)| match &input.table {
+            DatasetRef::ImportedFile {
+                imported_file_id, ..
+            } => Some(imported_file_id.clone()),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default();
     let input_paths: Vec<PathBuf> = resolved_inputs
         .iter()
         .map(|(_, path)| path.clone())
@@ -106,8 +156,7 @@ pub(super) async fn execute_transform(
     // Per-node work dir: mounted read-write at /work inside the container,
     // where the runner writes output.parquet + status.json. Namespaced by run
     // then node so concurrent runs never clobber each other.
-    let work_dir = project_dir
-        .join("tmp")
+    let work_dir = catalog::tmp_root(project_dir)
         .join("dag")
         .join(task_run_id)
         .join(&config.id);
@@ -144,8 +193,7 @@ pub(super) async fn execute_transform(
     // back from `output_path` inside the per-node work dir, not from the
     // agent-embedded location. Output is replaced before input so an input path
     // that is a prefix of the output path cannot partially collide.
-    let agent_output_path = project_dir
-        .join("tmp")
+    let agent_output_path = catalog::tmp_root(project_dir)
         .join("dag")
         .join(task_run_id)
         .join(format!("{}.parquet", config.id));
@@ -164,15 +212,8 @@ pub(super) async fn execute_transform(
     };
 
     let python_script = match &config.transform {
-        TransformSpec::PythonScript { script } => Some(script.clone()),
-        TransformSpec::PythonScriptFile { path, sha256 } => {
-            let script_path = crate::dag::resolve_workspace_file(project_dir, path, sha256)?;
-            Some(std::fs::read_to_string(&script_path).map_err(|error| {
-                workspace_error(
-                    ErrorCode::InvalidRequest,
-                    format!("read Python script file {path}: {error}"),
-                )
-            })?)
+        TransformSpec::PythonScript { script_hash } => {
+            Some(load_python_script(project_dir, script_hash)?)
         }
         TransformSpec::Sql { .. } => None,
     };
@@ -224,7 +265,7 @@ pub(super) async fn execute_transform(
                 query: query.clone(),
             }
         }
-        TransformSpec::PythonScript { .. } | TransformSpec::PythonScriptFile { .. } => {
+        TransformSpec::PythonScript { .. } => {
             let script = python_script
                 .as_deref()
                 .expect("Python variants have a loaded script");
@@ -234,6 +275,7 @@ pub(super) async fn execute_transform(
                 "kind": "python",
                 "script_file": "/work/script.py",
                 "inputs": container_inputs,
+                "input_ids": input_ids,
                 "output": container_output,
             });
             write_work_file(
@@ -280,7 +322,7 @@ pub(super) async fn execute_transform(
     // evidence is registered as failed (fail-closed).
     let implementation = match &config.transform {
         TransformSpec::Sql { query } => query.clone(),
-        TransformSpec::PythonScript { .. } | TransformSpec::PythonScriptFile { .. } => {
+        TransformSpec::PythonScript { .. } => {
             python_script.expect("Python variants have a loaded script")
         }
     };
@@ -326,8 +368,7 @@ pub(super) async fn execute_transform(
         transform_id: record.transform_id.clone(),
         semantic_hash,
     };
-    let result_path = crate::transform::dir(project_dir, &record.transform_id)
-        .join(record.result_ref.as_deref().unwrap_or("result.parquet"));
+    let result_path = catalog::resolve_transform_result(project_dir, &record.transform_id)?;
     Ok(NodeRuntime {
         dataset,
         output_path: result_path,

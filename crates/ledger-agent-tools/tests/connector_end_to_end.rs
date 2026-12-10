@@ -147,16 +147,18 @@ fn batch_ref(extraction_id: &str) -> Value {
 }
 
 fn write_profile(project_dir: &Path, connection_id: &str, dsn: &str) {
-    let mut file = config::ConnectionsFile::default();
-    file.connections.push(Connection {
-        connection_id: connection_id.to_string(),
-        label: String::from("e2e"),
-        kind: ConnectionKind::Sqlite,
-        endpoint: dsn.to_string(),
-        credential_ref: String::new(),
-        transport: Default::default(),
-    });
-    config::save_connections(project_dir, &file).expect("connections");
+    config::save_connection(
+        project_dir,
+        &Connection {
+            connection_id: connection_id.to_string(),
+            label: String::from("e2e"),
+            kind: ConnectionKind::Sqlite,
+            endpoint: dsn.to_string(),
+            credential_ref: String::new(),
+            transport: Default::default(),
+        },
+    )
+    .expect("connections");
 }
 
 /// The workbench path the desktop UI uses: profile → discovery → extraction →
@@ -242,6 +244,7 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     let database = project_dir.join("source.db");
     seed_database(&database).await;
 
+    write_profile(project_dir, CONNECTION, &database.to_string_lossy());
     let ctx = context(project_dir, &database.to_string_lossy());
     let registry = Registry::with_client(Arc::new(client));
 
@@ -263,11 +266,11 @@ async fn the_data_tools_run_against_the_real_connector_host() {
     assert_eq!(catalog["resourceCount"], 1);
     assert_eq!(catalog["resources"][0]["resource"], "items");
     assert_eq!(catalog["resources"][0]["primaryKey"][0], "id");
-    assert!(
-        ledger_connector_client::catalog_file(project_dir, CONNECTION)
-            .expect("catalog path")
-            .is_file()
-    );
+    let stored = ledger_connector_client::read_catalog(project_dir, CONNECTION)
+        .expect("read catalog")
+        .expect("catalog row");
+    assert_eq!(stored.resources.len(), 1);
+    assert_eq!(stored.resources[0].resource, "items");
 
     let first = extract(&registry, &ctx, "call-extract-1").await;
     let second = extract(&registry, &ctx, "call-extract-2").await;

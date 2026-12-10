@@ -83,31 +83,34 @@ impl TransformRunner for ReviewRunner {
 }
 
 /// Seeds both the sqlite deliver connection and the MCP extract connection
-/// (plus its catalog) in one settings file.
+/// (plus its catalog) in the project database.
 fn seed_review_connections(project_dir: &Path) {
     use ledger_types::{
         Catalog, Connection, ConnectionKind, ConnectionTransport, Resource, ResourceKind,
     };
-    let mut file = ledger_settings::config::ConnectionsFile::default();
-    file.connections.push(Connection {
-        connection_id: String::from("conn"),
-        label: String::from("sqlite"),
-        kind: ConnectionKind::Sqlite,
-        endpoint: String::from(":memory:"),
-        credential_ref: String::new(),
-        transport: Default::default(),
-    });
-    file.connections.push(Connection {
-        connection_id: String::from("snow-review"),
-        label: String::from("snowflake-mcp"),
-        kind: ConnectionKind::Mcp,
-        endpoint: String::new(),
-        credential_ref: String::new(),
-        transport: ConnectionTransport::Mcp {
-            url: String::from("https://snowflake.example.invalid/mcp"),
+    for connection in [
+        Connection {
+            connection_id: String::from("conn"),
+            label: String::from("sqlite"),
+            kind: ConnectionKind::Sqlite,
+            endpoint: String::from(":memory:"),
+            credential_ref: String::new(),
+            transport: Default::default(),
         },
-    });
-    ledger_settings::config::save_connections(project_dir, &file).expect("save connections");
+        Connection {
+            connection_id: String::from("snow-review"),
+            label: String::from("snowflake-mcp"),
+            kind: ConnectionKind::Mcp,
+            endpoint: String::new(),
+            credential_ref: String::new(),
+            transport: ConnectionTransport::Mcp {
+                url: String::from("https://snowflake.example.invalid/mcp"),
+            },
+        },
+    ] {
+        ledger_settings::config::save_connection(project_dir, &connection)
+            .expect("save connections");
+    }
 
     let catalog = Catalog {
         connection_id: String::from("snow-review"),
@@ -121,11 +124,7 @@ fn seed_review_connections(project_dir: &Path) {
         discovered_at: String::from("2026-12-01T00:00:00Z"),
         fingerprint: String::from("mcp-fingerprint"),
     };
-    let path =
-        ledger_connector_client::catalog_file(project_dir, "snow-review").expect("catalog path");
-    std::fs::create_dir_all(path.parent().expect("catalog dir")).expect("catalog dir");
-    std::fs::write(&path, serde_json::to_vec(&catalog).expect("catalog json"))
-        .expect("write catalog");
+    ledger_settings::catalog::replace(project_dir, &catalog).expect("write catalog");
 }
 
 /// ADR-038 phase one: E → T (declared, requires_review) → review gate → L.
@@ -145,6 +144,7 @@ async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
     )
     .await;
     seed_review_connections(project_dir);
+    let script_hash = register_script(project_dir, "raise SystemExit('runner is mocked')");
 
     let graph = TaskGraph {
         nodes: vec![
@@ -163,9 +163,7 @@ async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 inputs: Vec::new(),
-                transform: TransformSpec::PythonScript {
-                    script: String::from("raise SystemExit('runner is mocked')"),
-                },
+                transform: TransformSpec::PythonScript { script_hash },
                 requires_review: true,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {

@@ -176,6 +176,10 @@ fn rows() -> Vec<Vec<Option<ScalarValue>>> {
     ]
 }
 
+fn register_connection(project_dir: &Path, connection: &Connection) {
+    ledger_settings::config::save_connection(project_dir, connection).expect("register connection");
+}
+
 fn params<'a>(connection: &'a Connection, resource: &'a Resource) -> ExtractParams<'a> {
     ExtractParams {
         connection,
@@ -233,6 +237,7 @@ async fn extraction_commits_a_verified_batch_and_writes_the_watermark() {
     let project_dir = directory.path();
     let connection = connection("fake-abc123");
     let resource = resource();
+    register_connection(project_dir, &connection);
 
     let record = extract(
         project_dir,
@@ -278,6 +283,7 @@ async fn duplicate_keys_leave_a_failed_manifest_without_data() {
     let project_dir = directory.path();
     let connection = connection("fake-def456");
     let resource = resource();
+    register_connection(project_dir, &connection);
     let client = FakeClient {
         rows: vec![
             vec![Some(ScalarValue::Int64(1)), None],
@@ -304,6 +310,7 @@ async fn a_host_file_the_response_does_not_list_fails_the_batch() {
     let project_dir = directory.path();
     let connection = connection("fake-jkl012");
     let resource = resource();
+    register_connection(project_dir, &connection);
     let client = FakeClient {
         extra_file: true,
         ..FakeClient::default()
@@ -325,6 +332,7 @@ async fn a_reported_schema_that_disagrees_with_the_request_fails_the_batch() {
     let project_dir = directory.path();
     let connection = connection("fake-mno345");
     let resource = resource();
+    register_connection(project_dir, &connection);
     let client = FakeClient {
         wrong_schema_hash: true,
         ..FakeClient::default()

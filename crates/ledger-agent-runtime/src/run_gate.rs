@@ -175,7 +175,6 @@ mod tests {
             artifacts: Vec::new(),
             content_hash: String::new(),
             dependency_lock_hash: None,
-            run_directory: String::new(),
             snapshot: None,
             dependencies: None,
             verification: None,

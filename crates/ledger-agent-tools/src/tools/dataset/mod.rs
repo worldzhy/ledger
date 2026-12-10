@@ -17,6 +17,27 @@ mod tests;
 pub use diff::{DatasetDiffTool, DiffInput};
 pub use transform::DatasetTransformTool;
 
+fn dataset_ref_schema() -> serde_json::Value {
+    let mut schema = table_ref_schema();
+    let kinds = schema["properties"]["kind"]["enum"]
+        .as_array_mut()
+        .expect("dataset reference kinds");
+    if !kinds.iter().any(|kind| kind == "importedFile") {
+        kinds.push(serde_json::Value::String(String::from("importedFile")));
+    }
+    schema["properties"]
+        .as_object_mut()
+        .expect("dataset reference properties")
+        .insert(
+            String::from("importedFileId"),
+            serde_json::json!({
+                "type": "string",
+                "description": "Imported file record id listed under available local data."
+            }),
+        );
+    schema
+}
+
 /// Human-readable label for a DatasetRef, used in approval cards and audit.
 pub(super) fn explain(table: &DatasetRef) -> String {
     match table {
@@ -25,6 +46,9 @@ pub(super) fn explain(table: &DatasetRef) -> String {
             resource,
             extraction_id,
         } => format!("批次 {connection_id}/{resource}/{extraction_id}"),
+        DatasetRef::ImportedFile {
+            imported_file_id, ..
+        } => format!("导入文件 {imported_file_id}"),
         DatasetRef::ProjectFile { path, .. } => format!("工作区文件 {path}"),
         DatasetRef::Backup { backup_id, .. } => format!("快照 {backup_id}"),
         DatasetRef::TransformResult { transform_id, .. } => format!("变换结果 {transform_id}"),

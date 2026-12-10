@@ -28,7 +28,7 @@ use ledger_connector_client::{ConnectorClientError, HostHealth};
 use ledger_parquet_catalog as catalog;
 use ledger_settings::credentials::CredentialStore;
 
-/// Runs discovery and records the catalog next to the connection.
+/// Runs discovery and replaces the connection's catalog in the project DB.
 pub async fn discover(
     project_dir: &Path,
     connection_id: &str,

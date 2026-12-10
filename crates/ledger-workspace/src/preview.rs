@@ -24,8 +24,33 @@ pub fn read(root: &Path, raw: &str) -> Result<ArtifactPreview, WorkspaceError> {
     read_with(root, raw, false)
 }
 
-/// Host-only variant: internal artifacts under `.ledger` are readable.
-pub fn read_internal(root: &Path, raw: &str) -> Result<ArtifactPreview, WorkspaceError> {
+/// Host-only variant: internal artifacts under `.ledger` are readable. A
+/// Generated logical path is resolved through its immutable recorded version
+/// when `content_hash` is supplied; callers never construct object paths.
+pub fn read_internal(
+    root: &Path,
+    raw: &str,
+    content_hash: Option<&str>,
+) -> Result<ArtifactPreview, WorkspaceError> {
+    if Path::new(raw).starts_with(Path::new(".ledger/generated/objects")) {
+        return Err(WorkspaceError::InvalidRequest(String::from(
+            "Generated previews require a logical path and recorded content hash",
+        )));
+    }
+    if let Some(content_hash) = content_hash {
+        let project = root.to_path_buf();
+        let store_root = project.clone();
+        let logical_path = raw.to_string();
+        let expected_hash = content_hash.to_string();
+        let path = ledger_db::run_sync(&project, move |pool| {
+            let store_root = store_root.clone();
+            Box::pin(async move {
+                let store = ledger_db::ContentStore::new(&store_root, pool).await?;
+                store.generated_path(&logical_path, &expected_hash).await
+            })
+        })?;
+        return read_path(&path, raw.to_string());
+    }
     read_with(root, raw, true)
 }
 
@@ -39,7 +64,11 @@ fn read_with(
     } else {
         resolve_existing(root, raw)?
     };
-    let size = fs::metadata(&path)?.len();
+    read_path(&path, relative)
+}
+
+fn read_path(path: &Path, relative: String) -> Result<ArtifactPreview, WorkspaceError> {
+    let size = fs::metadata(path)?.len();
     let extension = path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -326,9 +355,51 @@ mod tests {
         sink.finish().expect("finish");
 
         assert!(read(directory.path(), relative).is_err());
-        let preview = read_internal(directory.path(), relative).expect("internal");
+        let preview = read_internal(directory.path(), relative, None).expect("internal");
         assert_eq!(preview.kind, PreviewKind::Table);
         assert_eq!(preview.rows, vec![vec![String::from("1")]]);
+    }
+
+    #[test]
+    fn generated_previews_use_the_recorded_version_and_verify_its_content() {
+        let directory = project_dir();
+        let root = directory.path().to_path_buf();
+        let seed_root = root.clone();
+        let (first, second, first_path) = ledger_db::run_sync(&root, move |pool| {
+            let root = seed_root.clone();
+            Box::pin(async move {
+                let store = ledger_db::ContentStore::new(&root, pool).await?;
+                let first = store
+                    .put_generated("reports/result.txt", b"first", "agent", None, None)
+                    .await?;
+                let first_path = store
+                    .generated_path(&first.logical_path, &first.current_hash)
+                    .await?;
+                let second = store
+                    .put_generated("reports/result.txt", b"second", "agent", None, None)
+                    .await?;
+                Ok((first, second, first_path))
+            })
+        })
+        .expect("seed Generated versions");
+
+        let historical = read_internal(&root, "reports/result.txt", Some(&first.current_hash))
+            .expect("historical preview");
+        assert_eq!(historical.path, "reports/result.txt");
+        assert_eq!(historical.text.as_deref(), Some("first"));
+        let current = read_internal(&root, "reports/result.txt", Some(&second.current_hash))
+            .expect("current version preview");
+        assert_eq!(current.text.as_deref(), Some("second"));
+        assert!(read_internal(&root, "reports/result.txt", Some(&"0".repeat(64)),).is_err());
+        let physical = format!(
+            ".ledger/generated/objects/{}/result.txt",
+            first.current_hash
+        );
+        assert!(read_internal(&root, &physical, Some(&first.current_hash)).is_err());
+        assert!(read_internal(&root, &physical, None).is_err());
+
+        fs::write(first_path, b"tampered").expect("tamper historical object");
+        assert!(read_internal(&root, "reports/result.txt", Some(&first.current_hash),).is_err());
     }
 
     #[test]

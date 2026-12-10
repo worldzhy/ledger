@@ -8,9 +8,8 @@ fn registers_reviewable_result_with_pending_counts() {
 
     assert_eq!(record.status, TransformStatus::Succeeded);
     assert_eq!(record.row_count, Some(2));
-    assert_eq!(record.result_ref.as_deref(), Some(RESULT_FILE));
-    assert_eq!(record.evidence_ref.as_deref(), Some(EVIDENCE_FILE));
     assert!(record.result_hash.is_some());
+    assert!(record.evidence_hash.is_some());
     assert!(record.semantic_hash.is_some());
     assert_eq!(record.script_hash.len(), 64);
     let counts = record.review_counts.expect("review counts");
@@ -21,18 +20,17 @@ fn registers_reviewable_result_with_pending_counts() {
     );
 
     // The status column is appended and initialized to pending.
-    let schema =
-        ledger_parquet_io::read_schema(&dir(project_dir, &record.transform_id).join(RESULT_FILE))
-            .expect("schema");
+    let result_path =
+        ledger_parquet_catalog::resolve_transform_result(project_dir, &record.transform_id)
+            .expect("result path");
+    let schema = ledger_parquet_io::read_schema(&result_path).expect("schema");
     assert!(schema
         .iter()
         .any(|column| column.name == REVIEW_STATUS_COLUMN));
     assert!(schema
         .iter()
         .any(|column| column.name == DETERMINATION_COLUMN));
-    let (_, rows) =
-        ledger_parquet_io::read_table(&dir(project_dir, &record.transform_id).join(RESULT_FILE))
-            .expect("rows");
+    let (_, rows) = ledger_parquet_io::read_table(&result_path).expect("rows");
     let status_index = schema
         .iter()
         .position(|column| column.name == REVIEW_STATUS_COLUMN)
@@ -47,12 +45,14 @@ fn registers_reviewable_result_with_pending_counts() {
     assert_eq!(listed[0].transform_id, record.transform_id);
     assert_eq!(record.reviewable_columns, ["email"]);
     let loaded = load(project_dir, &record.transform_id).expect("load");
-    assert_eq!(loaded.result_ref, record.result_ref);
+    assert_eq!(loaded.result_hash, record.result_hash);
     assert_eq!(loaded.reviewable_columns, ["email"]);
 
-    assert!(dir(project_dir, &record.transform_id)
-        .join(RESULT_FILE)
-        .is_file());
+    assert!(result_path.is_file());
+    assert!(!project_dir
+        .join(".ledger/transforms")
+        .join(&record.transform_id)
+        .exists());
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn registration_rejects_a_reviewable_column_missing_from_the_result() {
 
     assert_eq!(attempt.record.status, TransformStatus::Failed);
     assert_eq!(attempt.record.error_code, Some(ErrorCode::InvalidRequest));
-    assert!(attempt.record.result_ref.is_none());
+    assert!(attempt.record.result_hash.is_none());
     assert!(attempt
         .message
         .as_deref()
@@ -106,9 +106,10 @@ fn reviewable_result_without_row_ids_gets_derived_ids() {
 
     assert_eq!(record.status, TransformStatus::Succeeded);
     assert_eq!(record.row_count, Some(2));
-    let schema =
-        ledger_parquet_io::read_schema(&dir(project_dir, &record.transform_id).join(RESULT_FILE))
-            .expect("schema");
+    let result_path =
+        ledger_parquet_catalog::resolve_transform_result(project_dir, &record.transform_id)
+            .expect("result path");
+    let schema = ledger_parquet_io::read_schema(&result_path).expect("schema");
     assert!(schema
         .iter()
         .any(|column| column.name == REVIEW_ROW_ID_COLUMN));
@@ -126,7 +127,7 @@ fn reviewable_result_requires_evidence_file() {
 
     assert_eq!(record.status, TransformStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
-    assert!(record.result_ref.is_none());
+    assert!(record.result_hash.is_none());
 }
 
 #[test]
@@ -159,6 +160,8 @@ fn review_actions_update_counts_and_audit() {
         Some("duplicate email"),
     )
     .expect("accept");
+    assert_eq!(updated.result_hash, record.result_hash);
+    assert_eq!(updated.evidence_hash, record.evidence_hash);
     let counts = updated.review_counts.expect("counts");
     assert_eq!(counts.accepted, 1);
     assert_eq!(counts.review_pending, 1);
@@ -182,7 +185,9 @@ fn review_actions_update_counts_and_audit() {
     assert_eq!(entries[0].row_id, "r1");
     assert_eq!(entries[0].action, EntryAction::Review(ReviewAction::Accept));
     assert_eq!(entries[0].actor, REVIEW_ACTOR);
-    assert_eq!(entries[0].result_ref, RESULT_FILE);
+    assert_eq!(entries[0].result_hash, record.result_hash.clone().unwrap());
+    assert_eq!(entries[0].sequence, 0);
+    assert_eq!(entries[1].sequence, 1);
     assert_eq!(entries[0].note.as_deref(), Some("duplicate email"));
     assert_eq!(entries[1].row_id, "r2");
     assert_eq!(entries[1].action, EntryAction::Review(ReviewAction::Reject));
@@ -285,6 +290,7 @@ fn reviewed_subset_blocks_until_every_row_is_terminal() {
     let path = reviewed_subset(project_dir, &record.transform_id)
         .expect("gate clears")
         .expect("reviewable transform");
+    assert!(path.starts_with(ledger_parquet_catalog::tmp_root(project_dir)));
     let (columns, rows) = ledger_parquet_io::read_table(&path).expect("read subset");
     assert_eq!(rows.len(), 2);
     assert!(columns
@@ -499,6 +505,7 @@ fn reviewed_subset_applies_resolve_values() {
     let path = reviewed_subset(project_dir, &record.transform_id)
         .expect("gate clears")
         .expect("reviewable transform");
+    assert!(path.starts_with(ledger_parquet_catalog::tmp_root(project_dir)));
     let (columns, rows) = ledger_parquet_io::read_table(&path).expect("read subset");
     assert_eq!(rows.len(), 2);
 
@@ -541,20 +548,26 @@ fn reviewed_subset_rejects_a_historical_invalid_resolve_target() {
         None,
     )
     .expect("accept r2");
-    store::append_jsonl(
-        &dir(project_dir, &record.transform_id).join(REVIEWS_FILE),
-        &ledger_types::ReviewEntry {
-            result_ref: String::from(RESULT_FILE),
-            row_id: String::from("r1"),
-            action: EntryAction::Resolution(ResolutionAction::Resolve {
-                column: String::from("missing"),
-                value: String::from("corrected"),
-            }),
-            actor: String::from(REVIEW_ACTOR),
-            at: String::from("2026-01-01T00:00:02Z"),
-            note: None,
-        },
-    )
+    let transform_id = record.transform_id.clone();
+    let result_hash = record.result_hash.clone().expect("result hash");
+    ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::review::append(&pool, &transform_id, &result_hash, |_existing, _next| {
+                Ok(vec![ledger_db::review::ReviewEntryDraft {
+                    row_id: String::from("r1"),
+                    action: EntryAction::Resolution(ResolutionAction::Resolve {
+                        column: String::from("missing"),
+                        value: String::from("corrected"),
+                    }),
+                    actor: String::from(REVIEW_ACTOR),
+                    at: String::from("2026-01-01T00:00:02Z"),
+                    note: None,
+                }])
+            })
+            .await?;
+            Ok(())
+        })
+    })
     .expect("seed historical invalid entry");
 
     let error = reviewed_subset(project_dir, &record.transform_id)

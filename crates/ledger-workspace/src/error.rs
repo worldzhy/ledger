@@ -63,6 +63,21 @@ impl Serialize for WorkspaceError {
     }
 }
 
+impl From<ledger_db::DbError> for WorkspaceError {
+    fn from(error: ledger_db::DbError) -> Self {
+        match error {
+            ledger_db::DbError::NotFound(message) => {
+                workspace_error(ErrorCode::ResourceNotFound, message)
+            }
+            ledger_db::DbError::Conflict(message) => {
+                workspace_error(ErrorCode::WriteConflict, message)
+            }
+            ledger_db::DbError::Other(message) => WorkspaceError::InvalidRequest(message),
+            other => workspace_error(ErrorCode::Internal, other.to_string()),
+        }
+    }
+}
+
 impl From<ledger_parquet_io::ParquetIoError> for WorkspaceError {
     fn from(error: ledger_parquet_io::ParquetIoError) -> Self {
         match error {
@@ -106,6 +121,9 @@ impl From<ledger_settings::SettingsError> for WorkspaceError {
             }
             ledger_settings::SettingsError::Credential(message) => {
                 WorkspaceError::Credential(message)
+            }
+            ledger_settings::SettingsError::Database(error) => {
+                workspace_error(ErrorCode::Internal, error.to_string())
             }
             ledger_settings::SettingsError::Io(error) => WorkspaceError::Io(error),
             ledger_settings::SettingsError::Json(error) => WorkspaceError::Json(error),

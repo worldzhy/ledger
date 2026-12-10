@@ -111,11 +111,11 @@ fn persist_backup(
     finished_at: &str,
 ) -> Result<(String, String), WorkspaceError> {
     let path = Path::new(backup_path);
-    let blob_root = ledger_parquet_catalog::parquet_root(context.project_dir);
-    if !path.is_absolute() || path.parent() != Some(blob_root.as_path()) {
+    let staging_root = ledger_parquet_catalog::tmp_root(context.project_dir).join("backups");
+    if !path.is_absolute() || path.parent() != Some(staging_root.as_path()) {
         return Err(workspace_error(
             ErrorCode::InvalidRequest,
-            format!("backup path `{backup_path}` is outside the project blob store"),
+            format!("backup path `{backup_path}` is outside Parquet staging"),
         ));
     }
     let bytes = std::fs::read(path).map_err(|error| {
@@ -144,26 +144,14 @@ fn persist_backup(
         started_at: started_at.to_string(),
         finished_at: finished_at.to_string(),
     };
+    let row_count = ledger_parquet_io::num_rows(path)
+        .ok()
+        .map(|count| count as i64);
+    ledger_parquet_catalog::commit_file(context.project_dir, path, &hash, row_count)?;
     let project_dir = context.project_dir.to_path_buf();
-    let store_project_dir = project_dir.clone();
     ledger_db::run_sync(&project_dir, move |pool| {
-        let project_dir = store_project_dir.clone();
         let row = row.clone();
-        let bytes = bytes.clone();
-        let hash = hash.clone();
         Box::pin(async move {
-            let store = ledger_db::ParquetStore::new(&project_dir, pool.clone())
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            let stored_hash = store
-                .put(&bytes, None)
-                .await
-                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
-            if stored_hash != hash {
-                return Err(ledger_db::DbError::Other(
-                    "backup blob hash changed during registration".to_string(),
-                ));
-            }
             ledger_db::insert_backup(&pool, &row)
                 .await
                 .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
@@ -546,6 +534,13 @@ async fn send(
         ));
     }
     validate_plan_shape(context.plan)?;
+    let backup_dir = if options.is_some_and(|options| options.should_backup) {
+        let path = ledger_parquet_catalog::tmp_root(context.project_dir).join("backups");
+        std::fs::create_dir_all(&path)?;
+        Some(path.to_string_lossy().into_owned())
+    } else {
+        None
+    };
     let request = DeliverRequest {
         connection: context.connection.clone(),
         auth: if context.auth.is_empty() {
@@ -558,11 +553,7 @@ async fn send(
         activity_kind,
         rows_dir: context.rows_dir.to_string_lossy().to_string(),
         should_backup: options.map(|o| o.should_backup).unwrap_or(false),
-        backup_dir: options.filter(|options| options.should_backup).map(|_| {
-            ledger_parquet_catalog::parquet_root(context.project_dir)
-                .to_string_lossy()
-                .into_owned()
-        }),
+        backup_dir,
     };
     client.deliver(&request).await.map_err(Into::into)
 }
@@ -783,7 +774,7 @@ pub fn source_schema(
             ledger_parquet_io::read_schema(&path)
                 .map_err(|error| WorkspaceError::InvalidRequest(format!("source schema: {error}")))
         }
-        DatasetRef::ProjectFile { .. } => {
+        DatasetRef::ProjectFile { .. } | DatasetRef::ImportedFile { .. } => {
             Err(WorkspaceError::InvalidRequest(
                 "only an extraction batch, a transform result or a backup can be the deliver source today".to_string(),
             ))
@@ -969,12 +960,28 @@ mod tests {
             *calls += 1;
             let call_number = *calls;
             self.requests.lock().unwrap().push(request.clone());
-            if call_number == 1 {
-                if let Some(second) = &self.second_response {
-                    return Ok(second.clone());
+            let response = if call_number == 1 {
+                self.second_response
+                    .clone()
+                    .unwrap_or_else(|| self.response.clone())
+            } else {
+                self.response.clone()
+            };
+            if let Some(path) = response.backup_id.as_deref() {
+                let path = Path::new(path);
+                let expected_name = format!(
+                    "{}.parquet",
+                    ledger_types::sha256_hex(b"backup-before-image")
+                );
+                if path.file_name().and_then(|name| name.to_str()) == Some(&expected_name)
+                    && !path.exists()
+                {
+                    std::fs::create_dir_all(path.parent().expect("backup parent"))
+                        .expect("backup staging dir");
+                    std::fs::write(path, b"backup-before-image").expect("backup blob");
                 }
             }
-            Ok(self.response.clone())
+            Ok(response)
         }
     }
 
@@ -1009,8 +1016,8 @@ mod tests {
         if client_response.backup_id.is_some() {
             let bytes = b"backup-before-image";
             let hash = ledger_types::sha256_hex(bytes);
-            let blob_dir = ledger_parquet_catalog::parquet_root(project_dir);
-            std::fs::create_dir_all(&blob_dir).expect("blob dir");
+            let blob_dir = ledger_parquet_catalog::tmp_root(project_dir).join("backups");
+            std::fs::create_dir_all(&blob_dir).expect("backup staging dir");
             let path = blob_dir.join(format!("{hash}.parquet"));
             std::fs::write(&path, bytes).expect("backup blob");
             client_response.backup_id = Some(path.to_string_lossy().into_owned());
@@ -1093,9 +1100,10 @@ mod tests {
         assert_eq!(
             captured.backup_dir.as_deref(),
             Some(
-                ledger_parquet_catalog::parquet_root(context.project_dir)
+                ledger_parquet_catalog::tmp_root(context.project_dir)
+                    .join("backups")
                     .to_str()
-                    .expect("utf-8 blob dir")
+                    .expect("utf-8 backup staging dir")
             )
         );
     }
@@ -1112,7 +1120,8 @@ mod tests {
             backup_id: None,
         });
         client.response.backup_id = Some(
-            ledger_parquet_catalog::parquet_root(context.project_dir)
+            ledger_parquet_catalog::tmp_root(context.project_dir)
+                .join("backups")
                 .join(format!("{}.parquet", "a".repeat(64)))
                 .to_string_lossy()
                 .into_owned(),
@@ -1394,6 +1403,9 @@ mod tests {
         )
         .await
         .expect("seed deliverable");
+        let staged_backup_path = ledger_parquet_catalog::tmp_root(project_dir)
+            .join("backups")
+            .join(format!("{file_hash}.parquet"));
         let context = DeliverContext {
             connection: &connection,
             auth: "",
@@ -1409,7 +1421,7 @@ mod tests {
                 inserted_rows: Some(42),
                 updated_rows: Some(0),
                 deleted_rows: Some(0),
-                backup_id: Some(backup_path.to_string_lossy().into_owned()),
+                backup_id: Some(staged_backup_path.to_string_lossy().into_owned()),
             },
             second_response: None,
             query_row_count: Some(42),

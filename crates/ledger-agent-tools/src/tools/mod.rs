@@ -4,6 +4,7 @@ pub mod dataset;
 pub mod http;
 pub mod model;
 pub mod project;
+mod script;
 mod shared;
 mod skill;
 mod task;
@@ -203,12 +204,14 @@ impl Registry {
         use http::HttpFetchTool;
         use model::ModelInferTool;
         use project::{ProjectReadTool, ProjectWriteTool};
+        use script::ScriptWriteTool;
         use skill::SkillCreateTool;
         use task::{TaskFinalizeTool, TaskUpdateDescriptionTool};
 
         vec![
             Arc::new(ProjectReadTool),
             Arc::new(ProjectWriteTool),
+            Arc::new(ScriptWriteTool),
             Arc::new(SkillCreateTool),
             Arc::new(TaskFinalizeTool),
             Arc::new(TaskUpdateDescriptionTool),
@@ -415,6 +418,7 @@ mod tests {
                 "model.infer",
                 "project.read",
                 "project.write",
+                "script.write",
                 "skill.create",
                 "task.finalize",
                 "task.update_description",

@@ -117,6 +117,9 @@ pub fn build(
                 ArtifactChange::Modified => {
                     (TraceEdgeKind::Changed, format!("修改 {}", artifact.path))
                 }
+                ArtifactChange::Deleted => {
+                    (TraceEdgeKind::Changed, format!("删除 {}", artifact.path))
+                }
             };
             push(&mut edges, run_id.clone(), file, kind, detail);
         }
@@ -351,6 +354,7 @@ mod tests {
             duration_ms: 1,
             session_id: String::from("s1"),
             run_id: None,
+            task_run_id: None,
         }
     }
 
@@ -377,7 +381,6 @@ mod tests {
             artifacts,
             content_hash: String::from("abc"),
             dependency_lock_hash: None,
-            run_directory: String::from("/tmp/run"),
             snapshot: None,
             dependencies: None,
             verification: None,
@@ -429,6 +432,7 @@ mod tests {
             vec![
                 artifact("out/report.xlsx", ArtifactChange::Created),
                 artifact("out/summary.csv", ArtifactChange::Modified),
+                artifact("out/obsolete.csv", ArtifactChange::Deleted),
             ],
         );
         let graph = build(&[run_call, orphan], &[record], &[]);
@@ -451,6 +455,12 @@ mod tests {
             .any(|edge| edge.kind == TraceEdgeKind::Changed
                 && edge.from == "run:r1"
                 && edge.to == "file:out/summary.csv"));
+        assert!(graph.edges.iter().any(|edge| {
+            edge.kind == TraceEdgeKind::Changed
+                && edge.from == "run:r1"
+                && edge.to == "file:out/obsolete.csv"
+                && edge.detail == "删除 out/obsolete.csv"
+        }));
         // A run id outside the graph must not produce a dangling edge.
         assert!(!graph.edges.iter().any(|edge| edge.to == "run:missing"));
     }
@@ -475,10 +485,9 @@ mod tests {
             schema: None,
             row_count: Some(12),
             bytes: None,
-            result_ref: Some(String::from("result.parquet")),
             result_hash: Some(String::from("r")),
             semantic_hash: Some(String::from("l")),
-            evidence_ref: None,
+            evidence_hash: None,
             review_counts: None,
             status: TransformStatus::Succeeded,
             error_code: None,

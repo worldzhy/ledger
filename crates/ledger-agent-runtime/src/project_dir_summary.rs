@@ -68,7 +68,7 @@ pub fn changes(
     before: &BTreeMap<String, FileFingerprint>,
     after: &BTreeMap<String, FileFingerprint>,
 ) -> Vec<(String, ArtifactChange)> {
-    after
+    let mut changes: Vec<_> = after
         .iter()
         .filter_map(|(path, fingerprint)| match before.get(path) {
             None => Some((path.clone(), ArtifactChange::Created)),
@@ -80,7 +80,14 @@ pub fn changes(
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    changes.extend(
+        before
+            .keys()
+            .filter(|path| !after.contains_key(*path))
+            .map(|path| (path.clone(), ArtifactChange::Deleted)),
+    );
+    changes
 }
 
 pub fn summarize(root: &Path) -> Result<ProjectDirSummary, AgentRuntimeError> {
@@ -156,12 +163,31 @@ mod tests {
     }
 
     #[test]
+    fn changes_reports_deleted_files_without_reading_them() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path();
+        let path = root.join("obsolete.txt");
+        write(&path, "old");
+        let before = scan(root).expect("initial scan");
+        fs::remove_file(path).expect("remove file");
+        let after = scan(root).expect("after scan");
+
+        assert_eq!(
+            changes(&before, &after),
+            vec![(String::from("obsolete.txt"), ArtifactChange::Deleted)]
+        );
+    }
+
+    #[test]
     fn scan_ignores_run_directory() {
         let directory = tempfile::tempdir().expect("temp dir");
         let root = directory.path();
         write(&root.join("data.txt"), "payload");
         fs::create_dir_all(root.join(".ledger").join("runs")).expect("create runs");
-        write(&root.join(".ledger").join("runs").join("run.json"), "{}");
+        write(
+            &root.join(".ledger").join("runs").join("stdout.log"),
+            "output",
+        );
 
         let entries = scan(root).expect("scan");
         assert_eq!(entries.len(), 1);

@@ -134,20 +134,21 @@ pub(super) fn system_prompt(
             }
             text.push_str(
                 "\n## 可用工具\n\
-                 - project_read / project_write：读写项目目录内 UTF-8 文本，路径必须相对项目目录；不可访问 .ledger 与 .git。\n\
+                 - project_read / project_write：按 Generated 逻辑相对路径读写 UTF-8 文本及当前版本；不读写项目根目录物理文件，不接受 objects 物理路径。\n\
                  - connection_preview：对外部连接执行只读 SQL 探针，产物 CSV 写入会话目录；不产生 TransformRecord，数据行不会进入对话。\n\
-                 - connection_discover：读取连接的 catalog，写入 .ledger/connections/<id>/catalog.json。\n\
+                 - connection_discover：读取连接的 catalog，事务化替换 .ledger/ledger.db 中的连接资源快照。\n\
                  - connection_call：在 MCP 连接上调用一个 action。\n\
                  - connection_extract：对已发现的 catalog 抽取批次，产生 ExtractionRecord + watermark + Parquet。\n\
-                 - dataset_transform：对本地已提交数据（抽取批次 / 之前的变换结果 / 项目文件）执行 DuckDB SQL，产生 TransformRecord（kind=adhoc）与内容寻址 parquet 结果；结果可以作为后续 DAG 的输入。\n\
-                 - dataset_diff：对比两个文件或数据集，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它。\n\
+                 - dataset_transform：对本地已提交数据（抽取批次 / 之前的变换结果 / 导入文件 ImportedFile）执行 DuckDB SQL，产生 TransformRecord（kind=adhoc）与内容寻址 parquet 结果；结果可以作为后续 DAG 的输入。\n\
+                 - dataset_diff：对比两个导入文件或数据集，结果写入 .ledger/parquet 并出现在界面的“对比结果”中；用户要求比较两个文件时优先用它。\n\
                  - http_fetch：HTTP/HTTPS 任意方法请求，响应写入项目目录。\n\
                  - compute_run：在项目目录容器内执行命令；项目目录可写、.ledger 只读，默认无网络。\n\
                  - skill_create：仅在用户明确要求创建技能时使用；global 表示全局技能，project 表示项目技能。\n\
+                 - script_write：登记最大 1 MiB 的不可变 Python 源代码并返回 scriptHash；生成 Python DAG 时必须先调用它，再把 task_finalize 的 TransformSpec PythonScript.scriptHash 设为返回值，相同源码会复用同一哈希。\n\
                  - task_update_description：在用户确认任务意图发生变化后，无审批更新完整 Markdown 描述；不会修改 DAG。\n\
                  - task_finalize：仅在用户确认探索期 dry-run 预览后调用，把定稿的回写定义冻结为任务的 deliverable DAG。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n先用 project_read 查看现状；对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取；对本地已提交数据用 dataset.transform 做 SQL 变换。\n\
+                 \n先用 project_read 查看 Generated 当前内容；对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取；对本地已提交数据用 dataset.transform 做 SQL 变换。\n\
                  工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。",
             );
         }
@@ -204,20 +205,21 @@ pub(super) fn system_prompt(
             }
             text.push_str(
                 "\n## Available tools\n\
-                 - project_read / project_write: read/write UTF-8 text inside the project directory; paths must be relative; .ledger and .git are off-limits.\n\
+                 - project_read / project_write: read/write UTF-8 Generated current content by logical relative path; never read/write project-root physical files or accept objects/ physical paths.\n\
                  - connection_preview: read-only SQL probe against an external connection; result written as CSV artifact, no TransformRecord produced, no data rows returned.\n\
-                 - connection_discover: read a connection's catalog and write it to .ledger/connections/<id>/catalog.json.\n\
+                 - connection_discover: read a connection's catalog and atomically replace its resource snapshot in .ledger/ledger.db.\n\
                  - connection_call: invoke an action on an MCP connection.\n\
                  - connection_extract: extract a batch from a discovered catalog; produces ExtractionRecord + watermark + Parquet.\n\
-                 - dataset_transform: DuckDB SQL over locally-committed data (extraction batches / prior transform results / workspace files); produces an ad-hoc TransformRecord plus its parquet result; the result can be piped into downstream DAG nodes.\n\
-                 - dataset_diff: compare two files or datasets; results under .ledger/parquet, shown in the UI Diff results view.\n\
+                 - dataset_transform: DuckDB SQL over locally-committed data (extraction batches / prior transform results / ImportedFile datasets); produces an ad-hoc TransformRecord plus its parquet result; the result can be piped into downstream DAG nodes.\n\
+                 - dataset_diff: compare two imported files or datasets; results under .ledger/parquet, shown in the UI Diff results view.\n\
                  - http_fetch: arbitrary HTTP/HTTPS request, response written to project files.\n\
                  - compute_run: run commands inside the project container; project dir writable, .ledger read-only, no networking by default.\n\
                  - skill_create: use only when the user explicitly asks to create a skill.\n\
+                 - script_write: register up to 1 MiB of immutable Python source and return its scriptHash; before finalizing a Python DAG, call script_write and set task_finalize TransformSpec PythonScript.scriptHash to the returned value. Identical source reuses the same hash.\n\
                  - task_update_description: update the complete Markdown description without an approval card after confirmed task-intent changes; never changes the DAG.\n\
                  - task_finalize: use only after the user confirms the exploring-phase dry-run preview; freeze the accepted write-back plan as the deliverable DAG.\n\
                  - model_infer is not available inside the conversation.\n\
-                 \nStart with project_read to inspect state; probe external data with connection_preview or extract with connection_discover / connection_extract; derive new local data with dataset.transform.\n\
+                 \nStart with project_read to inspect current Generated content; probe external data with connection_preview or extract with connection_discover / connection_extract; derive new local data with dataset.transform.\n\
                  Tool results return only paths, row counts and column metadata—data rows never enter the conversation.",
             );
         }
@@ -236,6 +238,30 @@ mod tests {
             assert!(!prompt.contains("task_create"));
             assert!(prompt.contains("task_update_description"));
             assert!(prompt.contains("task_finalize"));
+            assert!(!prompt.contains("catalog.json"));
+            assert!(prompt.contains("ledger.db"));
+        }
+    }
+
+    #[test]
+    fn system_prompt_teaches_content_addressed_python_script_flow() {
+        for locale in [Locale::Chinese, Locale::English] {
+            let prompt = system_prompt("", None, &[], &[], &[], &[], locale);
+            assert!(prompt.contains("script_write"));
+            assert!(prompt.contains("PythonScript.scriptHash"));
+            assert!(!prompt.contains("workspace files"));
+            assert!(!prompt.contains("项目文件"));
+        }
+    }
+
+    #[test]
+    fn system_prompt_scopes_project_file_tools_to_generated_content() {
+        for locale in [Locale::Chinese, Locale::English] {
+            let prompt = system_prompt("", None, &[], &[], &[], &[], locale);
+            assert!(prompt.contains("Generated"));
+            assert!(prompt.contains("objects"));
+            assert!(!prompt.contains("读写项目目录内 UTF-8 文本"));
+            assert!(!prompt.contains("read/write UTF-8 text inside the project directory"));
         }
     }
 }

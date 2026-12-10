@@ -3701,6 +3701,7 @@ dependencies = [
  "ledger-agent-context",
  "ledger-agent-tools",
  "ledger-connector-protocol",
+ "ledger-db",
  "ledger-file-reader",
  "ledger-parquet-catalog",
  "ledger-parquet-io",
@@ -3864,9 +3865,11 @@ dependencies = [
  "chrono",
  "ledger-db",
  "ledger-error-codes",
+ "ledger-parquet-io",
  "ledger-types",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
@@ -3890,6 +3893,7 @@ name = "ledger-settings"
 version = "0.1.0"
 dependencies = [
  "keyring",
+ "ledger-db",
  "ledger-error-codes",
  "ledger-types",
  "serde",

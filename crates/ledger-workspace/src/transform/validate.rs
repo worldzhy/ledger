@@ -42,6 +42,11 @@ fn validate_input(project_dir: &Path, input: &TransformInput) -> Result<(), Tran
 
 fn validate_table(project_dir: &Path, table: &DatasetRef) -> Result<(), TransformFailure> {
     match table {
+        DatasetRef::ImportedFile { .. } => {
+            ledger_parquet_catalog::resolve_dataset_ref(project_dir, table)
+                .map_err(TransformFailure::from)?;
+            Ok(())
+        }
         DatasetRef::ProjectFile { path, sha256 } => {
             let resolved = store::resolve_within(project_dir, path).map_err(|error| {
                 TransformFailure::new(

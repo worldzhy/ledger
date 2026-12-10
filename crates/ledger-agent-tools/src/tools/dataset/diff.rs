@@ -67,12 +67,12 @@ impl Tool for DatasetDiffTool {
             "type": "function",
             "function": {
                 "name": "dataset.diff",
-                "description": "Compare two immutable inputs record by record and write the result Parquet into the workspace parquet store (.ledger/parquet). Workspace files may be CSV, TSV, XLSX/XLS (first worksheet) or Parquet; keyColumns is required for workspace files and query results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
+                "description": "Compare two immutable inputs record by record and write the result Parquet into the workspace parquet store (.ledger/parquet). Imported files may be CSV, TSV, XLSX/XLS (first worksheet) or Parquet; reference them by importedFileId and sha256. keyColumns is required for imported files and transform results, and an empty array means set comparison. Failures still leave a DiffRecord and return its diffId and errorCode.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "left": table_ref_schema(),
-                        "right": table_ref_schema(),
+                        "left": dataset_ref_schema(),
+                        "right": dataset_ref_schema(),
                         "keyColumns": {
                             "type": "array",
                             "items": { "type": "string" },
@@ -149,7 +149,7 @@ fn result_of(ctx: &ToolContext, record: DiffRecord, message: Option<String>) -> 
                 "diffId": record.diff_id,
                 "keyColumns": record.key_columns,
                 "counts": counts,
-                "resultRef": &path,
+                "resultHash": &record.result_hash,
                 "outputHash": record.output_hash,
                 "schemaDelta": record.schema_delta,
             }));

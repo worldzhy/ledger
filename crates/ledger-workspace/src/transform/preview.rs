@@ -5,14 +5,13 @@ use std::path::Path;
 
 use ledger_types::{
     cell_text, derive_row_state, ArtifactPreview, Determination, EntryAction, PreviewKind,
-    ReviewCounts, ReviewEntry, RowState, ScalarValue, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
-    REVIEW_STATUS_COLUMN,
+    RowState, ScalarValue, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 
+use super::load_blocking;
 use super::register::row_id_of;
-use super::{dir, load_blocking};
 use crate::error::WorkspaceError;
-use crate::store;
+use ledger_parquet_catalog as catalog;
 
 /// Rows returned by one review preview (ADR-006: bounded reads only).
 pub const PREVIEW_ROWS: usize = 200;
@@ -26,24 +25,20 @@ pub fn preview(
     limit: Option<usize>,
 ) -> Result<ArtifactPreview, WorkspaceError> {
     let record = load_blocking(project_dir, transform_id)?;
-    let result_ref = record.result_ref.clone().ok_or_else(|| {
+    let result_hash = record.result_hash.clone().ok_or_else(|| {
         WorkspaceError::InvalidRequest(format!("transform `{transform_id}` has no result"))
     })?;
-    let path = dir(project_dir, transform_id).join(&result_ref);
+    let path = catalog::resolve_transform_result(project_dir, transform_id)?;
+    let display_path = format!("parquet/{result_hash}.parquet");
     let limit = limit.unwrap_or(PREVIEW_ROWS).clamp(1, PREVIEW_ROWS);
 
     match status {
         None => {
             // No filter: bounded preview, then replace _review_status with
             // derived state labels.
-            let mut artifact = crate::preview::read_parquet(
-                &path,
-                format!("transforms/{transform_id}/{result_ref}"),
-                limit,
-            )?;
+            let mut artifact = crate::preview::read_parquet(&path, display_path.clone(), limit)?;
 
-            let reviews_path = dir(project_dir, transform_id).join(super::review::REVIEWS_FILE);
-            let entries: Vec<ReviewEntry> = store::read_jsonl(&reviews_path).unwrap_or_default();
+            let entries = super::review::review_entries(project_dir, transform_id)?;
             let mut last: HashMap<&str, &EntryAction> = HashMap::new();
             for entry in &entries {
                 last.insert(&entry.row_id, &entry.action);
@@ -79,8 +74,7 @@ pub fn preview(
             Ok(artifact)
         }
         Some(status_filter) => {
-            // Filter by derived state: read the full table, derive states from
-            // reviews.jsonl, then filter.
+            // Filter by derived state: read the full table and the ordered DB log.
             let (columns, rows) = ledger_parquet_io::read_table(&path)?;
             let id_index = columns
                 .iter()
@@ -90,8 +84,7 @@ pub fn preview(
                 .position(|column| column.name == DETERMINATION_COLUMN);
 
             // Load review entries for state derivation.
-            let reviews_path = dir(project_dir, transform_id).join(super::review::REVIEWS_FILE);
-            let entries: Vec<ReviewEntry> = store::read_jsonl(&reviews_path).unwrap_or_default();
+            let entries = super::review::review_entries(project_dir, transform_id)?;
             let mut last: HashMap<&str, &EntryAction> = HashMap::new();
             for entry in &entries {
                 last.insert(&entry.row_id, &entry.action);
@@ -147,7 +140,7 @@ pub fn preview(
 
             let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             Ok(ArtifactPreview {
-                path: format!("transforms/{transform_id}/{result_ref}"),
+                path: display_path,
                 kind: PreviewKind::Table,
                 bytes,
                 truncated,
@@ -157,38 +150,4 @@ pub fn preview(
             })
         }
     }
-}
-
-/// Derives review counts from row states (ADR-040 decision four).
-pub(super) fn count_states(
-    rows: &[ledger_parquet_io::Row],
-    id_index: usize,
-    determination_index: usize,
-    entries: &[ReviewEntry],
-) -> ReviewCounts {
-    let mut last: HashMap<&str, &EntryAction> = HashMap::new();
-    for entry in entries {
-        last.insert(&entry.row_id, &entry.action);
-    }
-    let mut counts = ReviewCounts::default();
-    for row in rows {
-        let row_id = row_id_of(row, id_index).unwrap_or_default();
-        let determination = row
-            .get(determination_index)
-            .and_then(|cell| cell.as_ref())
-            .and_then(|cell| match cell {
-                ScalarValue::String(label) => Some(Determination::from_label(label)),
-                _ => None,
-            })
-            .unwrap_or(Determination::Determined);
-        let state = derive_row_state(determination, last.get(row_id).copied());
-        match state {
-            RowState::ReviewPending => counts.review_pending += 1,
-            RowState::Accepted => counts.accepted += 1,
-            RowState::Rejected => counts.rejected += 1,
-            RowState::ResolutionPending => counts.resolution_pending += 1,
-            RowState::Resolved => counts.resolved += 1,
-        }
-    }
-    counts
 }

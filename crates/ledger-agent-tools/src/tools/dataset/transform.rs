@@ -1,11 +1,11 @@
 //! Local-DuckDB SQL over already-extracted data.
 //!
 //! Unlike `connection.preview`, this tool targets `DatasetRef` inputs
-//! (extraction batches, transform results, project files) and always creates
+//! (extraction batches, transform results, imported files) and always creates
 //! a `TransformRecord` of kind `adhoc` in ledger.db. The result is staged
-//! through `ledger_workspace::query`, committed into the transform directory,
-//! and a CSV mirror is written to the session artifact directory so the
-//! caller can open the data locally.
+//! through `ledger_workspace::query`, committed into the content-addressed
+//! parquet catalog, and a CSV mirror is written to the session artifact
+//! directory so the caller can open the data locally.
 
 use async_trait::async_trait;
 use ledger_types::{
@@ -16,7 +16,7 @@ use ledger_workspace::query::{query as run_query, QueryParams};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{agent, head, parse_args, table_ref_schema, PreparedCall, Tool, ToolContext};
+use super::{agent, dataset_ref_schema, head, parse_args, PreparedCall, Tool, ToolContext};
 use crate::error::ToolError;
 
 mod validate;
@@ -89,7 +89,7 @@ impl Tool for DatasetTransformTool {
             "type": "function",
             "function": {
                 "name": "dataset.transform",
-                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or workspace files). Creates an ad-hoc TransformRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and the CSV artifact path, never the data rows.",
+                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or imported files referenced by importedFileId and sha256). Creates an ad-hoc TransformRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and the CSV artifact path, never the data rows.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -108,7 +108,7 @@ impl Tool for DatasetTransformTool {
                                         "type": "string",
                                         "description": "SQL table name for this input; must start with a letter or underscore."
                                     },
-                                    "table": table_ref_schema()
+                                    "table": dataset_ref_schema()
                                 }
                             }
                         },
@@ -216,11 +216,12 @@ fn read_result(
     project_dir: &std::path::Path,
     record: &TransformRecord,
 ) -> Result<ResultRows, ToolError> {
-    let result_ref = record
-        .result_ref
+    let result_hash = record
+        .result_hash
         .as_deref()
-        .ok_or_else(|| ToolError::Protocol(String::from("record has no registered result")))?;
-    let path = ledger_workspace::transform::dir(project_dir, &record.transform_id).join(result_ref);
+        .ok_or_else(|| ToolError::Protocol(String::from("record has no result hash")))?;
+    let path = ledger_parquet_catalog::resolve_parquet_hash(project_dir, result_hash)
+        .map_err(|e| ToolError::Protocol(format!("cannot resolve transform result: {e}")))?;
     ledger_parquet_io::read_table(&path)
         .map_err(|e| ToolError::Protocol(format!("cannot read transform result: {e}")))
 }
@@ -281,6 +282,14 @@ mod tests {
         assert!(schema["function"]["parameters"]["properties"]
             .get("inputs")
             .is_some());
+        let table = &schema["function"]["parameters"]["properties"]["inputs"]["items"]
+            ["properties"]["table"];
+        assert!(table["properties"]["kind"]["enum"]
+            .as_array()
+            .expect("dataset kinds")
+            .iter()
+            .any(|kind| kind == "importedFile"));
+        assert!(table["properties"].get("importedFileId").is_some());
     }
 
     #[test]
@@ -305,6 +314,79 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let ctx = make_ctx(tmp.path());
         assert!(input.prepare(&ctx).is_err());
+    }
+
+    fn transform_record(result_hash: Option<String>) -> TransformRecord {
+        TransformRecord {
+            transform_id: String::from("transform-test"),
+            kind: ledger_types::TransformKind::Adhoc,
+            node_id: None,
+            parent_run_id: None,
+            name: String::from("adhoc"),
+            implementation: String::from("SELECT 1"),
+            script_hash: String::from("script-hash"),
+            requires_review: false,
+            reviewable_columns: Vec::new(),
+            inputs: Vec::new(),
+            schema: None,
+            row_count: Some(1),
+            bytes: None,
+            result_hash,
+            semantic_hash: Some(String::from("semantic-hash")),
+            evidence_hash: None,
+            review_counts: None,
+            status: ledger_types::TransformStatus::Succeeded,
+            error_code: None,
+            initiated_by: ledger_types::Initiator::Manual,
+            retry_of: None,
+            max_rows: Some(10_000),
+            started_at: String::from("2026-12-09T00:00:00Z"),
+            finished_at: String::from("2026-12-09T00:00:00Z"),
+        }
+    }
+
+    #[test]
+    fn read_result_resolves_the_result_hash_through_the_parquet_catalog() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let project_dir = directory.path();
+        let columns = vec![ColumnSchema {
+            name: String::from("id"),
+            logical_type: LogicalType::Int64,
+            nullable: false,
+        }];
+        let rows = vec![vec![Some(ledger_types::ScalarValue::Int64(42))]];
+        let source = project_dir.join("staging.parquet");
+        let mut sink =
+            ledger_parquet_io::BatchSink::create(&source, &columns).expect("create parquet sink");
+        sink.write(&ledger_parquet_io::record_batch(&columns, &rows).expect("record batch"))
+            .expect("write row");
+        let summary = sink.finish().expect("finish parquet");
+        let committed = ledger_parquet_catalog::parquet_file(project_dir, &summary.sha256)
+            .expect("catalog path");
+        std::fs::create_dir_all(committed.parent().expect("catalog parent"))
+            .expect("create catalog directory");
+        std::fs::rename(&summary.path, &committed).expect("commit parquet");
+
+        let (actual_columns, actual_rows) =
+            read_result(project_dir, &transform_record(Some(summary.sha256)))
+                .expect("read content-addressed result");
+        assert_eq!(actual_columns, columns);
+        assert!(actual_rows.len() == rows.len());
+        assert!(actual_rows.iter().zip(&rows).all(|(actual, expected)| {
+            actual.len() == expected.len()
+                && actual
+                    .iter()
+                    .zip(expected)
+                    .all(|(actual, expected)| match (actual, expected) {
+                        (Some(actual), Some(expected)) => actual.value_eq(expected),
+                        (None, None) => true,
+                        _ => false,
+                    })
+        }));
+
+        let error = read_result(project_dir, &transform_record(None))
+            .expect_err("a successful result requires its content hash");
+        assert!(error.to_string().contains("no result hash"));
     }
 
     fn make_ctx(project_dir: &std::path::Path) -> ToolContext {

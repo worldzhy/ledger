@@ -293,7 +293,7 @@ pub async fn execute_infer(
     let context_hash = store::sha256_hex(sent.as_bytes());
     let estimated_tokens = context::estimate_tokens(&sent);
     audit::append_context(
-        &session::dir(&ctx.project_dir, &ctx.session_id)?,
+        &ctx.project_dir,
         &ContextManifest {
             endpoint: endpoint.id.clone(),
             model: endpoint.model.clone(),
@@ -321,7 +321,8 @@ pub async fn execute_infer(
             trimmed_files: 0,
             compressed_files: 0,
         },
-    )?;
+    )
+    .await?;
 
     let schema = input
         .output_schema

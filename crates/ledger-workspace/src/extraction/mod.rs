@@ -38,7 +38,7 @@ pub struct ExtractParams<'a> {
     pub arguments: Option<serde_json::Value>,
 }
 
-/// Runs `discover` and records the catalog next to the connection.
+/// Runs `discover` and atomically replaces the catalog in the project DB.
 pub async fn discover(
     project_dir: &Path,
     connection: &Connection,
@@ -47,10 +47,7 @@ pub async fn discover(
 ) -> Result<Catalog, WorkspaceError> {
     let _guard = locks::ResourceLocks::global().try_acquire_discover(&connection.connection_id)?;
     let catalog = client.discover(connection, auth).await?;
-    store::write_json(
-        &ledger_connector_client::catalog_file(project_dir, &connection.connection_id)?,
-        &catalog,
-    )?;
+    ledger_settings::catalog::replace(project_dir, &catalog)?;
     Ok(catalog)
 }
 
@@ -491,7 +488,7 @@ async fn write_and_commit(
     // ADR-032: staging parquet moves into the content-addressed blob store
     // at `.ledger/parquet/<file_hash>.parquet`.
     if let Some(hash) = record.file_hash.as_deref() {
-        catalog::commit_staging(project_dir, staging, hash)?;
+        catalog::commit_staging(project_dir, staging, hash, Some(record.row_count as i64))?;
     }
     // ADR-029: DB is now the source of truth. Failure here is fatal.
     mirror_to_db(project_dir, record).await?;
@@ -506,41 +503,8 @@ async fn mirror_to_db(project_dir: &Path, record: &ExtractionRecord) -> Result<(
     let pool = ledger_db::open(project_dir)
         .await
         .map_err(|e| workspace_error(ErrorCode::Internal, format!("open ledger.db: {e}")))?;
-    // Upsert connection FK parent with real metadata from connections.json.
-    let connections = ledger_settings::config::load_connections(project_dir)
-        .map_err(|e| workspace_error(ErrorCode::Internal, format!("load connections: {e}")))?;
-    let connection_row =
-        match ledger_settings::config::find_connection(&connections, &record.connection_id) {
-            Ok(conn) => ledger_db::ConnectionRow {
-                connection_id: conn.connection_id.clone(),
-                label: conn.label.clone(),
-                kind: format!("{:?}", conn.kind),
-                config: serde_json::json!({
-                    "endpoint": conn.endpoint,
-                    "transport": format!("{:?}", conn.transport),
-                }),
-            },
-            Err(_) => ledger_db::ConnectionRow {
-                connection_id: record.connection_id.clone(),
-                label: record.connection_id.clone(),
-                kind: "unknown".to_string(),
-                config: serde_json::json!({}),
-            },
-        };
-    ledger_db::upsert_connection(&pool, &connection_row)
-        .await
-        .map_err(|e| workspace_error(ErrorCode::Internal, format!("upsert connection: {e}")))?;
-    // Upsert parquet FK parent only for committed extractions (file_hash
-    // present). Failed rows have no blob; skip the FK touch.
-    if let Some(hash) = record.file_hash.as_deref() {
-        let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
-            .await
-            .map_err(|e| workspace_error(ErrorCode::Internal, format!("parquet store: {e}")))?;
-        store
-            .touch_index(hash, record.bytes as i64, Some(record.row_count as i64))
-            .await
-            .map_err(|e| workspace_error(ErrorCode::Internal, format!("touch parquet: {e}")))?;
-    }
+    // The resolved connection must already exist; the extraction foreign key
+    // fails closed instead of manufacturing a parent row.
     let row = ledger_db::ExtractionRow {
         extraction_id: record.extraction_id.clone(),
         connection_id: record.connection_id.clone(),

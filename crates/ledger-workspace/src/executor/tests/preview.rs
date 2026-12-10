@@ -39,13 +39,11 @@ async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
     // The agent embeds the historical output location in its SQL; the
     // executor translates that literal away and actually writes into the
     // per-node work dir, so the on-disk output lands one level deeper.
-    let output_path = project_dir
-        .join("tmp")
+    let output_path = ledger_parquet_catalog::tmp_root(project_dir)
         .join("dag")
         .join("run-preview-1")
         .join("transform-1.parquet");
-    let expected_output = project_dir
-        .join("tmp")
+    let expected_output = ledger_parquet_catalog::tmp_root(project_dir)
         .join("dag")
         .join("run-preview-1")
         .join("transform-1")
@@ -60,22 +58,23 @@ async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
             target: String::from("name"),
         }],
     };
+    let extract = imported_file_extract(project_dir, "extract-1", "input.parquet", &sha256);
+    let dataset = output_dataset(&extract);
+    let declared_input = ledger_parquet_catalog::resolve_dataset_ref(project_dir, &dataset)
+        .expect("resolve declared input");
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-1", "input.parquet", &sha256),
+            extract,
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 inputs: vec![TransformInput {
-                    table: DatasetRef::ProjectFile {
-                        path: String::from("input.parquet"),
-                        sha256: sha256.clone(),
-                    },
+                    table: dataset,
                     alias: None,
                 }],
                 transform: TransformSpec::Sql {
                     query: format!(
                         "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
-                        input_path.display(),
+                        declared_input.display(),
                         output_path.display()
                     ),
                 },
@@ -469,7 +468,7 @@ async fn local_extract_can_feed_load_directly() {
     let sha256 = sha256_hex(&std::fs::read(&input_path).expect("read input parquet"));
     let graph = TaskGraph {
         nodes: vec![
-            project_file_extract("extract-local", "input.parquet", &sha256),
+            imported_file_extract(project_dir, "extract-local", "input.parquet", &sha256),
             GraphNode::Load(LoadNodeConfig {
                 id: String::from("load-local"),
                 input: InputPort::Upstream {

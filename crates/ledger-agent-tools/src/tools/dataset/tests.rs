@@ -165,8 +165,8 @@ fn a_local_diff_is_never_granted_permanently() {
     let ctx = context(directory.path());
     let sha = "0".repeat(64);
     let input: DiffInput = parse_args(&json!({
-        "left": { "kind": "projectFile", "path": "a.csv", "sha256": sha },
-        "right": { "kind": "projectFile", "path": "b.csv", "sha256": sha },
+        "left": { "kind": "importedFile", "importedFileId": "import-a", "sha256": sha },
+        "right": { "kind": "importedFile", "importedFileId": "import-b", "sha256": sha },
     }))
     .expect("args");
     let prepared = input.prepare(&ctx).expect("prepare");

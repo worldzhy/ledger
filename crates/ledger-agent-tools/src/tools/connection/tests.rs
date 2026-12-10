@@ -167,6 +167,7 @@ pub(crate) fn profile() -> Connection {
 }
 
 pub(crate) fn context(project_dir: &Path) -> ToolContext {
+    config::save_connection(project_dir, &profile()).expect("connection");
     let artifact_dir = project_dir
         .join(".ledger")
         .join("sessions")
@@ -283,9 +284,7 @@ async fn manual_and_agent_share_the_missing_catalog_error() {
     let directory = tempfile::tempdir().expect("temp");
     let project_dir = directory.path();
     let ctx = context(project_dir);
-    let mut file = config::ConnectionsFile::default();
-    file.connections.push(profile());
-    config::save_connections(project_dir, &file).expect("connections");
+    config::save_connection(project_dir, &profile()).expect("connections");
     let client = fake();
 
     let manual = ledger_workspace::workbench::extract(

@@ -16,7 +16,7 @@ use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
 use ledger_types::{
     ConnectorSource, DatasetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact,
-    TaskGraph, TransformSpec,
+    TaskGraph,
 };
 
 use crate::deliver;
@@ -122,9 +122,8 @@ fn validate_delivery_dataset(dataset: &DatasetRef) -> Result<(), WorkspaceError>
     }
 }
 
-/// Verifies every workspace-file Extract source and script-file Transform at
-/// freeze time. Execution repeats the same hash check so edits after finalize
-/// cannot silently change a task's meaning.
+/// Verifies imported-file Extract sources and direct Transform inputs at freeze
+/// time. Execution repeats the same hash checks so edits cannot change meaning.
 fn validate_workspace_files_for_finalize(
     project_dir: &Path,
     graph: &TaskGraph,
@@ -132,12 +131,16 @@ fn validate_workspace_files_for_finalize(
     for node in &graph.nodes {
         match node {
             GraphNode::Extract(config) => {
-                if let ConnectorSource::ProjectFile { path, sha256 } = &config.connector {
-                    resolve_workspace_file(project_dir, path, sha256)?;
-                    let expected = DatasetRef::ProjectFile {
-                        path: path.clone(),
+                if let ConnectorSource::ImportedFile {
+                    imported_file_id,
+                    sha256,
+                } = &config.connector
+                {
+                    let expected = DatasetRef::ImportedFile {
+                        imported_file_id: imported_file_id.clone(),
                         sha256: sha256.clone(),
                     };
+                    ledger_parquet_catalog::resolve_dataset_ref(project_dir, &expected)?;
                     if config
                         .output
                         .dataset_ref
@@ -147,7 +150,7 @@ fn validate_workspace_files_for_finalize(
                         return Err(workspace_error(
                             ErrorCode::InvalidRequest,
                             format!(
-                                "extract node `{}` output does not match its workspace file source",
+                                "extract node `{}` output does not match its imported file source",
                                 config.id
                             ),
                         ));
@@ -155,37 +158,25 @@ fn validate_workspace_files_for_finalize(
                 }
             }
             GraphNode::Transform(config) => {
-                if let TransformSpec::PythonScriptFile { path, sha256 } = &config.transform {
-                    resolve_workspace_file(project_dir, path, sha256)?;
+                for input in &config.inputs {
+                    match &input.table {
+                        DatasetRef::ImportedFile { .. } => {
+                            ledger_parquet_catalog::resolve_dataset_ref(project_dir, &input.table)?;
+                        }
+                        DatasetRef::ProjectFile { .. } => {
+                            return Err(workspace_error(
+                                ErrorCode::InvalidRequest,
+                                "workspace files must enter a DAG through an imported-file Extract node",
+                            ));
+                        }
+                        _ => {}
+                    }
                 }
             }
             GraphNode::Load(_) => {}
         }
     }
     Ok(())
-}
-
-/// Resolves a workspace-relative file and verifies its content hash.
-pub(crate) fn resolve_workspace_file(
-    project_dir: &Path,
-    path: &str,
-    sha256: &str,
-) -> Result<std::path::PathBuf, WorkspaceError> {
-    let resolved = crate::store::resolve_within(project_dir, path)?;
-    if !resolved.is_file() {
-        return Err(workspace_error(
-            ErrorCode::ResourceNotFound,
-            format!("workspace file not found: {path}"),
-        ));
-    }
-    let actual = crate::store::hash_file(&resolved)?;
-    if actual != sha256 {
-        return Err(workspace_error(
-            ErrorCode::InputChanged,
-            format!("workspace file hash mismatch: {path}"),
-        ));
-    }
-    Ok(resolved)
 }
 
 /// Freeze-time structural check for the load nodes.
@@ -539,6 +530,12 @@ mod tests {
         .expect("seed task");
     }
 
+    fn seed_import(project_dir: &Path, bytes: &[u8]) -> ledger_types::ImportedFile {
+        let source = project_dir.join("input.csv");
+        std::fs::write(&source, bytes).expect("input");
+        crate::store::import_file(project_dir, &source).expect("import")
+    }
+
     fn sample_plan() -> DeliverPlan {
         DeliverPlan {
             connection_id: String::from("conn"),
@@ -650,21 +647,20 @@ mod tests {
     fn finalize_accepts_extract_transform_and_load_only_graphs() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
-        std::fs::write(project_dir.join("input.csv"), "id\n1\n").expect("input");
-        let sha256 = crate::store::sha256_hex(b"id\n1\n");
-        let dataset = DatasetRef::ProjectFile {
-            path: String::from("input.csv"),
-            sha256: sha256.clone(),
+        let imported = seed_import(project_dir, b"id\n1\n");
+        let dataset = DatasetRef::ImportedFile {
+            imported_file_id: imported.imported_file_id.clone(),
+            sha256: imported.content_hash.clone(),
         };
         let extract = GraphNode::Extract(ledger_types::ExtractNodeConfig {
             id: String::from("extract-1"),
-            connector: ConnectorSource::ProjectFile {
-                path: String::from("input.csv"),
-                sha256,
+            connector: ConnectorSource::ImportedFile {
+                imported_file_id: imported.imported_file_id.clone(),
+                sha256: imported.content_hash.clone(),
             },
             output: OutputPort {
                 name: String::from("input"),
-                dataset_ref: Some(dataset),
+                dataset_ref: Some(dataset.clone()),
             },
         });
 
@@ -688,14 +684,11 @@ mod tests {
                 nodes: vec![GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
                     inputs: vec![TransformInput {
-                        table: DatasetRef::Backup {
-                            backup_id: String::from("backup-1"),
-                            sha256: String::from("fixed"),
-                        },
+                        table: dataset.clone(),
                         alias: Some(String::from("input")),
                     }],
                     transform: TransformSpec::PythonScript {
-                        script: String::from("pass"),
+                        script_hash: String::from("fixed"),
                     },
                     requires_review: true,
                     reviewable_columns: Vec::new(),
@@ -714,17 +707,53 @@ mod tests {
     }
 
     #[test]
-    fn finalize_rejects_workspace_file_drift() {
+    fn finalize_rejects_an_extract_output_that_does_not_match_its_import() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
-        std::fs::write(project_dir.join("input.csv"), "changed").expect("input");
+        let imported = seed_import(project_dir, b"id\n1\n");
+        seed_task(project_dir, "mismatched-output");
+        let graph = TaskGraph {
+            nodes: vec![GraphNode::Extract(ledger_types::ExtractNodeConfig {
+                id: String::from("extract-1"),
+                connector: ConnectorSource::ImportedFile {
+                    imported_file_id: imported.imported_file_id,
+                    sha256: imported.content_hash,
+                },
+                output: OutputPort {
+                    name: String::from("input"),
+                    dataset_ref: Some(DatasetRef::ImportedFile {
+                        imported_file_id: String::from("another-import"),
+                        sha256: "a".repeat(64),
+                    }),
+                },
+            })],
+            edges: Vec::new(),
+        };
+        let error = finalize(project_dir, "mismatched-output", &graph, 0)
+            .expect_err("mismatched output is rejected");
+        assert!(error.to_string().contains("does not match"));
+    }
+
+    #[test]
+    fn finalize_rejects_imported_file_drift() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        let imported = seed_import(project_dir, b"original");
+        std::fs::write(
+            project_dir
+                .join(".ledger/imports")
+                .join(&imported.content_hash)
+                .join("input.csv"),
+            "changed",
+        )
+        .expect("tamper import");
         seed_task(project_dir, "drifted");
         let graph = TaskGraph {
             nodes: vec![GraphNode::Extract(ledger_types::ExtractNodeConfig {
                 id: String::from("extract-1"),
-                connector: ConnectorSource::ProjectFile {
-                    path: String::from("input.csv"),
-                    sha256: crate::store::sha256_hex(b"original"),
+                connector: ConnectorSource::ImportedFile {
+                    imported_file_id: imported.imported_file_id,
+                    sha256: imported.content_hash,
                 },
                 output: OutputPort {
                     name: String::from("input"),
@@ -997,32 +1026,24 @@ mod tests {
         let project_dir = dir.path();
 
         // 1. Configure a sqlite connection (no credential).
-        let mut file = ledger_settings::config::ConnectionsFile::default();
-        file.connections.push(Connection {
-            connection_id: String::from("conn"),
-            label: String::from("sqlite"),
-            kind: ConnectionKind::Sqlite,
-            endpoint: String::from(":memory:"),
-            credential_ref: String::new(),
-            transport: Default::default(),
-        });
-        ledger_settings::config::save_connections(project_dir, &file).expect("connections");
+        ledger_settings::config::save_connection(
+            project_dir,
+            &Connection {
+                connection_id: String::from("conn"),
+                label: String::from("sqlite"),
+                kind: ConnectionKind::Sqlite,
+                endpoint: String::from(":memory:"),
+                credential_ref: String::new(),
+                transport: Default::default(),
+            },
+        )
+        .expect("connections");
 
         // 2. Seed a committed extraction batch: parquet blob + ledger.db row.
         let parquet_bytes = b"placeholder parquet";
         let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
 
-        // Seed the connection row (extraction FKs reference it).
-        sqlx::query("INSERT INTO connection (connection_id, label, kind, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-            .bind("conn")
-            .bind("sqlite")
-            .bind("sqlite")
-            .bind("{}")
-            .bind("2026-12-01T00:00:00Z")
-            .bind("2026-12-01T00:00:00Z")
-            .execute(&pool)
-            .await
-            .expect("seed connection row");
+        // save_connection already created the parent row required by extraction.
 
         let store = ledger_db::ParquetStore::new(project_dir, pool.clone())
             .await

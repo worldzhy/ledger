@@ -1,12 +1,7 @@
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
-use ledger_types::ProjectFile;
-use serde::de::DeserializeOwned;
-use serde::Serialize;
-use walkdir::WalkDir;
+use ledger_types::{GeneratedFile, ImportedFile};
 
 use crate::error::WorkspaceError;
 
@@ -22,19 +17,20 @@ pub fn ensure_dir(path: &Path) -> Result<(), WorkspaceError> {
     Ok(())
 }
 
-/// Largest file accepted by [`import_file`]; imports are copied whole.
+/// Largest file accepted by [`import_file`]; files are copied whole.
 const MAX_IMPORT_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Copies an external file into `<project_dir>/imports` and returns its
-/// project_dir-relative path. Existing names receive a numeric suffix.
-pub fn import_file(project_dir: &Path, source: &Path) -> Result<String, WorkspaceError> {
+/// Imports an external file as immutable `.ledger/imports/<hash>/<filename>`
+/// content and returns its database identity. Equal names never overwrite.
+pub fn import_file(project_dir: &Path, source: &Path) -> Result<ImportedFile, WorkspaceError> {
     let name = source
         .file_name()
         .and_then(|value| value.to_str())
         .filter(|value| !value.is_empty() && *value != "." && *value != "..")
         .ok_or_else(|| {
             WorkspaceError::InvalidRequest(String::from("source file has no usable name"))
-        })?;
+        })?
+        .to_string();
     let metadata = fs::metadata(source)?;
     if !metadata.is_file() {
         return Err(WorkspaceError::InvalidRequest(String::from(
@@ -47,159 +43,42 @@ pub fn import_file(project_dir: &Path, source: &Path) -> Result<String, Workspac
             metadata.len()
         )));
     }
-
-    let directory = project_dir.join("imports");
-    ensure_dir(&directory)?;
-    let target = unique_target(&directory, name);
-    fs::copy(source, &target)?;
-    let target_name = target
-        .file_name()
+    let bytes = fs::read(source)?;
+    let format = source
+        .extension()
         .and_then(|value| value.to_str())
-        .unwrap_or(name);
-    Ok(format!("imports/{target_name}"))
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let project_dir = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+        Box::pin(async move {
+            let store = ledger_db::ContentStore::new(&project_dir, pool).await?;
+            store.put_imported(&new_id(), &name, &format, &bytes).await
+        })
+    })
+    .map_err(WorkspaceError::from)
 }
 
-fn unique_target(directory: &Path, name: &str) -> PathBuf {
-    let direct = directory.join(name);
-    if !direct.exists() {
-        return direct;
-    }
-    let path = Path::new(name);
-    let stem = path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or(name);
-    let extension = path.extension().and_then(|value| value.to_str());
-    let mut index = 1;
-    loop {
-        let candidate = match extension {
-            Some(extension) => directory.join(format!("{stem}-{index}.{extension}")),
-            None => directory.join(format!("{stem}-{index}")),
-        };
-        if !candidate.exists() {
-            return candidate;
-        }
-        index += 1;
-    }
+pub fn list_imported_files(project_dir: &Path) -> Result<Vec<ImportedFile>, WorkspaceError> {
+    let project_dir = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+        Box::pin(async move {
+            let store = ledger_db::ContentStore::new(&project_dir, pool).await?;
+            store.list_imported().await
+        })
+    })
+    .map_err(WorkspaceError::from)
 }
 
-/// Largest number of data files returned to the conversation panel.
-const MAX_DATA_FILES: usize = 200;
-const DATA_EXTENSIONS: &[&str] = &[
-    "csv", "tsv", "json", "jsonl", "ndjson", "parquet", "xlsx", "xls",
-];
-
-/// Lists data files under the project_dir, sorted by relative path.
-///
-/// Hidden caches and tool output live in excluded directories so the
-/// conversation panel only shows inputs the user may want to reference.
-pub fn list_project_files(project_dir: &Path) -> Result<Vec<ProjectFile>, WorkspaceError> {
-    let mut files = Vec::new();
-    for entry in WalkDir::new(project_dir)
-        .min_depth(1)
-        .into_iter()
-        .filter_entry(|entry| !is_ignored(entry.file_name().to_string_lossy().as_ref()))
-    {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(_) => continue,
-        };
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let Some(extension) = entry.path().extension().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if !DATA_EXTENSIONS
-            .iter()
-            .any(|candidate| candidate.eq_ignore_ascii_case(extension))
-        {
-            continue;
-        }
-        let metadata = match entry.metadata() {
-            Ok(metadata) => metadata,
-            Err(_) => continue,
-        };
-        let path = entry
-            .path()
-            .strip_prefix(project_dir)
-            .unwrap_or(entry.path())
-            .to_string_lossy()
-            .replace('\\', "/");
-        let modified_at = metadata
-            .modified()
-            .map(|time| {
-                DateTime::<Utc>::from(time).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-            })
-            .unwrap_or_default();
-        files.push(ProjectFile {
-            path,
-            bytes: metadata.len(),
-            modified_at,
-        });
-    }
-    files.sort_by(|left, right| left.path.cmp(&right.path));
-    files.truncate(MAX_DATA_FILES);
-    Ok(files)
-}
-
-fn is_ignored(name: &str) -> bool {
-    matches!(name, ".ledger" | ".git" | "node_modules" | ".venv")
-}
-
-/// Reads a JSON document, falling back to the default when the file is absent
-/// or empty.
-pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T, WorkspaceError> {
-    if !path.is_file() {
-        return Ok(T::default());
-    }
-    read_json_required(path)
-}
-
-/// Reads a JSON document and fails when it is missing.
-pub fn read_json_required<T: DeserializeOwned>(path: &Path) -> Result<T, WorkspaceError> {
-    let text = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&text)?)
-}
-
-/// Writes JSON through a sibling temporary file and an atomic rename.
-pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), WorkspaceError> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("path has no parent")))?;
-    ensure_dir(parent)?;
-    let text = serde_json::to_string_pretty(value)?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, format!("{text}\n"))?;
-    fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-/// Reads a JSON Lines file; missing files and blank lines yield an empty list.
-pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, WorkspaceError> {
-    if !path.is_file() {
-        return Ok(Vec::new());
-    }
-    let text = fs::read_to_string(path)?;
-    let mut values = Vec::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        values.push(serde_json::from_str(line)?);
-    }
-    Ok(values)
-}
-
-pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), WorkspaceError> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| WorkspaceError::InvalidRequest(String::from("path has no parent")))?;
-    ensure_dir(parent)?;
-    let line = serde_json::to_string(value)?;
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
-    writeln!(file, "{line}")?;
-    Ok(())
+pub fn list_generated_files(project_dir: &Path) -> Result<Vec<GeneratedFile>, WorkspaceError> {
+    let project_dir = project_dir.to_path_buf();
+    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+        Box::pin(async move {
+            let store = ledger_db::ContentStore::new(&project_dir, pool).await?;
+            store.list_generated().await
+        })
+    })
+    .map_err(WorkspaceError::from)
 }
 
 /// Session and call identifiers are used as directory names, so they must be
@@ -275,74 +154,29 @@ mod tests {
     }
 
     #[test]
-    fn jsonl_round_trip_skips_blank_lines() {
-        #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
-        struct Entry {
-            value: u32,
-        }
-        let directory = tempfile::tempdir().expect("temp dir");
-        let path = directory.path().join("entries.jsonl");
-        assert!(read_jsonl::<Entry>(&path).expect("missing").is_empty());
-        append_jsonl(&path, &Entry { value: 1 }).expect("first");
-        append_jsonl(&path, &Entry { value: 2 }).expect("second");
-        assert_eq!(
-            read_jsonl::<Entry>(&path).expect("read"),
-            vec![Entry { value: 1 }, Entry { value: 2 }]
-        );
-    }
-
-    #[test]
-    fn write_json_is_atomic_and_defaults_on_missing() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let path = directory.path().join("nested").join("policy.json");
-        #[derive(serde::Serialize, serde::Deserialize, Default, PartialEq, Debug)]
-        struct Sample {
-            value: u32,
-        }
-        assert_eq!(
-            read_json::<Sample>(&path).expect("default"),
-            Sample::default()
-        );
-        write_json(&path, &Sample { value: 7 }).expect("write");
-        assert!(path.is_file());
-        assert_eq!(
-            read_json::<Sample>(&path).expect("read"),
-            Sample { value: 7 }
-        );
-        assert!(!path.with_extension("json.tmp").exists());
-    }
-
-    #[test]
-    fn import_file_copies_into_imports_and_suffixes_collisions() {
+    fn import_file_registers_immutable_content_without_name_collisions() {
         let project_dir = tempfile::tempdir().expect("project_dir");
         let outside = tempfile::tempdir().expect("source");
         let source = outside.path().join("sales.csv");
         std::fs::write(&source, "id,amount\n1,10\n").expect("source");
 
         let first = import_file(project_dir.path(), &source).expect("first import");
-        assert_eq!(first, "imports/sales.csv");
+        let second = import_file(project_dir.path(), &source).expect("second import");
+        assert_ne!(first.imported_file_id, second.imported_file_id);
+        assert_eq!(first.content_hash, second.content_hash);
+        let path = project_dir
+            .path()
+            .join(".ledger/imports")
+            .join(&first.content_hash)
+            .join("sales.csv");
         assert_eq!(
-            std::fs::read_to_string(project_dir.path().join(&first)).expect("copy"),
+            std::fs::read_to_string(path).expect("content"),
             "id,amount\n1,10\n"
         );
-
-        let second = import_file(project_dir.path(), &source).expect("second import");
-        assert_eq!(second, "imports/sales-1.csv");
-        assert!(project_dir.path().join(second).is_file());
-    }
-
-    #[test]
-    fn list_project_files_keeps_data_extensions_sorted() {
-        let project_dir = tempfile::tempdir().expect("project_dir");
-        std::fs::create_dir_all(project_dir.path().join("nested")).expect("dir");
-        std::fs::write(project_dir.path().join("b.csv"), "id\n1\n").expect("csv");
-        std::fs::write(project_dir.path().join("nested").join("a.json"), "{}").expect("json");
-        std::fs::write(project_dir.path().join("notes.txt"), "ignore").expect("txt");
-
-        let files = list_project_files(project_dir.path()).expect("list");
-        let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-        assert_eq!(paths, vec!["b.csv", "nested/a.json"]);
-        assert!(files.iter().all(|file| file.bytes > 0));
-        assert!(files.iter().all(|file| !file.modified_at.is_empty()));
+        assert!(!project_dir.path().join("original").exists());
+        assert_eq!(
+            list_imported_files(project_dir.path()).expect("list").len(),
+            2
+        );
     }
 }

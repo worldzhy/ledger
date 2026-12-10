@@ -119,6 +119,9 @@ impl From<ledger_settings::SettingsError> for ToolError {
                 ToolError::Unauthorized(message)
             }
             ledger_settings::SettingsError::Credential(message) => ToolError::Credential(message),
+            ledger_settings::SettingsError::Database(error) => {
+                ToolError::Database(error.to_string())
+            }
             ledger_settings::SettingsError::Io(error) => ToolError::Io(error),
             ledger_settings::SettingsError::Json(error) => ToolError::Json(error),
         }

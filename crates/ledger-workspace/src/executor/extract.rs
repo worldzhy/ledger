@@ -26,12 +26,16 @@ pub(super) async fn execute_extract(
     config: &ledger_types::ExtractNodeConfig,
     task_run_id: &str,
 ) -> Result<NodeRuntime, WorkspaceError> {
-    if let ConnectorSource::ProjectFile { path, sha256 } = &config.connector {
-        let output_path = crate::dag::resolve_workspace_file(project_dir, path, sha256)?;
-        let dataset = DatasetRef::ProjectFile {
-            path: path.clone(),
+    if let ConnectorSource::ImportedFile {
+        imported_file_id,
+        sha256,
+    } = &config.connector
+    {
+        let dataset = DatasetRef::ImportedFile {
+            imported_file_id: imported_file_id.clone(),
             sha256: sha256.clone(),
         };
+        let output_path = catalog::resolve_dataset_ref(project_dir, &dataset)?;
         return Ok(NodeRuntime {
             dataset,
             output_path,
@@ -48,7 +52,7 @@ pub(super) async fn execute_extract(
             tool,
             arguments,
         } => (connection_id, tool, Some(arguments.clone())),
-        ConnectorSource::ProjectFile { .. } => unreachable!("handled above"),
+        ConnectorSource::ImportedFile { .. } => unreachable!("handled above"),
     };
 
     let batch = crate::workbench::extract_for_task_run(

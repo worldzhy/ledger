@@ -33,10 +33,7 @@ impl DiscoverInput {
                 connection.label,
                 access::kind_label(connection.kind)
             ),
-            impact: format!(
-                "只读取源端元数据，写入 .ledger/connections/{}/catalog.json，不抽取数据",
-                connection.connection_id
-            ),
+            impact: format!("只读取源端元数据，事务化更新项目数据库中的资源目录，不抽取数据",),
             reversible: true,
             fields: vec![
                 format!("连接：{}", connection.label),
@@ -83,7 +80,7 @@ impl Tool for ConnectionDiscoverTool {
             "type": "function",
             "function": {
                 "name": "connection.discover",
-                "description": "List the resources of a configured connection and record their schema, primary key and write mode in .ledger/connections/<id>/catalog.json. Returns the catalog fingerprint and a per-resource schema summary.",
+                "description": "List the resources of a configured connection and atomically replace their schema, primary key and write mode snapshot in the project database. Returns the catalog fingerprint and a per-resource schema summary.",
                 "parameters": {
                     "type": "object",
                     "properties": {

@@ -6,7 +6,7 @@ mod history;
 mod prompt;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -29,7 +29,7 @@ use ledger_workspace::store;
 
 use ledger_types::policy::{is_connection_granted, is_granted};
 
-use grants::{connection_key, remember};
+use grants::{connection_key, permanent_grant};
 use history::repair_dangling_tool_calls;
 use prompt::{system_prompt, TaskPromptContext};
 
@@ -101,6 +101,7 @@ impl TurnLocks {
 struct Authorized {
     decision: Option<ApprovalDecision>,
     source: AuthorizationSource,
+    permanent_grant: Option<ledger_db::PermanentGrant>,
 }
 
 impl AgentRuntime {
@@ -112,24 +113,33 @@ impl AgentRuntime {
     ) -> Result<ledger_types::ConversationSession, ToolError> {
         let project_dir = self.project_dir.as_path();
         let _turn = self.locks.acquire(session_id).await;
-        let mut session = session::load(project_dir, session_id)?;
-        // An interrupted turn (app restart, closed approval) can leave an
-        // assistant message whose tool calls never got responses. Model APIs
-        // reject such history, so close the gaps before sending again.
-        if repair_dangling_tool_calls(&mut session) {
-            session::save(project_dir, &session)?;
-        }
+        let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+        let mut session = ledger_db::get_conversation_session(&pool, session_id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| {
+                ToolError::InvalidRequest(format!("session `{session_id}` not found"))
+            })?;
+        // An interrupted turn (app restart, closed approval) can leave the
+        // trailing assistant message without all of its tool responses.
+        let repairs = repair_dangling_tool_calls(&mut session);
+        ledger_db::append_conversation_messages(&pool, session_id, &repairs)
+            .await
+            .map_err(db_error)?;
 
         let is_first_user_message = !session
             .messages
             .iter()
             .any(|message| message.role == ChatRole::User);
         let user_message = session::new_message(ChatRole::User, user_text);
-        if is_first_user_message {
-            session.title = session::make_title(user_text);
+        let title = is_first_user_message.then(|| session::make_title(user_text));
+        ledger_db::append_conversation_message(&pool, session_id, &user_message, title.as_deref())
+            .await
+            .map_err(db_error)?;
+        if let Some(title) = title {
+            session.title = title;
         }
         session::append(&mut session, user_message.clone());
-        session::save(project_dir, &session)?;
         self.events
             .emit(AgentEvent::message(session_id, &user_message));
 
@@ -141,7 +151,7 @@ impl AgentRuntime {
             self.credentials.get(&endpoint.credential_ref)?
         };
 
-        let mut chat_policy = policy::load(project_dir)?;
+        let chat_policy = policy::load(project_dir)?;
         let bundle = context::build(
             project_dir,
             &chat_policy.context.samples,
@@ -214,8 +224,6 @@ impl AgentRuntime {
             &diff_runs,
             self.locale,
         );
-        let session_dir = session::dir(project_dir, session_id)?;
-
         let (impact, summary, field_labels, trimmed_extra, loaded_skills, denied_notice) =
             match self.locale {
                 Locale::Chinese => {
@@ -349,16 +357,13 @@ impl AgentRuntime {
         let chat_call_id = store::new_id();
         let chat_started_at = store::now();
         let authorized = self
-            .authorize(session_id, &mut chat_policy, project_dir, &chat_prepared)
+            .authorize(session_id, &chat_policy, &chat_prepared)
             .await?;
 
         if authorized.source == AuthorizationSource::Denied {
             let notice = session::new_message(ChatRole::System, denied_notice);
-            session::append(&mut session, notice.clone());
-            session::save(project_dir, &session)?;
-            self.events.emit(AgentEvent::message(session_id, &notice));
             self.audit_model_chat(
-                &session_dir,
+                &pool,
                 session_id,
                 &chat_call_id,
                 &chat_prepared,
@@ -367,7 +372,11 @@ impl AgentRuntime {
                 0,
                 0,
                 &chat_started_at,
-            )?;
+                Some(&notice),
+            )
+            .await?;
+            session::append(&mut session, notice.clone());
+            self.events.emit(AgentEvent::message(session_id, &notice));
             self.events.emit(AgentEvent::turn_finished(session_id));
             return Ok(session);
         }
@@ -390,7 +399,7 @@ impl AgentRuntime {
             let started = Instant::now();
 
             audit::append_context(
-                &session_dir,
+                project_dir,
                 &ContextManifest {
                     endpoint: endpoint.id.clone(),
                     model: endpoint.model.clone(),
@@ -408,7 +417,8 @@ impl AgentRuntime {
                     trimmed_files: bundle.trimmed_files,
                     compressed_files: bundle.compressed_files,
                 },
-            )?;
+            )
+            .await?;
 
             let mut on_delta = |text: &str| {
                 self.events
@@ -436,7 +446,7 @@ impl AgentRuntime {
             let outcome = match outcome {
                 Ok(outcome) => {
                     self.audit_model_chat(
-                        &session_dir,
+                        &pool,
                         session_id,
                         &call_id,
                         &chat_prepared,
@@ -445,12 +455,16 @@ impl AgentRuntime {
                         request_bytes,
                         duration_ms,
                         &started_at,
-                    )?;
+                        None,
+                    )
+                    .await?;
                     outcome
                 }
                 Err(error) => {
+                    let notice =
+                        session::new_message(ChatRole::System, format!("模型调用失败：{error}"));
                     self.audit_model_chat(
-                        &session_dir,
+                        &pool,
                         session_id,
                         &call_id,
                         &chat_prepared,
@@ -459,11 +473,10 @@ impl AgentRuntime {
                         request_bytes,
                         duration_ms,
                         &started_at,
-                    )?;
-                    let notice =
-                        session::new_message(ChatRole::System, format!("模型调用失败：{error}"));
+                        Some(&notice),
+                    )
+                    .await?;
                     session::append(&mut session, notice.clone());
-                    session::save(project_dir, &session)?;
                     self.events.emit(AgentEvent::message(session_id, &notice));
                     self.events
                         .emit(AgentEvent::failed(session_id, error.to_string()));
@@ -484,8 +497,10 @@ impl AgentRuntime {
             let mut assistant = session::new_message(ChatRole::Assistant, outcome.content.clone());
             assistant.id = assistant_id.clone();
             assistant.tool_calls = outcome.tool_calls.clone();
+            ledger_db::append_conversation_message(&pool, session_id, &assistant, None)
+                .await
+                .map_err(db_error)?;
             session::append(&mut session, assistant.clone());
-            session::save(project_dir, &session)?;
             self.events
                 .emit(AgentEvent::message(session_id, &assistant));
 
@@ -495,20 +510,27 @@ impl AgentRuntime {
             }
 
             for call in &outcome.tool_calls {
-                let mut tool_policy = policy::load(project_dir)?;
-                let (result, record) = self
-                    .run_tool_call(
-                        session_id,
-                        project_dir,
-                        &mut tool_policy,
-                        &tool_context,
-                        &session_dir,
-                        call,
-                    )
+                let tool_policy = policy::load(project_dir)?;
+                let (result, record, permanent_grant) = self
+                    .run_tool_call(session_id, &tool_policy, &tool_context, call)
                     .await?;
                 let message = tool_message(call, result);
+                if let Some(record) = &record {
+                    ledger_db::append_conversation_message_with_tool_call(
+                        &pool,
+                        session_id,
+                        &message,
+                        record,
+                        permanent_grant.as_ref(),
+                    )
+                    .await
+                    .map_err(db_error)?;
+                } else {
+                    ledger_db::append_conversation_message(&pool, session_id, &message, None)
+                        .await
+                        .map_err(db_error)?;
+                }
                 session::append(&mut session, message.clone());
-                session::save(project_dir, &session)?;
                 self.events.emit(AgentEvent::message(session_id, &message));
                 if let Some(record) = record {
                     self.events
@@ -530,8 +552,13 @@ impl AgentRuntime {
     ) -> Result<ledger_types::ConversationSession, ToolError> {
         let project_dir = self.project_dir.as_path();
         let _turn = self.locks.acquire(session_id).await;
-        let mut session = session::load(project_dir, session_id)?;
-        let session_dir = session::dir(project_dir, session_id)?;
+        let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+        let mut session = ledger_db::get_conversation_session(&pool, session_id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| {
+                ToolError::InvalidRequest(format!("session `{session_id}` not found"))
+            })?;
         let tool_context = ToolContext::load(
             project_dir,
             &self.global_root,
@@ -571,13 +598,16 @@ impl AgentRuntime {
             .request(&prepared.summary, &prepared.request_hash)
             .authorized(Some(decision.clone()), Some(AuthorizationSource::Denied))
             .settle(&rejected, store::now());
-            audit::append_tool_call(&session_dir, &record)?;
             let notice = session::new_message(
                 ChatRole::System,
                 "用户拒绝了本次工具调用，没有发送任何内容。",
             );
+            ledger_db::append_conversation_message_with_tool_call(
+                &pool, session_id, &notice, &record, None,
+            )
+            .await
+            .map_err(db_error)?;
             session::append(&mut session, notice.clone());
-            session::save(project_dir, &session)?;
             self.events.emit(AgentEvent::message(session_id, &notice));
             self.events
                 .emit(AgentEvent::tool_finished(session_id, &record));
@@ -596,7 +626,6 @@ impl AgentRuntime {
         .request(&prepared.summary, &prepared.request_hash)
         .authorized(Some(decision.clone()), Some(decision.source()))
         .settle(&result, store::now());
-        audit::append_tool_call(&session_dir, &record)?;
 
         let content = match result.status {
             ToolStatus::Succeeded => format!(
@@ -616,8 +645,12 @@ impl AgentRuntime {
         let mut message = session::new_message(ChatRole::Assistant, content);
         message.tool_name = Some(prepared.tool.clone());
         message.tool_result = Some(result);
+        ledger_db::append_conversation_message_with_tool_call(
+            &pool, session_id, &message, &record, None,
+        )
+        .await
+        .map_err(db_error)?;
         session::append(&mut session, message.clone());
-        session::save(project_dir, &session)?;
         self.events.emit(AgentEvent::message(session_id, &message));
         self.events
             .emit(AgentEvent::tool_finished(session_id, &record));
@@ -627,12 +660,17 @@ impl AgentRuntime {
     async fn run_tool_call(
         &self,
         session_id: &str,
-        project_dir: &Path,
-        project_policy: &mut ProjectPolicy,
+        project_policy: &ProjectPolicy,
         tool_context: &ToolContext,
-        session_dir: &Path,
         call: &ledger_types::ModelToolCall,
-    ) -> Result<(ToolResult, Option<ToolCallRecord>), ToolError> {
+    ) -> Result<
+        (
+            ToolResult,
+            Option<ToolCallRecord>,
+            Option<ledger_db::PermanentGrant>,
+        ),
+        ToolError,
+    > {
         if self
             .registry
             .get(&call.tool)
@@ -659,8 +697,7 @@ impl AgentRuntime {
             )
             .authorized(None, Some(AuthorizationSource::Denied))
             .settle(&result, store::now());
-            audit::append_tool_call(session_dir, &record)?;
-            return Ok((result, Some(record)));
+            return Ok((result, Some(record), None));
         }
 
         let started_at = store::now();
@@ -689,19 +726,19 @@ impl AgentRuntime {
                     store::sha256_hex(call.arguments.as_bytes()),
                 )
                 .settle(&result, store::now());
-                audit::append_tool_call(session_dir, &record)?;
-                return Ok((result, Some(record)));
+                return Ok((result, Some(record), None));
             }
         };
 
         let prepared = plan.prepared().clone();
         let authorized = if plan.approval_required() {
-            self.authorize(session_id, project_policy, project_dir, &prepared)
+            self.authorize(session_id, project_policy, &prepared)
                 .await?
         } else {
             Authorized {
                 decision: None,
                 source: AuthorizationSource::Automatic,
+                permanent_grant: None,
             }
         };
 
@@ -722,8 +759,7 @@ impl AgentRuntime {
                 Some(AuthorizationSource::Denied),
             )
             .settle(&result, store::now());
-            audit::append_tool_call(session_dir, &record)?;
-            return Ok((result, Some(record)));
+            return Ok((result, Some(record), None));
         }
 
         let result = plan.execute(tool_context, &call.id).await;
@@ -738,15 +774,13 @@ impl AgentRuntime {
         .request(&prepared.summary, &prepared.request_hash)
         .authorized(authorized.decision.clone(), Some(authorized.source))
         .settle(&result, store::now());
-        audit::append_tool_call(session_dir, &record)?;
-        Ok((result, Some(record)))
+        Ok((result, Some(record), authorized.permanent_grant))
     }
 
     async fn authorize(
         &self,
         session_id: &str,
-        policy: &mut ProjectPolicy,
-        project_dir: &Path,
+        policy: &ProjectPolicy,
         prepared: &PreparedCall,
     ) -> Result<Authorized, ToolError> {
         let connection_key = connection_key(prepared);
@@ -758,6 +792,7 @@ impl AgentRuntime {
             return Ok(Authorized {
                 decision: None,
                 source: AuthorizationSource::ProjectPolicy,
+                permanent_grant: None,
             });
         }
 
@@ -777,15 +812,16 @@ impl AgentRuntime {
             return Ok(Authorized {
                 decision: Some(decision),
                 source: AuthorizationSource::Denied,
+                permanent_grant: None,
             });
         }
 
-        if decision.action == ApprovalAction::AllowProject
-            && prepared.permanent_allowed
-            && remember(policy, prepared, connection_key.as_ref())
-        {
-            policy::save(project_dir, policy)?;
-        }
+        let pending_grant =
+            if decision.action == ApprovalAction::AllowProject && prepared.permanent_allowed {
+                Some(permanent_grant(prepared, connection_key.as_ref()))
+            } else {
+                None
+            };
 
         let source =
             if decision.action == ApprovalAction::AllowProject && !prepared.permanent_allowed {
@@ -796,13 +832,14 @@ impl AgentRuntime {
         Ok(Authorized {
             decision: Some(decision),
             source,
+            permanent_grant: pending_grant,
         })
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn audit_model_chat(
+    async fn audit_model_chat(
         &self,
-        session_dir: &Path,
+        pool: &sqlx::SqlitePool,
         session_id: &str,
         call_id: &str,
         prepared: &PreparedCall,
@@ -811,6 +848,7 @@ impl AgentRuntime {
         bytes_out: u64,
         duration_ms: u64,
         started_at: &str,
+        message: Option<&ChatMessage>,
     ) -> Result<(), ToolError> {
         let record = ToolCallRecord::start(
             call_id,
@@ -823,8 +861,36 @@ impl AgentRuntime {
         .request(&prepared.summary, &prepared.request_hash)
         .authorized(authorized.decision.clone(), Some(authorized.source))
         .closed(status, bytes_out, duration_ms, store::now());
-        audit::append_tool_call(session_dir, &record)
+        if let Some(message) = message {
+            ledger_db::append_conversation_message_with_tool_call(
+                pool,
+                session_id,
+                message,
+                &record,
+                authorized.permanent_grant.as_ref(),
+            )
+            .await
+            .map_err(db_error)
+        } else {
+            let mut transaction = pool.begin().await.map_err(|error| db_error(error.into()))?;
+            ledger_db::insert_tool_call_in_transaction(&mut transaction, &record)
+                .await
+                .map_err(db_error)?;
+            if let Some(grant) = authorized.permanent_grant.as_ref() {
+                ledger_db::insert_permanent_grant_in_transaction(&mut transaction, grant)
+                    .await
+                    .map_err(db_error)?;
+            }
+            transaction
+                .commit()
+                .await
+                .map_err(|error| db_error(error.into()))
+        }
     }
+}
+
+fn db_error(error: ledger_db::DbError) -> ToolError {
+    ToolError::Database(error.to_string())
 }
 
 fn tool_message(call: &ledger_types::ModelToolCall, result: ToolResult) -> ChatMessage {

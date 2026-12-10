@@ -5,19 +5,18 @@ use ledger_types::{ChatMessage, ChatRole, ConversationSession, ConversationSumma
 use crate::error::ToolError;
 use ledger_workspace::store;
 
-pub const SESSION_FILE: &str = "session.json";
-
+/// Session artifact directory. Transcript state lives only in `ledger.db`.
 pub fn dir(project_dir: &Path, id: &str) -> Result<PathBuf, ToolError> {
     store::validate_id(id)?;
     Ok(store::sessions_dir(project_dir).join(id))
 }
 
-pub fn create(project_dir: &Path) -> Result<ConversationSession, ToolError> {
+pub async fn create(project_dir: &Path) -> Result<ConversationSession, ToolError> {
     let id = store::new_id();
-    create_with_id(project_dir, &id)
+    create_with_id(project_dir, &id).await
 }
 
-fn create_with_id(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
+async fn create_with_id(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
     let now = store::now();
     let session = ConversationSession {
         id: id.to_string(),
@@ -28,60 +27,27 @@ fn create_with_id(project_dir: &Path, id: &str) -> Result<ConversationSession, T
         messages: Vec::new(),
     };
     store::ensure_dir(&dir(project_dir, id)?)?;
-    save(project_dir, &session)?;
+    let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+    ledger_db::create_conversation_session(&pool, &session)
+        .await
+        .map_err(db_error)?;
     Ok(session)
 }
 
-pub fn load(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
-    let path = dir(project_dir, id)?.join(SESSION_FILE);
-    if !path.is_file() {
-        return Err(ToolError::InvalidRequest(format!(
-            "session `{id}` not found"
-        )));
-    }
-    Ok(store::read_json_required(&path)?)
+pub async fn load(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
+    store::validate_id(id)?;
+    let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+    ledger_db::get_conversation_session(&pool, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| ToolError::InvalidRequest(format!("session `{id}` not found")))
 }
 
-pub fn save(project_dir: &Path, session: &ConversationSession) -> Result<(), ToolError> {
-    let path = dir(project_dir, &session.id)?.join(SESSION_FILE);
-    Ok(store::write_json(&path, session)?)
-}
-
-pub fn list(project_dir: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {
-    summarize_dir(&store::sessions_dir(project_dir), limit)
-}
-
-fn summarize_dir(directory: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {
-    if !directory.is_dir() {
-        return Ok(Vec::new());
-    }
-
-    let mut summaries = Vec::new();
-    for entry in std::fs::read_dir(directory)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let path = entry.path().join(SESSION_FILE);
-        let session: ConversationSession = match store::read_json_required(&path) {
-            Ok(session) => session,
-            Err(_) => continue,
-        };
-        summaries.push(summary_of(&session));
-    }
-    summaries.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
-    summaries.truncate(limit);
-    Ok(summaries)
-}
-
-fn summary_of(session: &ConversationSession) -> ConversationSummary {
-    ConversationSummary {
-        id: session.id.clone(),
-        title: session.title.clone(),
-        pinned: session.pinned,
-        updated_at: session.updated_at.clone(),
-        message_count: session.messages.len() as u64,
-    }
+pub async fn list(project_dir: &Path, limit: usize) -> Result<Vec<ConversationSummary>, ToolError> {
+    let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+    ledger_db::list_conversation_sessions(&pool, limit)
+        .await
+        .map_err(db_error)
 }
 
 pub fn new_message(role: ChatRole, content: impl Into<String>) -> ChatMessage {
@@ -110,7 +76,8 @@ pub fn make_title(text: &str) -> String {
     title
 }
 
-/// Appends a message and refreshes the timestamp.
+/// Updates the in-memory projection returned by the runtime. Persistence is an
+/// independent incremental repository operation, never a whole-session save.
 pub fn append(session: &mut ConversationSession, message: ChatMessage) {
     session.messages.push(message);
     session.updated_at = store::now();
@@ -120,74 +87,62 @@ pub fn session_dir(project_dir: &Path, id: &str) -> Result<PathBuf, ToolError> {
     dir(project_dir, id)
 }
 
-pub fn rename(
+pub async fn rename(
     project_dir: &Path,
     id: &str,
     title: String,
 ) -> Result<ConversationSession, ToolError> {
-    let mut session = load(project_dir, id)?;
-    session.title = title.trim().to_string();
-    if session.title.is_empty() {
-        session.title = String::from("(空会话)");
+    store::validate_id(id)?;
+    let mut title = title.trim().to_string();
+    if title.is_empty() {
+        title = String::from("(空会话)");
     }
-    session.updated_at = store::now();
-    save(project_dir, &session)?;
-    Ok(session)
+    let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+    ledger_db::rename_conversation_session(&pool, id, &title)
+        .await
+        .map_err(db_error)
 }
 
-pub fn toggle_pinned(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
-    let mut session = load(project_dir, id)?;
-    session.pinned = !session.pinned;
-    session.updated_at = store::now();
-    save(project_dir, &session)?;
-    Ok(session)
+pub async fn toggle_pinned(project_dir: &Path, id: &str) -> Result<ConversationSession, ToolError> {
+    store::validate_id(id)?;
+    let pool = ledger_db::open(project_dir).await.map_err(db_error)?;
+    ledger_db::toggle_conversation_session_pinned(&pool, id)
+        .await
+        .map_err(db_error)
+}
+
+fn db_error(error: ledger_db::DbError) -> ToolError {
+    ToolError::Database(error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn create_load_list_round_trip() {
+    #[tokio::test]
+    async fn create_load_list_round_trip_uses_only_sqlite_for_transcript_state() {
         let directory = tempfile::tempdir().expect("temp dir");
         let project_dir = directory.path();
-        let mut session = create(project_dir).expect("create");
-        append(&mut session, new_message(ChatRole::User, "分析销售数据"));
-        session.title = make_title("分析销售数据");
-        save(project_dir, &session).expect("save");
+        let session = create(project_dir).await.expect("create");
+        let pool = ledger_db::open(project_dir).await.expect("open");
+        let message = new_message(ChatRole::User, "分析销售数据");
+        ledger_db::append_conversation_message(&pool, &session.id, &message, Some("分析销售数据"))
+            .await
+            .expect("append");
 
-        let loaded = load(project_dir, &session.id).expect("load");
+        let loaded = load(project_dir, &session.id).await.expect("load");
         assert_eq!(loaded.messages.len(), 1);
         assert_eq!(loaded.title, "分析销售数据");
+        assert_eq!(loaded.messages[0].id, message.id);
 
-        let summaries = list(project_dir, 10).expect("list");
+        let summaries = list(project_dir, 10).await.expect("list");
         assert_eq!(summaries.len(), 1);
         assert_eq!(summaries[0].id, session.id);
-    }
-
-    /// Sessions written before the scratch scope was removed still carry a
-    /// `scope` key; loading them must ignore it instead of failing.
-    #[test]
-    fn legacy_sessions_with_a_scope_key_still_load() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let project_dir = directory.path();
-        let session = create(project_dir).expect("create");
-        let path = dir(project_dir, &session.id)
+        assert_eq!(summaries[0].message_count, 1);
+        assert!(!dir(project_dir, &session.id)
             .expect("dir")
-            .join(SESSION_FILE);
-        let legacy = serde_json::json!({
-            "id": session.id,
-            "title": "旧会话",
-            "scope": "project",
-            "createdAt": session.created_at,
-            "updatedAt": session.updated_at,
-            "messages": [],
-        });
-        std::fs::write(&path, serde_json::to_string(&legacy).expect("json")).expect("write");
-
-        let loaded = load(project_dir, &session.id).expect("load");
-        assert_eq!(loaded.title, "旧会话");
-        assert!(loaded.messages.is_empty());
+            .join("session.json")
+            .exists());
     }
 
     #[test]
@@ -197,9 +152,9 @@ mod tests {
         assert_eq!(make_title("  "), "新会话");
     }
 
-    #[test]
-    fn path_traversal_is_rejected() {
+    #[tokio::test]
+    async fn path_traversal_is_rejected() {
         let directory = tempfile::tempdir().expect("temp dir");
-        assert!(load(directory.path(), "../escape").is_err());
+        assert!(load(directory.path(), "../escape").await.is_err());
     }
 }
