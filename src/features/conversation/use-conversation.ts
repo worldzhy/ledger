@@ -32,6 +32,7 @@ export function useConversation({
 }) {
   const [active, setActive] = useState<ConversationSession | null>(null);
   const [draft, setDraft] = useState("");
+  const [referenceInsertionRevision, setReferenceInsertionRevision] = useState(0);
   const [inferOpen, setInferOpen] = useState(false);
   const [inferPath, setInferPath] = useState("");
   const [inferInstruction, setInferInstruction] = useState("");
@@ -59,7 +60,8 @@ export function useConversation({
   );
 
   const insertReference = useCallback((text: string) => {
-    setDraft((current) => (current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text}` : text));
+    setDraft((current) => (current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text} ` : `${text} `));
+    setReferenceInsertionRevision((current) => current + 1);
   }, []);
 
   const openSession = useCallback(
@@ -276,6 +278,7 @@ export function useConversation({
     capabilitiesRevision,
     draft,
     setDraft,
+    referenceInsertionRevision,
     inferOpen,
     setInferOpen,
     inferPath,

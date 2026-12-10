@@ -30,6 +30,7 @@ vi.mock("./use-conversation", () => ({
     capabilitiesRevision: 0,
     draft: "",
     setDraft: vi.fn(),
+    referenceInsertionRevision: 0,
     error: null,
     clearError: vi.fn(),
     restoreCardOpen: false,

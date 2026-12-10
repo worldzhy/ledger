@@ -226,3 +226,16 @@ describe("useConversation tool completion", () => {
     expect(onTasksChanged).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("useConversation reference insertion", () => {
+  it("adds a trailing space and signals the composer to place its caret", () => {
+    const { result } = renderHook(() => useConversation({ projectDir: null, disabled: false }), {
+      wrapper: wrapWithProvider(),
+    });
+
+    act(() => result.current.insertReference("[引用] importedFile:file-1@abc123"));
+
+    expect(result.current.draft).toBe("[引用] importedFile:file-1@abc123 ");
+    expect(result.current.referenceInsertionRevision).toBe(1);
+  });
+});

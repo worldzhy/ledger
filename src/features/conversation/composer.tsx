@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
-import type { PromptCapabilities } from "@/lib/generated";
+import type { ImportedFile, PromptCapabilities } from "@/lib/generated";
 
 type CapabilitySource = "builtin" | "global" | "project";
 type CommandItem = {
@@ -32,6 +32,8 @@ export function Composer({
   projectDir,
   capabilitiesRevision,
   draft,
+  importedFiles,
+  referenceInsertionRevision,
   locked,
   hasApprovals,
   onChange,
@@ -41,6 +43,8 @@ export function Composer({
   projectDir: string | null;
   capabilitiesRevision: number;
   draft: string;
+  importedFiles: ImportedFile[] | null;
+  referenceInsertionRevision: number;
   locked: boolean;
   hasApprovals: boolean;
   onChange: (value: string) => void;
@@ -206,6 +210,8 @@ export function Composer({
           inputRef={inputRef}
           draft={draft}
           command={activeCommand}
+          importedFiles={importedFiles}
+          referenceInsertionRevision={referenceInsertionRevision}
           referenceLabel={dict.importFile}
           placeholder={dict.placeholder}
           locked={locked}
@@ -268,6 +274,8 @@ function ComposerEditor({
   inputRef,
   draft,
   command,
+  importedFiles,
+  referenceInsertionRevision,
   referenceLabel,
   placeholder,
   locked,
@@ -280,6 +288,8 @@ function ComposerEditor({
   inputRef: RefObject<HTMLDivElement | null>;
   draft: string;
   command: CommandItem | null;
+  importedFiles: ImportedFile[] | null;
+  referenceInsertionRevision: number;
   referenceLabel: string;
   placeholder: string;
   locked: boolean;
@@ -290,17 +300,21 @@ function ComposerEditor({
   onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
 }) {
   const lastInput = useRef<string | null>(null);
+  const previousReferenceInsertionRevision = useRef(referenceInsertionRevision);
 
   useLayoutEffect(() => {
     const input = inputRef.current;
+    const referenceInserted = previousReferenceInsertionRevision.current !== referenceInsertionRevision;
+    previousReferenceInsertionRevision.current = referenceInsertionRevision;
     if (!input || lastInput.current === draft) {
       lastInput.current = null;
       return;
     }
     const focused = document.activeElement === input;
-    renderComposerContent(input, draft, command, referenceLabel);
-    if (focused) moveCaretToEnd(input);
-  }, [command?.content, command?.name, draft, inputRef, referenceLabel]);
+    renderComposerContent(input, draft, command, importedFiles, referenceLabel);
+    if (referenceInserted) input.focus();
+    if (focused || referenceInserted) moveCaretToEnd(input);
+  }, [command?.content, command?.name, draft, importedFiles, inputRef, referenceInsertionRevision, referenceLabel]);
 
   return (
     <div className="relative">
@@ -337,12 +351,14 @@ function renderComposerContent(
   input: HTMLDivElement,
   draft: string,
   command: CommandItem | null,
+  importedFiles: ImportedFile[] | null,
   referenceLabel: string,
 ) {
   input.replaceChildren();
   let remaining = draft;
   if (command && draft.startsWith(command.content)) {
-    appendComposerToken(input, command.content, `/ ${command.name}`, "command");
+    const commandName = command.id === "builtin:create-skill" ? "Create Skill" : command.name;
+    appendComposerToken(input, command.content, `[${commandName}]`, "command");
     remaining = draft.slice(command.content.length);
   }
 
@@ -351,10 +367,23 @@ function renderComposerContent(
   for (const match of remaining.matchAll(referencePattern)) {
     const index = match.index;
     if (index > position) input.append(document.createTextNode(remaining.slice(position, index)));
-    appendComposerToken(input, match[0], referenceLabel, "reference");
+    const filename = referenceFilename(match[0], importedFiles, referenceLabel);
+    appendComposerToken(input, match[0], `[${filename}]`, "reference");
     position = index + match[0].length;
   }
   if (position < remaining.length) input.append(document.createTextNode(remaining.slice(position)));
+}
+
+function referenceFilename(raw: string, importedFiles: ImportedFile[] | null, fallback: string): string {
+  const imported = raw.match(/importedFile:([^@\s]+)@([^\s]+)/);
+  if (imported) {
+    return (
+      importedFiles?.find((file) => file.importedFileId === imported[1] && file.contentHash === imported[2])
+        ?.filename ?? fallback
+    );
+  }
+  const path = raw.replace(/^(?:\[引用\]|\[ref\])\s*/, "");
+  return path.split(/[\\/]/).pop() || fallback;
 }
 
 function appendComposerToken(input: HTMLDivElement, raw: string, label: string, kind: "command" | "reference") {

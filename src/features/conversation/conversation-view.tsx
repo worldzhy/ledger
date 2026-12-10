@@ -77,6 +77,7 @@ export function ConversationView({
     capabilitiesRevision,
     draft,
     setDraft,
+    referenceInsertionRevision,
     error,
     clearError,
     restoreCardOpen,
@@ -330,6 +331,8 @@ export function ConversationView({
                 projectDir={projectDir}
                 capabilitiesRevision={capabilitiesRevision}
                 draft={draft}
+                importedFiles={importedFiles}
+                referenceInsertionRevision={referenceInsertionRevision}
                 locked={locked}
                 hasApprovals={approvals.length > 0}
                 onChange={setDraft}
