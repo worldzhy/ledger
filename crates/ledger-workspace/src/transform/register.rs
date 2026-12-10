@@ -11,18 +11,17 @@ use ledger_types::{
 use sha2::{Digest, Sha256};
 
 use super::validate::validate_inputs;
-use super::{dir, prune_transforms, TransformFailure, EVIDENCE_FILE};
+use super::{prune_transforms, TransformFailure};
 use crate::error::{ErrorCode, WorkspaceError};
 use crate::store;
+use ledger_parquet_catalog as catalog;
 
 const RESULT_FILE: &str = "result.parquet";
+const EVIDENCE_FILE: &str = "evidence.parquet";
 
-/// Persists a built record, copying its result and evidence files into the
-/// transform directory, enforcing the reviewable-result contract and
-/// recomputing content hashes.
-///
-/// Returns the attempt so a caller can surface the human-readable failure
-/// detail that the manifest does not store.
+/// Stages, verifies and commits result/evidence blobs before publishing the
+/// transform row. Review preparation happens entirely in staging, so its schema
+/// and row-id rewrites are included in the immutable content hashes.
 fn register(
     project_dir: &Path,
     mut record: TransformRecord,
@@ -30,92 +29,88 @@ fn register(
     evidence_source: Option<&Path>,
 ) -> Result<TransformAttempt, WorkspaceError> {
     store::validate_id(&record.transform_id)?;
-    let target = dir(project_dir, &record.transform_id);
-    store::ensure_dir(&target)?;
-
-    if let Some(source) = result_source {
-        std::fs::copy(source, target.join(RESULT_FILE))?;
-        record.result_ref = Some(RESULT_FILE.to_string());
+    let staging = catalog::transform_staging_dir(project_dir, &record.transform_id)?;
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)?;
     }
-    if let Some(source) = evidence_source {
-        std::fs::copy(source, target.join(EVIDENCE_FILE))?;
-        record.evidence_ref = Some(EVIDENCE_FILE.to_string());
-    }
+    store::ensure_dir(&staging)?;
+    let mut commits = Vec::new();
 
-    // A reviewable result must carry stable row ids and per-row evidence before
-    // any row may leave `pending` (ADR-016 decisions four and six). A flow that
-    // violates the contract yields no reviewable record at all.
     let mut message = None;
-    if record.status == TransformStatus::Succeeded && record.requires_review {
-        match prepare_reviewable(&target, &record.reviewable_columns) {
-            Ok(counts) => record.review_counts = Some(counts),
-            Err(failure) => {
-                record.status = TransformStatus::Failed;
-                record.error_code = Some(failure.code);
-                record.result_ref = None;
-                record.evidence_ref = None;
-                record.review_counts = None;
-                record.semantic_hash = None;
-                message = Some(failure.message);
-                for name in [RESULT_FILE, EVIDENCE_FILE] {
-                    let _ = std::fs::remove_file(target.join(name));
+    if record.status == TransformStatus::Succeeded {
+        let source = result_source.ok_or_else(|| {
+            WorkspaceError::InvalidRequest(String::from("succeeded transform has no result"))
+        })?;
+        let result_path = staging.join(RESULT_FILE);
+        std::fs::copy(source, &result_path)?;
+        if let Some(source) = evidence_source {
+            std::fs::copy(source, staging.join(EVIDENCE_FILE))?;
+        }
+
+        if record.requires_review {
+            match prepare_reviewable(&staging, &record.reviewable_columns) {
+                Ok(counts) => record.review_counts = Some(counts),
+                Err(failure) => {
+                    record.status = TransformStatus::Failed;
+                    record.error_code = Some(failure.code);
+                    record.review_counts = None;
+                    record.semantic_hash = None;
+                    message = Some(failure.message);
                 }
+            }
+        }
+
+        if record.status == TransformStatus::Succeeded {
+            record.schema = ledger_parquet_io::read_schema(&result_path).ok();
+            record.row_count = ledger_parquet_io::num_rows(&result_path).ok();
+            record.bytes = Some(std::fs::metadata(&result_path)?.len());
+            let result_hash = store::hash_file(&result_path)?;
+            record.result_hash = Some(result_hash.clone());
+            commits.push(catalog::commit_file_guarded(
+                project_dir,
+                &result_path,
+                &result_hash,
+                record.row_count.map(|count| count as i64),
+            )?);
+
+            let evidence_path = staging.join(EVIDENCE_FILE);
+            if evidence_path.is_file() {
+                let evidence_hash = store::hash_file(&evidence_path)?;
+                record.evidence_hash = Some(evidence_hash.clone());
+                let evidence_rows = ledger_parquet_io::num_rows(&evidence_path)
+                    .ok()
+                    .map(|count| count as i64);
+                commits.push(catalog::commit_file_guarded(
+                    project_dir,
+                    &evidence_path,
+                    &evidence_hash,
+                    evidence_rows,
+                )?);
             }
         }
     }
 
-    if let Some(result_ref) = &record.result_ref {
-        let path = target.join(result_ref);
-        record.schema = ledger_parquet_io::read_schema(&path).ok();
-        record.row_count = ledger_parquet_io::num_rows(&path).ok();
-        record.bytes = std::fs::metadata(&path).ok().map(|m| m.len());
-        record.result_hash = Some(store::hash_file(&path)?);
+    if record.status == TransformStatus::Failed {
+        record.result_hash = None;
+        record.evidence_hash = None;
+        record.schema = None;
+        record.row_count = None;
+        record.bytes = None;
     }
-
-    // ADR-029: no more manifest.json — the record lives in ledger.db.
-    // The parquet shards still live under `.ledger/transforms/<id>/`.
-    mirror_to_db(project_dir, &record, &target)?;
+    let _ = std::fs::remove_dir_all(&staging);
+    mirror_to_db(project_dir, &record)?;
+    for commit in commits {
+        let _ = commit.disarm();
+    }
     Ok(TransformAttempt { record, message })
 }
 
-/// ADR-029: mirrors the transform record into ledger.db. Source of truth.
-/// Failure here is fatal — the registration does not commit without it.
-fn mirror_to_db(
-    project_dir: &Path,
-    record: &TransformRecord,
-    target: &Path,
-) -> Result<(), WorkspaceError> {
+/// Publishes the transform record after its Parquet dependencies are indexed.
+fn mirror_to_db(project_dir: &Path, record: &TransformRecord) -> Result<(), WorkspaceError> {
     use crate::error::workspace_error;
     let record = record.clone();
-    let target = target.to_path_buf();
-    let project_dir = project_dir.to_path_buf();
-    ledger_db::run_sync(&project_dir.clone(), move |pool| {
+    ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move {
-            let store = ledger_db::ParquetStore::new(&project_dir, pool.clone())
-                .await
-                .map_err(|e| ledger_db::DbError::Other(format!("parquet store: {e}")))?;
-            // Touch result.parquet index row if present.
-            if let (Some(hash), Some(row_count)) = (&record.result_hash, record.row_count) {
-                let size = std::fs::metadata(target.join("result.parquet"))
-                    .map(|m| m.len() as i64)
-                    .unwrap_or(0);
-                store
-                    .touch_index(hash, size, Some(row_count as i64))
-                    .await
-                    .map_err(|e| ledger_db::DbError::Other(format!("touch result: {e}")))?;
-            }
-            // Compute evidence.parquet hash + touch its index row if present.
-            if let Some(rel) = &record.evidence_ref {
-                let path = target.join(rel);
-                if let Ok(bytes) = std::fs::read(&path) {
-                    let hash = store::sha256_hex(&bytes);
-                    let row_count = ledger_parquet_io::num_rows(&path).ok().map(|n| n as i64);
-                    store
-                        .touch_index(&hash, bytes.len() as i64, row_count)
-                        .await
-                        .map_err(|e| ledger_db::DbError::Other(format!("touch evidence: {e}")))?;
-                }
-            }
             let row = ledger_db::TransformRunRow {
                 transform_id: record.transform_id.clone(),
                 kind: record.kind.as_str().to_string(),
@@ -143,14 +138,9 @@ fn mirror_to_db(
                     .and_then(|s| serde_json::to_value(s).ok()),
                 row_count: record.row_count.map(|n| n as i64),
                 bytes: record.bytes.map(|n| n as i64),
-                result_ref: record.result_ref.clone(),
                 result_hash: record.result_hash.clone(),
                 semantic_hash: record.semantic_hash.clone(),
-                evidence_ref: record.evidence_ref.clone(),
-                review_counts: record
-                    .review_counts
-                    .as_ref()
-                    .and_then(|r| serde_json::to_value(r).ok()),
+                evidence_hash: record.evidence_hash.clone(),
                 max_rows: record.max_rows.map(|n| n as i64),
                 started_at: record.started_at.clone(),
                 finished_at: record.finished_at.clone(),
@@ -517,10 +507,9 @@ pub fn register_transform(
         schema: None,
         row_count: None,
         bytes: None,
-        result_ref: None,
         result_hash: None,
         semantic_hash: None,
-        evidence_ref: None,
+        evidence_hash: None,
         review_counts: None,
         status,
         error_code: failure.as_ref().map(|failure| failure.code),

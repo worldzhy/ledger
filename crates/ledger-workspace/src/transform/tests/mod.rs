@@ -129,7 +129,7 @@ fn failed_transform_records_without_result() {
     let record = attempt.record;
     assert_eq!(record.status, TransformStatus::Failed);
     assert_eq!(record.error_code, Some(ErrorCode::ResourceNotFound));
-    assert!(record.result_ref.is_none());
+    assert!(record.result_hash.is_none());
     assert!(record.semantic_hash.is_none());
     assert!(record.review_counts.is_none());
     assert!(attempt
@@ -137,6 +137,55 @@ fn failed_transform_records_without_result() {
         .as_deref()
         .unwrap_or_default()
         .contains("no result file"));
+}
+
+#[test]
+fn failed_transform_record_commit_reclaims_new_result_and_evidence() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let project_dir = root.path();
+    let result = project_dir.join("outputs/result.parquet");
+    let evidence = project_dir.join("outputs/evidence.parquet");
+    write_parquet(&result);
+    write_evidence(&evidence, &["r1", "r2"]);
+    let result_hash = ledger_types::sha256_hex(&fs::read(&result).expect("result bytes"));
+    let evidence_hash = ledger_types::sha256_hex(&fs::read(&evidence).expect("evidence bytes"));
+    let project = project_dir.to_path_buf();
+    ledger_db::run_sync(&project, move |pool| {
+        Box::pin(async move {
+            sqlx::query(
+                "CREATE TRIGGER reject_transform_record BEFORE INSERT ON transform_run
+                 BEGIN SELECT RAISE(ABORT, 'record blocked'); END",
+            )
+            .execute(&pool)
+            .await?;
+            Ok(())
+        })
+    })
+    .expect("reject transform record");
+
+    register_transform(
+        project_dir,
+        RegisterTransform {
+            node_id: "transform-1",
+            task_run_id: "run-1",
+            result_path: &result,
+            evidence_path: Some(&evidence),
+            implementation: "SELECT 1",
+            inputs: Vec::new(),
+            requires_review: false,
+            reviewable_columns: Vec::new(),
+            retry_of: None,
+            started_at: "2026-01-01T00:00:00Z",
+            finished_at: "2026-01-01T00:00:01Z",
+        },
+    )
+    .expect_err("record commit failure");
+
+    for hash in [result_hash, evidence_hash] {
+        assert!(!ledger_parquet_catalog::parquet_file(project_dir, &hash)
+            .expect("parquet path")
+            .exists());
+    }
 }
 
 #[test]
@@ -225,10 +274,9 @@ pub(super) fn stored_record(
         schema: None,
         row_count: None,
         bytes: None,
-        result_ref: None,
         result_hash: None,
         semantic_hash: None,
-        evidence_ref: None,
+        evidence_hash: None,
         review_counts: None,
         status: TransformStatus::Failed,
         error_code: Some(ErrorCode::Internal),

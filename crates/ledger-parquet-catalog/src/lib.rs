@@ -1,6 +1,5 @@
-//! Index layer for the four kinds of parquet artifacts under `.ledger/`
-//! (ADR-024 decision eleven): extraction batches, diff results, backups and
-//! transform outputs.
+//! Unified content-addressed Parquet catalog: extraction, diff, query, backup
+//! and transform artifacts all live at `.ledger/parquet/<hash>.parquet`.
 //!
 //! The catalog owns:
 //! - canonical paths for each artifact kind
@@ -27,15 +26,16 @@ pub use listing::{
 };
 pub use paths::{
     diff_staging_dir, extraction_staging_dir, new_record_id, parquet_file, parquet_root,
-    query_staging_dir, tmp_root,
+    query_staging_dir, review_staging_dir, tmp_root, transform_staging_dir,
 };
-pub use records::commit_staging;
+pub use records::{commit_file, commit_file_guarded, commit_staging, ParquetCommitGuard};
 pub use resolve::{
     ensure_not_referenced, referenced_by_diff, resolve_dataset_ref, resolve_diff_result,
+    resolve_parquet_hash, resolve_transform_evidence, resolve_transform_result,
 };
 pub use transform::{
     list_transforms, list_transforms_by_kind, load_transform, prune_transforms,
-    referenced_by_transform, transform_dir, EVIDENCE_FILE, RETAINED_TRANSFORMS_PER_PROJECT,
+    referenced_by_transform, RETAINED_TRANSFORMS_PER_PROJECT,
 };
 
 pub const RESULT_FILE: &str = "result.parquet";
