@@ -89,7 +89,7 @@ impl Tool for DatasetTransformTool {
             "type": "function",
             "function": {
                 "name": "dataset.transform",
-                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or imported files referenced by importedFileId and sha256). Creates an ad-hoc TransformRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and the CSV artifact path, never the data rows.",
+                "description": "Run a read-only DuckDB SQL pass over locally committed data (extraction batches, transform results or imported files referenced by importedFileId and sha256). Creates an ad-hoc TransformRecord in ledger.db so the result can be piped into downstream DAG nodes. Returns row count, columns and a UI-only CSV artifactPath, never the data rows. The artifactPath is under protected .ledger storage and must not be passed to project.read. Do not repeat equivalent queries to inspect invisible rows; use deterministic final SQL for the requested transformation.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -290,6 +290,11 @@ mod tests {
             .iter()
             .any(|kind| kind == "importedFile"));
         assert!(table["properties"].get("importedFileId").is_some());
+        let description = schema["function"]["description"]
+            .as_str()
+            .expect("description");
+        assert!(description.contains("must not be passed to project.read"));
+        assert!(description.contains("Do not repeat equivalent queries"));
     }
 
     #[test]

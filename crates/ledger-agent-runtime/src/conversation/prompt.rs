@@ -157,8 +157,8 @@ pub(super) fn system_prompt(
                  - task_update_description：在用户确认任务意图发生变化后，无审批更新完整 Markdown 描述；不会修改 DAG。\n\
                  - task_finalize：仅在用户确认探索期 dry-run 预览后调用，把定稿的回写定义冻结为任务的 deliverable DAG。\n\
                  - model_infer 不在会话内可用，需要时提示用户从显式入口发起。\n\
-                 \n按输入类型选择工具：仅当用户显式引用 Generated 逻辑路径或工具已返回该路径时才用 project_read，不要从工作区元数据猜测 Generated 路径。用户消息中的 importedFile:<importedFileId>@<sha256> 是 ImportedFile 引用，必须使用 dataset_transform，并在 DatasetRef 中原样传入 kind=importedFile、importedFileId 和 sha256；不得用 project_read 读取。对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取。\n\
-                 工具结果只返回路径、行数与列信息，数据行不会进入对话；需要统计时让 SQL 或容器代码直接产出目标文件。",
+                 \n按输入类型选择工具：project_read 仅接受 Generated 逻辑相对路径；dataset_transform / connection_preview 返回的 artifactPath 位于受保护的 .ledger 会话产物目录，仅供界面与本地后续处理，禁止传给 project_read。用户消息中的 importedFile:<importedFileId>@<sha256> 是 ImportedFile 引用，必须使用 dataset_transform，并在 DatasetRef 中原样传入 kind=importedFile、importedFileId 和 sha256；不得用 project_read 读取。对外部数据用 connection_preview 探针或 connection_discover / connection_extract 抽取。\n\
+                 工具结果只返回路径、行数与列信息，数据行不会进入对话；不要为查看数据行而读取产物或重复等价查询。清洗、标准化或格式化列时，依据已有 schema、项目规则与用户给定规则直接执行一次确定性的最终 SQL；规则不明确时先询问用户。成功后根据行数与列信息汇报结果并结束，不要尝试读取 CSV 数据行。",
             );
         }
         Locale::English => {
@@ -236,8 +236,8 @@ pub(super) fn system_prompt(
                  - task_update_description: update the complete Markdown description without an approval card after confirmed task-intent changes; never changes the DAG.\n\
                  - task_finalize: use only after the user confirms the exploring-phase dry-run preview; freeze the accepted write-back plan as the deliverable DAG.\n\
                  - model_infer is not available inside the conversation.\n\
-                 \nSelect tools by input type: use project_read only for a Generated logical path explicitly referenced by the user or returned by a tool; never infer a Generated path from workspace metadata. An importedFile:<importedFileId>@<sha256> reference in the user message is an ImportedFile input: use dataset_transform with kind=importedFile and the exact importedFileId and sha256 in DatasetRef; never use project_read for it. Probe external data with connection_preview or extract with connection_discover / connection_extract.\n\
-                 Tool results return only paths, row counts and column metadata—data rows never enter the conversation.",
+                 \nSelect tools by input type: project_read accepts only Generated logical relative paths. An artifactPath returned by dataset_transform or connection_preview is under the protected .ledger session-artifact directory for UI and local downstream use; never pass it to project_read. An importedFile:<importedFileId>@<sha256> reference in the user message is an ImportedFile input: use dataset_transform with kind=importedFile and the exact importedFileId and sha256 in DatasetRef; never use project_read for it. Probe external data with connection_preview or extract with connection_discover / connection_extract.\n\
+                 Tool results return only paths, row counts and column metadata—data rows never enter the conversation. Never read artifacts or repeat equivalent queries to inspect invisible rows. For cleaning, normalization or formatting, use the available schema, project rules and user-supplied rules to run one deterministic final SQL statement; ask the user first when the rule is ambiguous. After success, report the row and column metadata and finish without trying to read CSV data rows.",
             );
         }
     }
@@ -310,6 +310,29 @@ mod tests {
             assert!(prompt.contains("kind=importedFile"));
             assert!(!prompt.contains("先用 project_read"));
             assert!(!prompt.contains("Start with project_read"));
+        }
+    }
+
+    #[test]
+    fn system_prompt_prevents_artifact_reads_and_invisible_result_loops() {
+        for locale in [Locale::Chinese, Locale::English] {
+            let prompt = system_prompt("", None, &[], &[], &[], &[], &[], locale);
+            assert!(prompt.contains("artifactPath"));
+            assert!(prompt.contains("project_read"));
+            match locale {
+                Locale::Chinese => {
+                    assert!(prompt.contains("禁止传给 project_read"));
+                    assert!(prompt.contains("不要为查看数据行而读取产物或重复等价查询"));
+                    assert!(prompt.contains("格式化列时"));
+                    assert!(prompt.contains("确定性的最终 SQL"));
+                }
+                Locale::English => {
+                    assert!(prompt.contains("never pass it to project_read"));
+                    assert!(prompt.contains("Never read artifacts or repeat equivalent queries"));
+                    assert!(prompt.contains("For cleaning, normalization or formatting"));
+                    assert!(prompt.contains("deterministic final SQL"));
+                }
+            }
         }
     }
 }
