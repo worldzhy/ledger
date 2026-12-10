@@ -17,20 +17,16 @@ export function ViewShell({
   side,
   main,
   inspector,
-  inspectorWide = false,
 }: {
   side?: React.ReactNode;
   main: React.ReactNode;
   inspector?: React.ReactNode;
-  inspectorWide?: boolean;
 }) {
   const dict = useDictionary();
   const shell = useRef<HTMLDivElement>(null);
   const [sideWidth, setSideWidth] = useState(288);
-  const [inspectorWidths, setInspectorWidths] = useState({ default: 420, dag: 720 });
+  const [inspectorWidth, setInspectorWidth] = useState(420);
   const [resizing, setResizing] = useState<"side" | "inspector" | null>(null);
-  const inspectorMode = inspectorWide ? "dag" : "default";
-  const inspectorWidth = inspectorWidths[inspectorMode];
   const inspectorMaxWidth = side
     ? `calc(100% - ${sideWidth + MIN_MAIN + SPLITTER_WIDTH * 2}px)`
     : `calc(100% - ${MIN_MAIN + SPLITTER_WIDTH}px)`;
@@ -60,10 +56,7 @@ export function ViewShell({
       : Number.POSITIVE_INFINITY;
     const maximum = Math.max(0, available);
     const minimum = Math.min(MIN_INSPECTOR, maximum);
-    setInspectorWidths((widths) => ({
-      ...widths,
-      [inspectorMode]: Math.min(maximum, Math.max(minimum, widths[inspectorMode] - delta)),
-    }));
+    setInspectorWidth((width) => Math.min(maximum, Math.max(minimum, width - delta)));
   }
 
   return (
@@ -97,7 +90,6 @@ export function ViewShell({
           />
           <aside
             data-testid="inspector"
-            data-width-mode={inspectorMode}
             style={{ width: inspectorWidth, maxWidth: inspectorMaxWidth }}
             className={`flex h-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card/70 shadow-sm ${
               resizing === "inspector" ? "" : "transition-[width] duration-200 ease-out"
