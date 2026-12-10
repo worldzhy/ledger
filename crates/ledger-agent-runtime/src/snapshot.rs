@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use ledger_db::{SnapshotFileKind, SnapshotFileRow};
 use ledger_types::{SnapshotGranularity, SnapshotInfo, SnapshotUsage};
@@ -13,10 +12,6 @@ use crate::project_dir_summary;
 
 /// Directories that never belong to the user's data.
 const EXCLUDED_DIRECTORIES: [&str; 2] = [".ledger", ".git"];
-
-/// Number of snapshots kept per workspace. Each snapshot is a full copy, so
-/// the oldest ones are removed once a run pushes the count past this bound.
-pub const MAX_SNAPSHOTS: usize = 20;
 
 /// A root-file snapshot and the logical versions persisted with its Run.
 pub struct CapturedSnapshot {
@@ -46,9 +41,6 @@ pub fn capture(root: &Path, run_id: &str) -> Result<CapturedSnapshot, AgentRunti
 
     let copied = copy_tree(root, &path)?;
     let files = root_file_manifest(&path)?;
-    // Cleanup is best effort: failing to remove an old snapshot must not abort
-    // the run that just became recoverable.
-    let _ = prune(&snapshots, MAX_SNAPSHOTS);
 
     Ok(CapturedSnapshot {
         info: SnapshotInfo {
@@ -120,31 +112,6 @@ pub fn usage(root: &Path) -> Result<SnapshotUsage, AgentRuntimeError> {
     }
 
     Ok(usage)
-}
-
-/// Removes snapshots beyond the `keep` most recent ones.
-fn prune(snapshots: &Path, keep: usize) -> Result<(), AgentRuntimeError> {
-    let mut entries = Vec::new();
-    for entry in fs::read_dir(snapshots)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let modified = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-        entries.push((modified, entry.path()));
-    }
-    if entries.len() <= keep {
-        return Ok(());
-    }
-
-    entries.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
-    for (_, path) in entries.into_iter().skip(keep) {
-        fs::remove_dir_all(&path)?;
-    }
-    Ok(())
 }
 
 /// Replaces the workspace contents with the recorded snapshot.
@@ -419,26 +386,29 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_the_most_recent_snapshots() {
+    fn snapshots_remain_restorable_beyond_the_legacy_prune_limit() {
         let directory = tempfile::tempdir().expect("temp dir");
         let root = directory.path();
         write(&root.join("data.txt"), "payload");
 
-        for index in 0..(MAX_SNAPSHOTS + 3) {
+        let first = capture(root, "run-00").expect("first snapshot");
+        for index in 1..23 {
             create(root, &format!("run-{index:02}")).expect("snapshot");
         }
 
         let usage = usage(root).expect("usage");
-        assert_eq!(usage.count, MAX_SNAPSHOTS as u64);
+        assert_eq!(usage.count, 23);
         assert!(usage.bytes > 0);
 
         let snapshots = snapshots_directory(root);
-        assert!(!snapshots.join("run-00").exists());
-        assert!(!snapshots.join("run-02").exists());
-        assert!(snapshots.join("run-03").exists());
-        assert!(snapshots
-            .join(format!("run-{:02}", MAX_SNAPSHOTS + 2))
-            .exists());
+        assert!(snapshots.join("run-00").exists());
+        assert!(snapshots.join("run-22").exists());
+        write(&root.join("data.txt"), "changed");
+        restore(root, &first.info, &first.files).expect("restore oldest snapshot");
+        assert_eq!(
+            fs::read_to_string(root.join("data.txt")).expect("restored data"),
+            "payload"
+        );
     }
 
     #[test]
