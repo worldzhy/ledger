@@ -1,7 +1,0 @@
-id,name,email,phone,birthday,address
-1,Ana Ruiz,ana.ruiz@example.com,4155550101,1988-04-12,"12 Market St, San Francisco, CA"
-2,Tom Chen,family@example.com,4155550202,1975-02-02,"88 Oak Ave, Oakland, CA"
-3,Grace Chen,family@example.com,4155550203,1979-11-11,"88 Oak Ave, Oakland, CA"
-4,Sam Patel,office@example.com,4155550404,1985-05-05,"500 Mission St, San Francisco, CA"
-5,Jordan Lee,jlee@example.com,4155550303,1990-01-01,"1 Pine St, San Francisco, CA"
-6,Ana Ruiz,ana.ruiz@work.example.com,4155550101,1988-04-12,"12 Market St, San Francisco, CA"

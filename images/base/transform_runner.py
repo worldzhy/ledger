@@ -78,8 +78,9 @@ def run_python(manifest):
         os.environ["LEDGER_INPUT_PATH"] = inputs[0]
     else:
         os.environ["LEDGER_INPUT_PATH"] = ""
-    if len(inputs) > 1:
-        os.environ["LEDGER_INPUT_PATHS"] = os.pathsep.join(inputs)
+    os.environ["LEDGER_INPUT_PATHS"] = os.pathsep.join(inputs)
+    input_ids = manifest.get("input_ids") or []
+    os.environ["LEDGER_INPUT_IDS"] = os.pathsep.join(input_ids)
     os.environ["LEDGER_OUTPUT_PATH"] = output
     # ADR-038: a reviewable transform writes per-row evidence here.
     os.environ["LEDGER_EVIDENCE_PATH"] = os.path.join(WORK, "evidence.parquet")

@@ -2,7 +2,7 @@
 
 - 日期：2026-12-03
 - 代码锚点：`dev@7a66d94`（NRM-13 / ADR-037 执行完成，2026-12-04）
-- 规范锚点：ADR-036（域判据修订：数据工具按来源分域，解散 data 域；含 2026-12-03 §2 复核补记：IPC `data_*` 拆分 + 实现类型下沉）、ADR-037（ETL 词汇闭合：`analysis` 归入 `transform`，2026-12-04 已执行，见该 ADR 执行补记）、ADR-035（工具面命名轴，决策一/二/三已被 ADR-036 取代）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、项目记忆硬约束 L26
+- 规范锚点：ADR-036（域判据修订：数据工具按来源分域，解散 data 域；含 2026-12-03 §2 复核补记：IPC `data_*` 拆分 + 实现类型下沉）、ADR-037（ETL 词汇闭合：`analysis` 归入 `transform`，2026-12-04 已执行，见该 ADR 执行补记）、ADR-035（工具面命名轴，决策一/二/三已被 ADR-036 取代）、ADR-024（crate/组件词源）、ADR-026（OAuth keychain）、ADR-044（项目内唯一状态根与 SQLite／文件内容单源化，2026-12-09 已接受，目标映射见 §6.3）、项目记忆硬约束 L26
 - 性质：当前实现的完整边界清单 + 目标映射评审；不是改名完成记录
 - 范围：IPC、事件、模型工具、companion 协议、进程/OS 集成、持久化记录、工作区文件协议、跨边界公开实体。前端生成物只作为消费者，不作为独立事实源。
 
@@ -43,7 +43,7 @@
 | system / app | 应用配置、managed state 与首屏组合投影 | `AppConfig`、`AppState`、`AppSnapshot`、`LanguagePreference`、`Locale`、`ProjectDirSummary`（仅作为 AppSnapshot 字段时） | `AppConfig`=应用 `config.json`；`AppState`=Tauri managed state（非 IPC DTO）；`AppSnapshot`=IPC 组合 DTO；public API / query | engine/self-check、当前项目与运行列表的组合读取 | `commands.rs`、`bindings.ts`、`api.ts`、首屏 |
 | system / app | 跨资源溯源投影 | `TraceGraph`、`TraceNode`、`TraceEdge`、`TraceNodeKind`、`TraceEdgeKind` | IPC DTO、public API / query | 只读组合 tool call/run/transform/artifact | `trace_graph`、`workbench::graph` |
 | system / app | 跨资源引用与通用预览值对象 | `RecordRef`、`RecordKind`、`Initiator`、`ArtifactPreview`、`PreviewKind`、`TestOutcome` | IPC/tool DTO、public API / contract | 不拥有被引用聚合；具体操作仍归各资源 | dataset/transform/project preview、connection/model test |
-| resource / project | 项目工作区与文件投影 | `ProjectFile`、`ProjectDirSummary`（项目目录扫描本身）、`FileFingerprint`、概念实体 `Project`（无同名 Rust 类型） | IPC/tool DTO、workspace path、public API / command+query | `project_create` 写 AppConfig；文件工具写工具审计 | project commands、`project.read/write`、`imports/` |
+| resource / project | 项目工作区与文件投影 | `ProjectFile`、`ProjectDirSummary`（项目目录扫描本身）、`FileFingerprint`、概念实体 `Project`（无同名 Rust 类型） | IPC/tool DTO、workspace path、public API / command+query | `project_create` 写 AppConfig；文件工具写工具审计 | project commands、`project.read/write`、`original/` |
 | resource / task | Task 状态机、Markdown 描述与定稿 DAG | `TaskRow`、`TaskDto`、`RestoreTaskDto`、`TaskGraph`、`GraphValidationError`、`GraphEdge`、`GraphNode`、`ExtractNodeConfig`、`ConnectorSource`、`TransformNodeConfig`、`TransformSpec`、`LoadNodeConfig`、`InputPort`、`OutputPort`、`TaskParameter`、`FinalizedDag`、`DagGraphDto`、`DagNodeDto`、`DagEdgeDto` | IPC/tool DTO、SQLite `task`、public API / command+query | restore 模板读取 Backup；finalize 校验 Connection/Dataset；声明式变换在运行时产生 `TransformRecord`（kind=Declared） | `task_*`、`task.finalize`、DAG editor |
 | resource / task_run | 一次 DAG 任务执行及 sink 交付 | `TaskRunRow`、`TaskRunPhase`、`TaskRunDto`、`DeliverableRow`、`DeliverableDto`、`DagProgressDto`、`DagOutputDto`、`ExecutionMode`、`NodeOutput`、`DagState`、`WriteStrategy`、`ActivityKind`、`DeliverColumnMap`、`DeliverPlan`、`RowImpact`、`DeliverRecord`、`DeliverReconciliation`、`DeliverContext`、`DryRunOptions`、`SecondGateOutcome`、`ReconciliationOutcome`、`PreviewOutcome`、`PreviewSink` | IPC/companion DTO、SQLite `task_run*`, public API / command+query | 写 Backup/Parquet/Connection 目标；变换记录在 `transform_run`，不再写入 `task_run` | `task_run_*`、connector `deliver`、审批页 |
 | resource / run | 容器运行记录与运行输入 | `RunRecord`、`RunRequest`、`RunObservation`、`Artifact`、`ArtifactChange`、`OutputStream`、`DependencyKind`、`DependencyInfo`、`NetworkPolicy`、`ResourceLimits`、`MountSpec`、`CheckStatus`、`CheckRuleResult`、`VerificationResult` | IPC/tool DTO、`.ledger/runs`、public API / command+query | 写 Snapshot、项目 artifacts、checks；task_id 只作引用，不把 RunRecord 归 task_run | `compute.run` 目标、run/trace views |
@@ -105,7 +105,7 @@
 | `app_set_projects_root` | command | `path` → `AppSnapshot` | system / app / AppConfig.projectsRoot | 写项目根目录设置 | `api.setProjectsRoot` |
 | `app_clear_project` | command | `()` → `AppSnapshot` | system / app / 当前项目选择 | — | `api.clearProject` |
 | `app_remove_project` | command | `path` → `AppSnapshot` | system / app / 最近项目列表 | 将项目目录移入同级 `.ledger-archive`；可同时清当前项目选择 | `api.removeProject` |
-| `project_import_file` | command | `source` → `String` | resource / project / ProjectFile | 写 `imports/` | `api.importProjectFile` |
+| `project_import_file` | command | `source` → `String` | resource / project / ProjectFile | 写 `original/` | `api.importProjectFile` |
 | `project_list_files` | query | `()` → `ProjectFile[]` | resource / project / ProjectFile 投影 | — | `api.listProjectFiles` |
 | `project_read_artifact` | query | `path` → `ArtifactPreview` | resource / project / 项目内 artifact 预览 | — | `api.readArtifact` |
 | `task_run_get_trace_graph` | query | `taskRunId` → `TraceGraph` | resource / task_run / 单次运行声明式血缘投影 | — | `api.taskRunTraceGraph` |
@@ -257,6 +257,8 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 ## 6. 持久化与工作区文件注册表
 
+§6.1／§6.2 以及 §1／§2 中的存储位置与 secondary effects 描述当前实现；ADR-044 已接受但尚未实施的目标契约集中登记在 §6.3。目标项不提前计入 §0.2 的当前代码与 schema 数量，实施完成后再替换当前项。
+
 ### 6.1 SQLite（`~/.ledger/projects/<project-dir-name>/ledger.db`，`LEDGER_HOME` 可覆盖根）
 
 | table | owner | 公开字段契约（全部列） | secondary_effects / consumers |
@@ -279,7 +281,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 | 当前名字 | surface / kind | owner | consumers / secondary_effects |
 |---|---|---|---|
-| `imports/<file>` | workspace path / record | project | `project_import_file`、project.read、context scan |
+| `original/<file>` | workspace path / record | project | `project_import_file`、project.read、context scan |
 | `ledger.checks.json` | workspace file / contract | run | run prepare；复制为 run 目录 `checks.json` |
 | `.ledger/policy.json` | workspace file / record | policy | policy IPC、approval grants；`POLICY_VERSION` 当前 4，工具改名后目标 5 |
 | `.ledger/connections.json` | workspace file / record | connection | connection IPC、credentialRef |
@@ -306,6 +308,66 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 
 `.ledger/extractions` 与 `.ledger/diffs/<id>/result.parquet` 不再是当前统一存储的事实路径；仍残留在工具 schema/prepare/system prompt 中，按 NRM-03 处理，不能登记成第二套现行路径。
 
+### 6.3 ADR-044 目标持久化命名映射（已接受，待实施）
+
+项目唯一状态根为 **`<project>/.ledger/ledger.db`**。`~/.ledger/projects/<path-hash>/`、`project-path` sidecar、`LEDGER_HOME` 和绝对路径哈希寻址全部删除；`ledger_db::open(project_dir)` 直接打开项目内数据库。应用级 `config.json`、`model.json`、`self-check.json` 与全局 commands／skills 仍在操作系统应用配置目录；尤其 **`model.json` 名称与位置保持不变**。
+
+**表与字段目标：**
+
+| owner | 目标表／字段契约 | 取代的当前持久化与约束 |
+|---|---|---|
+| conversation | `conversation_session`、`conversation_message`、`message_tool_call`；消息 `(session_id, ordinal)` 唯一 | `session.json`；消息稳定 ID、短事务增量写入，不再整份覆盖会话 |
+| conversation / audit | `tool_call`、`context_record` 及上下文明细 | `tool-calls.jsonl`、`context.jsonl`；TraceGraph 改为 SQL 投影，消息／审计／永久授权同事务 |
+| run | `run`、`run_artifact`、`run_verification`，以及规则快照、规则结果、依赖和 Snapshot 元数据；`run_artifact(run_id, path)` 唯一 | `run.json`、运行目录 `checks.json`；`run` 与 `task_run` 始终是独立聚合，不合并表或状态机 |
+| transform / review | **`review_entry`**：`(transform_id, sequence)` 唯一并追加，保存 `result_hash`，复合外键绑定 Transform 结果版本 | `.ledger/transforms/<id>/reviews.jsonl`；ADR-040 两阶段状态机不变，`review_counts` 改为查询投影，复核不改写 Parquet 或 Transform 哈希 |
+| project / imported | **`imported_file`**：ID、原始文件名、内容哈希、大小、格式、导入时间；`DatasetRef::ImportedFile` 使用 ID + hash | 根目录 `original/<file>`（及更早 `imports/<file>`）与 `DatasetRef::ProjectFile` 的导入语义；`ProjectFile` 不再一物两义 |
+| project / generated | **`generated_file`** 当前表：`logical_path` 唯一，`current_hash`、大小、来源；**`generated_file_version`**：`(logical_path, hash)` 唯一，来源会话／Run、创建时间、保留关系 | 可覆盖的项目文件路径；当前指针在 SQLite，Run／Snapshot／Diff 等引用明确 `(logical_path, hash)` 版本 |
+| task / script | **`script`**：内容哈希、语言、来源、创建时间；DAG 只保存 `script_hash` | `PythonScriptFile` 的物理路径引用；`PythonScript` 与 `PythonScriptFile` 定稿时归一为脚本哈希引用 |
+| connection / catalog | `connection` 为唯一连接注册表；**`connection_catalog`**、**`connection_resource`** 保存快照和资源结构，`(connection_id, resource)` 唯一 | `connections.json`、`connections/<id>/catalog.json` 及双写／回退；内存快照只能作数据库缓存 |
+| policy | **`project_policy`**、**`policy_grant`**、**`connection_grant`**；项目／连接授权以完整授权键唯一 | `.ledger/policy.json`；加载、授权、撤销和运行时 `authorize` 共用 SQLite，凭证仍只放 Keychain |
+| transform | `transform_run` 删除 **`result_ref`**；**`evidence_ref` → `evidence_hash`**；保留 `result_hash`，两个内容哈希均引用 `parquet(sha256)`；`result_hash`／`evidence_hash`／`semantic_hash` 登记后不可变 | 物理结果／证据路径、私有 Transform blob 目录、可漂移的 `review_counts` 权威列 |
+| dataset / diff | `diff_run` 删除 **`result_ref`**，保留 `result_hash` 引用 `parquet(sha256)` | Diff 冗余物理结果路径；Preview、血缘和保留检查按记录 + 哈希解析 |
+| dataset / parquet | `parquet(sha256)` 只接受完整小写 SHA-256；统一索引 Extraction／Transform／Diff／Query／Backup 内容 | 截断哈希文件名、类型私有目录和 `touch_index`；引用消失后才回收 blob |
+
+审计、上下文、Review 和运行规则快照禁止更新／删除；状态与结果字段组合由 CHECK、外键和 Rust 类型闭合。未上线阶段提升 `SCHEMA_VERSION` 并重建，不增加 legacy fallback、迁移脚本或 JSON／SQLite 双读双写。
+
+**逻辑路径与物理路径目标：**
+
+| 逻辑契约 | 目标物理路径 | 边界 |
+|---|---|---|
+| `DatasetRef::ImportedFile`（ID + hash） | `<project>/.ledger/imports/<hash>/<filename>` | `original` 改名为 **`imports`**；不可变、同名不覆盖、同内容可复用，由 ImportedFile resolver 校验哈希 |
+| `script_hash` | `<project>/.ledger/scripts/<hash>.py` | 不可变 Task 脚本；修改产生新哈希，不向业务层暴露私有寻址规则 |
+| Generated `logical_path` + `current_hash` | `<project>/.ledger/generated/objects/<hash>/<filename>` | Agent 只使用逻辑相对路径；当前指针可变，内容版本不可变 |
+| Generated staging `<runId>` | `<project>/.ledger/generated/tmp/<runId>/` | Run 唯一可写挂载；校验、原子提交、事务更新当前指针后清理 |
+| Parquet 记录／`DatasetRef` + 完整 hash | `<project>/.ledger/parquet/<hash>.parquet` | 五类最终产物共用；catalog 独占 ID／ref → 记录 → hash → path → 内容校验 |
+| Parquet staging | `<project>/.ledger/parquet/tmp/` | extraction／diff／query／transform／reviewed／connection Preview 共用，不再按类型分目录 |
+| Conversation session + 非 Parquet artifact 逻辑名 | `<project>/.ledger/sessions/<sessionId>/` | 仅保存即时 CSV 等非 Parquet 内容；会话、消息和审计元数据全在 SQLite |
+| Run `OutputStream`／日志种类 | `<project>/.ledger/runs/<runId>/{stdout.log,stderr.log}`，依赖流程可保留对应日志 | 只存流式日志；Run 记录有界读取，不保存整份大日志 |
+| Snapshot `runId`、根文件路径与 Generated `(logical_path, hash)` | `<project>/.ledger/snapshots/<runId>/` | 文件系统只存根目录用户文件；元数据和 Generated 版本清单在 SQLite |
+| PromptCapability／Skill slug | `<project>/.ledger/commands/`、`<project>/.ledger/skills/`；全局配置目录同名协议 | Markdown 文件协议保持不变 |
+| 用户项目声明 | `<project>/ledger.checks.json` 及用户直接维护的根目录文件 | 不纳入应用私有状态根；运行规则副本进入 SQLite |
+
+以下旧物理路径或字段不再属于目标契约：`.ledger/sessions/<id>/{session.json,tool-calls.jsonl,context.jsonl}`、`.ledger/runs/<id>/{run.json,checks.json}`、`.ledger/transforms/`、`.ledger/connections.json`、`.ledger/connections/<id>/catalog.json`、`.ledger/policy.json`、`.ledger/tmp/{extractions,diffs,queries}/`、`<project>/tmp/dag/` 和 `~/.ledger/projects/`。旧 JSON／JSONL 名称只保留在当前实现表与本映射的“取代”列，不作为回退路径。
+
+**IPC／模型工具目标：**
+
+存储单源化不机械更改 IPC canonical 名或模型工具 wire 名；变化落在 DTO 字段、逻辑引用、返回投影和 secondary effects。现有名称按下表保留并改义，生成 `bindings.ts`／JSON Schema 时同步删除旧字段，不留别名。
+
+| 当前 IPC／工具名 | 目标命名与副作用 |
+|---|---|
+| `project_create` | 名称不变；初始化 `<project>/.ledger/ledger.db` 与项目 Policy 表，不再写 `.ledger/policy.json` |
+| `project_import_file` | 名称不变；创建 `imported_file` 并写 `.ledger/imports/<hash>/<filename>`，返回契约使用 ImportedFile 身份／哈希，不再返回 `original/` 工作区路径 |
+| `project_list_files` / `project_read_artifact` | 名称不变；Local files 与 Preview 改为 SQLite 投影，按 ImportedFile、GeneratedFile 当前版本、Transform 结果和独立 Diff 结果解析记录哈希 |
+| `project.read` / `project.write` | canonical 与 wire 名不变；Generated 写入只接受逻辑相对路径，不接受 `generated/objects/` 物理路径，审计写 `tool_call` |
+| `conversation_create` / `conversation_load` / `conversation_send_message` / `conversation_list_context_records` | 名称不变；读写 Conversation／审计 SQLite 表，不再写 `session.json` 或 JSONL；session 目录仅承担非 Parquet 文件 |
+| `model_infer` / `model_*` | 名称不变；推理消息、上下文和工具审计入 SQLite，非 Parquet 输出仍归 session 内容；模型设置仍读写应用级 **`model.json`** |
+| `connection_list` / `connection_save` / `connection_delete` / `connection_get_catalog` / `connection_discover` | 名称不变；Connection／Catalog 只读写 SQLite，删除 JSON 回退和 catalog 文件副作用 |
+| `policy_get` / `policy_save_context` / `policy_revoke_grant` / `policy_revoke_connection_grant` | 名称不变；ProjectPolicy／PolicyGrant／ConnectionGrant 只读写 SQLite |
+| `transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries` | 名称不变；Transform DTO 删除 `result_ref`、以 `evidence_hash` 取代 `evidence_ref`，Review 写 `review_entry`，不再重写 `result.parquet` 或持久化 `review_counts` |
+| `dataset_diff` / `dataset_list_diffs` / `dataset_preview_diff` / `dataset_delete_diff` | 名称不变；Diff DTO 删除 `result_ref`，统一按 `result_hash` 解析和回收 Parquet |
+| `compute.run` / `snapshot_restore` / `snapshot_get_usage` | 名称不变；Run／Snapshot 元数据入 SQLite，文件副作用只保留 Run 日志、Snapshot 文件和 Generated 内容提交；`run` 不归并到 `task_run` |
+| `connection.preview` / `http.fetch` / `connection.call` | canonical 与 wire 名不变；非 Parquet 会话产物仍写 `.ledger/sessions/<sessionId>/`，审计入 `tool_call`；连接 Preview 的临时 Parquet 统一进 `.ledger/parquet/tmp/` |
+
 ## 7. 进程与 OS 集成注册表
 
 | 当前名 | surface / kind | axis / owner | consumers | 评审结论 |
@@ -323,7 +385,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `LEDGER_TABULAR_ENGINE_BIN` | env / contract | component/tabular-engine | tabular client、workbench tests | 保留；原 `LEDGER_QUERY_BIN`，NRM-05 已改名（纯开发契约，无运行时行为） |
 | `LEDGER_PYPI_INDEX` | env / contract | component/agent-runtime | dependency assembly | 保留 |
 | `LEDGER_INPUT_PATH` / `LEDGER_INPUT_PATHS` / `LEDGER_OUTPUT_PATH` | env / Python script protocol | component/transform-runner；payload=data | `transform_runner.py` 设置，agent 生成的 Python 脚本读取；SQL 与宿主 executor 不消费 | 保留 |
-| `LEDGER_HOME` | env / contract | component/store | ledger-db root | 保留 |
+| `LEDGER_HOME` | env / contract | component/store | 当前 ledger-db root | ADR-044 目标删除；随全局项目库与路径哈希寻址一并移除，不引入替代环境变量 |
 | `LEDGER_EXPORT_BINDINGS` | env / build-only | component/registry | bindings export test、check-generated | 保留，非运行时面 |
 | `LEDGER_TEST_POSTGRES_DSN` | env / test-only | external PostgreSQL + test registry | connector integration tests | 保留，非产品运行时面 |
 | `LEDGER_QUERY_WORKER_FIXTURE` | env / test-only | component/tabular-engine | tabular client tests | 随 canonical component 统一时再改，非运行时面 |
@@ -336,7 +398,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `ledger-deps-{lock\|install}-<id>` | container name / contract | component/agent-runtime | dependency lock/install | 保留；对应 run 目录可选依赖日志 |
 | `com.worldzhy.ledger.owner`（container label） | container label / contract | component/agent-runtime | 四类容器统一打标；`reclaim_orphans` 按此 label 在启动时 `rm --force` 强杀残留 | 新增；与 bundle-id 同值，是 `--rm` 之外唯一的回收依据 |
 | `/usr/local/bin/ledger-transform-runner.py` | image entrypoint / contract | component/transform-runner | `images/base/Dockerfile`、`TransformContainerRunner` | 保留；与宿主源码 `images/base/transform_runner.py` 对应 |
-| `HOME` / `USERPROFILE` | env / external | external OS | path expansion、ledger-db root | 不改外部标准词 |
+| `HOME` / `USERPROFILE` | env / external | external OS | 应用配置等路径展开；ADR-044 后不再用于定位项目 `ledger.db` | 不改外部标准词 |
 
 ## 8. 映射评审结论与执行门禁
 

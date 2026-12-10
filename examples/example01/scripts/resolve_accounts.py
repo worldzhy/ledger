@@ -304,27 +304,29 @@ def write_outputs(rows: list[dict[str, object]], paths: list[Path], output_dir: 
     pq.write_table(result, result_path)
     pq.write_table(pa.Table.from_pylist(evidence_rows(rows)), evidence_path)
 
-    inputs = []
-    for path in sorted(paths, key=lambda path: path.name):
-        relative = (
-            f"data/{path.name}"
-            if os.environ.get("LEDGER_INPUT_PATHS") or os.environ.get("LEDGER_INPUT_PATH")
-            else path.relative_to(path.parent.parent).as_posix()
-        )
-        inputs.append(
+    input_ids = [
+        value for value in os.environ.get("LEDGER_INPUT_IDS", "").split(os.pathsep) if value
+    ]
+    if input_ids:
+        if len(input_ids) != len(paths):
+            raise RuntimeError("LEDGER_INPUT_IDS must match the resolved input paths")
+        inputs = [
             {
                 "kind": "table",
                 "table": {
-                    "kind": "projectFile",
-                    "path": relative,
+                    "kind": "importedFile",
+                    "importedFileId": imported_file_id,
                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 },
             }
+            for path, imported_file_id in sorted(
+                zip(paths, input_ids, strict=True), key=lambda item: item[0].name
+            )
+        ]
+        (result_path.parent / "inputs.json").write_text(
+            json.dumps(inputs, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
         )
-    (result_path.parent / "inputs.json").write_text(
-        json.dumps(inputs, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
 
 
 def summary(rows: list[dict[str, object]]) -> dict[str, object]:
@@ -350,7 +352,7 @@ def summary(rows: list[dict[str, object]]) -> dict[str, object]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", default="data", type=Path)
+    parser.add_argument("--imports", default="imports", type=Path)
     parser.add_argument("--output", default="outputs", type=Path)
     parser.add_argument(
         "--check",
@@ -359,7 +361,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    paths = input_paths(args.data)
+    paths = input_paths(args.imports)
     accounts = load_accounts(paths)
     if args.check:
         # Dependency-free path: CSV only, no xlsx.

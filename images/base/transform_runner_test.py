@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +23,7 @@ class TransformRunnerTest(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
-    def write_python_manifest(self, source):
+    def write_python_manifest(self, source, input_ids=None):
         (self.work / "script.py").write_text(source, encoding="utf-8")
         (self.work / "manifest.json").write_text(
             json.dumps(
@@ -31,6 +32,7 @@ class TransformRunnerTest(unittest.TestCase):
                     "script_file": str(self.work / "script.py"),
                     "output": str(self.work / "output.parquet"),
                     "inputs": [],
+                    "input_ids": input_ids or [],
                 }
             ),
             encoding="utf-8",
@@ -50,6 +52,21 @@ class TransformRunnerTest(unittest.TestCase):
         status = json.loads((self.work / "status.json").read_text(encoding="utf-8"))
         self.assertTrue(status["ok"])
         self.assertEqual((self.work / "output.parquet").read_text(encoding="utf-8"), "output")
+
+    def test_python_receives_imported_file_ids_from_manifest(self):
+        self.write_python_manifest(
+            "import os\n"
+            "from pathlib import Path\n"
+            "Path(os.environ['LEDGER_OUTPUT_PATH']).write_text(os.environ['LEDGER_INPUT_IDS'])\n",
+            input_ids=["import-billing", "import-booking"],
+        )
+
+        runner.main()
+
+        self.assertEqual(
+            (self.work / "output.parquet").read_text(encoding="utf-8"),
+            os.pathsep.join(["import-billing", "import-booking"]),
+        )
 
     def test_nonzero_system_exit_remains_a_failure(self):
         self.write_python_manifest("import sys\nsys.exit(7)\n")

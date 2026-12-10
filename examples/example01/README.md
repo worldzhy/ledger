@@ -14,8 +14,8 @@ Two sources with the same client fields (`name`, `email`, `phone`, `birthday`,
 
 | Source | File |
 | --- | --- |
-| Billing | `data/billing_accounts.csv` |
-| Booking | `data/booking_accounts.csv` |
+| Billing | `imports/billing_accounts.csv` |
+| Booking | `imports/booking_accounts.csv` |
 
 Rows are identified as `source:id`, so the same person can appear in both
 sources under different ids.
@@ -44,8 +44,8 @@ no cross-email linking: a person using two addresses stays in two groups.
   `classification`, `group_size`, `match_signals`, `partners`.
 - `outputs/evidence.parquet`: one `_row_id`/`partner_id` row per pair, plus a
   blank-partner row for single accounts so every result row has evidence.
-- `outputs/inputs.json`: all four CSV/XLSX inputs as `projectFile` refs with
-  SHA-256.
+- `outputs/inputs.json`: all four CSV/XLSX inputs as `importedFile` refs with
+  SHA-256 when run by Ledger.
 
 `_row_id` is unique in the result and every result id has at least one evidence
 row, which is what a reviewable flow requires.
@@ -61,15 +61,15 @@ python3 scripts/resolve_accounts.py
 Dependency-free classification check (used by the repository test):
 
 ```bash
-python3 scripts/resolve_accounts.py --check --data data
+python3 scripts/resolve_accounts.py --check --imports imports
 ```
 
 Expected summary: 12 accounts, 6 groups, 4 same-person accounts, 5 shared-email
 accounts, 2 undetermined accounts, 1 single account.
 
 A generated example project already contains the **Resolve duplicate accounts**
-task. Its DAG has four workspace-file Extract nodes and one four-input Transform
-node that references `scripts/resolve_accounts.py` by content hash. Run the task
+task. Its DAG has four imported-file Extract nodes and one four-input Transform
+node that references the immutable script by content hash. Run the task
 from the DAG panel to produce a reviewable transform result; no manual transform
 registration is needed.
 
