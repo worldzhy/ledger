@@ -55,6 +55,7 @@ pub async fn task_run_preview(
                 &task_id,
                 &task_run_id,
                 TaskRunStatus::AwaitingConfirmation,
+                &ledger_workspace::dag::graph_hash(&graph),
             )?;
             (task_run_id, None)
         }

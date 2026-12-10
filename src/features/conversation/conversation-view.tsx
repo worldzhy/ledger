@@ -101,6 +101,10 @@ export function ConversationView({
     disabled,
     onTurnEnd: onReloadSnapshot,
     onTasksChanged: () => setTasksRevision((current) => current + 1),
+    onDagChanged: (updatedTaskId) =>
+      setScriptSelection((current) =>
+        current?.kind === "declared" && current.taskId === updatedTaskId ? null : current,
+      ),
   });
 
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -272,9 +276,7 @@ export function ConversationView({
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex h-10 shrink-0 items-center justify-between gap-3 bg-muted/40 px-3">
               <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                <p className="truncate text-xs font-medium">
-                  {active ? active.title : projectDir ? dict.noActiveTask : dict.noProject}
-                </p>
+                <p className="truncate text-xs font-medium">{active?.title}</p>
                 <p className="hidden shrink-0 truncate text-[10px] text-muted-foreground sm:block">
                   {projectDir
                     ? !snapshot?.selectedEngine
@@ -299,11 +301,15 @@ export function ConversationView({
               </Tooltip>
             </div>
 
+            {(createError || error) && (
+              <div className="shrink-0 space-y-2 px-6 pt-4">
+                {createError && <ErrorNotice message={createError} onDismiss={() => setCreateError(null)} />}
+                {error && <ErrorNotice message={error} onDismiss={clearError} />}
+              </div>
+            )}
+
             {/* Middle: messages scroll */}
             <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide px-6 pb-2 pt-4">
-              {createError && (
-                <ErrorNotice className="mb-2" message={createError} onDismiss={() => setCreateError(null)} />
-              )}
               {creatingInSession ? (
                 <TaskCreateCard
                   session={creatingInSession}
@@ -326,7 +332,6 @@ export function ConversationView({
 
             {/* Bottom: composer fixed */}
             <div className="shrink-0 bg-muted/40 px-6 py-2">
-              {error && <ErrorNotice className="mb-2" message={error} onDismiss={clearError} />}
               <Composer
                 projectDir={projectDir}
                 capabilitiesRevision={capabilitiesRevision}

@@ -403,14 +403,10 @@ export const en: AppCopy = {
       "No container engine selected: choose an engine in system settings and complete environment self-check, otherwise tasks cannot run.",
     environmentNotReady:
       "Runtime environment has not passed self-check: complete preparation in system settings, otherwise tasks cannot run.",
-    noProject:
-      "Create or select a project in project settings (gear icon at the top of the left pane) before starting a session.",
-    noActiveTask: "No active task — pick or create one in the left pane.",
     toggleRightPanel: "Expand right panel",
     accountMenu: "Account management placeholder",
     account: "Account",
     systemSettings: "System settings",
-    emptySession: "After creating a session, describe the data work you want to complete in natural language.",
     streamingRole: "Model",
     emptyAssistantContent: "(no text output)",
     approval: {
@@ -966,6 +962,7 @@ export const en: AppCopy = {
       "project.write": "Write project file",
       "compute.run": "Container execution",
       "task.update_description": "Update task description",
+      "task.update_dag": "Update candidate DAG",
       "task.finalize": "Finalize task DAG",
     },
     toolStatus: {

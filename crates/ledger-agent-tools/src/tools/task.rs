@@ -1,8 +1,6 @@
-//! Finalizes an exploring task into its deliverable DAG (2026-12-01 spec,
-//! decision D2=A): the agent calls `task.finalize` when the exploring-phase
-//! dry-run previews have converged on a delivery the user accepted, and the
-//! tool freezes that graph into the task's `dag` column and moves the task
-//! `exploring` → `deliverable`.
+//! Collaborative task DAG editing and confirmation: `task.update_dag` saves
+//! complete candidate graphs, then `task.finalize` confirms the exact stored
+//! graph the user accepted and moves the task `exploring` → `deliverable`.
 
 use async_trait::async_trait;
 use ledger_types::{
@@ -25,13 +23,20 @@ fn current_task(ctx: &ToolContext) -> Result<ledger_db::TaskRow, ToolError> {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+struct UpdateTaskDagInput {
+    /// The complete candidate graph (nodes + edges), not a patch.
+    dag: TaskGraph,
+    expected_description_revision: i64,
+    /// Hash of the stored graph being replaced, or null for the first draft.
+    expected_dag_hash: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FinalizeTaskInput {
     expected_description_revision: i64,
-    /// The candidate graph (nodes + edges) to freeze as the task's DAG.
-    ///
-    /// Named `dag` to match the schema property, the `task_run.dag` column and
-    /// the "finalize the DAG" wording the model sees.
-    dag: TaskGraph,
+    /// Hash of the exact stored candidate graph confirmed by the user.
+    expected_dag_hash: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,6 +98,118 @@ fn graph_delivery(graph: &TaskGraph) -> Result<Option<(&DeliverPlan, DeliverySou
     Ok(Some((&load.delivery, source)))
 }
 
+fn stored_candidate(
+    task: &ledger_db::TaskRow,
+    expected_description_revision: i64,
+    expected_dag_hash: &str,
+) -> Result<TaskGraph, ToolError> {
+    if task.description_revision != expected_description_revision {
+        return Err(ToolError::Coded {
+            code: ErrorCode::WriteConflict,
+            message: format!(
+                "task `{}` is now at description revision {}; reload before finalizing revision {expected_description_revision}",
+                task.task_id, task.description_revision
+            ),
+        });
+    }
+    let dag = task.dag.clone().ok_or_else(|| {
+        ToolError::InvalidRequest(format!(
+            "task `{}` has no stored DAG awaiting confirmation; call task.update_dag first",
+            task.task_id
+        ))
+    })?;
+    let graph: TaskGraph = serde_json::from_value(dag)?;
+    let actual_hash = ledger_workspace::dag::graph_hash(&graph);
+    if actual_hash != expected_dag_hash {
+        return Err(ToolError::Coded {
+            code: ErrorCode::WriteConflict,
+            message: format!(
+                "task `{}` DAG changed; reload before confirming it",
+                task.task_id
+            ),
+        });
+    }
+    Ok(graph)
+}
+
+pub struct TaskUpdateDagTool;
+
+#[async_trait]
+impl Tool for TaskUpdateDagTool {
+    fn name(&self) -> &'static str {
+        "task.update_dag"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "function",
+            "function": {
+                "name": "task.update_dag",
+                "description": "Save the complete candidate DAG for collaborative editing with the user. Supply every node and edge, the current expectedDescriptionRevision, and expectedDagHash from the stored graph; use null only for the first draft. Revisions use the dagHash returned by the previous update. This saves a candidate without confirming or executing it. After the user confirms the current graph, call task.finalize with its current dagHash.",
+                "parameters": schemars::schema_for!(UpdateTaskDagInput)
+            }
+        })
+    }
+
+    fn chat_exposed(&self) -> bool {
+        true
+    }
+
+    fn approval_required(&self) -> bool {
+        false
+    }
+
+    fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
+        let input: UpdateTaskDagInput = parse_args(args)?;
+        let task = current_task(ctx)?;
+        Ok(PreparedCall {
+            tool: String::from("task.update_dag"),
+            target: task.task_id.clone(),
+            category: ToolCategory::LocalWrite,
+            summary: format!("更新任务「{}」的候选 DAG", task.task_id),
+            impact: String::from("完整保存候选图并使旧确认失效；不确认定稿，不执行运行"),
+            reversible: true,
+            fields: vec![
+                format!("任务：{}", task.task_id),
+                format!("节点数：{}", input.dag.nodes.len()),
+                format!("边数：{}", input.dag.edges.len()),
+            ],
+            permanent_allowed: false,
+            request_hash: String::new(),
+            policy: None,
+        })
+    }
+
+    async fn execute(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+        _call_id: &str,
+    ) -> Result<ToolResult, ToolError> {
+        let input: UpdateTaskDagInput = parse_args(args)?;
+        let task = current_task(ctx)?;
+        let dag_hash = ledger_workspace::dag::graph_hash(&input.dag);
+        let updated = ledger_workspace::dag::save_candidate(
+            &ctx.project_dir,
+            &task.task_id,
+            &input.dag,
+            input.expected_description_revision,
+            input.expected_dag_hash.as_deref(),
+        )?;
+        Ok(text_result(
+            json!({
+                "taskId": updated.task_id,
+                "status": updated.status,
+                "descriptionRevision": updated.description_revision,
+                "dagHash": dag_hash,
+                "nodeCount": input.dag.nodes.len(),
+                "edgeCount": input.dag.edges.len(),
+            })
+            .to_string(),
+        ))
+    }
+}
+
 pub struct TaskFinalizeTool;
 
 #[async_trait]
@@ -106,7 +223,7 @@ impl Tool for TaskFinalizeTool {
             "type": "function",
             "function": {
                 "name": "task.finalize",
-                "description": "Freeze the exploring-phase delivery the user just accepted as the task's deliverable DAG and transition the task exploring -> deliverable. Call this only after the user has confirmed the dry-run preview; the frozen graph is what every future deliverable task_run replays. Imported files use DatasetRef kind importedFile with importedFileId and sha256; Python transform nodes reference an immutable registered script by scriptHash.",
+                "description": "Confirm the exact stored candidate DAG the user just accepted and transition the task exploring -> deliverable. Collaboratively edit the candidate with task.update_dag; this tool accepts only expectedDescriptionRevision and expectedDagHash, never a new graph. Call it only after the user confirms the current graph. The confirmed graph is what every future deliverable task_run replays.",
                 "parameters": schemars::schema_for!(FinalizeTaskInput)
             }
         })
@@ -119,9 +236,12 @@ impl Tool for TaskFinalizeTool {
     fn prepare(&self, args: &Value, ctx: &ToolContext) -> Result<PreparedCall, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
         let task = current_task(ctx)?;
-        let delivery = graph_delivery(&input.dag)?;
-        ledger_workspace::dag::validate_load_nodes_for_finalize(&input.dag)
-            .map_err(|e| ToolError::InvalidRequest(e.to_string()))?;
+        let graph = stored_candidate(
+            &task,
+            input.expected_description_revision,
+            &input.expected_dag_hash,
+        )?;
+        let delivery = graph_delivery(&graph)?;
         let (target, summary, fields) = match &delivery {
             Some((plan, source)) => {
                 // A sink target must resolve to a configured connection so the
@@ -178,14 +298,18 @@ impl Tool for TaskFinalizeTool {
     ) -> Result<ToolResult, ToolError> {
         let input: FinalizeTaskInput = parse_args(args)?;
         let task = current_task(ctx)?;
-        let delivery = graph_delivery(&input.dag)?;
-        ledger_workspace::dag::finalize(
+        let graph = stored_candidate(
+            &task,
+            input.expected_description_revision,
+            &input.expected_dag_hash,
+        )?;
+        let delivery = graph_delivery(&graph)?;
+        ledger_workspace::task::confirm_dag(
             &ctx.project_dir,
             &task.task_id,
-            &input.dag,
             input.expected_description_revision,
-        )
-        .map_err(ToolError::from)?;
+            Some(&input.expected_dag_hash),
+        )?;
         let message = match &delivery {
             Some((plan, source)) => format!(
                 "任务「{}」已定稿为 deliverable：{} → {}.{}，之后可由用户从审批页发起真实执行。",
@@ -424,8 +548,44 @@ mod tests {
         .expect("seed task");
     }
 
-    fn arguments(_task_id: &str, graph: &TaskGraph) -> String {
-        json!({ "expectedDescriptionRevision": 0, "dag": graph }).to_string()
+    fn update_arguments(
+        graph: &TaskGraph,
+        description_revision: i64,
+        expected_dag_hash: Option<&str>,
+    ) -> String {
+        json!({
+            "dag": graph,
+            "expectedDescriptionRevision": description_revision,
+            "expectedDagHash": expected_dag_hash,
+        })
+        .to_string()
+    }
+
+    fn finalize_arguments(description_revision: i64, expected_dag_hash: &str) -> String {
+        json!({
+            "expectedDescriptionRevision": description_revision,
+            "expectedDagHash": expected_dag_hash,
+        })
+        .to_string()
+    }
+
+    async fn update_candidate(
+        registry: &crate::tools::Registry,
+        ctx: &ToolContext,
+        graph: &TaskGraph,
+        description_revision: i64,
+        expected_dag_hash: Option<&str>,
+        call_id: &str,
+    ) -> ToolResult {
+        registry
+            .plan(
+                "task.update_dag",
+                &update_arguments(graph, description_revision, expected_dag_hash),
+                ctx,
+            )
+            .expect("update candidate plan")
+            .execute(ctx, call_id)
+            .await
     }
 
     fn sample_plan() -> DeliverPlan {
@@ -482,12 +642,17 @@ mod tests {
     }
 
     #[test]
-    fn finalize_schema_exposes_complete_camel_case_dag_contract() {
-        let schema = TaskFinalizeTool.schema();
+    fn update_dag_schema_exposes_complete_camel_case_dag_contract() {
+        let schema = TaskUpdateDagTool.schema();
         let parameters = &schema["function"]["parameters"];
+        assert!(parameters["properties"].get("dag").is_some());
+        assert!(parameters["properties"]
+            .get("expectedDescriptionRevision")
+            .is_some());
+        assert!(parameters["properties"].get("expectedDagHash").is_some());
         let definitions = parameters["$defs"]
             .as_object()
-            .expect("finalizer schema definitions");
+            .expect("update DAG schema definitions");
 
         for name in [
             "TaskGraph",
@@ -541,9 +706,16 @@ mod tests {
         seed_task(project_dir, "task-1");
         let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
+        let graph = sample_graph();
+        let update = update_candidate(&registry, &ctx, &graph, 0, None, "call-update").await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
 
         let plan = registry
-            .plan("task.finalize", &arguments("task-1", &sample_graph()), &ctx)
+            .plan(
+                "task.finalize",
+                &finalize_arguments(0, &ledger_workspace::dag::graph_hash(&graph)),
+                &ctx,
+            )
             .expect("plan");
         assert!(!plan.prepared().permanent_allowed);
 
@@ -579,9 +751,15 @@ mod tests {
         let mut graph = sample_graph();
         graph.nodes.pop();
         graph.edges.clear();
+        let update = update_candidate(&registry, &ctx, &graph, 0, None, "call-update").await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
 
         let plan = registry
-            .plan("task.finalize", &arguments("task-no-load", &graph), &ctx)
+            .plan(
+                "task.finalize",
+                &finalize_arguments(0, &ledger_workspace::dag::graph_hash(&graph)),
+                &ctx,
+            )
             .expect("no-load graph prepares");
         assert!(plan.prepared().summary.contains("无交付节点"));
         let result = plan.execute(&ctx, "call-no-load").await;
@@ -595,7 +773,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn finalize_rejects_session_without_task_and_non_deliver_dataset() {
+    async fn update_rejects_non_deliver_dataset_and_finalize_rejects_unlinked_session() {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         seed_task(project_dir, "task-1");
@@ -607,13 +785,12 @@ mod tests {
         assert!(registry
             .plan(
                 "task.finalize",
-                &arguments("missing", &sample_graph()),
+                &finalize_arguments(0, &ledger_workspace::dag::graph_hash(&sample_graph())),
                 &unlinked_ctx,
             )
             .is_err());
 
-        // A non-deliverable direct dataset fails at prepare time (an imported
-        // file is not an extraction batch, transform result or backup).
+        // An imported file is not an extraction batch, transform result or backup.
         let mut bad = sample_graph();
         if let GraphNode::Load(c) = &mut bad.nodes[1] {
             c.input = InputPort::Dataset {
@@ -624,9 +801,124 @@ mod tests {
             };
             bad.edges.clear();
         }
-        assert!(registry
-            .plan("task.finalize", &arguments("task-1", &bad), &ctx)
-            .is_err());
+        let result = update_candidate(&registry, &ctx, &bad, 0, None, "call-bad-update").await;
+        assert_eq!(result.status, ToolStatus::Failed);
+        assert_eq!(result.error_code, Some(ErrorCode::InvalidRequest));
+    }
+
+    #[tokio::test]
+    async fn update_dag_saves_initial_and_modified_candidates_without_approval() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-1");
+        let ctx = context(project_dir);
+        let registry = crate::tools::Registry::builtin();
+        let graph = sample_graph();
+        let first_hash = ledger_workspace::dag::graph_hash(&graph);
+
+        let plan = registry
+            .plan("task.update_dag", &update_arguments(&graph, 0, None), &ctx)
+            .expect("initial candidate plan");
+        assert!(!plan.approval_required());
+        let initial = plan.execute(&ctx, "call-initial-update").await;
+        assert_eq!(initial.status, ToolStatus::Succeeded);
+        let initial: Value = serde_json::from_str(initial.text.as_deref().expect("metadata"))
+            .expect("metadata JSON");
+        assert_eq!(initial["taskId"], "task-1");
+        assert_eq!(initial["status"], "exploring");
+        assert_eq!(initial["descriptionRevision"], 0);
+        assert_eq!(initial["dagHash"], first_hash);
+        assert_eq!(initial["nodeCount"], 2);
+        assert_eq!(initial["edgeCount"], 1);
+
+        let mut modified = graph.clone();
+        if let GraphNode::Load(config) = &mut modified.nodes[1] {
+            config.delivery.target_table = String::from("public.active_customers");
+        }
+        let modified_hash = ledger_workspace::dag::graph_hash(&modified);
+        assert_ne!(modified_hash, first_hash);
+        let revised = update_candidate(
+            &registry,
+            &ctx,
+            &modified,
+            0,
+            Some(&first_hash),
+            "call-modified-update",
+        )
+        .await;
+        assert_eq!(revised.status, ToolStatus::Succeeded);
+        assert!(!registry
+            .get("task.update_dag")
+            .expect("registered update tool")
+            .approval_required());
+        let revised: Value = serde_json::from_str(revised.text.as_deref().expect("metadata"))
+            .expect("metadata JSON");
+        assert_eq!(revised["dagHash"], modified_hash);
+        assert_eq!(
+            ledger_workspace::dag::load_stored(project_dir, "task-1")
+                .expect("load candidate")
+                .expect("candidate"),
+            modified
+        );
+
+        let stale = update_candidate(
+            &registry,
+            &ctx,
+            &graph,
+            0,
+            Some(&first_hash),
+            "call-stale-update",
+        )
+        .await;
+        assert_eq!(stale.status, ToolStatus::Failed);
+        assert_eq!(stale.error_code, Some(ErrorCode::WriteConflict));
+    }
+
+    #[tokio::test]
+    async fn finalize_requires_a_candidate_and_rejects_a_stale_hash() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        seed_task(project_dir, "task-1");
+        let ctx = context(project_dir);
+        let registry = crate::tools::Registry::builtin();
+        let graph = sample_graph();
+        let first_hash = ledger_workspace::dag::graph_hash(&graph);
+
+        let missing =
+            match registry.plan("task.finalize", &finalize_arguments(0, &first_hash), &ctx) {
+                Err(error) => error,
+                Ok(_) => panic!("candidate required"),
+            };
+        assert!(missing.to_string().contains("task.update_dag"));
+
+        let update = update_candidate(&registry, &ctx, &graph, 0, None, "call-update-a").await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
+        let stale_plan = registry
+            .plan("task.finalize", &finalize_arguments(0, &first_hash), &ctx)
+            .expect("candidate A prepares");
+
+        let mut modified = graph;
+        if let GraphNode::Load(config) = &mut modified.nodes[1] {
+            config.delivery.target_table = String::from("public.active_customers");
+        }
+        let update = update_candidate(
+            &registry,
+            &ctx,
+            &modified,
+            0,
+            Some(&first_hash),
+            "call-update-b",
+        )
+        .await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
+
+        let stale = stale_plan.execute(&ctx, "call-stale-finalize").await;
+        assert_eq!(stale.status, ToolStatus::Failed);
+        assert_eq!(stale.error_code, Some(ErrorCode::WriteConflict));
+        let task = ledger_workspace::task::for_session(project_dir, "finalize-test")
+            .expect("task")
+            .expect("linked task");
+        assert_eq!(task.status, "exploring");
     }
 
     #[tokio::test]
@@ -665,14 +957,13 @@ mod tests {
         assert!(latest.contains("Close two months"));
         assert!(latest.contains("\"descriptionRevision\":1"));
 
+        let graph = sample_graph();
+        let update = update_candidate(&registry, &ctx, &graph, 1, None, "call-update").await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
         let finalize = registry
             .plan(
                 "task.finalize",
-                &json!({
-                    "expectedDescriptionRevision": 1,
-                    "dag": sample_graph(),
-                })
-                .to_string(),
+                &finalize_arguments(1, &ledger_workspace::dag::graph_hash(&graph)),
                 &ctx,
             )
             .expect("finalize plan");
@@ -737,9 +1028,15 @@ mod tests {
         let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
         let graph = transform_graph();
+        let update = update_candidate(&registry, &ctx, &graph, 0, None, "call-update").await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
 
         let plan = registry
-            .plan("task.finalize", &arguments("task-1", &graph), &ctx)
+            .plan(
+                "task.finalize",
+                &finalize_arguments(0, &ledger_workspace::dag::graph_hash(&graph)),
+                &ctx,
+            )
             .expect("prepare accepts a transform upstream");
         assert!(plan.prepared().summary.contains("transform-1"));
 
@@ -772,8 +1069,14 @@ mod tests {
             graph.edges.clear();
         }
 
+        let update = update_candidate(&registry, &ctx, &graph, 0, None, "call-update").await;
+        assert_eq!(update.status, ToolStatus::Succeeded);
         let plan = registry
-            .plan("task.finalize", &arguments("task-1", &graph), &ctx)
+            .plan(
+                "task.finalize",
+                &finalize_arguments(0, &ledger_workspace::dag::graph_hash(&graph)),
+                &ctx,
+            )
             .expect("prepare accepts a transform result");
         let result = plan.execute(&ctx, "call-finalize").await;
         assert_eq!(result.status, ToolStatus::Succeeded);
@@ -797,25 +1100,26 @@ mod tests {
         };
     }
 
-    /// Guards NRM-04a: the published schema requires `dag`, so the decoder
-    /// must accept exactly that key and reject the old `graph` spelling.
     #[test]
-    fn schema_field_name_matches_decoder() {
+    fn finalize_schema_confirms_hashes_instead_of_accepting_a_graph() {
         let schema = TaskFinalizeTool.schema();
-        let required = schema["function"]["parameters"]["required"]
-            .as_array()
-            .expect("required array");
-        assert!(required.iter().any(|field| field == "dag"));
+        let parameters = &schema["function"]["parameters"];
+        let properties = parameters["properties"].as_object().expect("properties");
+        assert_eq!(properties.len(), 2);
+        assert!(properties.contains_key("expectedDescriptionRevision"));
+        assert!(properties.contains_key("expectedDagHash"));
+        assert!(!properties.contains_key("dag"));
+        assert!(parameters.get("$defs").is_none());
 
-        let dag = json!({ "nodes": [], "edges": [] });
         let accepted: Result<FinalizeTaskInput, _> = parse_args(&json!({
             "expectedDescriptionRevision": 0,
-            "dag": dag.clone()
+            "expectedDagHash": "hash-a"
         }));
         assert!(accepted.is_ok());
         let rejected: Result<FinalizeTaskInput, _> = parse_args(&json!({
             "expectedDescriptionRevision": 0,
-            "graph": dag
+            "expectedDagHash": "hash-a",
+            "dag": { "nodes": [], "edges": [] }
         }));
         assert!(rejected.is_err());
     }

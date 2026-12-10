@@ -30,6 +30,48 @@ pub struct FinalizedDag {
     pub task: TaskRow,
 }
 
+/// Stable token for the exact graph a user or agent saw.
+pub fn graph_hash(graph: &TaskGraph) -> String {
+    let value = serde_json::to_value(graph).expect("task graphs always serialize");
+    ledger_db::dag_hash(Some(&value)).expect("a task graph has a hash")
+}
+
+/// Saves one complete candidate graph without confirming or executing it.
+pub fn save_candidate(
+    project_dir: &Path,
+    task_id: &str,
+    graph: &TaskGraph,
+    expected_description_revision: i64,
+    expected_dag_hash: Option<&str>,
+) -> Result<TaskRow, WorkspaceError> {
+    graph
+        .validate()
+        .map_err(|e| workspace_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
+    validate_load_nodes_for_finalize(graph)?;
+    validate_workspace_files_for_finalize(project_dir, graph)?;
+    let graph_value = serde_json::to_value(graph)
+        .map_err(|e| workspace_error(ErrorCode::Internal, format!("encode graph: {e}")))?;
+    let task_id_owned = task_id.to_string();
+    let expected_dag_hash = expected_dag_hash.map(str::to_string);
+    ledger_db::run_sync(project_dir, move |pool| {
+        let task_id = task_id_owned.clone();
+        Box::pin(async move {
+            ledger_db::update_task_dag(
+                &pool,
+                &task_id,
+                graph_value,
+                expected_description_revision,
+                expected_dag_hash.as_deref(),
+            )
+            .await?;
+            ledger_db::get_task(&pool, &task_id)
+                .await?
+                .ok_or_else(|| ledger_db::DbError::NotFound(format!("task `{task_id}` not found")))
+        })
+    })
+    .map_err(map_finalize_db_error)
+}
+
 /// Freezes one exploring-phase candidate graph into the task's `dag` column
 /// and transitions the task `exploring` → `deliverable`.
 ///

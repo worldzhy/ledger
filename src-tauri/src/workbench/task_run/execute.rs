@@ -91,7 +91,13 @@ async fn start_unattended_run(
     graph: &TaskGraph,
 ) -> Result<(String, Option<DagState>), AppError> {
     let task_run_id = ledger_parquet_catalog::new_record_id();
-    insert_deliverable_run(project_dir, task_id, &task_run_id, TaskRunStatus::Running)?;
+    insert_deliverable_run(
+        project_dir,
+        task_id,
+        &task_run_id,
+        TaskRunStatus::Running,
+        &ledger_workspace::dag::graph_hash(graph),
+    )?;
 
     let preview = ledger_workspace::executor::preview_graph(
         state.connector.as_ref(),

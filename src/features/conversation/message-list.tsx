@@ -40,7 +40,6 @@ export function MessageList({
   const dict = useDictionary().conversation;
   return (
     <div className="space-y-3">
-      {!active && <p className="text-sm text-muted-foreground">{dict.emptySession}</p>}
       {active?.messages.map((message) => (
         <MessageBubble
           key={message.id}
@@ -97,9 +96,11 @@ function MessageBubble({ message, record }: { message: ChatMessage; record?: Too
   return (
     <div className="space-y-1">
       <div className="text-xs text-muted-foreground">{roleLabel(labels, message.role)}</div>
-      <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
-        {message.content || dict.emptyAssistantContent}
-      </div>
+      {(message.content || message.toolCalls.length === 0) && (
+        <div className="whitespace-pre-wrap rounded-md border bg-card px-3 py-2 text-sm">
+          {message.content || dict.emptyAssistantContent}
+        </div>
+      )}
       {message.toolCalls.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {message.toolCalls.map((call) => (

@@ -113,8 +113,8 @@ export const api = {
   listTasks: () => same<TaskDto[]>(commands.taskList()),
   updateTaskDescription: (taskId: string, description: string, expectedDescriptionRevision: number) =>
     same<TaskDto>(commands.taskUpdateDescription(taskId, description, expectedDescriptionRevision)),
-  confirmTaskDag: (taskId: string, expectedDescriptionRevision: number) =>
-    same<TaskDto>(commands.taskConfirmDag(taskId, expectedDescriptionRevision)),
+  confirmTaskDag: (taskId: string, expectedDescriptionRevision: number, expectedDagHash: string) =>
+    same<TaskDto>(commands.taskConfirmDag(taskId, expectedDescriptionRevision, expectedDagHash)),
   createTask: (name: string, sessionId: string, template: string) =>
     same<TaskDto>(commands.taskCreate(name, sessionId, template)),
   updateTaskStatus: (taskId: string, target: string) => same<TaskDto>(commands.taskUpdateStatus(taskId, target)),

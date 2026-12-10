@@ -212,7 +212,7 @@ export const commands = {
 	/**  Replaces a task's complete Markdown description using optimistic concurrency. */
 	taskUpdateDescription: (taskId: string, description: string, expectedDescriptionRevision: number, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_update_description", { taskId, description, expectedDescriptionRevision }, options),
 	/**  Confirms the stored DAG for the current description without changing the graph. */
-	taskConfirmDag: (taskId: string, expectedDescriptionRevision: number, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_confirm_dag", { taskId, expectedDescriptionRevision }, options),
+	taskConfirmDag: (taskId: string, expectedDescriptionRevision: number, expectedDagHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskDto>("task_confirm_dag", { taskId, expectedDescriptionRevision, expectedDagHash }, options),
 	/**
 	 *  Moves a task to a new status, enforcing the ADR-028 state machine:
 	 *  `exploring -> deliverable`, `exploring -> archived`,
@@ -558,8 +558,9 @@ export type DagEdgeDto = {
 	toNode: string,
 };
 
-/**  The task's finalized DAG in the shape the graph panel renders. */
+/**  The task's stored candidate or confirmed DAG in the shape the graph panel renders. */
 export type DagGraphDto = {
+	dagHash: string,
 	nodes: DagNodeDto[],
 	edges: DagEdgeDto[],
 	resources: DagResourcesDto,

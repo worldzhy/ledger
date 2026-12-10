@@ -60,6 +60,92 @@ fn python_available() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// Imported CSV keeps its filename at the SQL boundary in both execution modes.
+#[tokio::test]
+async fn imported_csv_extract_feeds_read_csv_transform_in_full_and_stepwise_modes() {
+    for mode in [ExecutionMode::Full, ExecutionMode::Stepwise] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project_dir = dir.path();
+        let run_id = match mode {
+            ExecutionMode::Full => "run-csv-full",
+            ExecutionMode::Stepwise => "run-csv-stepwise",
+        };
+        seed_task_run(project_dir, run_id).await;
+        // DuckDB auto-detects the semicolon dialect; a local comma-only header
+        // parser would reject these valid column references before execution.
+        let contents = b"account_id;phone\nA1;(415) 555-2671\nA2;415.555.2672\n";
+        std::fs::write(project_dir.join("input.csv"), contents).expect("seed CSV");
+        let input_hash = sha256_hex(contents);
+        let extract = imported_file_extract(project_dir, "extract-csv", "input.csv", &input_hash);
+        let graph = TaskGraph {
+            nodes: vec![
+                extract,
+                GraphNode::Transform(TransformNodeConfig {
+                    id: String::from("normalize-phone"),
+                    inputs: Vec::new(),
+                    transform: TransformSpec::Sql {
+                        query: String::from(
+                            "COPY (SELECT account_id, regexp_replace(phone, '[^0-9]', '', 'g') AS phone FROM read_csv('/work/inputs/0/input.csv')) TO '/work/output.parquet' (FORMAT PARQUET)",
+                        ),
+                    },
+                    requires_review: false,
+                    reviewable_columns: Vec::new(),
+                    output: OutputPort {
+                        name: String::from("normalized"),
+                        dataset_ref: None,
+                    },
+                }),
+            ],
+            edges: vec![GraphEdge {
+                from_node: String::from("extract-csv"),
+                to_node: String::from("normalize-phone"),
+            }],
+        };
+
+        let mut resume = None;
+        let state = loop {
+            let state = execute_graph(
+                &UnavailableConnectorClient::new(),
+                project_dir,
+                &MockTransformRunner,
+                &graph,
+                mode,
+                run_id,
+                resume,
+            )
+            .await
+            .expect("CSV Extract -> SQL Transform executes");
+            if state.paused_reason.is_none() {
+                break state;
+            }
+            assert_eq!(mode, ExecutionMode::Stepwise);
+            assert_eq!(state.completed_nodes, vec![String::from("extract-csv")]);
+            resume = Some(state);
+        };
+        assert_eq!(
+            state.completed_nodes,
+            vec![String::from("extract-csv"), String::from("normalize-phone")]
+        );
+        let output = state
+            .node_outputs
+            .iter()
+            .find(|output| output.node_id == "normalize-phone")
+            .expect("transform output");
+        let output_path = ledger_parquet_catalog::resolve_dataset_ref(project_dir, &output.dataset)
+            .expect("resolve transform output");
+        let (_, rows) = ledger_parquet_io::read_table(&output_path).expect("read transform output");
+        assert_eq!(rows.len(), 2);
+        let phones = rows
+            .iter()
+            .map(|row| match row.get(1) {
+                Some(Some(ledger_types::ScalarValue::String(phone))) => phone.clone(),
+                other => panic!("unexpected phone value: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(phones, vec!["4155552671", "4155552672"]);
+    }
+}
+
 /// A python transform node runs its script with the injected input/output
 /// paths and its output becomes the node's dataset.
 #[tokio::test]

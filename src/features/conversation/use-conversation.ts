@@ -24,11 +24,13 @@ export function useConversation({
   disabled,
   onTurnEnd,
   onTasksChanged,
+  onDagChanged,
 }: {
   projectDir: string | null;
   disabled: boolean;
   onTurnEnd?: () => void;
   onTasksChanged?: () => void;
+  onDagChanged?: (taskId: string) => void;
 }) {
   const [active, setActive] = useState<ConversationSession | null>(null);
   const [draft, setDraft] = useState("");
@@ -90,10 +92,15 @@ export function useConversation({
         setCapabilitiesRevision((current) => current + 1);
       }
       if (
-        (record?.tool === "task.update_description" || record?.tool === "task.finalize") &&
+        (record?.tool === "task.update_description" ||
+          record?.tool === "task.update_dag" ||
+          record?.tool === "task.finalize") &&
         record.status === "succeeded"
       ) {
         onTasksChanged?.();
+      }
+      if (record?.tool === "task.update_dag" && record.status === "succeeded") {
+        onDagChanged?.(record.target);
       }
       if (record?.tool === "dataset.diff") {
         void contextData.applyDiffRecord(record);

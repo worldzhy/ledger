@@ -76,10 +76,10 @@ pub use run::{
     list_snapshot_files as list_run_snapshot_files, SnapshotFileKind, SnapshotFileRow,
 };
 pub use task::{
-    can_transition as task_can_transition, confirm_dag as confirm_task_dag, delete as delete_task,
-    finalize as finalize_task, get as get_task, insert as insert_task, list as list_tasks,
-    set_pinned as set_task_pinned, update_description as update_task_description,
-    update_status as update_task_status, TaskRow,
+    can_transition as task_can_transition, confirm_dag as confirm_task_dag, dag_hash,
+    delete as delete_task, finalize as finalize_task, get as get_task, insert as insert_task,
+    list as list_tasks, set_pinned as set_task_pinned, update_dag as update_task_dag,
+    update_description as update_task_description, update_status as update_task_status, TaskRow,
 };
 pub use task_run::{
     delete as delete_task_run, ensure_runnable_run as ensure_runnable_task_run,

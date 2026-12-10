@@ -382,13 +382,10 @@ export const zh: AppCopy = {
     settingsClose: "关闭设置",
     engineNotSelected: "尚未选择容器引擎：请在系统设置里选择引擎并完成环境自检，否则任务无法执行。",
     environmentNotReady: "执行环境尚未通过自检：请在系统设置里完成准备，否则任务无法执行。",
-    noProject: "请先在项目设置（左栏顶部齿轮图标）里创建或选择一个项目，再开始会话。",
-    noActiveTask: "暂无活动任务 — 在左栏选择或新建一个。",
     toggleRightPanel: "展开右面板",
     accountMenu: "账户管理预留",
     account: "账户",
     systemSettings: "系统设置",
-    emptySession: "新建会话后，用自然语言描述你想完成的数据工作。",
     streamingRole: "模型",
     emptyAssistantContent: "（无文本输出）",
     approval: {
@@ -935,6 +932,7 @@ export const zh: AppCopy = {
       "project.write": "写入项目目录文件",
       "compute.run": "容器执行",
       "task.update_description": "更新任务描述",
+      "task.update_dag": "更新候选 DAG",
       "task.finalize": "定稿任务 DAG",
     },
     toolStatus: {

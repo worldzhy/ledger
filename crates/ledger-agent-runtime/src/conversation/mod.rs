@@ -104,6 +104,65 @@ struct Authorized {
     permanent_grant: Option<ledger_db::PermanentGrant>,
 }
 
+fn is_task_bypass_tool(name: &str) -> bool {
+    matches!(name, "dataset.transform" | "compute.run")
+}
+
+fn conversation_chat_tools(registry: &Registry, task_linked: bool) -> serde_json::Value {
+    let mut schemas = registry.chat_tools();
+    if task_linked {
+        let dataset_transform = tools::wire_tool_name("dataset.transform");
+        let compute_run = tools::wire_tool_name("compute.run");
+        if let Some(items) = schemas.as_array_mut() {
+            items.retain(|schema| {
+                let name = schema
+                    .pointer("/function/name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                name != dataset_transform && name != compute_run
+            });
+        }
+    }
+    schemas
+}
+
+fn reject_task_bypass(
+    call: &ledger_types::ModelToolCall,
+    session_id: &str,
+    locale: Locale,
+) -> (ToolResult, ToolCallRecord) {
+    let started_at = store::now();
+    let message = match locale {
+        Locale::Chinese => format!(
+            "任务会话禁止调用 {}；请把输入和转换脚本写入候选 DAG，并调用 task.update_dag 保存",
+            call.tool
+        ),
+        Locale::English => format!(
+            "{} is forbidden in a task session; put the inputs and transformation script into the candidate DAG and save it with task.update_dag",
+            call.tool
+        ),
+    };
+    let result = ToolResult::failed(
+        ledger_agent_tools::error::ErrorCode::InvalidRequest,
+        message,
+        0,
+    );
+    let record = ToolCallRecord::start(
+        &call.id,
+        &call.tool,
+        "",
+        ToolCategory::LocalWrite,
+        session_id,
+        &started_at,
+    )
+    .request(
+        format!("任务会话拒绝绕过 DAG 调用 {}", call.tool),
+        store::sha256_hex(call.arguments.as_bytes()),
+    )
+    .settle(&result, store::now());
+    (result, record)
+}
+
 impl AgentRuntime {
     pub async fn send_turn(
         &self,
@@ -219,6 +278,8 @@ impl AgentRuntime {
                 description: task.description.clone(),
                 description_revision: task.description_revision,
                 dag_description_revision: task.dag_description_revision,
+                dag_json: task.dag.as_ref().map(ToString::to_string),
+                dag_hash: ledger_db::dag_hash(task.dag.as_ref()),
                 status: task.status.clone(),
             });
         let system = system_prompt(
@@ -435,7 +496,7 @@ impl AgentRuntime {
                 &endpoint,
                 &system,
                 &session.messages,
-                self.registry.chat_tools(),
+                conversation_chat_tools(&self.registry, tool_context.current_task.is_some()),
             )?;
             // Audited egress: the serialized body that is actually sent,
             // including the system prompt, history and tool schemas.
@@ -707,6 +768,11 @@ impl AgentRuntime {
             return Ok((result, Some(record), None));
         }
 
+        if tool_context.current_task.is_some() && is_task_bypass_tool(&call.tool) {
+            let (result, record) = reject_task_bypass(call, session_id, self.locale);
+            return Ok((result, Some(record), None));
+        }
+
         let started_at = store::now();
         let started = Instant::now();
         let plan = match self
@@ -951,6 +1017,18 @@ mod tests {
         }
     }
 
+    struct UnusedCommandRunner;
+
+    #[async_trait::async_trait]
+    impl ledger_agent_tools::tools::compute::CommandRunner for UnusedCommandRunner {
+        async fn execute(
+            &self,
+            _request: ledger_types::RunRequest,
+        ) -> Result<ledger_types::RunRecord, ledger_agent_tools::error::ToolError> {
+            unreachable!("schema inspection never executes compute.run")
+        }
+    }
+
     fn artifact_result(path: &str) -> ToolResult {
         ToolResult {
             status: ToolStatus::Succeeded,
@@ -960,6 +1038,53 @@ mod tests {
                 "not used",
                 0,
             )
+        }
+    }
+
+    #[test]
+    fn task_sessions_hide_direct_conversion_tools_without_changing_other_sessions() {
+        let registry = Registry::with_runner(
+            std::sync::Arc::new(UnusedCommandRunner),
+            ledger_types::ResourceLimits::default(),
+        );
+        let names = |schemas: Value| {
+            schemas
+                .as_array()
+                .expect("tool schema array")
+                .iter()
+                .filter_map(|schema| schema.pointer("/function/name"))
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        let ordinary = names(conversation_chat_tools(&registry, false));
+        assert!(ordinary.contains(&String::from("dataset_transform")));
+        assert!(ordinary.contains(&String::from("compute_run")));
+
+        for _ in 0..2 {
+            let task = names(conversation_chat_tools(&registry, true));
+            assert!(!task.contains(&String::from("dataset_transform")));
+            assert!(!task.contains(&String::from("compute_run")));
+            assert!(task.contains(&String::from("script_write")));
+        }
+    }
+
+    #[test]
+    fn task_bypass_rejection_is_a_failed_tool_result_without_approval() {
+        for locale in [Locale::Chinese, Locale::English] {
+            for tool in ["dataset.transform", "compute.run"] {
+                let (result, record) = reject_task_bypass(&call(tool), "session-1", locale);
+                assert_eq!(result.status, ToolStatus::Failed);
+                assert_eq!(
+                    result.error_code,
+                    Some(ledger_agent_tools::error::ErrorCode::InvalidRequest)
+                );
+                assert!(result.error_message.as_deref().is_some_and(|message| {
+                    message.contains("task.update_dag") && message.contains(tool)
+                }));
+                assert!(record.approval.is_none());
+                assert!(record.authorization.is_none());
+            }
         }
     }
 

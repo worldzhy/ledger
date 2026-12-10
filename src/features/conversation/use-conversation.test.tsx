@@ -190,10 +190,11 @@ describe("useConversation tool completion", () => {
     mockApi();
   });
 
-  it("refreshes tasks only after successful description updates and finalization", async () => {
+  it("refreshes tasks and invalidates DAG state only after successful task writes", async () => {
     const onTasksChanged = vi.fn();
+    const onDagChanged = vi.fn();
     const { result } = renderHook(
-      () => useConversation({ projectDir: "/workspace", disabled: false, onTasksChanged }),
+      () => useConversation({ projectDir: "/workspace", disabled: false, onTasksChanged, onDagChanged }),
       { wrapper: wrapWithProvider() },
     );
 
@@ -224,6 +225,19 @@ describe("useConversation tool completion", () => {
       handler({ payload: toolFinishedEvent("task.finalize") });
     });
     expect(onTasksChanged).toHaveBeenCalledTimes(2);
+    expect(onDagChanged).not.toHaveBeenCalled();
+
+    await act(async () => {
+      handler({ payload: toolFinishedEvent("task.update_dag", "failed") });
+    });
+    expect(onTasksChanged).toHaveBeenCalledTimes(2);
+    expect(onDagChanged).not.toHaveBeenCalled();
+
+    await act(async () => {
+      handler({ payload: toolFinishedEvent("task.update_dag") });
+    });
+    expect(onTasksChanged).toHaveBeenCalledTimes(3);
+    expect(onDagChanged).toHaveBeenCalledWith("demo");
   });
 });
 

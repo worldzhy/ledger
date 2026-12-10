@@ -406,18 +406,12 @@ export interface AppCopy {
     engineNotSelected: string;
     /** Header status line when environment not ready */
     environmentNotReady: string;
-    /** Header status line when no project selected */
-    noProject: string;
-    /** Header title when project is selected but no active task */
-    noActiveTask: string;
     /** Right panel toggle button */
     toggleRightPanel: string;
     /** Account menu placeholder */
     accountMenu: string;
     account: string;
     systemSettings: string;
-    /** Message list: empty state */
-    emptySession: string;
     /** Message list: streaming role label */
     streamingRole: string;
     /** Message list: empty assistant content */

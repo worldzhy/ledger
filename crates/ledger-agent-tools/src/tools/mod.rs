@@ -206,7 +206,7 @@ impl Registry {
         use project::{ProjectReadTool, ProjectWriteTool};
         use script::ScriptWriteTool;
         use skill::SkillCreateTool;
-        use task::{TaskFinalizeTool, TaskUpdateDescriptionTool};
+        use task::{TaskFinalizeTool, TaskUpdateDagTool, TaskUpdateDescriptionTool};
 
         vec![
             Arc::new(ProjectReadTool),
@@ -214,6 +214,7 @@ impl Registry {
             Arc::new(ScriptWriteTool),
             Arc::new(SkillCreateTool),
             Arc::new(TaskFinalizeTool),
+            Arc::new(TaskUpdateDagTool),
             Arc::new(TaskUpdateDescriptionTool),
             Arc::new(ConnectionPreviewTool::new(client.clone())),
             Arc::new(HttpFetchTool),
@@ -421,6 +422,7 @@ mod tests {
                 "script.write",
                 "skill.create",
                 "task.finalize",
+                "task.update_dag",
                 "task.update_description",
             ]
             .into_iter()

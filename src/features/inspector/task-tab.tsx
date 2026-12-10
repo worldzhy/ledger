@@ -217,7 +217,10 @@ export function TaskTab({
               disabled={disabled || archived}
               confirmationRequired={confirmationRequired}
               onConfirmDag={async () => {
-                updateTask(await api.confirmTaskDag(selectedTask.taskId, selectedTask.descriptionRevision));
+                if (!graph) return;
+                updateTask(
+                  await api.confirmTaskDag(selectedTask.taskId, selectedTask.descriptionRevision, graph.dagHash),
+                );
               }}
               onRunStarted={(run) => {
                 onSelectRun(run.taskRunId);

@@ -85,6 +85,7 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
 
 function graph(withResources = true): DagGraphDto {
   return {
+    dagHash: "graph-hash-a",
     nodes: [{ nodeId: "transform-1", kind: "transform", label: "Transform" }],
     edges: [],
     resources: {
@@ -328,7 +329,7 @@ describe("TaskTab", () => {
     expect(screen.queryByTestId("dag-panel")).not.toBeInTheDocument();
   });
 
-  it("confirms the current DAG with the latest description revision", async () => {
+  it("confirms the exact displayed DAG hash with the latest description revision", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listTasks).mockResolvedValue([
       task({ status: "exploring", descriptionRevision: 2, dagDescriptionRevision: 0 }),
@@ -342,7 +343,7 @@ describe("TaskTab", () => {
     expect(screen.getByTestId("dag-panel")).toHaveAttribute("data-confirmation-required", "true");
     await user.click(screen.getByRole("button", { name: "Confirm from test" }));
 
-    await waitFor(() => expect(api.confirmTaskDag).toHaveBeenCalledWith("task-1", 2));
+    await waitFor(() => expect(api.confirmTaskDag).toHaveBeenCalledWith("task-1", 2, "graph-hash-a"));
     expect(onTasksChanged).toHaveBeenCalledTimes(1);
   });
 });

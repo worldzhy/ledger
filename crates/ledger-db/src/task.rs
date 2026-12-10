@@ -117,6 +117,14 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<TaskRow>> {
     Ok(out)
 }
 
+/// Content token used to compare the candidate graph a caller actually saw.
+pub fn dag_hash(dag: Option<&Value>) -> Option<String> {
+    dag.map(|value| {
+        let encoded = serde_json::to_vec(value).expect("JSON values always serialize");
+        ledger_types::sha256_hex(&encoded)
+    })
+}
+
 /// Updates the task's status. Readiness is established only by `finalize` or
 /// `confirm_dag`; this operation is limited to lifecycle transitions such as archiving.
 pub async fn update_status(pool: &SqlitePool, task_id: &str, status: &str) -> Result<()> {
@@ -167,22 +175,118 @@ pub async fn update_description(
     Ok(result.rows_affected() > 0)
 }
 
-/// Confirms the currently stored DAG against the current description revision.
+/// Confirms exactly the stored DAG and description revision the caller saw.
 pub async fn confirm_dag(
     pool: &SqlitePool,
     task_id: &str,
     expected_description_revision: i64,
+    expected_dag_hash: Option<&str>,
 ) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    let current = sqlx::query("SELECT dag FROM task WHERE task_id = ?")
+        .bind(task_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or_else(|| crate::error::DbError::NotFound(format!("task `{task_id}` not found")))?;
+    let stored_dag: Option<Value> = current.try_get("dag")?;
+    if dag_hash(stored_dag.as_ref()).as_deref() != expected_dag_hash {
+        return Err(crate::error::DbError::Conflict(format!(
+            "task `{task_id}` DAG changed; reload before confirming it"
+        )));
+    }
     let result = sqlx::query(
         "UPDATE task
          SET dag_description_revision = description_revision, status = 'deliverable'
-         WHERE task_id = ? AND description_revision = ? AND status = 'exploring' AND dag IS NOT NULL",
+         WHERE task_id = ? AND description_revision = ? AND status = 'exploring'
+           AND dag IS NOT NULL AND dag IS ?",
     )
     .bind(task_id)
     .bind(expected_description_revision)
-    .execute(pool)
+    .bind(&stored_dag)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Replaces the candidate DAG using both intent and graph compare-and-set tokens.
+pub async fn update_dag(
+    pool: &SqlitePool,
+    task_id: &str,
+    dag: Value,
+    expected_description_revision: i64,
+    expected_dag_hash: Option<&str>,
+) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    let current =
+        sqlx::query("SELECT dag, description_revision, status FROM task WHERE task_id = ?")
+            .bind(task_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or_else(|| {
+                crate::error::DbError::NotFound(format!("task `{task_id}` not found"))
+            })?;
+    let status: String = current.try_get("status")?;
+    if status == "archived" {
+        return Err(crate::error::DbError::Other(format!(
+            "task `{task_id}` is archived and cannot be edited"
+        )));
+    }
+    let revision: i64 = current.try_get("description_revision")?;
+    if revision != expected_description_revision {
+        return Err(crate::error::DbError::Conflict(format!(
+            "task `{task_id}` description revision changed from {expected_description_revision} to {revision}"
+        )));
+    }
+    let stored_dag: Option<Value> = current.try_get("dag")?;
+    if dag_hash(stored_dag.as_ref()).as_deref() != expected_dag_hash {
+        return Err(crate::error::DbError::Conflict(format!(
+            "task `{task_id}` DAG changed; reload before replacing it"
+        )));
+    }
+    if stored_dag.as_ref() == Some(&dag) {
+        return Ok(());
+    }
+    ensure_replaceable(&mut transaction, task_id).await?;
+    let result = sqlx::query(
+        "UPDATE task
+         SET dag = ?, dag_description_revision = NULL, status = 'exploring'
+         WHERE task_id = ? AND description_revision = ? AND status != 'archived' AND dag IS ?",
+    )
+    .bind(&dag)
+    .bind(task_id)
+    .bind(expected_description_revision)
+    .bind(&stored_dag)
+    .execute(&mut *transaction)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(crate::error::DbError::Conflict(format!(
+            "task `{task_id}` changed while updating the DAG"
+        )));
+    }
+    transaction.commit().await?;
+    Ok(())
+}
+
+async fn ensure_replaceable(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    task_id: &str,
+) -> Result<()> {
+    let blocking_runs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM task_run
+         WHERE task_id = ?
+           AND ((phase = 'deliverable' AND status IN ('running', 'awaiting_confirmation', 'failed'))
+                OR (phase = 'exploring' AND status = 'dry_running'))",
+    )
+    .bind(task_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if blocking_runs > 0 {
+        return Err(crate::error::DbError::Other(format!(
+            "task `{task_id}` has an active or resumable run; cancel it before replacing the DAG"
+        )));
+    }
+    Ok(())
 }
 
 /// Freezes a DAG and confirms it for the expected description revision. A
@@ -216,28 +320,17 @@ pub async fn finalize(
     }
     let stored_dag: Option<Value> = current.try_get("dag")?;
     if stored_dag.as_ref() != Some(&dag) {
-        let blocking_runs: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM task_run
-             WHERE task_id = ? AND phase = 'deliverable'
-               AND status IN ('running', 'awaiting_confirmation', 'failed')",
-        )
-        .bind(task_id)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if blocking_runs > 0 {
-            return Err(crate::error::DbError::Other(format!(
-                "task `{task_id}` has an active or resumable run; cancel it before replacing the DAG"
-            )));
-        }
+        ensure_replaceable(&mut transaction, task_id).await?;
     }
     let result = sqlx::query(
         "UPDATE task
          SET dag = ?, dag_description_revision = description_revision, status = 'deliverable'
-         WHERE task_id = ? AND description_revision = ? AND status = 'exploring'",
+         WHERE task_id = ? AND description_revision = ? AND status = 'exploring' AND dag IS ?",
     )
     .bind(&dag)
     .bind(task_id)
     .bind(expected_description_revision)
+    .bind(&stored_dag)
     .execute(&mut *transaction)
     .await?;
     if result.rows_affected() == 0 {
@@ -301,6 +394,76 @@ mod tests {
         // Unknown statuses never match.
         assert!(!can_transition("exploring", "bogus"));
         assert!(!can_transition("bogus", "deliverable"));
+    }
+
+    #[tokio::test]
+    async fn candidate_dag_writes_and_confirmation_use_graph_cas() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pool = crate::open(dir.path()).await.expect("open");
+        insert(
+            &pool,
+            &TaskRow {
+                task_id: String::from("task-dag"),
+                name: String::from("DAG"),
+                command: String::new(),
+                network: String::from("disabled"),
+                origin_run_id: String::new(),
+                provenance: None,
+                description: String::from("Goal"),
+                description_revision: 0,
+                dag: None,
+                dag_description_revision: None,
+                status: String::from("exploring"),
+                pinned: false,
+                created_at: String::from("2026-12-10T00:00:00Z"),
+            },
+        )
+        .await
+        .expect("insert task");
+        let graph_a = serde_json::json!({"nodes": [], "edges": []});
+        let graph_b = serde_json::json!({"nodes": [{"id": "changed"}], "edges": []});
+        update_dag(&pool, "task-dag", graph_a.clone(), 0, None)
+            .await
+            .expect("initial candidate");
+        let hash_a = dag_hash(Some(&graph_a)).expect("hash A");
+        update_dag(&pool, "task-dag", graph_a.clone(), 0, Some(&hash_a))
+            .await
+            .expect("same graph is a no-op");
+        let stale = update_dag(&pool, "task-dag", graph_b.clone(), 0, Some(&"0".repeat(64)))
+            .await
+            .expect_err("stale graph hash");
+        assert!(matches!(stale, crate::error::DbError::Conflict(_)));
+        update_dag(&pool, "task-dag", graph_b.clone(), 0, Some(&hash_a))
+            .await
+            .expect("replace candidate");
+        let hash_b = dag_hash(Some(&graph_b)).expect("hash B");
+        let stale = confirm_dag(&pool, "task-dag", 0, Some(&hash_a))
+            .await
+            .expect_err("cannot confirm the superseded graph");
+        assert!(matches!(stale, crate::error::DbError::Conflict(_)));
+        assert!(confirm_dag(&pool, "task-dag", 0, Some(&hash_b))
+            .await
+            .expect("confirm current graph"));
+
+        sqlx::query(
+            "INSERT INTO task_run (task_run_id, task_id, phase, status, initiated_by, started_at)
+             VALUES ('run-active', 'task-dag', 'deliverable', 'running', '{}', '2026-12-10T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("active run");
+        update_dag(&pool, "task-dag", graph_b.clone(), 0, Some(&hash_b))
+            .await
+            .expect("same graph remains a no-op with an active run");
+        let unchanged = get(&pool, "task-dag")
+            .await
+            .expect("read unchanged task")
+            .expect("task present");
+        assert_eq!(unchanged.status, "deliverable");
+        assert_eq!(unchanged.dag_description_revision, Some(0));
+        update_dag(&pool, "task-dag", graph_a, 0, Some(&hash_b))
+            .await
+            .expect_err("active run blocks graph replacement");
     }
 
     #[tokio::test]

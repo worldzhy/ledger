@@ -28,6 +28,7 @@ pub(super) fn insert_deliverable_run(
     task_id: &str,
     task_run_id: &str,
     status: TaskRunStatus,
+    expected_dag_hash: &str,
 ) -> Result<(), AppError> {
     let row = TaskRunRow {
         task_run_id: task_run_id.to_string(),
@@ -50,9 +51,13 @@ pub(super) fn insert_deliverable_run(
         source_ref: None,
     };
     let project_dir_owned = project_dir.to_path_buf();
+    let expected_dag_hash = expected_dag_hash.to_string();
     ledger_db::run_sync(&project_dir_owned, move |pool| {
         let row = row.clone();
-        Box::pin(async move { ledger_db::insert_deliverable_task_run(&pool, &row).await })
+        let expected_dag_hash = expected_dag_hash.clone();
+        Box::pin(async move {
+            ledger_db::insert_deliverable_task_run(&pool, &row, &expected_dag_hash).await
+        })
     })
     .map_err(store_error)
 }

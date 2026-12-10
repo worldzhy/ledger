@@ -97,7 +97,11 @@ pub async fn insert(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
 
 /// Inserts a new deliverable run only while its task still confirms the current
 /// description. This closes the race between graph loading and run creation.
-pub async fn insert_deliverable(pool: &SqlitePool, row: &TaskRunRow) -> Result<()> {
+pub async fn insert_deliverable(
+    pool: &SqlitePool,
+    row: &TaskRunRow,
+    expected_dag_hash: &str,
+) -> Result<()> {
     if row.phase != TaskRunPhase::Deliverable {
         return Err(DbError::Other(
             "runnable run insertion requires the deliverable phase".to_string(),
@@ -108,17 +112,23 @@ pub async fn insert_deliverable(pool: &SqlitePool, row: &TaskRunRow) -> Result<(
         .as_deref()
         .ok_or_else(|| DbError::Other("runnable run insertion requires a task id".to_string()))?;
     let mut transaction = pool.begin().await?;
-    let runnable: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM task
+    let current = sqlx::query(
+        "SELECT dag FROM task
          WHERE task_id = ? AND status = 'deliverable' AND dag IS NOT NULL
            AND dag_description_revision = description_revision",
     )
     .bind(task_id)
     .fetch_optional(&mut *transaction)
     .await?;
-    if runnable.is_none() {
+    let Some(current) = current else {
         return Err(DbError::Conflict(format!(
             "task `{task_id}` is not runnable for the current description revision"
+        )));
+    };
+    let dag: Option<Value> = current.try_get("dag")?;
+    if crate::dag_hash(dag.as_ref()).as_deref() != Some(expected_dag_hash) {
+        return Err(DbError::Conflict(format!(
+            "task `{task_id}` DAG changed before the run was created"
         )));
     }
     insert_row(&mut *transaction, row).await?;
@@ -524,7 +534,17 @@ mod tests {
             dag_state: None,
             source_ref: None,
         };
-        insert_deliverable(&pool, &row)
+        let expected_dag_hash = crate::dag_hash(Some(&serde_json::json!({
+            "nodes": [],
+            "edges": []
+        })))
+        .expect("DAG hash");
+        let mut wrong_graph = row.clone();
+        wrong_graph.task_run_id = String::from("run-wrong-graph");
+        insert_deliverable(&pool, &wrong_graph, &"0".repeat(64))
+            .await
+            .expect_err("a different graph cannot create a run");
+        insert_deliverable(&pool, &row, &expected_dag_hash)
             .await
             .expect("runnable run can be inserted");
         ensure_runnable_run(&pool, "run-runnable")
@@ -549,7 +569,7 @@ mod tests {
         assert!(matches!(stale, DbError::Conflict(_)));
         let mut second = row.clone();
         second.task_run_id = String::from("run-stale");
-        let stale = insert_deliverable(&pool, &second)
+        let stale = insert_deliverable(&pool, &second, &expected_dag_hash)
             .await
             .expect_err("stale task cannot create a run");
         assert!(matches!(stale, DbError::Conflict(_)));

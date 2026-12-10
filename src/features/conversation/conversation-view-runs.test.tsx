@@ -6,8 +6,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "@/i18n/locale";
 import { api } from "@/lib/api";
 import type { ArtifactPreview, TransformRecord } from "@/lib/bindings";
+import type { ScriptSelection } from "@/features/scripts/script-selection";
 
 import { ConversationView } from "./conversation-view";
+
+const { dagChanged } = vi.hoisted(() => ({
+  dagChanged: { current: undefined as ((taskId: string) => void) | undefined },
+}));
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -22,33 +27,36 @@ vi.mock("@/lib/api", () => ({
   errorMessage: (value: unknown) => (value instanceof Error ? value.message : String(value)),
 }));
 vi.mock("./use-conversation", () => ({
-  useConversation: () => ({
-    active: null,
-    streaming: false,
-    approvals: [],
-    records: [],
-    capabilitiesRevision: 0,
-    draft: "",
-    setDraft: vi.fn(),
-    referenceInsertionRevision: 0,
-    error: null,
-    clearError: vi.fn(),
-    restoreCardOpen: false,
-    closeRestoreCard: vi.fn(),
-    importedFiles: [],
-    generatedFiles: [],
-    diffs: [],
-    previewDiff: vi.fn(),
-    diffPreview: null,
-    clearDiffPreview: vi.fn(),
-    diffError: null,
-    bottom: { hasMore: false, total: 0, next: vi.fn() },
-    locked: false,
-    send: vi.fn(),
-    decide: vi.fn(),
-    importFile: vi.fn(),
-    insertReference: vi.fn(),
-  }),
+  useConversation: (options: { onDagChanged?: (taskId: string) => void }) => {
+    dagChanged.current = options.onDagChanged;
+    return {
+      active: null,
+      streaming: false,
+      approvals: [],
+      records: [],
+      capabilitiesRevision: 0,
+      draft: "",
+      setDraft: vi.fn(),
+      referenceInsertionRevision: 0,
+      error: null,
+      clearError: vi.fn(),
+      restoreCardOpen: false,
+      closeRestoreCard: vi.fn(),
+      importedFiles: [],
+      generatedFiles: [],
+      diffs: [],
+      previewDiff: vi.fn(),
+      diffPreview: null,
+      clearDiffPreview: vi.fn(),
+      diffError: null,
+      bottom: { hasMore: false, total: 0, next: vi.fn() },
+      locked: false,
+      send: vi.fn(),
+      decide: vi.fn(),
+      importFile: vi.fn(),
+      insertReference: vi.fn(),
+    };
+  },
 }));
 vi.mock("./composer", () => ({ Composer: () => null }));
 vi.mock("./message-list", () => ({ MessageList: () => null }));
@@ -87,17 +95,44 @@ vi.mock("../inspector/inspector-panel", () => ({
   InspectorPanel: ({
     tab,
     task,
+    onOpenScript,
+    preview,
   }: {
     tab: string;
     task: { runId: string | null; onSelectRun: (runId: string) => void };
+    onOpenScript: (selection: ScriptSelection) => void;
+    preview: { script: ScriptSelection | null };
   }) =>
     tab === "task" ? (
       <div>
         <span>selected run: {task.runId ?? "none"}</span>
         <button onClick={() => task.onSelectRun("run-1")}>select run</button>
+        <button
+          onClick={() =>
+            onOpenScript({
+              kind: "declared",
+              taskId: "task-1",
+              taskName: "Task 1",
+              script: {
+                nodeId: "transform-1",
+                name: "transform-1",
+                language: "sql",
+                code: "SELECT old_source",
+                path: null,
+              },
+            })
+          }
+        >
+          Open declared script
+        </button>
       </div>
     ) : tab === "preview" ? (
-      <div>Preview panel</div>
+      <div>
+        <div>Preview panel</div>
+        <span>{preview.script?.kind === "declared" ? preview.script.script.code : "no script"}</span>
+        <button onClick={() => dagChanged.current?.("task-1")}>Update task-1 DAG</button>
+        <button onClick={() => dagChanged.current?.("task-2")}>Update task-2 DAG</button>
+      </div>
     ) : null,
 }));
 
@@ -174,6 +209,22 @@ describe("ConversationView task run selection", () => {
 
     await user.click(screen.getByRole("button", { name: "Task task-2" }));
     expect(screen.getByText("selected run: none")).toBeInTheDocument();
+  });
+
+  it("invalidates only the declared script belonging to an updated DAG", async () => {
+    const user = userEvent.setup();
+    renderView();
+
+    await user.click(await screen.findByRole("button", { name: "Task task-1" }));
+    await user.click(screen.getByRole("button", { name: "Open declared script" }));
+    expect(screen.getByText("SELECT old_source")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Update task-2 DAG" }));
+    expect(screen.getByText("SELECT old_source")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Update task-1 DAG" }));
+    expect(screen.queryByText("SELECT old_source")).not.toBeInTheDocument();
+    expect(screen.getByText("no script")).toBeInTheDocument();
   });
 
   it("loads current transform results when Data sources opens", async () => {

@@ -35,6 +35,7 @@ const task: TaskDto = {
 };
 
 const graph: DagGraphDto = {
+  dagHash: "graph-hash-a",
   nodes: [],
   edges: [],
   resources: {

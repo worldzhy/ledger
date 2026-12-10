@@ -78,6 +78,7 @@ function deferred<T>() {
 
 function graph(nodeIds: string[]): DagGraphDto {
   return {
+    dagHash: "graph-hash-a",
     nodes: nodeIds.map((nodeId) => ({ nodeId, kind: "transform", label: `Step ${nodeId}` })),
     edges: nodeIds.slice(1).map((nodeId, index) => ({ fromNode: nodeIds[index], toNode: nodeId })),
     resources: { datasets: [], scripts: [], connections: [] },

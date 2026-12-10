@@ -803,10 +803,16 @@ pub async fn task_confirm_dag(
     state: State<'_, AppState>,
     task_id: String,
     expected_description_revision: i64,
+    expected_dag_hash: String,
 ) -> CommandResult<TaskDto> {
     let project_dir = project(&state)?;
     let row = blocking(move || {
-        ledger_workspace::task::confirm_dag(&project_dir, &task_id, expected_description_revision)
+        ledger_workspace::task::confirm_dag(
+            &project_dir,
+            &task_id,
+            expected_description_revision,
+            Some(&expected_dag_hash),
+        )
     })
     .await??;
     Ok(row.into())

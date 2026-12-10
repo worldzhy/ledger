@@ -98,13 +98,8 @@ fn resolve_transform_inputs(
     Ok(resolved)
 }
 
-/// Read a parquet file's column names off its footer.
-///
-/// Used by Transform's AST column-reference check — the upstream parquet is
-/// always an Extract batch or another Transform's output, and both carry an
-/// Arrow schema we can trust. Returns `None` on any read error rather than
-/// bubbling up: a missing schema means we can't do the column-drift check,
-/// but the AST whitelist and the container sandbox still protect us.
+/// Read a parquet file's trusted Arrow column names. CSV returns `None`:
+/// DuckDB owns its dialect detection and must validate those column names.
 fn upstream_column_names(path: &Path) -> Option<Vec<String>> {
     ledger_parquet_io::read_schema(path)
         .ok()
@@ -230,21 +225,23 @@ pub(super) async fn execute_transform(
                     format!("transform {} AST whitelist violation: {e}", config.id),
                 )
             })?;
-            let upstream_cols: Vec<String> = input_paths
+            let upstream_cols: Option<Vec<Vec<String>>> = input_paths
                 .iter()
-                .flat_map(|path| upstream_column_names(path).unwrap_or_default())
+                .map(|path| upstream_column_names(path))
                 .collect();
-            if let Err(unknown) =
-                crate::sql_safety::validate_columns_against_upstream(query, &upstream_cols)
-            {
-                let available: Vec<_> = upstream_cols.to_vec();
-                return Err(workspace_error(
-                    ErrorCode::InvalidRequest,
-                    format!(
-                        "transform {} references unknown columns {:?}; upstream schema has {:?}",
-                        config.id, unknown, available
-                    ),
-                ));
+            if let Some(upstream_cols) = upstream_cols {
+                let upstream_cols = upstream_cols.into_iter().flatten().collect::<Vec<_>>();
+                if let Err(unknown) =
+                    crate::sql_safety::validate_columns_against_upstream(query, &upstream_cols)
+                {
+                    return Err(workspace_error(
+                        ErrorCode::InvalidRequest,
+                        format!(
+                            "transform {} references unknown columns {:?}; upstream schema has {:?}",
+                            config.id, unknown, upstream_cols
+                        ),
+                    ));
+                }
             }
 
             let translated = translate(query);

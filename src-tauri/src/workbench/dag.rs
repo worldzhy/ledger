@@ -73,10 +73,11 @@ pub struct DagResourcesDto {
     pub connections: Vec<DagConnectionDto>,
 }
 
-/// The task's finalized DAG in the shape the graph panel renders.
+/// The task's stored candidate or confirmed DAG in the shape the graph panel renders.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DagGraphDto {
+    pub dag_hash: String,
     pub nodes: Vec<DagNodeDto>,
     pub edges: Vec<DagEdgeDto>,
     pub resources: DagResourcesDto,
@@ -177,6 +178,7 @@ impl DagGraphDto {
         }
 
         Ok(Self {
+            dag_hash: ledger_workspace::dag::graph_hash(graph),
             nodes: graph
                 .nodes
                 .iter()

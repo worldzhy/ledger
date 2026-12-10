@@ -34,7 +34,6 @@ impl TransformRunner for MockTransformRunner {
 pub(super) fn run_in_process_transform(
     request: &TransformRunRequest,
 ) -> Result<TransformRunOutcome, TransformRunError> {
-    const CONTAINER_INPUT: &str = "/work/inputs/0.parquet";
     const CONTAINER_OUTPUT: &str = "/work/output.parquet";
 
     let manifest_bytes = std::fs::read(request.work_dir.join("manifest.json"))
@@ -43,15 +42,16 @@ pub(super) fn run_in_process_transform(
         .map_err(|e| TransformRunError::new(format!("parse manifest: {e}")))?;
     let kind = manifest["kind"].as_str().unwrap_or("");
 
-    let input_host = request
-        .input_paths
-        .first()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let output_host = request.output_path.to_string_lossy().into_owned();
     let reverse = |code: &str| -> String {
         let mut out = code.to_string();
-        out = out.replace(CONTAINER_INPUT, &input_host);
+        if let Some(container_inputs) = manifest["inputs"].as_array() {
+            for (container, host) in container_inputs.iter().zip(&request.input_paths) {
+                if let Some(container) = container.as_str() {
+                    out = out.replace(container, &host.to_string_lossy().into_owned());
+                }
+            }
+        }
         out = out.replace(CONTAINER_OUTPUT, &output_host);
         out
     };
@@ -67,14 +67,18 @@ pub(super) fn run_in_process_transform(
             let translated = std::fs::read_to_string(request.work_dir.join("query.sql"))
                 .map_err(|e| TransformRunError::new(format!("read query.sql: {e}")))?;
             let code = reverse(&translated);
-            ledger_tabular_engine::sql::run_executor_sql(
-                &code,
-                &[input.as_path()],
-                &request.output_path,
-            )
-            .map_err(|e| {
-                TransformRunError::new(format!("sql failed: code={} message={}", e.code, e.message))
-            })?;
+            let inputs = request
+                .input_paths
+                .iter()
+                .map(std::path::PathBuf::as_path)
+                .collect::<Vec<_>>();
+            ledger_tabular_engine::sql::run_executor_sql(&code, &inputs, &request.output_path)
+                .map_err(|e| {
+                    TransformRunError::new(format!(
+                        "sql failed: code={} message={}",
+                        e.code, e.message
+                    ))
+                })?;
         }
         "python" => {
             let translated = std::fs::read_to_string(request.work_dir.join("script.py"))

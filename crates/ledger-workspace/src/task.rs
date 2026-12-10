@@ -126,10 +126,13 @@ pub fn confirm_dag(
     project_dir: &Path,
     task_id: &str,
     expected_description_revision: i64,
+    expected_dag_hash: Option<&str>,
 ) -> Result<TaskRow, WorkspaceError> {
     let task_id_owned = task_id.to_string();
+    let expected_dag_hash = expected_dag_hash.map(str::to_string);
     ledger_db::run_sync(project_dir, move |pool| {
         let task_id = task_id_owned.clone();
+        let expected_dag_hash = expected_dag_hash.clone();
         Box::pin(async move {
             let current = ledger_db::get_task(&pool, &task_id)
                 .await
@@ -143,10 +146,13 @@ pub fn confirm_dag(
                     "task `{task_id}` has no stored DAG awaiting confirmation"
                 )));
             }
-            let confirmed =
-                ledger_db::confirm_task_dag(&pool, &task_id, expected_description_revision)
-                    .await
-                    .map_err(|error| ledger_db::DbError::Other(error.to_string()))?;
+            let confirmed = ledger_db::confirm_task_dag(
+                &pool,
+                &task_id,
+                expected_description_revision,
+                expected_dag_hash.as_deref(),
+            )
+            .await?;
             if !confirmed {
                 return Err(ledger_db::DbError::Conflict(format!(
                     "task `{task_id}` changed while confirming the DAG"
@@ -241,7 +247,17 @@ mod tests {
             .expect_err("stale write must fail");
         assert_eq!(conflict.error_code(), ErrorCode::WriteConflict);
 
-        let confirmed = confirm_dag(directory.path(), "task-1", 1).expect("reconfirm stored DAG");
+        let stale_graph = confirm_dag(directory.path(), "task-1", 1, Some(&"0".repeat(64)))
+            .expect_err("a superseded graph must not be confirmed");
+        assert_eq!(stale_graph.error_code(), ErrorCode::WriteConflict);
+
+        let confirmed = confirm_dag(
+            directory.path(),
+            "task-1",
+            1,
+            ledger_db::dag_hash(updated.dag.as_ref()).as_deref(),
+        )
+        .expect("reconfirm stored DAG");
         assert_eq!(confirmed.status, "deliverable");
         assert_eq!(confirmed.dag_description_revision, Some(1));
     }
