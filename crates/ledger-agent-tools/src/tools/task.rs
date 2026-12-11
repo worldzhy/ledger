@@ -676,8 +676,10 @@ mod tests {
         assert!(!connector.contains("\"connection_id\""));
         assert!(!connector.contains("\"imported_file_id\""));
         let transform = definitions["TransformSpec"].to_string();
-        assert!(transform.contains("\"scriptHash\""));
-        assert!(!transform.contains("\"script_hash\""));
+        assert!(transform.contains("\"scriptId\""));
+        assert!(!transform.contains("\"scriptHash\""));
+        assert!(!transform.contains("PythonScript"));
+        assert!(!transform.contains("\"script_id\""));
         let input = definitions["InputPort"].to_string();
         assert!(input.contains("\"fromNode\""));
         assert!(!input.contains("\"from_node\""));
@@ -989,8 +991,8 @@ mod tests {
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
                     inputs: Vec::new(),
-                    transform: TransformSpec::Sql {
-                        query: String::from("SELECT 1"),
+                    transform: TransformSpec::Script {
+                        script_id: String::from("transform-1-script"),
                     },
                     requires_review: false,
                     reviewable_columns: Vec::new(),
@@ -1027,6 +1029,21 @@ mod tests {
         seed_task(project_dir, "task-1");
         let ctx = context(project_dir);
         let registry = crate::tools::Registry::builtin();
+        let pool = ledger_db::open(project_dir)
+            .await
+            .expect("open script store");
+        ledger_db::ContentStore::new(project_dir, pool)
+            .await
+            .expect("content store")
+            .put_transform_script(
+                "transform-1-script",
+                "transform-1",
+                ledger_types::ScriptLanguage::Sql,
+                "COPY (SELECT 1) TO '/work/output.parquet' (FORMAT PARQUET)",
+                "test",
+            )
+            .await
+            .expect("named script");
         let graph = transform_graph();
         let update = update_candidate(&registry, &ctx, &graph, 0, None, "call-update").await;
         assert_eq!(update.status, ToolStatus::Succeeded);
@@ -1088,8 +1105,8 @@ mod tests {
         let _t = TransformNodeConfig {
             id: "t".into(),
             inputs: Vec::new(),
-            transform: TransformSpec::Sql {
-                query: "SELECT 1".into(),
+            transform: TransformSpec::Script {
+                script_id: "transform-script".into(),
             },
             requires_review: false,
             reviewable_columns: Vec::new(),

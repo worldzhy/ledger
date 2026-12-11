@@ -163,7 +163,9 @@ async fn declared_reviewable_transform_blocks_then_delivers_after_review() {
             GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform-1"),
                 inputs: Vec::new(),
-                transform: TransformSpec::PythonScript { script_hash },
+                transform: TransformSpec::Script {
+                    script_id: script_hash,
+                },
                 requires_review: true,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {

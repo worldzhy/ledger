@@ -1,7 +1,6 @@
-//! Transform run persistence (ADR-029).
 //!
-//! One row per transform execution: ad-hoc SQL and declared DAG nodes share
-//! the table so every transform product resolves the same way.
+//! One row per declared DAG transform execution. Every product resolves through
+//! the same Parquet catalog and retains its exact task/run/node provenance.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,9 +12,9 @@ use crate::error::Result;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransformRunRow {
     pub transform_id: String,
-    pub kind: String,
-    pub node_id: Option<String>,
-    pub parent_run_id: Option<String>,
+    pub task_id: String,
+    pub parent_run_id: String,
+    pub node_id: String,
     pub name: String,
     pub implementation: String,
     pub script_hash: String,
@@ -32,31 +31,28 @@ pub struct TransformRunRow {
     pub result_hash: Option<String>,
     pub semantic_hash: Option<String>,
     pub evidence_hash: Option<String>,
-    pub max_rows: Option<i64>,
     pub started_at: String,
     pub finished_at: String,
 }
 
-const SELECT_COLS: &str = "transform_id, kind, node_id, parent_run_id, name, implementation,
+const SELECT_COLS: &str = "transform_id, task_id, parent_run_id, node_id, name, implementation,
     script_hash, inputs, requires_review, reviewable_columns, status, error_code, initiated_by, retry_of, schema,
-    row_count, bytes, result_hash, semantic_hash, evidence_hash,
-    max_rows, started_at, finished_at";
+    row_count, bytes, result_hash, semantic_hash, evidence_hash, started_at, finished_at";
 
 /// Inserts a transform_run row. The caller is responsible for having already
 /// registered any parquet blobs via `ParquetStore`.
 pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO transform_run (
-            transform_id, kind, node_id, parent_run_id, name, implementation, script_hash,
+            transform_id, task_id, parent_run_id, node_id, name, implementation, script_hash,
             inputs, requires_review, reviewable_columns, status, error_code, initiated_by, retry_of, schema,
-            row_count, bytes, result_hash, semantic_hash, evidence_hash,
-            max_rows, started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            row_count, bytes, result_hash, semantic_hash, evidence_hash, started_at, finished_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&row.transform_id)
-    .bind(&row.kind)
-    .bind(&row.node_id)
+    .bind(&row.task_id)
     .bind(&row.parent_run_id)
+    .bind(&row.node_id)
     .bind(&row.name)
     .bind(&row.implementation)
     .bind(&row.script_hash)
@@ -73,7 +69,6 @@ pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
     .bind(&row.result_hash)
     .bind(&row.semantic_hash)
     .bind(&row.evidence_hash)
-    .bind(row.max_rows)
     .bind(&row.started_at)
     .bind(&row.finished_at)
     .execute(pool)
@@ -84,9 +79,9 @@ pub async fn insert(pool: &SqlitePool, row: &TransformRunRow) -> Result<()> {
 fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TransformRunRow> {
     Ok(TransformRunRow {
         transform_id: r.try_get("transform_id")?,
-        kind: r.try_get("kind")?,
-        node_id: r.try_get("node_id")?,
+        task_id: r.try_get("task_id")?,
         parent_run_id: r.try_get("parent_run_id")?,
+        node_id: r.try_get("node_id")?,
         name: r.try_get("name")?,
         implementation: r.try_get("implementation")?,
         script_hash: r.try_get("script_hash")?,
@@ -103,7 +98,6 @@ fn row_from(r: &sqlx::sqlite::SqliteRow) -> Result<TransformRunRow> {
         result_hash: r.try_get("result_hash")?,
         semantic_hash: r.try_get("semantic_hash")?,
         evidence_hash: r.try_get("evidence_hash")?,
-        max_rows: r.try_get("max_rows")?,
         started_at: r.try_get("started_at")?,
         finished_at: r.try_get("finished_at")?,
     })
@@ -125,26 +119,6 @@ pub async fn list(pool: &SqlitePool, limit: usize) -> Result<Vec<TransformRunRow
     let rows = sqlx::query(&format!(
         "SELECT {SELECT_COLS} FROM transform_run ORDER BY started_at DESC LIMIT ?"
     ))
-    .bind(limit as i64)
-    .fetch_all(pool)
-    .await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for r in rows.iter() {
-        out.push(row_from(r)?);
-    }
-    Ok(out)
-}
-
-/// Lists transform_run rows of one kind, newest first.
-pub async fn list_by_kind(
-    pool: &SqlitePool,
-    kind: &str,
-    limit: usize,
-) -> Result<Vec<TransformRunRow>> {
-    let rows = sqlx::query(&format!(
-        "SELECT {SELECT_COLS} FROM transform_run WHERE kind = ? ORDER BY started_at DESC LIMIT ?"
-    ))
-    .bind(kind)
     .bind(limit as i64)
     .fetch_all(pool)
     .await?;

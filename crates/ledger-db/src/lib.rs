@@ -92,7 +92,7 @@ pub use task_run::{
 };
 pub use transform_run::{
     delete as delete_transform_run, get as get_transform_run, insert as insert_transform_run,
-    list as list_transform_runs, list_by_kind as list_transform_runs_by_kind, TransformRunRow,
+    list as list_transform_runs, TransformRunRow,
 };
 
 use std::path::Path;
@@ -106,7 +106,7 @@ use sqlx::SqlitePool;
 /// triggers a full delete-and-rebuild — data is disposable until external
 /// testing. When we go live, freeze this as baseline 0001 and switch back
 /// to incremental migrations.
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 
 /// Opens (or creates) `<project>/.ledger/ledger.db`.
 ///

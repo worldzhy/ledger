@@ -97,7 +97,6 @@ pub struct ToolServices {
     pub runner: Arc<dyn ledger_agent_tools::tools::compute::CommandRunner>,
     pub connector: Arc<dyn ledger_connector_client::ConnectorClient>,
     pub limits: ledger_types::ResourceLimits,
-    pub transform_runner: Arc<dyn ledger_workspace::transform_runner::TransformRunner>,
 }
 
 /// Location of the active project directory and the two global directories a
@@ -128,7 +127,6 @@ pub fn runtime(
         registry: Arc::new(ledger_agent_tools::tools::Registry::with_services(
             services.connector,
             services.runner,
-            services.transform_runner,
             services.limits,
         )),
         locks,

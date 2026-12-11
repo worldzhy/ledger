@@ -16,7 +16,7 @@ use ledger_connector_client::ConnectorClient;
 use ledger_db::TaskRow;
 use ledger_types::{
     ConnectorSource, DatasetRef, DeliverPlan, GraphNode, InputPort, LoadNodeConfig, RowImpact,
-    TaskGraph,
+    TaskGraph, TransformScript, TransformSpec,
 };
 
 use crate::deliver;
@@ -36,6 +36,58 @@ pub fn graph_hash(graph: &TaskGraph) -> String {
     ledger_db::dag_hash(Some(&value)).expect("a task graph has a hash")
 }
 
+/// Loads and verifies the immutable source referenced by a Transform node.
+pub fn load_transform_script(
+    project_dir: &Path,
+    script_id: &str,
+) -> Result<(TransformScript, String), WorkspaceError> {
+    let project = project_dir.to_path_buf();
+    let id = script_id.to_string();
+    let (script, source) = ledger_db::run_sync(&project.clone(), move |pool| {
+        Box::pin(async move {
+            let store = ledger_db::ContentStore::new(&project, pool).await?;
+            let script = store
+                .get_transform_script(&id)
+                .await?
+                .ok_or_else(|| ledger_db::DbError::NotFound(format!("transform script `{id}`")))?;
+            let source = store.transform_script_source(&script.script_id).await?;
+            Ok((script, source))
+        })
+    })
+    .map_err(|error| {
+        workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("resolve transform script `{script_id}`: {error}"),
+        )
+    })?;
+    let actual_hash = ledger_types::sha256_hex(source.as_bytes());
+    if actual_hash != script.script_hash {
+        return Err(workspace_error(
+            ErrorCode::InvalidRequest,
+            format!(
+                "transform script `{script_id}` hash mismatch: expected `{}`, found `{actual_hash}`",
+                script.script_hash
+            ),
+        ));
+    }
+    Ok((script, source))
+}
+
+/// Validates every script reference before a candidate or its hash is shown to
+/// the user. The same check runs again at execution time.
+pub fn validate_transform_scripts(
+    project_dir: &Path,
+    graph: &TaskGraph,
+) -> Result<(), WorkspaceError> {
+    for node in &graph.nodes {
+        if let GraphNode::Transform(config) = node {
+            let TransformSpec::Script { script_id } = &config.transform;
+            load_transform_script(project_dir, script_id)?;
+        }
+    }
+    Ok(())
+}
+
 /// Saves one complete candidate graph without confirming or executing it.
 pub fn save_candidate(
     project_dir: &Path,
@@ -44,6 +96,7 @@ pub fn save_candidate(
     expected_description_revision: i64,
     expected_dag_hash: Option<&str>,
 ) -> Result<TaskRow, WorkspaceError> {
+    validate_transform_scripts(project_dir, graph)?;
     graph
         .validate()
         .map_err(|e| workspace_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
@@ -85,6 +138,7 @@ pub fn finalize(
     graph: &TaskGraph,
     expected_description_revision: i64,
 ) -> Result<FinalizedDag, WorkspaceError> {
+    validate_transform_scripts(project_dir, graph)?;
     graph
         .validate()
         .map_err(|e| workspace_error(ErrorCode::InvalidRequest, format!("invalid DAG: {e}")))?;
@@ -578,6 +632,27 @@ mod tests {
         crate::store::import_file(project_dir, &source).expect("import")
     }
 
+    fn seed_script(
+        project_dir: &Path,
+        script_id: &str,
+        language: ledger_types::ScriptLanguage,
+        source: &str,
+    ) -> String {
+        let project = project_dir.to_path_buf();
+        let id = script_id.to_string();
+        let source = source.to_string();
+        ledger_db::run_sync(&project.clone(), move |pool| {
+            Box::pin(async move {
+                let store = ledger_db::ContentStore::new(&project, pool).await?;
+                store
+                    .put_transform_script(&id, "test-transform", language, &source, "test")
+                    .await
+                    .map(|script| script.script_id)
+            })
+        })
+        .expect("seed named transform script")
+    }
+
     fn sample_plan() -> DeliverPlan {
         DeliverPlan {
             connection_id: String::from("conn"),
@@ -718,6 +793,12 @@ mod tests {
         )
         .expect("extract-only graph finalizes");
 
+        seed_script(
+            project_dir,
+            "fixed",
+            ledger_types::ScriptLanguage::Python,
+            "print('ok')",
+        );
         seed_task(project_dir, "transform-only");
         finalize(
             project_dir,
@@ -729,8 +810,8 @@ mod tests {
                         table: dataset.clone(),
                         alias: Some(String::from("input")),
                     }],
-                    transform: TransformSpec::PythonScript {
-                        script_hash: String::from("fixed"),
+                    transform: TransformSpec::Script {
+                        script_id: String::from("fixed"),
                     },
                     requires_review: true,
                     reviewable_columns: Vec::new(),
@@ -816,6 +897,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
         seed_task(project_dir, "task-upstream-1");
+        seed_script(
+            project_dir,
+            "upstream-transform",
+            ledger_types::ScriptLanguage::Sql,
+            "COPY (SELECT * FROM read_parquet('in.parquet')) TO 'out.parquet' (FORMAT PARQUET)",
+        );
 
         let graph = TaskGraph {
             nodes: vec![
@@ -825,29 +912,41 @@ mod tests {
                         connection_id: String::from("conn"),
                         resource: String::from("public.customers"),
                     },
-                    output: OutputPort { name: String::from("main"), dataset_ref: None },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("transform-1"),
                     inputs: Vec::new(),
-                    transform: TransformSpec::Sql {
-                        query: String::from(
-                            "COPY (SELECT * FROM read_parquet('in.parquet')) TO 'out.parquet' (FORMAT PARQUET)",
-                        ),
+                    transform: TransformSpec::Script {
+                        script_id: String::from("upstream-transform"),
                     },
                     requires_review: false,
                     reviewable_columns: Vec::new(),
-                    output: OutputPort { name: String::from("main"), dataset_ref: None },
+                    output: OutputPort {
+                        name: String::from("main"),
+                        dataset_ref: None,
+                    },
                 }),
                 GraphNode::Load(LoadNodeConfig {
                     id: String::from("load-1"),
-                    input: InputPort::Upstream { from_node: String::from("transform-1") },
+                    input: InputPort::Upstream {
+                        from_node: String::from("transform-1"),
+                    },
                     delivery: sample_plan(),
                 }),
             ],
             edges: vec![
-                GraphEdge { from_node: String::from("extract-1"), to_node: String::from("transform-1") },
-                GraphEdge { from_node: String::from("transform-1"), to_node: String::from("load-1") },
+                GraphEdge {
+                    from_node: String::from("extract-1"),
+                    to_node: String::from("transform-1"),
+                },
+                GraphEdge {
+                    from_node: String::from("transform-1"),
+                    to_node: String::from("load-1"),
+                },
             ],
         };
 

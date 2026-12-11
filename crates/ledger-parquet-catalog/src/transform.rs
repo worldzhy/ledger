@@ -5,8 +5,8 @@ use std::path::Path;
 
 use ledger_types::{
     derive_row_state, DatasetRef, Determination, EntryAction, Initiator, RecordRef, ReviewCounts,
-    ReviewEntry, RowState, ScalarValue, TransformInput, TransformKind, TransformRecord,
-    TransformStatus, DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
+    ReviewEntry, RowState, ScalarValue, TransformInput, TransformRecord, TransformStatus,
+    DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN,
 };
 
 use super::{validate_entry_name, CatalogError};
@@ -49,26 +49,13 @@ pub fn load_transform(
 
 /// Lists transform records newest first, sourced from ledger.db.
 pub fn list_transforms(project_dir: &Path) -> Result<Vec<TransformRecord>, CatalogError> {
-    list_transforms_by_kind(project_dir, None)
-}
-
-/// Lists transform records of one kind (or every kind when `kind` is `None`),
-/// newest first.
-pub fn list_transforms_by_kind(
-    project_dir: &Path,
-    kind: Option<TransformKind>,
-) -> Result<Vec<TransformRecord>, CatalogError> {
     let limit = RETAINED_TRANSFORMS_PER_PROJECT * 2;
     let project = project_dir.to_path_buf();
     ledger_db::run_sync(project_dir, move |pool| {
         Box::pin(async move {
-            let rows = match kind {
-                Some(kind) => {
-                    ledger_db::list_transform_runs_by_kind(&pool, kind.as_str(), limit).await
-                }
-                None => ledger_db::list_transform_runs(&pool, limit).await,
-            }
-            .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
+            let rows = ledger_db::list_transform_runs(&pool, limit)
+                .await
+                .map_err(|e| ledger_db::DbError::Other(e.to_string()))?;
             let mut out = Vec::with_capacity(rows.len());
             for row in rows {
                 let entries = if row.requires_review {
@@ -237,9 +224,9 @@ fn row_to_record(
         .and_then(|v| serde_json::from_value(v.clone()).ok());
     Ok(TransformRecord {
         transform_id: row.transform_id.clone(),
-        kind: TransformKind::from_stored(&row.kind)?,
-        node_id: row.node_id.clone(),
+        task_id: row.task_id.clone(),
         parent_run_id: row.parent_run_id.clone(),
+        node_id: row.node_id.clone(),
         name: row.name.clone(),
         implementation: row.implementation.clone(),
         script_hash: row.script_hash.clone(),
@@ -257,7 +244,6 @@ fn row_to_record(
         error_code,
         initiated_by,
         retry_of,
-        max_rows: row.max_rows.map(|n| n as u64),
         started_at: row.started_at.clone(),
         finished_at: row.finished_at.clone(),
     })

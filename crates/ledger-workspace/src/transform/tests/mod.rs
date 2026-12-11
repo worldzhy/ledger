@@ -14,6 +14,66 @@ mod inputs;
 mod retention;
 mod review;
 
+pub(super) fn seed_declared_run(project_dir: &Path, task_run_id: &str) {
+    let project = project_dir.to_path_buf();
+    let task_run_id = task_run_id.to_string();
+    ledger_db::run_sync(&project, move |pool| {
+        Box::pin(async move {
+            if ledger_db::get_task_run(&pool, &task_run_id)
+                .await?
+                .is_some()
+            {
+                return Ok(());
+            }
+            let task_id = format!("task-{task_run_id}");
+            ledger_db::insert_task(
+                &pool,
+                &ledger_db::TaskRow {
+                    task_id: task_id.clone(),
+                    name: String::from("Transform test"),
+                    command: String::new(),
+                    network: String::from("disabled"),
+                    origin_run_id: String::new(),
+                    provenance: None,
+                    description: String::from("Transform test"),
+                    description_revision: 0,
+                    dag: None,
+                    dag_description_revision: None,
+                    status: String::from("deliverable"),
+                    pinned: false,
+                    created_at: String::from("2026-01-01T00:00:00Z"),
+                },
+            )
+            .await?;
+            ledger_db::insert_task_run(
+                &pool,
+                &ledger_db::TaskRunRow {
+                    task_run_id,
+                    task_id: Some(task_id),
+                    phase: ledger_db::TaskRunPhase::Deliverable,
+                    status: ledger_db::TaskRunStatus::Completed,
+                    inputs: None,
+                    initiated_by: serde_json::json!({"kind": "user"}),
+                    retry_of: None,
+                    started_at: String::from("2026-01-01T00:00:00Z"),
+                    finished_at: Some(String::from("2026-01-01T00:00:01Z")),
+                    error_code: None,
+                    plan: None,
+                    approved_row_impact: None,
+                    rerun_row_impact: None,
+                    second_gate_passed: None,
+                    written_rows: None,
+                    reconciliation: None,
+                    dag_state: None,
+                    source_ref: None,
+                },
+            )
+            .await
+        })
+    })
+    .expect("seed declared task run");
+}
+
 /// Registers one transform product for the tests. Defaults to
 /// `outputs/result.parquet`; `None` means the transform produced no result.
 pub(super) fn register_output(
@@ -24,6 +84,7 @@ pub(super) fn register_output(
     requires_review: bool,
 ) -> TransformAttempt {
     let result_path = result.unwrap_or_else(|| project_dir.join("outputs/result.parquet"));
+    seed_declared_run(project_dir, "run-1");
     register_transform(
         project_dir,
         RegisterTransform {
@@ -149,6 +210,7 @@ fn failed_transform_record_commit_reclaims_new_result_and_evidence() {
     write_evidence(&evidence, &["r1", "r2"]);
     let result_hash = ledger_types::sha256_hex(&fs::read(&result).expect("result bytes"));
     let evidence_hash = ledger_types::sha256_hex(&fs::read(&evidence).expect("evidence bytes"));
+    seed_declared_run(project_dir, "run-1");
     let project = project_dir.to_path_buf();
     ledger_db::run_sync(&project, move |pool| {
         Box::pin(async move {
@@ -193,6 +255,7 @@ fn different_implementations_change_semantic_hash() {
     let root = tempfile::tempdir().expect("temp dir");
     let project_dir = root.path();
     write_parquet(&project_dir.join("outputs/result.parquet"));
+    seed_declared_run(project_dir, "run-1");
 
     let register = |implementation: &str| {
         register_transform(
@@ -228,6 +291,7 @@ fn retry_records_point_at_the_previous_transform() {
     write_parquet(&project_dir.join("outputs/result.parquet"));
 
     let first = register_output(project_dir, None, None, Vec::new(), false).record;
+    seed_declared_run(project_dir, "run-2");
     let expected = RecordRef {
         kind: RecordKind::Transform,
         id: first.transform_id.clone(),
@@ -262,9 +326,9 @@ pub(super) fn stored_record(
 ) -> TransformRecord {
     TransformRecord {
         transform_id: id.to_string(),
-        kind: ledger_types::TransformKind::Declared,
-        node_id: Some(String::from("transform")),
-        parent_run_id: Some(String::from("run-1")),
+        task_id: String::from("task-1"),
+        node_id: String::from("transform"),
+        parent_run_id: String::from("run-1"),
         name: String::from("transform"),
         implementation: String::from("SELECT 1"),
         script_hash: String::from("s"),
@@ -282,7 +346,6 @@ pub(super) fn stored_record(
         error_code: Some(ErrorCode::Internal),
         initiated_by: Initiator::Manual,
         retry_of: None,
-        max_rows: None,
         started_at: started_at.to_string(),
         finished_at: started_at.to_string(),
     }

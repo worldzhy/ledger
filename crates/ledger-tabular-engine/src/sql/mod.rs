@@ -587,7 +587,7 @@ fn query_failure(context: &str, error: duckdb::Error) -> WorkerError {
 /// Executor-facing SQL runner — permits a single SELECT or
 /// `COPY ... TO ... (FORMAT PARQUET)` statement.
 ///
-/// Used by the DAG executor's [`ledger_types::TransformSpec::Sql`] path: the
+/// Used by the DAG executor's SQL script path: the
 /// agent generates one DuckDB SQL statement that reads upstream parquet
 /// datasets via `read_parquet('/path/to/upstream.parquet')` and writes its
 /// output with `COPY (...) TO '/path/to/output.parquet' (FORMAT PARQUET)`.

@@ -8,7 +8,6 @@ import { useDictionary, useFormatTime } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
 
 import {
-  adhocScriptSelection,
   declaredScriptSelection,
   scriptSelectionKey,
   transformScriptSelection,
@@ -37,11 +36,7 @@ export function ScriptsPanel({
     setLoading(true);
     void (async () => {
       try {
-        const [tasks, transforms, definitions] = await Promise.all([
-          api.listTasks(),
-          api.listTransforms(),
-          api.listTransformScripts(),
-        ]);
+        const [tasks, definitions] = await Promise.all([api.listTasks(), api.listTransformScripts()]);
         const graphs = await Promise.all(tasks.map((task) => api.taskGraph(task.taskId)));
         if (cancelled) {
           return;
@@ -49,10 +44,7 @@ export function ScriptsPanel({
         const declared = tasks.flatMap((task, index) =>
           (graphs[index]?.resources.scripts ?? []).map((script) => declaredScriptSelection(task, script)),
         );
-        const adhoc = transforms
-          .filter((record) => record.kind === "adhoc")
-          .map((record) => adhocScriptSelection(record));
-        setScripts([...declared, ...definitions.map(transformScriptSelection), ...adhoc]);
+        setScripts([...declared, ...definitions.map(transformScriptSelection)]);
       } catch (caught) {
         if (!cancelled) {
           setError(errorMessage(caught));
@@ -83,20 +75,13 @@ export function ScriptsPanel({
               selection.script.code,
               selection.script.path ?? "",
             ]
-          : selection.kind === "definition"
-            ? [selection.script.name, selection.script.scriptId, selection.script.language, selection.script.scriptHash]
-            : [selection.record.name, selection.record.transformId, selection.record.implementation];
+          : [selection.script.name, selection.script.scriptId, selection.script.language, selection.script.scriptHash];
       return searchable.some((value) => value.toLocaleLowerCase().includes(needle));
     });
   }, [query, scripts]);
 
   const declared = visible.filter((selection) => selection.kind === "declared");
-  const adhoc = visible.filter((selection) => selection.kind !== "declared");
-  const languages = new Map(
-    scripts.flatMap((selection) =>
-      selection.kind === "definition" ? [[selection.script.scriptHash, selection.script.language]] : [],
-    ),
-  );
+  const definitions = visible.filter((selection) => selection.kind === "definition");
 
   return (
     <div className="space-y-3">
@@ -127,9 +112,8 @@ export function ScriptsPanel({
             onOpenScript={onOpenScript}
           />
           <ScriptGroup
-            title={dict.adhocGroup}
-            scripts={adhoc}
-            languages={languages}
+            title={dict.definitionGroup}
+            scripts={definitions}
             formatTime={formatTime}
             onOpenScript={onOpenScript}
           />
@@ -142,17 +126,14 @@ export function ScriptsPanel({
 function ScriptGroup({
   title,
   scripts,
-  languages = new Map(),
   formatTime,
   onOpenScript,
 }: {
   title: string;
   scripts: ScriptSelection[];
-  languages?: Map<string, string>;
   formatTime: (iso: string) => string;
   onOpenScript: (selection: ScriptSelection) => void;
 }) {
-  const dict = useDictionary().conversation.sidebar.scripts;
   if (scripts.length === 0) {
     return null;
   }
@@ -164,15 +145,11 @@ function ScriptGroup({
       <ul className="space-y-0.5">
         {scripts.map((selection) => {
           const declared = selection.kind === "declared";
-          const definition = selection.kind === "definition";
-          const name = declared || definition ? selection.script.name : selection.record.name;
-          const language =
-            declared || definition ? selection.script.language : (languages.get(selection.record.scriptHash) ?? "sql");
+          const name = selection.script.name;
+          const language = selection.script.language;
           const context = declared
             ? `${selection.taskName} · ${selection.script.path ?? selection.script.nodeId}`
-            : definition
-              ? `${formatTime(selection.script.createdAt)} · ${selection.script.scriptHash.slice(0, 8)}`
-              : `${formatTime(selection.record.startedAt)} · ${selection.record.scriptHash.slice(0, 8)}`;
+            : `${formatTime(selection.script.createdAt)} · ${selection.script.scriptHash.slice(0, 8)}`;
           return (
             <li key={scriptSelectionKey(selection)}>
               <button
@@ -188,7 +165,7 @@ function ScriptGroup({
                   </Badge>
                 </span>
                 <span className="mt-1 block truncate pl-5 text-[10px] text-muted-foreground" title={context}>
-                  {declared ? context : `${dict.adhocLabel} · ${context}`}
+                  {context}
                 </span>
               </button>
             </li>

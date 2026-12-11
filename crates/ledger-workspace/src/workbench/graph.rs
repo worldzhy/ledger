@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ledger_types::{
     ArtifactChange, DatasetRef, RunRecord, ToolCallRecord, TraceEdge, TraceEdgeKind, TraceGraph,
-    TraceNode, TraceNodeKind, TransformKind, TransformRecord, TransformStatus,
+    TraceNode, TraceNodeKind, TransformRecord, TransformStatus,
 };
 
 const LABEL_LIMIT: usize = 96;
@@ -137,11 +137,8 @@ pub fn build(
             detail: transform_detail(transform),
         });
 
-        if let Some(run_id) = transform
-            .parent_run_id
-            .as_deref()
-            .filter(|id| known_runs.contains(id))
-        {
+        if known_runs.contains(transform.parent_run_id.as_str()) {
+            let run_id = transform.parent_run_id.as_str();
             push(
                 &mut edges,
                 run_node_id(run_id),
@@ -201,7 +198,7 @@ pub fn for_task_run(task_run_id: &str, transforms: &[TransformRecord]) -> TraceG
     let graph = build(&[], &[], transforms);
     let mut included: BTreeSet<String> = transforms
         .iter()
-        .filter(|transform| transform.parent_run_id.as_deref() == Some(task_run_id))
+        .filter(|transform| transform.parent_run_id == task_run_id)
         .map(|transform| transform_node_id(&transform.transform_id))
         .collect();
     let mut pending: VecDeque<String> = included.iter().cloned().collect();
@@ -269,18 +266,7 @@ fn run_detail(run: &RunRecord) -> String {
     format!("{status} · {}", run.started_at)
 }
 
-/// Node label: an ad-hoc transform has no node name, so it is labelled by the
-/// first line of the SQL it ran.
 fn transform_label(transform: &TransformRecord) -> String {
-    if transform.kind == TransformKind::Adhoc {
-        return truncate(
-            transform
-                .implementation
-                .lines()
-                .next()
-                .unwrap_or(&transform.name),
-        );
-    }
     truncate(&transform.name)
 }
 
@@ -473,9 +459,9 @@ mod tests {
     ) -> TransformRecord {
         TransformRecord {
             transform_id: id.to_string(),
-            kind: ledger_types::TransformKind::Declared,
-            node_id: Some(String::from("phone-normalize")),
-            parent_run_id: run_id.map(str::to_string),
+            task_id: String::from("task-1"),
+            node_id: String::from("phone-normalize"),
+            parent_run_id: run_id.unwrap_or("missing").to_string(),
             name: String::from("phone normalize"),
             implementation: String::from("SELECT 1"),
             script_hash: String::from("s"),
@@ -493,7 +479,6 @@ mod tests {
             error_code: None,
             initiated_by: Initiator::Manual,
             retry_of: None,
-            max_rows: None,
             started_at: String::from("2026-11-23T00:00:00Z"),
             finished_at: String::from("2026-11-23T00:00:05Z"),
         }

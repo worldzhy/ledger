@@ -363,9 +363,11 @@ function NodeDetail({
   const found = graph.nodes.find((candidate) => candidate.nodeId === node);
   const upstream = graph.edges.filter((edge) => edge.toNode === node).map((edge) => edge.fromNode);
   const downstream = graph.edges.filter((edge) => edge.fromNode === node).map((edge) => edge.toNode);
+  const script = graph.resources.scripts.find((candidate) => candidate.nodeId === node);
+  const inputs = graph.resources.datasets.filter((dataset) => dataset.nodeId === node && dataset.role === "input");
 
   return (
-    <div className="pointer-events-auto max-h-28 overflow-y-auto rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
+    <div className="pointer-events-auto max-h-64 overflow-y-auto rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
       <div className="flex items-center justify-between gap-3">
         <p className="truncate font-mono font-medium">{node}</p>
         <p className="shrink-0 text-muted-foreground">{status}</p>
@@ -376,6 +378,20 @@ function NodeDetail({
       <p className="mt-1 truncate text-muted-foreground">
         in: {upstream.join(", ") || "—"} · out: {downstream.join(", ") || "—"}
       </p>
+      {inputs.length > 0 && (
+        <div className="mt-2 space-y-1 border-t pt-2">
+          {inputs.map((input, index) => (
+            <p key={`${input.nodeId}-${input.name}-${index}`} className="break-all text-muted-foreground">
+              {input.name}: <span className="font-mono">{JSON.stringify(input.datasetRef)}</span>
+            </p>
+          ))}
+        </div>
+      )}
+      {script && (
+        <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-2 font-mono text-[11px]">
+          {script.code}
+        </pre>
+      )}
       {output && (
         <p className="mt-1 break-all text-muted-foreground">
           {dict.dagOutputs}: <span className="font-mono">{output}</span>

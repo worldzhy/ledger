@@ -5,7 +5,7 @@ import type { DatasetRef } from "./DatasetRef";
  * One content-fixed input of a transform run: a tabular artifact referenced
  * through the shared [`DatasetRef`] contract, so an extraction batch, a project
  * file, a backup and a prior transform product are all the same shape of input
- * (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
- * transform; a declared DAG node uses the same entries in edge binding order.
+ * (ADR-016 decision six, ADR-038). `alias` names it in SQL; DAG nodes use the
+ * same entries in edge binding order.
  */
 export type TransformInput = { table: DatasetRef, alias?: string | null, };

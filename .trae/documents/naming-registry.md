@@ -47,10 +47,10 @@
 | resource / task | Task 状态机、Markdown 描述与定稿 DAG | `TaskRow`、`TaskDto`、`RestoreTaskDto`、`TaskGraph`、`GraphValidationError`、`GraphEdge`、`GraphNode`、`ExtractNodeConfig`、`ConnectorSource`、`TransformNodeConfig`、`TransformSpec`、`LoadNodeConfig`、`InputPort`、`OutputPort`、`TaskParameter`、`FinalizedDag`、`DagGraphDto`、`DagNodeDto`、`DagEdgeDto` | IPC/tool DTO、SQLite `task`、public API / command+query | restore 模板读取 Backup；finalize 校验 Connection/Dataset；声明式变换在运行时产生 `TransformRecord`（kind=Declared） | `task_*`、`task.finalize`、DAG editor |
 | resource / task_run | 一次 DAG 任务执行及 sink 交付 | `TaskRunRow`、`TaskRunPhase`、`TaskRunDto`、`DeliverableRow`、`DeliverableDto`、`DagProgressDto`、`DagOutputDto`、`ExecutionMode`、`NodeOutput`、`DagState`、`WriteStrategy`、`ActivityKind`、`DeliverColumnMap`、`DeliverPlan`、`RowImpact`、`DeliverRecord`、`DeliverReconciliation`、`DeliverContext`、`DryRunOptions`、`SecondGateOutcome`、`ReconciliationOutcome`、`PreviewOutcome`、`PreviewSink` | IPC/companion DTO、SQLite `task_run*`, public API / command+query | 写 Backup/Parquet/Connection 目标；变换记录在 `transform_run`，不再写入 `task_run` | `task_run_*`、connector `deliver`、审批页 |
 | resource / run | 容器运行记录与运行输入 | `RunRecord`、`RunRequest`、`RunObservation`、`Artifact`、`ArtifactChange`、`OutputStream`、`DependencyKind`、`DependencyInfo`、`NetworkPolicy`、`ResourceLimits`、`MountSpec`、`CheckStatus`、`CheckRuleResult`、`VerificationResult` | IPC/tool DTO、`.ledger/runs`、public API / command+query | 写 Snapshot、项目 artifacts、checks；task_id 只作引用，不把 RunRecord 归 task_run | `compute.run` 目标、run/trace views |
-| resource / transform | 不可变转换定义与执行记录（AdHoc 与 Declared DAG 节点共用执行记录） | `TransformScript`、`ScriptLanguage`、`TransformRecord`、`TransformKind`、`TransformStatus`、`TransformInput`、`TransformAttempt`、`TransformFailure`、`RunContext`（`ledger_workspace::transform::validate`）、`ReviewEntry`、`ReviewStatus`、`ReviewCounts` | IPC DTO、SQLite `transform_script` / `transform_run`、`.ledger/scripts`、public API / command+query | 定义只读源码内容；执行写 `result.parquet` / `evidence.parquet`；复核状态为 Declared 专属（`requires_review`） | `transform_script_list` / `transform_script_read`、`transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries`、DAG executor、`dataset.transform`、复核视图 |
+| resource / transform | 不可变转换定义与 DAG 执行记录 | `TransformScript`、`ScriptLanguage`、`TransformRecord`、`TransformStatus`、`TransformInput`、`TransformAttempt`、`TransformFailure`、`RunContext`（`ledger_workspace::transform::validate`）、`ReviewEntry`、`ReviewStatus`、`ReviewCounts` | IPC DTO、SQLite `transform_script` / `transform_run`、`.ledger/scripts`、public API / command+query | 定义只读源码内容；执行写统一 Parquet 与完整 `taskId` / `parentRunId` / `nodeId` 归属；复核由 DAG 节点声明 | `transform_script_list` / `transform_script_read`、`transform_list` / `transform_preview` / `transform_review_rows` / `transform_list_review_entries`、DAG executor、复核视图 |
 | resource / connection | Extraction / Watermark 记录 | `BatchFile`、`ExtractionStatus`、`ExtractionRecord`、`ExtractionRow`、`ExtractionWatermark`、`ExtractionWatermarkRow`、`WatermarksFile`、`ExtractionBatchSummary`、`ExtractParams` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | Connection 读取、task_run 关联、Parquet 写入；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `connection.extract`、IPC `connection_extract` / `connection_list_batches` / `connection_delete_batch`、connector `extract` |
 | resource / connection | Catalog 与逻辑数据契约 | `ResourceKind`、`Resource`、`Catalog`、`LogicalType`、`ColumnSchema`、`ScalarValue`、`WriteMode` | IPC/tool/companion DTO、持久化 schema、public API / contract | discover 写 `.ledger/connections/<id>/catalog.json`；Connection 是输入而非 Catalog owner | `connection.discover`、IPC `connection_get_catalog` / `connection_discover`、extraction/transform/diff |
-| resource / dataset | 本地数据集句柄与对比契约 | `DatasetRef`、`SqlCheckResult` | IPC/companion DTO、Parquet、public API / command+query | 只读引用；产物归 `resource / transform`（变换）与 `resource / dataset`（Diff） | `dataset.transform`、`dataset.preview`、worker `query` |
+| resource / dataset | 本地数据集句柄与对比契约 | `DatasetRef`、`SqlCheckResult` | IPC/companion DTO、Parquet、public API / command+query | 只读引用；产物归 `resource / transform`（变换）与 `resource / dataset`（Diff） | `dataset.schema`、`dataset.diff`、`dataset.preview`、DAG Transform 输入输出 |
 | resource / dataset | Diff 结果与哈希契约 | `DiffStatus`、`SchemaDeltaEntry`、`SchemaDelta`、`DiffCounts`、`DiffRecord`、`DiffRunRow`、`DiffAttempt`、`DiffParams`、`DiffOutcome`（后两者为 `ledger_workspace::diff` API）、`ChangeKind`、`DiffHashHeader`、`DiffHasher`、`DatasetHasher`、`EncodingError` | IPC/tool/companion DTO、SQLite row、Parquet、public API / command+query | 读取 Dataset/Query/Backup；写 Parquet；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `dataset.diff`、IPC `dataset_diff` / `dataset_list_diffs` / `dataset_preview_diff` / `dataset_delete_diff`、worker `diff` |
 | resource / backup | 写回前镜像与恢复输入 | `BackupRow`、`BackupRowDto` | IPC DTO、SQLite `backup`、Parquet / command+query | 由 task_run dry-run 产生；restore 模板读取后创建 Task | `backup_list`、`task_create_restore` |
 | resource / connection | 外部连接配置与凭证引用 | `Connection`、`ConnectionKind`、`ConnectionTransport`、`ConnectionRow`、`ConnectionsFile` | IPC/companion DTO、`.ledger/connections.json`、SQLite `connection` / command+query | Keychain 写入/删除；discover/extract/query/deliver 读取 | `connection_*`、connector-host、credential store |
@@ -158,7 +158,7 @@
 | `connection_discover` | command | `connectionId` → `Catalog` | resource / connection / Catalog | 外部元数据读取；写 catalog.json | `api.dataDiscover` |
 | `connection_extract` | command | `connectionId,resource` → `ExtractionBatchSummary` | resource / connection / ExtractionRecord | Watermark/Parquet 写入、Connection 读取；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `api.dataExtract` |
 | `connection_list_batches` | query | `connectionId,resource` → `ExtractionBatchSummary[]` | resource / connection / Extraction 投影 | — | `api.dataBatches` |
-| `dataset_transform` | command | `sql,inputs,maxRows` → `TransformAttempt` | resource / transform / 手动 SQL 工作台 | 先登记 `manual-sql-transform` 定义，再写 `transform_run` 与 Parquet；模型工具的 scriptId 契约不套用到手动 IPC | `api.datasetTransform` |
+| `task_run_manual_transform` | command | `sql,inputs` → `TransformAttempt` | resource / task_run / 手动 SQL 工作台 | 登记不可变 TransformScript，创建并冻结单节点 DAG，经独立 TaskRun 写带完整归属的 TransformRecord 与 Parquet | `api.taskRunManualTransform`；ADR-049 |
 | `dataset_diff` | command | `left,right,keyColumns` → `DiffAttempt` | resource / dataset / DiffRecord | 写 diff_run、Parquet；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | `api.dataDiff` |
 | `dataset_list_diffs` | query | `()` → `DiffRecord[]` | resource / dataset / DiffRecord | — | `api.dataDiffs` |
 | `dataset_preview` | query | `table` → `ArtifactPreview` | resource / dataset / Dataset 预览 | — | `api.dataPreview` |
@@ -189,7 +189,7 @@
 
 计数复核：18 + 24 + 32 = 74。`task_create` 是 IPC command，不是 Registry 中的 `task.create` 模型工具；两者不得因词形相近而虚构跨面等价关系。
 
-## 3. 模型工具完整映射（14/14）
+## 3. 模型工具完整映射（16/16）
 
 所有项 `surface=model-tool`。wire 规则为 canonical 的 `.` → `_`；chat-exposed 工具才进入模型 schema。策略消费者包括 `PreparedCall.tool`、永久 grant、审批卡、`ToolCallRecord`、prompt/schema、测试与 transcript。
 
@@ -199,13 +199,14 @@
 | `project.write` → `project_write` | 是 | `path,content,overwrite` | command / resource / project / ProjectFile | 工作区写入、ToolCallRecord | 不变；system prompt、policy、audit |
 | `skill.create` → `skill_create` | 是 | `source,slug,name,description,content` | command / resource / skill / Skill | 写 PromptCapabilities 投影、ToolCallRecord | 不变；system prompt、composer、settings |
 | `task.update_description` → `task_update_description` | 是 | `description,expectedDescriptionRevision` | command / resource / task / Task Markdown 描述 | CAS 更新完整描述与版本、真实变更使 DAG 确认失效、ToolCallRecord（Automatic）；任务身份仅由会话绑定解析，无逐次审批卡 | ADR-043；当前会话唯一 Task；冲突返回最新描述与版本 |
-| `task.finalize` → `task_finalize` | 是 | `expectedDescriptionRevision,dag` | command / resource / task / Task+TaskGraph | 状态 exploring→deliverable；记录描述确认版本；校验 Connection/Dataset、ToolCallRecord；仍需审批 | ADR-043；孤儿描述见 NRM-03，`dag`/`graph` 冲突见 NRM-04 |
+| `task.update_dag` → `task_update_dag` | 是 | `nodes,edges,expectedDescriptionRevision,expectedDagHash` | command / resource / task / TaskGraph | 完整替换候选 DAG；校验 TransformScript 引用、Connection 与 DatasetRef；不写执行记录、无逐次审批卡 | ADR-043、ADR-049；候选确认与 TaskRun 创建分离 |
+| `task.finalize` → `task_finalize` | 是 | `expectedDescriptionRevision,expectedDagHash` | command / resource / task / Task+TaskGraph | 状态 exploring→deliverable；冻结当前候选 DAG 与描述确认版本；ToolCallRecord；仍需审批 | ADR-043、ADR-049；不接收替换图 |
 | `connection.preview` → `connection_preview` | 是 | `connectionId,sql,params,maxRows` | command / resource / connection / 外部 Connection SQL 探针 | Connection 读取、CSV 会话产物、ToolCallRecord；不建 TransformRecord、无下游、parquet 即写即删 | ADR-036：`connection.query`→`connection.preview`；预览探针，不物化 |
 | `connection.discover` → `connection_discover` | 是 | `connectionId` | command / resource / connection / Catalog | Connection 读取、catalog.json、ToolCallRecord | B4 由 `data.discover` 改名；catalog 是 Connection 的发现产物，不是 data 聚合 |
 | `connection.call` → `connection_call` | 是 | `connectionId,name,arguments` | command / resource / connection / MCP action | 外部动作、session artifact、ToolCallRecord；`permanent_allowed=false`，不写新永久 Connection grant | B4 由 `data.call` 改名；MCP 是 ConnectionKind，不是独立域 |
 | `connection.extract` → `connection_extract` | 是 | `connectionId,resource,watermark,retryOf` | command / resource / connection / ExtractionRecord | Watermark/Parquet、ToolCallRecord；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | ADR-036：`data.extract`→`connection.extract`；读外部 connection，按来源归 connection 域 |
 | `script.write` → `script_write` | 是 | `name,language,source` | command / resource / transform / TransformScript | 写不可变 Script 内容与 TransformScript 定义、ToolCallRecord（Automatic）；不执行、无审批卡 | ADR-048：返回 `scriptId` 与 `scriptHash`，会话卡片可预览完整源码 |
-| `dataset.transform` → `dataset_transform` | 是 | `scriptId,inputs,maxRows` | command / resource / transform / AdHoc TransformRecord | 读取 TransformScript 与 DatasetRef、写 Parquet + TransformRecord、ToolCallRecord；不写 CSV，不返回 artifactPath / computePath | ADR-036：`data.query`→`dataset.transform`；ADR-047：只返回类型化数据集；ADR-048：按不可变脚本执行并绑定审批 |
+| `dataset.schema` → `dataset_schema` | 是 | `table` | query / resource / dataset / ColumnInfo | 只读 DatasetRef 的列名和逻辑类型；无数据行、无持久文件、无 TransformRecord，Automatic；任务会话也可用 | 结构检查专用；禁止以 `dataset.diff` 或 `project.read` 代替 |
 | `dataset.diff` → `dataset_diff` | 是 | `left,right,keyColumns,retryOf` | command / resource / dataset / DiffRecord | diff_run、Parquet、ToolCallRecord；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） | ADR-036：`data.diff`→`dataset.diff`（域 data→dataset） |
 | `http.fetch` → `http_fetch` | 是 | `method,url,headers,bodyPath,maxBytes`（Rust 另收 `outputName`） | command / capability / http / 通用 HTTP 通道 | 外部 HTTP、Conversation session artifact、ToolCallRecord | B4 由 `data.fetch` 改名；唯一接入族例外（无聚合无记录） |
 | `compute.run` → `compute_run` | 是 | `command,network` | command / capability / compute / 通用工作区执行通道 | RunRecord、Snapshot、Project artifacts、checks、ToolCallRecord | B4 由 `container.run` 改名；注册表 L203 钉住 |
@@ -213,7 +214,7 @@
 
 工具纯改名还必须同步前端展示查表：`src/i18n/en.ts:796-805`、`src/i18n/zh.ts:772-781` 以 canonical 名为字典键，`src/lib/labels.ts:99-101` 的 `toolLabel` 直接用 `dict.tools[tool]` 查询；它们不是可忽略的文案。
 
-当前 14 个 canonical（13 chat-exposed + 隐藏的 `model.infer`）与 14 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / dataset_transform / dataset_diff / http_fetch / compute_run / skill_create / task_update_description / task_finalize / model_infer`。`dataset_transform` 是 IPC 命令（§2），不是工具 wire。
+当前 16 个 canonical（15 chat-exposed + 隐藏的 `model.infer`）与 16 个 wire 逐项唯一；`mod.rs` 的 `wire_names_cover_every_registered_tool` 门禁（NRM-07 已关闭）断言 canonical/wire 集合无碰撞且与文档列表一致。工具面 wire 全集：`project_read / project_write / connection_preview / connection_discover / connection_call / connection_extract / script_write / dataset_schema / dataset_diff / http_fetch / compute_run / skill_create / task_update_description / task_update_dag / task_finalize / model_infer`。ADR-049 删除 `dataset.transform` / `dataset_transform` 模型工具；手动工作台仅保留 §2 的 `task_run_manual_transform` IPC，并经同一 DAG TaskRun 执行。
 
 ## 4. 事件与 deep link
 
@@ -272,13 +273,13 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | `parquet` | data（统一物理 blob 索引） | `sha256,size_bytes,row_count,created_at,ref_count` | transform/backup/task_run/diff/extraction 共用；组件实现为 parquet-catalog |
 | `reference` | data（预留跨资源引用索引） | `id,source_type,source_id,target_type,target_id` | schema 已创建但当前无读写 consumer；删除/保留检查实际遍历业务记录，不能登记为现行完整性机制；见 NRM-10 |
 | `diff_run` | data | `diff_id,left,right,key_columns,schema_delta,counts,result_ref,result_hash,output_hash,status,error_code,initiated_by,retry_of,started_at,finished_at` | parquet、dataset.diff；引用判断靠记录/冻结 DAG 扫描（不建 `reference` 表） |
-| `transform_run` | transform | `transform_id,kind,node_id,parent_run_id,name,implementation,script_hash,inputs,requires_review,status,error_code,initiated_by,retry_of,schema,row_count,bytes,result_ref,result_hash,semantic_hash,evidence_ref,review_counts,max_rows,started_at,finished_at` | parquet、`dataset.transform`（AdHoc）、DAG executor（Declared）、复核 |
+| `transform_run` | transform | `transform_id,task_id,parent_run_id,node_id,name,implementation,script_hash,inputs,requires_review,reviewable_columns,status,error_code,initiated_by,retry_of,schema,row_count,bytes,result_hash,semantic_hash,evidence_hash,started_at,finished_at` | parquet、DAG executor、复核；任务/运行/节点归属均必填 |
 | `task` | task | `task_id,name,command,network,origin_run_id,provenance,dag,status,created_at` | run/conversation 血缘声明引用（`provenance`） |
 | `task_run` | task_run | `task_run_id,task_id,phase,status,inputs,initiated_by,retry_of,started_at,finished_at,error_code,plan,approved_row_impact,rerun_row_impact,second_gate_passed,written_rows,reconciliation,dag_state,source_ref` | deliverable 时关联 Backup/Parquet/Connection；变换产物归 `transform_run`，本表只留运行审计与交付列 |
 | `task_run_deliverable` | task_run | `task_run_id,node_id,status,plan,rows_path,approved_row_impact,rerun_row_impact,second_gate_passed,written_rows,reconciliation,error_code,started_at,finished_at` | task_run FK、sink approval/execution |
 | `backup` | backup | `backup_id,file_hash,rows_hash,task_run_id,target_table,connection_id,started_at,finished_at` | parquet/task_run FK；connection 软引用 |
 
- schema 当前 `SCHEMA_VERSION=7`；未上线阶段版本不匹配会删库重建，不为 wire/表名改名增加兼容层。
+ schema 当前 `SCHEMA_VERSION=13`；未上线阶段版本不匹配会删库重建，不为 wire/表名改名增加兼容层。
 
 ### 6.2 文件、目录与保留列
 
@@ -325,7 +326,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | transform / review | **`review_entry`**：`(transform_id, sequence)` 唯一并追加，保存 `result_hash`，复合外键绑定 Transform 结果版本 | `.ledger/transforms/<id>/reviews.jsonl`；ADR-040 两阶段状态机不变，`review_counts` 改为查询投影，复核不改写 Parquet 或 Transform 哈希 |
 | project / imported | **`imported_file`**：ID、原始文件名、内容哈希、大小、格式、导入时间；`DatasetRef::ImportedFile` 使用 ID + hash | 根目录 `original/<file>`（及更早 `imports/<file>`）与 `DatasetRef::ProjectFile` 的导入语义；`ProjectFile` 不再一物两义 |
 | project / generated | **`generated_file`** 当前表：`logical_path` 唯一，`current_hash`、大小、来源；**`generated_file_version`**：`(logical_path, hash)` 唯一，来源会话／Run、创建时间、保留关系 | 可覆盖的项目文件路径；当前指针在 SQLite，Run／Snapshot／Diff 等引用明确 `(logical_path, hash)` 版本 |
-| task / script | **`script`**：内容哈希、语言、来源、创建时间；DAG 只保存 `script_hash` | `PythonScriptFile` 的物理路径引用；`PythonScript` 与 `PythonScriptFile` 定稿时归一为脚本哈希引用 |
+| task / script | **`script`**：内容哈希、语言、来源、创建时间；**`transform_script`**：命名定义；DAG 保存 `TransformSpec.Script.scriptId` | 内联 SQL、物理路径引用和仅保存 `scriptHash` 的 Python 变体；执行时解析并校验不可变源码 |
 | connection / catalog | `connection` 为唯一连接注册表；**`connection_catalog`**、**`connection_resource`** 保存快照和资源结构，`(connection_id, resource)` 唯一 | `connections.json`、`connections/<id>/catalog.json` 及双写／回退；内存快照只能作数据库缓存 |
 | policy | **`project_policy`**、**`policy_grant`**、**`connection_grant`**；项目／连接授权以完整授权键唯一 | `.ledger/policy.json`；加载、授权、撤销和运行时 `authorize` 共用 SQLite，凭证仍只放 Keychain |
 | transform | `transform_run` 删除 **`result_ref`**；**`evidence_ref` → `evidence_hash`**；保留 `result_hash`，两个内容哈希均引用 `parquet(sha256)`；`result_hash`／`evidence_hash`／`semantic_hash` 登记后不可变 | 物理结果／证据路径、私有 Transform blob 目录、可漂移的 `review_counts` 权威列 |
@@ -344,7 +345,7 @@ Envelope：`RequestEnvelope{version,requestId,deadlineMs,sessionId,toolCallId,co
 | Generated staging `<runId>` | `<project>/.ledger/generated/tmp/<runId>/` | Run 唯一可写挂载；校验、原子提交、事务更新当前指针后清理 |
 | Parquet 记录／`DatasetRef` + 完整 hash | `<project>/.ledger/parquet/<hash>.parquet` | 五类最终产物共用；catalog 独占 ID／ref → 记录 → hash → path → 内容校验 |
 | Parquet staging | `<project>/.ledger/parquet/tmp/` | extraction／diff／query／transform／reviewed／connection Preview 共用，不再按类型分目录 |
-| Conversation session + 非 Parquet artifact 逻辑名 | `<project>/.ledger/sessions/<sessionId>/` | 仅保存 connection.preview、http.fetch、connection.call 等工具的非 Parquet 内容；dataset.transform 不写 CSV；会话、消息和审计元数据全在 SQLite |
+| Conversation session + 非 Parquet artifact 逻辑名 | `<project>/.ledger/sessions/<sessionId>/` | 仅保存 connection.preview、http.fetch、connection.call 等工具的非 Parquet 内容；DAG 转换不写 CSV；会话、消息和审计元数据全在 SQLite |
 | Run `OutputStream`／日志种类 | `<project>/.ledger/runs/<runId>/{stdout.log,stderr.log}`，依赖流程可保留对应日志 | 只存流式日志；Run 记录有界读取，不保存整份大日志 |
 | Snapshot `runId`、根文件路径与 Generated `(logical_path, hash)` | `<project>/.ledger/snapshots/<runId>/` | 文件系统只存根目录用户文件；元数据和 Generated 版本清单在 SQLite |
 | PromptCapability／Skill slug | `<project>/.ledger/commands/`、`<project>/.ledger/skills/`；全局配置目录同名协议 | Markdown 文件协议保持不变 |

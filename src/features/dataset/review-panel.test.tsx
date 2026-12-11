@@ -21,7 +21,7 @@ import { api } from "@/lib/api";
 function record(overrides: Partial<TransformRecord> = {}): TransformRecord {
   return {
     transformId: "a1",
-    kind: "declared",
+    taskId: "task-1",
     nodeId: "sales",
     parentRunId: "run-1",
     name: "sales",

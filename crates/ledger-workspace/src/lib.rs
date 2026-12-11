@@ -13,7 +13,7 @@ pub mod extraction;
 pub(crate) mod failure;
 pub mod paths;
 pub mod preview;
-pub mod query;
+pub mod schema;
 pub mod sql_safety;
 pub mod store;
 pub mod task;

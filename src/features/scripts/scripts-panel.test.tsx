@@ -4,14 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/locale";
 import type { DagGraphDto, TaskDto } from "@/lib/bindings";
-import type { TransformRecord } from "@/lib/generated";
+import type { TransformScript } from "@/lib/generated";
 
 import { ScriptsPanel } from "./scripts-panel";
 
 vi.mock("@/lib/api", () => ({
   api: {
     listTasks: vi.fn(),
-    listTransforms: vi.fn(),
     listTransformScripts: vi.fn(),
     taskGraph: vi.fn(),
   },
@@ -54,24 +53,12 @@ const graph: DagGraphDto = {
   },
 };
 
-const adhoc: TransformRecord = {
-  transformId: "transform-adhoc",
-  name: "adhoc",
-  kind: "adhoc",
-  nodeId: null,
-  parentRunId: null,
-  implementation: "SELECT 42 AS answer",
+const definition: TransformScript = {
+  scriptId: "script-format-phone",
+  name: "format-phone-us",
+  language: "sql",
   scriptHash: "0123456789abcdef",
-  inputs: [],
-  semanticHash: "semantic-hash",
-  requiresReview: false,
-  reviewableColumns: [],
-  status: "succeeded",
-  errorCode: null,
-  rowCount: 1,
-  initiatedBy: { kind: "manual" },
-  startedAt: "2026-12-08T01:00:00Z",
-  finishedAt: "2026-12-08T01:00:01Z",
+  createdAt: "2026-12-08T01:00:00Z",
 };
 
 function renderPanel(onOpenScript = vi.fn()) {
@@ -86,12 +73,11 @@ function renderPanel(onOpenScript = vi.fn()) {
 describe("ScriptsPanel", () => {
   beforeEach(() => {
     vi.mocked(api.listTasks).mockReset().mockResolvedValue([task]);
-    vi.mocked(api.listTransforms).mockReset().mockResolvedValue([adhoc]);
-    vi.mocked(api.listTransformScripts).mockReset().mockResolvedValue([]);
+    vi.mocked(api.listTransformScripts).mockReset().mockResolvedValue([definition]);
     vi.mocked(api.taskGraph).mockReset().mockResolvedValue(graph);
   });
 
-  it("lists declared and ad hoc scripts and opens the full selection", async () => {
+  it("lists declared scripts and immutable definitions and opens the full selection", async () => {
     const onOpenScript = renderPanel();
 
     await userEvent.click(await screen.findByRole("button", { name: /summarize-orders/ }));
@@ -102,22 +88,27 @@ describe("ScriptsPanel", () => {
       script: graph.resources.scripts[0],
     });
 
-    await userEvent.click(screen.getByRole("button", { name: /^adhoc/ }));
-    expect(onOpenScript).toHaveBeenLastCalledWith({ kind: "adhoc", record: adhoc });
+    await userEvent.click(screen.getByRole("button", { name: /^format-phone-us/ }));
+    expect(onOpenScript).toHaveBeenLastCalledWith({ kind: "definition", script: definition });
   });
 
-  it("searches task metadata and full code", async () => {
+  it("searches task metadata, full code, and definitions", async () => {
     const user = userEvent.setup();
     renderPanel();
     await screen.findByRole("button", { name: /summarize-orders/ });
 
     await user.type(screen.getByRole("textbox", { name: "Search scripts" }), "Monthly report");
     expect(screen.getByRole("button", { name: /summarize-orders/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^adhoc/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^format-phone-us/ })).not.toBeInTheDocument();
 
     await user.clear(screen.getByRole("textbox", { name: "Search scripts" }));
-    await user.type(screen.getByRole("textbox", { name: "Search scripts" }), "42 AS answer");
+    await user.type(screen.getByRole("textbox", { name: "Search scripts" }), "SUM(amount)");
+    expect(screen.getByRole("button", { name: /summarize-orders/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^format-phone-us/ })).not.toBeInTheDocument();
+
+    await user.clear(screen.getByRole("textbox", { name: "Search scripts" }));
+    await user.type(screen.getByRole("textbox", { name: "Search scripts" }), "format-phone");
     expect(screen.queryByRole("button", { name: /summarize-orders/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^adhoc/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^format-phone-us/ })).toBeInTheDocument();
   });
 });

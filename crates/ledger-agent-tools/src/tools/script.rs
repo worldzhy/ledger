@@ -29,7 +29,7 @@ impl Tool for ScriptWriteTool {
             "type": "function",
             "function": {
                 "name": "script.write",
-                "description": "Write a named immutable SQL or Python transform definition without executing it. Returns a TransformScript with scriptId and scriptHash. In a non-task session, write the deterministic final script first, then call dataset.transform with its scriptId when execution is requested. For a Python DAG, use the returned scriptHash in TransformSpec.PythonScript. Writing and previewing the script require no execution approval.",
+                "description": "Write a named immutable SQL or Python transform definition without executing it. Returns a TransformScript with scriptId and scriptHash. Bind the returned scriptId to a Transform node with TransformSpec.Script.scriptId, then save the complete candidate DAG with task.update_dag. Execution requires a task session, explicit user confirmation of the frozen DAG, and a TaskRun. Writing and previewing the script require no execution approval.",
                 "parameters": {
                     "type": "object",
                     "properties": {

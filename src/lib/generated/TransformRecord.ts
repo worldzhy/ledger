@@ -5,7 +5,6 @@ import type { Initiator } from "./Initiator";
 import type { RecordRef } from "./RecordRef";
 import type { ReviewCounts } from "./ReviewCounts";
 import type { TransformInput } from "./TransformInput";
-import type { TransformKind } from "./TransformKind";
 import type { TransformStatus } from "./TransformStatus";
 
 /**
@@ -13,18 +12,14 @@ import type { TransformStatus } from "./TransformStatus";
  * sibling aggregate of `DiffRecord`, not a subtype (ADR-014, ADR-016
  * decision one).
  */
-export type TransformRecord = { transformId: string, kind: TransformKind, 
+export type TransformRecord = { transformId: string, 
 /**
- * DAG node id; declared transforms only.
+ * Task, run and node that declared this execution. These are required so
+ * a transform cannot exist without its DAG provenance.
  */
-nodeId?: string | null, 
+taskId: string, parentRunId: string, nodeId: string, 
 /**
- * Task run that executed the node; declared transforms only.
- */
-parentRunId?: string | null, 
-/**
- * Display name: the DAG node id for a declared transform, or the source
- * TransformScript name for a one-off execution.
+ * Display name of the DAG node.
  */
 name: string, 
 /**
@@ -63,8 +58,4 @@ evidenceHash?: string | null,
 /**
  * Present only when `requires_review` is true.
  */
-reviewCounts?: ReviewCounts | null, status: TransformStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, 
-/**
- * Row cap of an ad-hoc transform; declared transforms are uncapped.
- */
-maxRows?: number | null, startedAt: string, finishedAt: string, };
+reviewCounts?: ReviewCounts | null, status: TransformStatus, errorCode?: ErrorCode | null, initiatedBy: Initiator, retryOf?: RecordRef | null, startedAt: string, finishedAt: string, };

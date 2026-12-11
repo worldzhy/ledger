@@ -65,7 +65,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::workbench::connection_discover,
             crate::workbench::connection_extract,
             crate::workbench::connection_list_batches,
-            crate::workbench::dataset_transform,
+            crate::workbench::task_run_manual_transform,
             crate::workbench::dataset_diff,
             crate::workbench::dataset_list_diffs,
             crate::workbench::dataset_preview,

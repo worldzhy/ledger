@@ -110,7 +110,6 @@ export type { TraceNode } from "./TraceNode";
 export type { TraceNodeKind } from "./TraceNodeKind";
 export type { TransformAttempt } from "./TransformAttempt";
 export type { TransformInput } from "./TransformInput";
-export type { TransformKind } from "./TransformKind";
 export type { TransformRecord } from "./TransformRecord";
 export type { TransformScript } from "./TransformScript";
 export type { TransformStatus } from "./TransformStatus";

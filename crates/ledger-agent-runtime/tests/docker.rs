@@ -134,6 +134,129 @@ fn docker_end_to_end() {
         .exists());
 }
 
+/// The production transform entry point executes both SQL and Python with only
+/// declared inputs and the per-node work directory mounted.
+#[test]
+#[ignore]
+fn docker_transform_entrypoint_executes_sql_and_python() {
+    let candidate = probe(ledger_types::EngineKind::Docker);
+    assert!(
+        candidate.available,
+        "docker is not available: {}",
+        candidate.detail
+    );
+    let image = ensure_image(ledger_types::EngineKind::Docker).expect("image");
+    let workspace = tempfile::tempdir().expect("workspace");
+    let input = workspace.path().join("input.csv");
+    std::fs::write(
+        &input,
+        "account_id;phone\nA1;(415) 555-2671\nA2;415.555.2672\n",
+    )
+    .expect("input CSV");
+
+    let sql = String::from(
+        "COPY (SELECT account_id, regexp_replace(phone, '[^0-9]', '', 'g') AS phone \
+         FROM read_csv('/work/inputs/0/input.csv')) \
+         TO '/work/output.parquet' (FORMAT PARQUET)",
+    );
+    let python = String::from(
+        "import duckdb\n\
+         import os\n\
+         connection = duckdb.connect()\n\
+         query = \"COPY (SELECT account_id, regexp_replace(phone, '[^0-9]', '', 'g') AS phone \" \
+         + \"FROM read_csv('\" + os.environ['LEDGER_INPUT_PATH'] + \"')) \" \
+         + \"TO '\" + os.environ['LEDGER_OUTPUT_PATH'] + \"' (FORMAT PARQUET)\"\n\
+         connection.execute(query)\n",
+    );
+    for (kind, filename, source, manifest) in [
+        (
+            "sql",
+            "query.sql",
+            sql,
+            serde_json::json!({
+                "kind": "sql",
+                "query_file": "/work/query.sql",
+                "inputs": ["/work/inputs/0/input.csv"],
+                "output": "/work/output.parquet"
+            }),
+        ),
+        (
+            "python",
+            "script.py",
+            python,
+            serde_json::json!({
+                "kind": "python",
+                "script_file": "/work/script.py",
+                "inputs": ["/work/inputs/0/input.csv"],
+                "input_ids": [],
+                "output": "/work/output.parquet"
+            }),
+        ),
+    ] {
+        let work = workspace.path().join(kind);
+        std::fs::create_dir(&work).expect("work dir");
+        std::fs::write(work.join(filename), source).expect("transform source");
+        std::fs::write(
+            work.join("manifest.json"),
+            serde_json::to_vec(&manifest).expect("manifest"),
+        )
+        .expect("manifest file");
+        let stdout = work.join("stdout.log");
+        let stderr = work.join("stderr.log");
+        let mounts = [
+            ledger_types::MountSpec {
+                host_path: input.to_string_lossy().into_owned(),
+                container_path: String::from("/work/inputs/0/input.csv"),
+                read_only: true,
+            },
+            ledger_types::MountSpec {
+                host_path: work.to_string_lossy().into_owned(),
+                container_path: String::from("/work"),
+                read_only: false,
+            },
+        ];
+        let outcome = ledger_agent_runtime::execute::execute_minimal(
+            ledger_agent_runtime::execute::MinimalRunRequest {
+                engine: ledger_types::EngineKind::Docker,
+                engine_version: &candidate.version,
+                image: ledger_agent_runtime::image::BASE_IMAGE,
+                image_digest: &image.digest,
+                mounts: &mounts,
+                workdir: "/work",
+                command: "python3 /usr/local/bin/ledger-transform-runner.py",
+                env: &[],
+                limits: ledger_types::ResourceLimits::default(),
+                container_name: &format!("ledger-transform-entrypoint-{kind}"),
+                stdout_path: &stdout,
+                stderr_path: &stderr,
+            },
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "{kind} container failed: {error}; stderr={}",
+                std::fs::read_to_string(&stderr).unwrap_or_default()
+            )
+        });
+        assert_eq!(outcome.exit_code, Some(0), "{kind} transform exit");
+        let status: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(work.join("status.json")).expect("transform status"),
+        )
+        .expect("status JSON");
+        assert_eq!(status["ok"], serde_json::json!(true), "{kind} status");
+
+        let (_, rows) = ledger_parquet_io::read_table(&work.join("output.parquet"))
+            .expect("read transform output");
+        let phones = rows
+            .iter()
+            .map(|row| match row.get(1) {
+                Some(Some(ledger_types::ScalarValue::String(phone))) => phone.clone(),
+                other => panic!("unexpected {kind} phone value: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(phones, vec!["4155552671", "4155552672"], "{kind} rows");
+    }
+}
+
 /// Orphan reclaim: a container whose process was killed must be removable
 /// knowing only its owner label.
 ///

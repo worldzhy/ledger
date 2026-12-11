@@ -81,7 +81,26 @@ function graph(nodeIds: string[]): DagGraphDto {
     dagHash: "graph-hash-a",
     nodes: nodeIds.map((nodeId) => ({ nodeId, kind: "transform", label: `Step ${nodeId}` })),
     edges: nodeIds.slice(1).map((nodeId, index) => ({ fromNode: nodeIds[index], toNode: nodeId })),
-    resources: { datasets: [], scripts: [], connections: [] },
+    resources: {
+      datasets: [
+        {
+          nodeId: "a",
+          name: "accounts",
+          role: "input",
+          datasetRef: { kind: "importedFile", importedFileId: "billing-accounts", sha256: "abc123" },
+        },
+      ],
+      scripts: [
+        {
+          nodeId: "a",
+          name: "format-phone-us",
+          language: "sql",
+          code: "COPY (SELECT phone FROM accounts) TO '/work/output.parquet' (FORMAT PARQUET)",
+          path: null,
+        },
+      ],
+      connections: [],
+    },
   } as DagGraphDto;
 }
 
@@ -192,6 +211,18 @@ describe("DAG definition and task runs", () => {
 
     expect(screen.queryByText("in: — · out: b")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "c" })).toHaveAttribute("data-dimmed", "false");
+  });
+
+  it("shows the selected transform's complete source and declared DatasetRef inputs", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "a" }));
+
+    expect(document.querySelector("pre")?.textContent).toBe(
+      "COPY (SELECT phone FROM accounts) TO '/work/output.parquet' (FORMAT PARQUET)",
+    );
+    expect(screen.getByText(/billing-accounts/)).toHaveTextContent('"importedFileId":"billing-accounts"');
   });
 
   it("ignores a previous task run response that arrives after the current task", async () => {

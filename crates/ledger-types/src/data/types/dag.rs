@@ -355,15 +355,9 @@ fn is_empty_object(value: &serde_json::Value) -> bool {
 /// first `inputs` entries; an empty `inputs` list defers every binding to the
 /// incoming edges. Additional entries are direct dataset references. Workspace
 /// files must arrive through Extract nodes rather than direct entries.
-/// * [`TransformSpec::Sql`] (primary): DuckDB SQL executed in-process via the
-///   Rust FFI — reads its upstream parquet with `read_parquet(...)`, writes
-///   its output parquet with `COPY TO ... (FORMAT PARQUET)`. Declarative,
-///   vectorised, agent generates it with a single COPY statement.
-/// * [`TransformSpec::PythonScript`] (fallback): a python script spawned as a
-///   subprocess — used only when SQL cannot express the transform (custom
-///   statistical logic, ML pipelines, external API calls). The script still
-///   reads its input and writes its output parquet at paths the executor
-///   supplies, so no path is ever hard-coded.
+/// The immutable TransformScript supplies both SQL and Python implementations.
+/// The DAG stores its stable scriptId; execution resolves and verifies the
+/// source before handing it to the sandboxed TransformRunner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformNodeConfig {
@@ -385,15 +379,9 @@ pub struct TransformNodeConfig {
     pub output: OutputPort,
 }
 
-/// How a transform node computes its output dataset.
-///
-/// The executor in S4 is responsible for:
-/// * for [`TransformSpec::Sql`]: opening one transient DuckDB connection,
-///   running the query, and ensuring the SQL ends with
-///   `COPY ... TO <output-path> (FORMAT PARQUET)`
-/// * for [`TransformSpec::PythonScript`]: spawning a python subprocess with
-///   the script, environment variables pointing at the upstream parquet and
-///   the expected output path, and waiting for it to exit successfully.
+/// Reference to the immutable SQL or Python TransformScript that computes the
+/// node's output. The script language and content hash are resolved from the
+/// script store when the candidate is saved and again when it executes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(
     tag = "mode",
@@ -401,12 +389,7 @@ pub struct TransformNodeConfig {
     rename_all_fields = "camelCase"
 )]
 pub enum TransformSpec {
-    /// Primary path: DuckDB SQL with inline `read_parquet` + trailing
-    /// `COPY TO ... (FORMAT PARQUET)`. Executed in-process via the Rust FFI.
-    Sql { query: String },
-    /// Fallback path: an immutable Python script stored by content hash.
-    /// Read/write paths are supplied by the executor.
-    PythonScript { script_hash: String },
+    Script { script_id: String },
 }
 
 /// Config for a load node (graph sink).
@@ -521,20 +504,29 @@ mod tests {
                         connection_id: "conn".into(),
                         resource: "public.customers".into(),
                     },
-                    output: OutputPort { name: "main".into(), dataset_ref: None },
+                    output: OutputPort {
+                        name: "main".into(),
+                        dataset_ref: None,
+                    },
                 }),
                 GraphNode::Transform(TransformNodeConfig {
                     id: "transform-1".into(),
                     inputs: Vec::new(),
-                    transform: TransformSpec::Sql { query: "COPY (SELECT * FROM read_parquet('input.parquet') WHERE id IS NOT NULL) TO 'output.parquet' (FORMAT PARQUET)".into() },
+                    transform: TransformSpec::Script {
+                        script_id: "normalize".into(),
+                    },
                     requires_review: false,
                     reviewable_columns: Vec::new(),
-                    output: OutputPort { name: "main".into(), dataset_ref: None },
+                    output: OutputPort {
+                        name: "main".into(),
+                        dataset_ref: None,
+                    },
                 }),
             ],
-            edges: vec![
-                GraphEdge { from_node: "extract-1".into(), to_node: "transform-1".into() },
-            ],
+            edges: vec![GraphEdge {
+                from_node: "extract-1".into(),
+                to_node: "transform-1".into(),
+            }],
         }
     }
 
@@ -578,11 +570,11 @@ mod tests {
         assert_eq!(serde_json::to_value(decoded).expect("encode"), connector);
 
         let transform = serde_json::json!({
-            "mode": "pythonScript",
-            "scriptHash": "abc"
+            "mode": "script",
+            "scriptId": "script-1"
         });
         let decoded: TransformSpec =
-            serde_json::from_value(transform.clone()).expect("decode Python transform");
+            serde_json::from_value(transform.clone()).expect("decode named transform script");
         assert_eq!(serde_json::to_value(decoded).expect("encode"), transform);
 
         let input = serde_json::json!({
@@ -610,8 +602,8 @@ mod tests {
         g.nodes.push(GraphNode::Transform(TransformNodeConfig {
             id: "transform-2".into(),
             inputs: Vec::new(),
-            transform: TransformSpec::PythonScript {
-                script_hash: String::from("pass"),
+            transform: TransformSpec::Script {
+                script_id: String::from("pass"),
             },
             requires_review: false,
             reviewable_columns: Vec::new(),
@@ -639,8 +631,8 @@ mod tests {
                 },
                 alias: None,
             }],
-            transform: TransformSpec::Sql {
-                query: "SELECT 1".into(),
+            transform: TransformSpec::Script {
+                script_id: "transform".into(),
             },
             requires_review: false,
             reviewable_columns: Vec::new(),
@@ -679,8 +671,8 @@ mod tests {
                 },
                 alias: None,
             }],
-            transform: TransformSpec::Sql {
-                query: "SELECT 1".into(),
+            transform: TransformSpec::Script {
+                script_id: "transform".into(),
             },
             requires_review: false,
             reviewable_columns: Vec::new(),

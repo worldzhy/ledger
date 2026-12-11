@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ledger_types::{
     cell_text, ColumnSchema, Determination, Initiator, LogicalType, RecordRef, ReviewCounts,
-    ScalarValue, TransformAttempt, TransformInput, TransformKind, TransformRecord, TransformStatus,
+    ScalarValue, TransformAttempt, TransformInput, TransformRecord, TransformStatus,
     DETERMINATION_COLUMN, REVIEW_ROW_ID_COLUMN, REVIEW_STATUS_COLUMN,
 };
 use sha2::{Digest, Sha256};
@@ -113,9 +113,9 @@ fn mirror_to_db(project_dir: &Path, record: &TransformRecord) -> Result<(), Work
         Box::pin(async move {
             let row = ledger_db::TransformRunRow {
                 transform_id: record.transform_id.clone(),
-                kind: record.kind.as_str().to_string(),
-                node_id: record.node_id.clone(),
+                task_id: record.task_id.clone(),
                 parent_run_id: record.parent_run_id.clone(),
+                node_id: record.node_id.clone(),
                 name: record.name.clone(),
                 implementation: record.implementation.clone(),
                 script_hash: record.script_hash.clone(),
@@ -141,7 +141,6 @@ fn mirror_to_db(project_dir: &Path, record: &TransformRecord) -> Result<(), Work
                 result_hash: record.result_hash.clone(),
                 semantic_hash: record.semantic_hash.clone(),
                 evidence_hash: record.evidence_hash.clone(),
-                max_rows: record.max_rows.map(|n| n as i64),
                 started_at: record.started_at.clone(),
                 finished_at: record.finished_at.clone(),
             };
@@ -449,17 +448,6 @@ pub struct RegisterTransform<'a> {
     pub finished_at: &'a str,
 }
 
-impl RegisterTransform<'_> {
-    /// Shares the review-safe Parquet rewrite with ad-hoc query finalization.
-    pub(crate) fn write_table(
-        path: &Path,
-        columns: &[ColumnSchema],
-        rows: &[ledger_parquet_io::Row],
-    ) -> Result<(), String> {
-        write_table(path, columns, rows)
-    }
-}
-
 /// Registers one transform product as a first-class dataset (ADR-038).
 ///
 /// The record is the authority the catalog resolves a
@@ -471,6 +459,25 @@ pub fn register_transform(
     params: RegisterTransform<'_>,
 ) -> Result<TransformAttempt, WorkspaceError> {
     let script_hash = store::sha256_hex(params.implementation.as_bytes());
+    let task_run_id = params.task_run_id.to_string();
+    let task_id = ledger_db::run_sync(project_dir, move |pool| {
+        Box::pin(async move {
+            ledger_db::get_task_run(&pool, &task_run_id)
+                .await?
+                .and_then(|row| row.task_id)
+                .ok_or_else(|| {
+                    ledger_db::DbError::NotFound(format!(
+                        "declared transform run `{task_run_id}` has no task"
+                    ))
+                })
+        })
+    })
+    .map_err(|error| {
+        crate::error::workspace_error(
+            ErrorCode::InvalidRequest,
+            format!("resolve declared transform task: {error}"),
+        )
+    })?;
 
     // A missing output is a failed transform, never a succeeded record with no
     // result. Inputs are content-fixed at registration: a ref that no longer
@@ -506,9 +513,9 @@ pub fn register_transform(
 
     let mut record = TransformRecord {
         transform_id: store::new_id(),
-        kind: TransformKind::Declared,
-        node_id: Some(params.node_id.to_string()),
-        parent_run_id: Some(params.task_run_id.to_string()),
+        task_id,
+        parent_run_id: params.task_run_id.to_string(),
+        node_id: params.node_id.to_string(),
         name: params.node_id.to_string(),
         implementation: params.implementation.to_string(),
         script_hash,
@@ -526,7 +533,6 @@ pub fn register_transform(
         error_code: failure.as_ref().map(|failure| failure.code),
         initiated_by: Initiator::Manual,
         retry_of: params.retry_of,
-        max_rows: None,
         started_at: params.started_at.to_string(),
         finished_at: params.finished_at.to_string(),
     };
@@ -551,37 +557,6 @@ pub fn register_transform(
             .or_else(|| failure.map(|failure| failure.message)),
         record: attempt.record,
     })
-}
-
-/// Registers one ad-hoc SQL pass as a transform record.
-///
-/// The result, if any, is copied into the transform directory exactly like a
-/// declared node's product, so the catalog resolves both kinds identically.
-pub fn register_adhoc(
-    project_dir: &Path,
-    mut record: TransformRecord,
-    result_source: Option<&Path>,
-) -> Result<TransformAttempt, WorkspaceError> {
-    if record.status == TransformStatus::Succeeded && record.semantic_hash.is_none() {
-        match semantic_hash(&record.script_hash, &record.inputs) {
-            Ok(hash) => record.semantic_hash = Some(hash),
-            Err(error) => {
-                record.status = TransformStatus::Failed;
-                record.error_code = Some(error.code);
-                let attempt = register(project_dir, record, None, None)?;
-                // Retention must never fail the query that just registered.
-                let _ = prune_transforms(project_dir);
-                return Ok(TransformAttempt {
-                    record: attempt.record,
-                    message: Some(error.message),
-                });
-            }
-        }
-    }
-    let attempt = register(project_dir, record, result_source, None)?;
-    // Retention must never fail the query that just registered.
-    let _ = prune_transforms(project_dir);
-    Ok(attempt)
 }
 
 /// Semantic identity of a result: the implementation hash plus the exact

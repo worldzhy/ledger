@@ -175,7 +175,7 @@ export function useDatasetWorkbench(projectDir: string | null) {
   const runQuery = useCallback(
     async (sql: string, inputs: TransformInput[]) => {
       await run(dict.busyRunQuery, async () => {
-        const attempt = await api.datasetTransform(sql, inputs);
+        const attempt = await api.taskRunManualTransform(sql, inputs);
         setQueryAttempt(attempt);
         if (attempt.record.status === "failed") {
           setPreview(null);

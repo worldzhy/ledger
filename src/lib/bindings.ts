@@ -84,7 +84,7 @@ export const commands = {
 	connectionDiscover: (connectionId: string, options?: InvokeOptions) => __TAURI_INVOKE<Catalog>("connection_discover", { connectionId }, options),
 	connectionExtract: (connectionId: string, resource: string, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary>("connection_extract", { connectionId, resource }, options),
 	connectionListBatches: (connectionId: string | null, resource: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ExtractionBatchSummary[]>("connection_list_batches", { connectionId, resource }, options),
-	datasetTransform: (sql: string, inputs: TransformInput[], maxRows: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TransformAttempt>("dataset_transform", { sql, inputs, maxRows }, options),
+	taskRunManualTransform: (sql: string, inputs: TransformInput[], options?: InvokeOptions) => __TAURI_INVOKE<TransformAttempt>("task_run_manual_transform", { sql, inputs }, options),
 	datasetDiff: (left: DatasetRef, right: DatasetRef, keyColumns: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffAttempt>("dataset_diff", { left, right, keyColumns }, options),
 	datasetListDiffs: (options?: InvokeOptions) => __TAURI_INVOKE<DiffRecord[]>("dataset_list_diffs", undefined, options),
 	datasetPreview: (table: DatasetRef, options?: InvokeOptions) => __TAURI_INVOKE<ArtifactPreview>("dataset_preview", { table }, options),
@@ -1497,24 +1497,13 @@ export type TransformAttempt = {
  *  One content-fixed input of a transform run: a tabular artifact referenced
  *  through the shared [`DatasetRef`] contract, so an extraction batch, a project
  *  file, a backup and a prior transform product are all the same shape of input
- *  (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
- *  transform; a declared DAG node uses the same entries in edge binding order.
+ *  (ADR-016 decision six, ADR-038). `alias` names it in SQL; DAG nodes use the
+ *  same entries in edge binding order.
  */
 export type TransformInput = {
 	table: DatasetRef,
 	alias?: string | null,
 };
-
-/**
- *  How a transform run came to exist: a one-off script the agent or the user
- *  issued, or a node declared in a task DAG. Both persist the same authority
- *  record so downstream stages treat them identically.
- */
-export type TransformKind = 
-/**  One-off SQL over named inputs; `max_rows` caps the result. */
-"adhoc" | 
-/**  A node of a finalized task DAG, executed for one task run. */
-"declared";
 
 /**
  *  Authority record of one transform run (ledger.db `transform_run` row). A
@@ -1523,15 +1512,14 @@ export type TransformKind =
  */
 export type TransformRecord = {
 	transformId: string,
-	kind: TransformKind,
-	/**  DAG node id; declared transforms only. */
-	nodeId?: string | null,
-	/**  Task run that executed the node; declared transforms only. */
-	parentRunId?: string | null,
 	/**
-	 *  Display name: the DAG node id for a declared transform, or the source
-	 *  TransformScript name for a one-off execution.
+	 *  Task, run and node that declared this execution. These are required so
+	 *  a transform cannot exist without its DAG provenance.
 	 */
+	taskId: string,
+	parentRunId: string,
+	nodeId: string,
+	/**  Display name of the DAG node. */
 	name: string,
 	/**  Implementation source: the SQL or Python body that produced the result. */
 	implementation: string,
@@ -1561,8 +1549,6 @@ export type TransformRecord = {
 	errorCode?: ErrorCode | null,
 	initiatedBy: Initiator,
 	retryOf?: RecordRef | null,
-	/**  Row cap of an ad-hoc transform; declared transforms are uncapped. */
-	maxRows?: number | null,
 	startedAt: string,
 	finishedAt: string,
 };

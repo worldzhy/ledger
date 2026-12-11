@@ -173,14 +173,13 @@ impl Registry {
         Self::with_client_and_runner(Arc::new(UnavailableConnectorClient::new()), runner, limits)
     }
 
-    /// Adds the complete application tool surface, including sandboxed Python transforms.
+    /// Adds the complete application tool surface.
     pub fn with_services(
         client: Arc<dyn ConnectorClient>,
         runner: Arc<dyn compute::CommandRunner>,
-        transform_runner: Arc<dyn ledger_workspace::transform_runner::TransformRunner>,
         limits: ResourceLimits,
     ) -> Self {
-        let mut tools = Self::standard_tools(client, Some(transform_runner));
+        let mut tools = Self::standard_tools(client);
         tools.push(Arc::new(compute::ComputeRunTool::new(runner, limits)));
         Self { tools }
     }
@@ -191,7 +190,7 @@ impl Registry {
         runner: Arc<dyn compute::CommandRunner>,
         limits: ResourceLimits,
     ) -> Self {
-        let mut tools = Self::standard_tools(client, None);
+        let mut tools = Self::standard_tools(client);
         tools.push(Arc::new(compute::ComputeRunTool::new(runner, limits)));
         Self { tools }
     }
@@ -203,19 +202,16 @@ impl Registry {
     /// connector host is available the remote tools fail explicitly.
     pub fn with_client(client: Arc<dyn ConnectorClient>) -> Self {
         Self {
-            tools: Self::standard_tools(client, None),
+            tools: Self::standard_tools(client),
         }
     }
 
-    fn standard_tools(
-        client: Arc<dyn ConnectorClient>,
-        transform_runner: Option<Arc<dyn ledger_workspace::transform_runner::TransformRunner>>,
-    ) -> Vec<Arc<dyn Tool>> {
+    fn standard_tools(client: Arc<dyn ConnectorClient>) -> Vec<Arc<dyn Tool>> {
         use connection::{
             ConnectionCallTool, ConnectionDiscoverTool, ConnectionExtractTool,
             ConnectionPreviewTool,
         };
-        use dataset::{DatasetDiffTool, DatasetTransformTool};
+        use dataset::{DatasetDiffTool, DatasetSchemaTool};
         use http::HttpFetchTool;
         use model::ModelInferTool;
         use project::{ProjectReadTool, ProjectWriteTool};
@@ -237,7 +233,7 @@ impl Registry {
             Arc::new(ConnectionDiscoverTool::new(client.clone())),
             Arc::new(ConnectionExtractTool::new(client.clone())),
             Arc::new(ConnectionCallTool::new(client.clone())),
-            Arc::new(DatasetTransformTool::new(transform_runner)),
+            Arc::new(DatasetSchemaTool),
             Arc::new(DatasetDiffTool),
         ]
     }
@@ -431,7 +427,7 @@ mod tests {
                 "connection.extract",
                 "connection.preview",
                 "dataset.diff",
-                "dataset.transform",
+                "dataset.schema",
                 "http.fetch",
                 "model.infer",
                 "project.read",

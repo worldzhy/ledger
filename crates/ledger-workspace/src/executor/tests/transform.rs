@@ -62,7 +62,7 @@ fn python_available() -> bool {
 
 /// Imported CSV keeps its filename at the SQL boundary in both execution modes.
 #[tokio::test]
-async fn imported_csv_extract_feeds_read_csv_transform_in_full_and_stepwise_modes() {
+async fn one_node_format_phone_us_produces_reusable_dataset_in_full_and_stepwise_modes() {
     for mode in [ExecutionMode::Full, ExecutionMode::Stepwise] {
         let dir = tempfile::tempdir().expect("temp dir");
         let project_dir = dir.path();
@@ -77,29 +77,29 @@ async fn imported_csv_extract_feeds_read_csv_transform_in_full_and_stepwise_mode
         std::fs::write(project_dir.join("input.csv"), contents).expect("seed CSV");
         let input_hash = sha256_hex(contents);
         let extract = imported_file_extract(project_dir, "extract-csv", "input.csv", &input_hash);
+        let dataset = output_dataset(&extract);
         let graph = TaskGraph {
-            nodes: vec![
-                extract,
-                GraphNode::Transform(TransformNodeConfig {
-                    id: String::from("normalize-phone"),
-                    inputs: Vec::new(),
-                    transform: TransformSpec::Sql {
-                        query: String::from(
-                            "COPY (SELECT account_id, regexp_replace(phone, '[^0-9]', '', 'g') AS phone FROM read_csv('/work/inputs/0/input.csv')) TO '/work/output.parquet' (FORMAT PARQUET)",
-                        ),
-                    },
-                    requires_review: false,
-                    reviewable_columns: Vec::new(),
-                    output: OutputPort {
-                        name: String::from("normalized"),
-                        dataset_ref: None,
-                    },
-                }),
-            ],
-            edges: vec![GraphEdge {
-                from_node: String::from("extract-csv"),
-                to_node: String::from("normalize-phone"),
-            }],
+            nodes: vec![GraphNode::Transform(TransformNodeConfig {
+                id: String::from("normalize-phone"),
+                inputs: vec![TransformInput {
+                    table: dataset,
+                    alias: Some(String::from("accounts")),
+                }],
+                transform: sql_spec_named(
+                    project_dir,
+                    "format-phone-us",
+                    String::from(
+                        "COPY (SELECT account_id, regexp_replace(phone, '[^0-9]', '', 'g') AS phone FROM read_csv('/work/inputs/0/input.csv')) TO '/work/output.parquet' (FORMAT PARQUET)",
+                    ),
+                ),
+                requires_review: false,
+                reviewable_columns: Vec::new(),
+                output: OutputPort {
+                    name: String::from("normalized"),
+                    dataset_ref: None,
+                },
+            })],
+            edges: Vec::new(),
         };
 
         let mut resume = None;
@@ -119,13 +119,10 @@ async fn imported_csv_extract_feeds_read_csv_transform_in_full_and_stepwise_mode
                 break state;
             }
             assert_eq!(mode, ExecutionMode::Stepwise);
-            assert_eq!(state.completed_nodes, vec![String::from("extract-csv")]);
+            assert!(state.completed_nodes.len() <= 1);
             resume = Some(state);
         };
-        assert_eq!(
-            state.completed_nodes,
-            vec![String::from("extract-csv"), String::from("normalize-phone")]
-        );
+        assert_eq!(state.completed_nodes, vec![String::from("normalize-phone")]);
         let output = state
             .node_outputs
             .iter()
@@ -143,6 +140,14 @@ async fn imported_csv_extract_feeds_read_csv_transform_in_full_and_stepwise_mode
             })
             .collect::<Vec<_>>();
         assert_eq!(phones, vec!["4155552671", "4155552672"]);
+        let record = crate::transform::list(project_dir)
+            .expect("list transforms")
+            .into_iter()
+            .find(|record| record.parent_run_id == run_id)
+            .expect("declared transform record");
+        assert_eq!(record.node_id, "normalize-phone");
+        assert!(!record.task_id.is_empty());
+        assert_eq!(record.inputs.len(), 1);
     }
 }
 
@@ -188,7 +193,9 @@ async fn python_transform_completes_while_command_owns_workspace_lock() {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::PythonScript { script_hash },
+                transform: TransformSpec::Script {
+                    script_id: script_hash,
+                },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {
@@ -276,7 +283,9 @@ async fn python_transform_failure_surfaces_stderr() {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::PythonScript { script_hash },
+                transform: TransformSpec::Script {
+                    script_id: script_hash,
+                },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {
@@ -358,13 +367,14 @@ async fn transform_translates_declared_paths_and_scopes_manifest() {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::Sql {
-                    query: format!(
+                transform: sql_spec(
+                    project_dir,
+                    format!(
                         "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
                         declared_input.display(),
                         agent_output.display()
                     ),
-                },
+                ),
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {
@@ -494,7 +504,9 @@ async fn multi_input_transform_binds_edges_and_completes_without_load() {
                 alias: Some(String::from("right")),
             },
         ],
-        transform: TransformSpec::PythonScript { script_hash },
+        transform: TransformSpec::Script {
+            script_id: script_hash,
+        },
         requires_review: false,
         reviewable_columns: Vec::new(),
         output: OutputPort {
@@ -600,8 +612,8 @@ async fn python_script_drift_refuses_execution() {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::PythonScript {
-                    script_hash: script_hash.clone(),
+                transform: TransformSpec::Script {
+                    script_id: script_hash.clone(),
                 },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
@@ -654,8 +666,8 @@ async fn missing_python_script_refuses_execution() {
         nodes: vec![GraphNode::Transform(TransformNodeConfig {
             id: String::from("transform-1"),
             inputs: Vec::new(),
-            transform: TransformSpec::PythonScript {
-                script_hash: script_hash.clone(),
+            transform: TransformSpec::Script {
+                script_id: script_hash.clone(),
             },
             requires_review: false,
             reviewable_columns: Vec::new(),
@@ -730,15 +742,16 @@ async fn transform_leaves_undeclared_path_untouched_and_fails() {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::Sql {
-                    query: format!(
+                transform: sql_spec(
+                    project_dir,
+                    format!(
                         "COPY (SELECT id FROM read_parquet('{}') \
                      UNION ALL SELECT id FROM read_csv('{}')) TO '{}' (FORMAT PARQUET)",
                         declared_input.display(),
                         undeclared.display(),
                         agent_output.display()
                     ),
-                },
+                ),
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {

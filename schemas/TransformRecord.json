@@ -435,7 +435,7 @@
       "type": "object"
     },
     "TransformInput": {
-      "description": "One content-fixed input of a transform run: a tabular artifact referenced\nthrough the shared [`DatasetRef`] contract, so an extraction batch, a project\nfile, a backup and a prior transform product are all the same shape of input\n(ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc\ntransform; a declared DAG node uses the same entries in edge binding order.",
+      "description": "One content-fixed input of a transform run: a tabular artifact referenced\nthrough the shared [`DatasetRef`] contract, so an extraction batch, a project\nfile, a backup and a prior transform product are all the same shape of input\n(ADR-016 decision six, ADR-038). `alias` names it in SQL; DAG nodes use the\nsame entries in edge binding order.",
       "properties": {
         "alias": {
           "type": [
@@ -451,21 +451,6 @@
         "table"
       ],
       "type": "object"
-    },
-    "TransformKind": {
-      "description": "How a transform run came to exist: a one-off script the agent or the user\nissued, or a node declared in a task DAG. Both persist the same authority\nrecord so downstream stages treat them identically.",
-      "oneOf": [
-        {
-          "const": "adhoc",
-          "description": "One-off SQL over named inputs; `max_rows` caps the result.",
-          "type": "string"
-        },
-        {
-          "const": "declared",
-          "description": "A node of a finalized task DAG, executed for one task run.",
-          "type": "string"
-        }
-      ]
     },
     "TransformStatus": {
       "description": "Lifecycle state of one project-defined transform run.",
@@ -523,35 +508,15 @@
       },
       "type": "array"
     },
-    "kind": {
-      "$ref": "#/$defs/TransformKind"
-    },
-    "maxRows": {
-      "description": "Row cap of an ad-hoc transform; declared transforms are uncapped.",
-      "format": "uint64",
-      "minimum": 0,
-      "type": [
-        "integer",
-        "null"
-      ]
-    },
     "name": {
-      "description": "Display name: the DAG node id for a declared transform, or the source\nTransformScript name for a one-off execution.",
+      "description": "Display name of the DAG node.",
       "type": "string"
     },
     "nodeId": {
-      "description": "DAG node id; declared transforms only.",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "parentRunId": {
-      "description": "Task run that executed the node; declared transforms only.",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "requiresReview": {
       "description": "Whether result rows require human review (ADR-016 decision three).",
@@ -625,13 +590,19 @@
     "status": {
       "$ref": "#/$defs/TransformStatus"
     },
+    "taskId": {
+      "description": "Task, run and node that declared this execution. These are required so\na transform cannot exist without its DAG provenance.",
+      "type": "string"
+    },
     "transformId": {
       "type": "string"
     }
   },
   "required": [
     "transformId",
-    "kind",
+    "taskId",
+    "parentRunId",
+    "nodeId",
     "name",
     "implementation",
     "scriptHash",

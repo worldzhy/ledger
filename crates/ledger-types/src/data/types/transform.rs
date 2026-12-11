@@ -76,39 +76,6 @@ pub struct TransformScript {
     pub created_at: String,
 }
 
-/// How a transform run came to exist: a one-off script the agent or the user
-/// issued, or a node declared in a task DAG. Both persist the same authority
-/// record so downstream stages treat them identically.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
-)]
-#[serde(rename_all = "camelCase")]
-pub enum TransformKind {
-    /// One-off SQL over named inputs; `max_rows` caps the result.
-    Adhoc,
-    /// A node of a finalized task DAG, executed for one task run.
-    Declared,
-}
-
-impl TransformKind {
-    /// Value stored in `transform_run.kind`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TransformKind::Adhoc => "adhoc",
-            TransformKind::Declared => "declared",
-        }
-    }
-
-    /// Decodes the stored column value without promoting unknown data.
-    pub fn from_stored(value: &str) -> Result<Self, String> {
-        match value {
-            "adhoc" => Ok(TransformKind::Adhoc),
-            "declared" => Ok(TransformKind::Declared),
-            _ => Err(format!("unknown transform kind `{value}`")),
-        }
-    }
-}
-
 /// Lifecycle state of one project-defined transform run.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type,
@@ -331,8 +298,8 @@ pub struct ReviewEntry {
 /// One content-fixed input of a transform run: a tabular artifact referenced
 /// through the shared [`DatasetRef`] contract, so an extraction batch, a project
 /// file, a backup and a prior transform product are all the same shape of input
-/// (ADR-016 decision six, ADR-038). `alias` names it in the SQL of an ad-hoc
-/// transform; a declared DAG node uses the same entries in edge binding order.
+/// (ADR-016 decision six, ADR-038). `alias` names it in SQL; DAG nodes use the
+/// same entries in edge binding order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformInput {
@@ -348,15 +315,12 @@ pub struct TransformInput {
 #[serde(rename_all = "camelCase")]
 pub struct TransformRecord {
     pub transform_id: String,
-    pub kind: TransformKind,
-    /// DAG node id; declared transforms only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<String>,
-    /// Task run that executed the node; declared transforms only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_run_id: Option<String>,
-    /// Display name: the DAG node id for a declared transform, or the source
-    /// TransformScript name for a one-off execution.
+    /// Task, run and node that declared this execution. These are required so
+    /// a transform cannot exist without its DAG provenance.
+    pub task_id: String,
+    pub parent_run_id: String,
+    pub node_id: String,
+    /// Display name of the DAG node.
     pub name: String,
     /// Implementation source: the SQL or Python body that produced the result.
     pub implementation: String,
@@ -394,9 +358,6 @@ pub struct TransformRecord {
     pub initiated_by: Initiator,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<RecordRef>,
-    /// Row cap of an ad-hoc transform; declared transforms are uncapped.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_rows: Option<u64>,
     pub started_at: String,
     pub finished_at: String,
 }

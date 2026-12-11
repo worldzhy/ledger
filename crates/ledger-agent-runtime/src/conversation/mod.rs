@@ -105,13 +105,12 @@ struct Authorized {
 }
 
 fn is_task_bypass_tool(name: &str) -> bool {
-    matches!(name, "dataset.transform" | "compute.run")
+    matches!(name, "compute.run")
 }
 
 fn conversation_chat_tools(registry: &Registry, task_linked: bool) -> serde_json::Value {
     let mut schemas = registry.chat_tools();
     if task_linked {
-        let dataset_transform = tools::wire_tool_name("dataset.transform");
         let compute_run = tools::wire_tool_name("compute.run");
         if let Some(items) = schemas.as_array_mut() {
             items.retain(|schema| {
@@ -119,7 +118,7 @@ fn conversation_chat_tools(registry: &Registry, task_linked: bool) -> serde_json
                     .pointer("/function/name")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or_default();
-                name != dataset_transform && name != compute_run
+                name != compute_run
             });
         }
     }
@@ -231,7 +230,7 @@ impl AgentRuntime {
             self.http.clone(),
         )?;
         // Surface imported files and locally-committed datasets so the model
-        // knows which DatasetRef inputs `dataset.transform` can target.
+        // can bind their DatasetRef inputs to candidate DAG nodes.
         let (imported_files, extraction_batches, transforms, diff_runs) = tokio::join!(
             {
                 let pd = project_dir.to_path_buf();
@@ -1045,7 +1044,7 @@ mod tests {
     }
 
     #[test]
-    fn task_sessions_hide_direct_conversion_tools_without_changing_other_sessions() {
+    fn task_sessions_hide_compute_without_changing_other_sessions() {
         let registry = Registry::with_runner(
             std::sync::Arc::new(UnusedCommandRunner),
             ledger_types::ResourceLimits::default(),
@@ -1061,11 +1060,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let ordinary = names(conversation_chat_tools(&registry, false));
-        assert!(ordinary.contains(&String::from("dataset_transform")));
+        assert!(ordinary.contains(&String::from("dataset_schema")));
+        assert!(!ordinary.contains(&String::from("dataset_transform")));
         assert!(ordinary.contains(&String::from("compute_run")));
 
         for _ in 0..2 {
             let task = names(conversation_chat_tools(&registry, true));
+            assert!(task.contains(&String::from("dataset_schema")));
             assert!(!task.contains(&String::from("dataset_transform")));
             assert!(!task.contains(&String::from("compute_run")));
             assert!(task.contains(&String::from("script_write")));
@@ -1075,7 +1076,7 @@ mod tests {
     #[test]
     fn task_bypass_rejection_is_a_failed_tool_result_without_approval() {
         for locale in [Locale::Chinese, Locale::English] {
-            for tool in ["dataset.transform", "compute.run"] {
+            for tool in ["compute.run"] {
                 let (result, record) = reject_task_bypass(&call(tool), "session-1", locale);
                 assert_eq!(result.status, ToolStatus::Failed);
                 assert_eq!(
@@ -1122,7 +1123,7 @@ mod tests {
             transform_id: String::from("transform-1"),
             semantic_hash: String::from("semantic-1"),
         });
-        let message = tool_message(&call("dataset.transform"), result);
+        let message = tool_message(&call("test.transform"), result);
         let projected: Value = serde_json::from_str(&message.content).expect("tool json");
         assert_eq!(
             projected["dataset"],

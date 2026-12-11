@@ -22,7 +22,7 @@ fn seed_record_with_hash(
         Box::pin(async move {
             let row = ledger_db::TransformRunRow {
                 transform_id: record.transform_id.clone(),
-                kind: record.kind.as_str().to_string(),
+                task_id: record.task_id.clone(),
                 node_id: record.node_id.clone(),
                 parent_run_id: record.parent_run_id.clone(),
                 name: record.name.clone(),
@@ -44,7 +44,6 @@ fn seed_record_with_hash(
                 result_hash: None,
                 semantic_hash: record.semantic_hash.clone(),
                 evidence_hash: None,
-                max_rows: None,
                 started_at: record.started_at.clone(),
                 finished_at: record.finished_at.clone(),
             };

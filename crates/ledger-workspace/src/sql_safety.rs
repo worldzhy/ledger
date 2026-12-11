@@ -2,7 +2,7 @@
 //!
 //! Per the user's 2026-12-02 decision, we do **not** build a full
 //! TransformOp pipeline (ADR-035 — overdesigned). Instead, we tighten the
-//! existing `TransformSpec::Sql` path with two cheap checks that run **before**
+//! SQL TransformScript path with two cheap checks that run **before**
 //! the container starts:
 //!
 //! 1. [`ast_whitelist_check`] — the SQL must be exactly one DuckDB `COPY`

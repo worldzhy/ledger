@@ -43,14 +43,8 @@ export function ScriptDetail({ selection }: { selection: ScriptSelection }) {
     };
   }, [selectionKey, filePath, scriptId]);
 
-  const name = declared || definition ? selection.script.name : selection.record.name;
-  const code = declared
-    ? filePath
-      ? loadedCode
-      : selection.script.code
-    : definition
-      ? loadedCode
-      : selection.record.implementation;
+  const name = selection.script.name;
+  const code = declared ? (filePath ? loadedCode : selection.script.code) : loadedCode;
 
   async function copyCode() {
     if (!navigator.clipboard) {
@@ -87,18 +81,12 @@ export function ScriptDetail({ selection }: { selection: ScriptSelection }) {
             <DetailField label={dict.nodeLabel} value={selection.script.nodeId} mono />
             {filePath && <DetailField label={dict.pathLabel} value={filePath} mono />}
           </>
-        ) : definition ? (
+        ) : (
           <>
             <DetailField label={dict.kindLabel} value={dict.definitionLabel} />
             <DetailField label={dict.languageLabel} value={selection.script.language.toUpperCase()} />
             <DetailField label={dict.hashLabel} value={selection.script.scriptHash.slice(0, 12)} mono />
             <DetailField label={dict.createdAtLabel} value={formatTime(selection.script.createdAt)} />
-          </>
-        ) : (
-          <>
-            <DetailField label={dict.kindLabel} value={dict.adhocLabel} />
-            <DetailField label={dict.hashLabel} value={selection.record.scriptHash.slice(0, 12)} mono />
-            <DetailField label={dict.startedAtLabel} value={formatTime(selection.record.startedAt)} />
           </>
         )}
       </dl>

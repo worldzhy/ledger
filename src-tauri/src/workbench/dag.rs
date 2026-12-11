@@ -1,7 +1,9 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-use ledger_types::{ConnectorSource, DatasetRef, GraphNode, InputPort, TaskGraph, TransformSpec};
+use ledger_types::{
+    ConnectorSource, DatasetRef, GraphNode, InputPort, TaskGraph, TransformScript, TransformSpec,
+};
 use serde::Serialize;
 use tauri::State;
 
@@ -86,7 +88,7 @@ pub struct DagGraphDto {
 impl DagGraphDto {
     fn project(
         graph: &TaskGraph,
-        python_scripts: &HashMap<String, String>,
+        scripts_by_id: &HashMap<String, (TransformScript, String)>,
     ) -> Result<Self, String> {
         let mut datasets = Vec::new();
         let mut scripts = Vec::new();
@@ -140,22 +142,16 @@ impl DagGraphDto {
                         role: String::from("output"),
                         dataset_ref: config.output.dataset_ref.clone(),
                     });
-                    let (language, code, path) = match &config.transform {
-                        TransformSpec::Sql { query } => (String::from("sql"), query.clone(), None),
-                        TransformSpec::PythonScript { script_hash } => {
-                            let code =
-                                python_scripts.get(script_hash).cloned().ok_or_else(|| {
-                                    format!("python script `{script_hash}` was not loaded")
-                                })?;
-                            (String::from("python"), code, None)
-                        }
-                    };
+                    let TransformSpec::Script { script_id } = &config.transform;
+                    let (script, code) = scripts_by_id
+                        .get(script_id)
+                        .ok_or_else(|| format!("transform script `{script_id}` was not loaded"))?;
                     scripts.push(DagScriptDto {
                         node_id: config.id.clone(),
-                        name: config.id.clone(),
-                        language,
-                        code,
-                        path,
+                        name: script.name.clone(),
+                        language: script.language.as_str().to_string(),
+                        code: code.clone(),
+                        path: None,
                     });
                 }
                 GraphNode::Load(config) => {
@@ -204,11 +200,12 @@ impl DagGraphDto {
                     GraphNode::Transform(config) => DagNodeDto {
                         node_id: config.id.clone(),
                         kind: String::from("transform"),
-                        label: match &config.transform {
-                            TransformSpec::Sql { query } => format!("sql · {}", first_line(query)),
-                            TransformSpec::PythonScript { script_hash } => {
-                                format!("python · {script_hash}")
-                            }
+                        label: {
+                            let TransformSpec::Script { script_id } = &config.transform;
+                            let (script, code) = scripts_by_id
+                                .get(script_id)
+                                .expect("project loads every referenced transform script");
+                            format!("{} · {}", script.language.as_str(), first_line(code))
                         },
                     },
                     GraphNode::Load(config) => DagNodeDto {
@@ -235,23 +232,23 @@ impl DagGraphDto {
     }
 }
 
-async fn load_python_scripts(
+async fn load_transform_scripts(
     project_dir: &Path,
     graph: &TaskGraph,
-) -> CommandResult<HashMap<String, String>> {
-    let hashes: BTreeSet<&str> = graph
+) -> CommandResult<HashMap<String, (TransformScript, String)>> {
+    let ids: BTreeSet<&str> = graph
         .nodes
         .iter()
         .filter_map(|node| match node {
-            GraphNode::Transform(config) => match &config.transform {
-                TransformSpec::PythonScript { script_hash } => Some(script_hash.as_str()),
-                TransformSpec::Sql { .. } => None,
-            },
+            GraphNode::Transform(config) => {
+                let TransformSpec::Script { script_id } = &config.transform;
+                Some(script_id.as_str())
+            }
             _ => None,
         })
         .collect();
     let mut scripts = HashMap::new();
-    if hashes.is_empty() {
+    if ids.is_empty() {
         return Ok(scripts);
     }
 
@@ -261,13 +258,18 @@ async fn load_python_scripts(
     let content = ledger_db::ContentStore::new(project_dir, pool)
         .await
         .map_err(|error| AppError::internal(format!("open script store: {error}")))?;
-    for hash in hashes {
-        let path = content.script_path(hash).await.map_err(|error| {
-            AppError::internal(format!("resolve python script `{hash}`: {error}"))
+    for id in ids {
+        let script = content
+            .get_transform_script(id)
+            .await
+            .map_err(|error| {
+                AppError::internal(format!("resolve transform script `{id}`: {error}"))
+            })?
+            .ok_or_else(|| AppError::internal(format!("transform script `{id}` not found")))?;
+        let code = content.transform_script_source(id).await.map_err(|error| {
+            AppError::internal(format!("read transform script `{id}`: {error}"))
         })?;
-        let code = std::fs::read_to_string(&path)
-            .map_err(|error| AppError::internal(format!("read python script `{hash}`: {error}")))?;
-        scripts.insert(hash.to_string(), code);
+        scripts.insert(id.to_string(), (script, code));
     }
     Ok(scripts)
 }
@@ -295,8 +297,8 @@ pub async fn task_get_graph(
     let Some(graph) = ledger_workspace::dag::load_stored(&project_dir, &task_id)? else {
         return Ok(None);
     };
-    let python_scripts = load_python_scripts(&project_dir, &graph).await?;
-    DagGraphDto::project(&graph, &python_scripts)
+    let scripts = load_transform_scripts(&project_dir, &graph).await?;
+    DagGraphDto::project(&graph, &scripts)
         .map(Some)
         .map_err(AppError::internal)
 }
@@ -328,10 +330,26 @@ mod tests {
         let content = ledger_db::ContentStore::new(project_dir, pool)
             .await
             .expect("content store");
-        let script_hash = content
-            .put_script("print('complete source')", "test")
+        content
+            .put_transform_script(
+                "sql-script",
+                "SQL transform",
+                ledger_types::ScriptLanguage::Sql,
+                "SELECT * FROM input",
+                "test",
+            )
             .await
-            .expect("register script");
+            .expect("register SQL script");
+        let python_script = content
+            .put_transform_script(
+                "python-script",
+                "Python transform",
+                ledger_types::ScriptLanguage::Python,
+                "print('complete source')",
+                "test",
+            )
+            .await
+            .expect("register Python script");
         let input = DatasetRef::ImportedFile {
             imported_file_id: String::from("import-input"),
             sha256: String::from("input-hash"),
@@ -366,8 +384,8 @@ mod tests {
                         table: input.clone(),
                         alias: Some(String::from("orders")),
                     }],
-                    transform: TransformSpec::Sql {
-                        query: String::from("SELECT * FROM input"),
+                    transform: TransformSpec::Script {
+                        script_id: String::from("sql-script"),
                     },
                     requires_review: false,
                     reviewable_columns: Vec::new(),
@@ -379,8 +397,8 @@ mod tests {
                 GraphNode::Transform(TransformNodeConfig {
                     id: String::from("python-transform"),
                     inputs: Vec::new(),
-                    transform: TransformSpec::PythonScript {
-                        script_hash: script_hash.clone(),
+                    transform: TransformSpec::Script {
+                        script_id: python_script.script_id.clone(),
                     },
                     requires_review: false,
                     reviewable_columns: Vec::new(),
@@ -419,10 +437,10 @@ mod tests {
             ],
         };
 
-        let python_scripts = load_python_scripts(project_dir, &graph)
+        let scripts = load_transform_scripts(project_dir, &graph)
             .await
             .expect("load immutable scripts");
-        let projection = DagGraphDto::project(&graph, &python_scripts).expect("DAG projection");
+        let projection = DagGraphDto::project(&graph, &scripts).expect("DAG projection");
 
         assert_eq!(projection.resources.scripts.len(), 2);
         assert_eq!(projection.resources.scripts[0].language, "sql");
@@ -433,7 +451,10 @@ mod tests {
             "print('complete source')"
         );
         assert_eq!(projection.resources.scripts[1].path, None);
-        assert_eq!(projection.nodes[3].label, format!("python · {script_hash}"));
+        assert_eq!(
+            projection.nodes[3].label,
+            "python · print('complete source')"
+        );
         assert!(projection.resources.datasets.iter().any(|dataset| {
             dataset.node_id == "sql-transform"
                 && dataset.role == "input"
@@ -458,13 +479,13 @@ mod tests {
 
     #[test]
     fn dag_projection_rejects_a_python_script_that_was_not_loaded() {
-        let script_hash = "0".repeat(64);
+        let script_id = "missing-script";
         let graph = TaskGraph {
             nodes: vec![GraphNode::Transform(TransformNodeConfig {
                 id: String::from("transform"),
                 inputs: Vec::new(),
-                transform: TransformSpec::PythonScript {
-                    script_hash: script_hash.clone(),
+                transform: TransformSpec::Script {
+                    script_id: script_id.to_string(),
                 },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
@@ -477,6 +498,6 @@ mod tests {
         };
         let error = DagGraphDto::project(&graph, &HashMap::new())
             .expect_err("missing immutable source must not become an empty script");
-        assert!(error.contains(&script_hash));
+        assert!(error.contains(script_id));
     }
 }

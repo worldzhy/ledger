@@ -63,6 +63,7 @@ fn registration_rejects_a_reviewable_column_missing_from_the_result() {
     let evidence = project_dir.join("outputs/evidence.parquet");
     write_reviewable_result(&result);
     write_evidence(&evidence, &["r1", "r2"]);
+    seed_declared_run(project_dir, "run-1");
 
     let attempt = register_transform(
         project_dir,

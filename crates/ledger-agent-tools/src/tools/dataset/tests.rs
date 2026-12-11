@@ -4,7 +4,8 @@
 //! them via `pub(crate)`.
 
 use ledger_types::{
-    Connection, ConnectionKind, DiffStatus, RecordKind, RecordRef, ToolCategory, ToolStatus,
+    Connection, ConnectionKind, DatasetRef, DiffStatus, RecordKind, RecordRef, ToolCategory,
+    ToolStatus,
 };
 use serde_json::json;
 
@@ -159,6 +160,69 @@ async fn discover_extract_and_diff_run_through_the_tools() {
             id: succeeded_id.clone(),
         })
     );
+}
+
+#[tokio::test]
+async fn schema_returns_only_imported_file_columns() {
+    if !prepare_worker() {
+        eprintln!(
+            "skipping schema worker: build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN"
+        );
+        return;
+    }
+    let directory = tempfile::tempdir().expect("temp");
+    let project_dir = directory.path();
+    let ctx = context(project_dir);
+    let pool = ledger_db::open(project_dir).await.expect("open database");
+    let content = ledger_db::ContentStore::new(project_dir, pool.clone())
+        .await
+        .expect("content store");
+    let imported = content
+        .put_imported(
+            "import-schema",
+            "booking_accounts.csv",
+            "csv",
+            b"phone,country\n+14155552671,US\n",
+        )
+        .await
+        .expect("import CSV");
+    let table = DatasetRef::ImportedFile {
+        imported_file_id: imported.imported_file_id,
+        sha256: imported.content_hash,
+    };
+
+    let result = call(
+        &Registry::builtin(),
+        &ctx,
+        "dataset.schema",
+        json!({ "table": table.clone() }),
+        "call-schema",
+    )
+    .await;
+
+    assert_eq!(
+        result.status,
+        ToolStatus::Succeeded,
+        "{:?}",
+        result.error_message
+    );
+    assert_eq!(result.dataset, Some(table));
+    assert_eq!(result.artifact_path, None);
+    assert_eq!(result.row_count, None);
+    assert_eq!(result.text, None);
+    assert_eq!(
+        result
+            .columns
+            .iter()
+            .map(|column| (column.name.as_str(), column.kind.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("phone", "string"), ("country", "string")]
+    );
+    let transforms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transform_run")
+        .fetch_one(&pool)
+        .await
+        .expect("transform count");
+    assert_eq!(transforms, 0);
 }
 
 #[test]

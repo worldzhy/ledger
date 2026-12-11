@@ -139,13 +139,14 @@ pub async fn connection_list_batches(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn dataset_transform(
+pub async fn task_run_manual_transform(
     state: State<'_, AppState>,
     sql: String,
     inputs: Vec<TransformInput>,
-    max_rows: Option<u64>,
 ) -> CommandResult<TransformAttempt> {
     let project_dir = project(&state)?;
+    let source =
+        workbench::manual_transform_source(&project_dir, &sql, &inputs).map_err(AppError::from)?;
     let pool = ledger_db::open(&project_dir)
         .await
         .map_err(AppError::from)?;
@@ -157,29 +158,20 @@ pub async fn dataset_transform(
             &ledger_parquet_catalog::new_record_id(),
             "manual-sql-transform",
             ledger_types::ScriptLanguage::Sql,
-            &sql,
+            &source,
             "manual",
         )
         .await
         .map_err(AppError::from)?;
-    let source = content
-        .transform_script_source(&script.script_id)
-        .await
-        .map_err(AppError::from)?;
-    let outcome = workbench::execute(
+    workbench::execute(
         &project_dir,
         script,
-        source,
         inputs,
-        max_rows,
+        state.connector.as_ref(),
         state.transform_runner.as_ref(),
     )
     .await
-    .map_err(AppError::from)?;
-    Ok(TransformAttempt {
-        record: outcome.record,
-        message: outcome.message,
-    })
+    .map_err(AppError::from)
 }
 
 #[tauri::command]

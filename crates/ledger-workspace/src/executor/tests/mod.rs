@@ -219,18 +219,60 @@ pub(super) fn stub_error() -> ledger_connector_client::ConnectorClientError {
 pub(super) use ledger_types::sha256_hex;
 
 pub(super) fn register_script(project_dir: &Path, source: &str) -> String {
+    register_script_in_language(
+        project_dir,
+        "test-transform",
+        source,
+        ledger_types::ScriptLanguage::Python,
+    )
+}
+
+pub(super) fn sql_spec(
+    project_dir: &Path,
+    source: impl Into<String>,
+) -> ledger_types::TransformSpec {
+    sql_spec_named(project_dir, "test-transform", source)
+}
+
+pub(super) fn sql_spec_named(
+    project_dir: &Path,
+    name: &str,
+    source: impl Into<String>,
+) -> ledger_types::TransformSpec {
+    let source = source.into();
+    ledger_types::TransformSpec::Script {
+        script_id: register_script_in_language(
+            project_dir,
+            name,
+            &source,
+            ledger_types::ScriptLanguage::Sql,
+        ),
+    }
+}
+
+fn register_script_in_language(
+    project_dir: &Path,
+    name: &str,
+    source: &str,
+    language: ledger_types::ScriptLanguage,
+) -> String {
     let project = project_dir.to_path_buf();
+    let name = name.to_string();
     let source = source.to_string();
     ledger_db::run_sync(&project, {
         let project = project.clone();
         move |pool| {
             Box::pin(async move {
                 let store = ledger_db::ContentStore::new(&project, pool).await?;
-                store.put_script(&source, "test").await
+                let script_id = ledger_types::sha256_hex(source.as_bytes());
+                store
+                    .put_transform_script(&script_id, &name, language, &source, "test")
+                    .await
+                    .map(|script| script.script_id)
             })
         }
     })
-    .expect("register immutable script")
+    .expect("register immutable named script")
 }
 
 pub(super) fn output_dataset(node: &GraphNode) -> DatasetRef {
@@ -272,10 +314,30 @@ pub(super) async fn seed_task_run_with_status(
     status: ledger_db::TaskRunStatus,
 ) {
     let pool = ledger_db::open(project_dir).await.expect("open ledger.db");
+    let task_id = format!("task-{task_run_id}");
+    ledger_db::insert_task(
+        &pool,
+        &ledger_db::TaskRow {
+            task_id: task_id.clone(),
+            name: String::from("Executor test"),
+            command: String::new(),
+            network: String::from("disabled"),
+            origin_run_id: String::new(),
+            provenance: None,
+            description: String::from("Executor test"),
+            description_revision: 0,
+            dag: None,
+            dag_description_revision: None,
+            status: String::from("deliverable"),
+            pinned: false,
+            created_at: String::from("2026-12-01T00:00:00Z"),
+        },
+    )
+    .await
+    .expect("seed task");
     let row = TaskRunRow {
         task_run_id: task_run_id.to_string(),
-        // Unbound run: keeps the FK to `task` out of the picture.
-        task_id: None,
+        task_id: Some(task_id),
         phase: ledger_db::TaskRunPhase::Deliverable,
         status,
         inputs: None,

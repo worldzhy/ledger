@@ -18,12 +18,11 @@ mod validate;
 mod tests;
 
 pub use ledger_parquet_catalog::{
-    list_transforms as list, list_transforms_by_kind, load_transform as load,
-    load_transform as load_blocking, prune_transforms, referenced_by_transform, RESULT_FILE,
-    RETAINED_TRANSFORMS_PER_PROJECT,
+    list_transforms as list, load_transform as load, load_transform as load_blocking,
+    prune_transforms, referenced_by_transform, RESULT_FILE, RETAINED_TRANSFORMS_PER_PROJECT,
 };
 pub use preview::{preview, PREVIEW_ROWS};
-pub use register::{register_adhoc, register_transform, RegisterTransform};
+pub use register::{register_transform, RegisterTransform};
 pub use review::{apply_entry_action, review_entries, reviewed_subset, REVIEW_ACTOR};
 
 /// Failure detail of one transform attempt. The stable code is persisted in the

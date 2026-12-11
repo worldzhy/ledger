@@ -30,7 +30,7 @@ describe("MessageList", () => {
           role: "assistant",
           createdAt: "2026-12-10T00:00:00Z",
           content: "",
-          toolCalls: [{ id: "call-1", tool: "dataset.transform", arguments: "{}" }],
+          toolCalls: [{ id: "call-1", tool: "script.write", arguments: "{}" }],
           toolCallId: null,
           toolName: null,
           toolResult: null,
@@ -56,7 +56,7 @@ describe("MessageList", () => {
     );
 
     expect(screen.queryByText("(no text output)")).not.toBeInTheDocument();
-    expect(screen.getByText("Transform local dataset")).toBeInTheDocument();
+    expect(screen.getByText("script.write")).toBeInTheDocument();
   });
 
   it("opens a written transform script from its conversation card", async () => {

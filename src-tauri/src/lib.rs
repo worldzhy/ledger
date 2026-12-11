@@ -290,7 +290,7 @@ fn session_gated_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + 
         workbench::connection_discover,
         workbench::connection_extract,
         workbench::connection_list_batches,
-        workbench::dataset_transform,
+        workbench::task_run_manual_transform,
         workbench::dataset_diff,
         workbench::dataset_list_diffs,
         workbench::dataset_preview,
@@ -386,7 +386,7 @@ mod tests {
         }
         for guarded in [
             "app_open_project",
-            "dataset_transform",
+            "task_run_manual_transform",
             "conversation_send_message",
             "connection_list",
             "task_run_start",

@@ -1,7 +1,7 @@
 use super::*;
 use ledger_types::{
     DatasetRef, ExecutionMode, GraphEdge, GraphNode, InputPort, LoadNodeConfig, OutputPort,
-    TaskGraph, TransformInput, TransformNodeConfig, TransformSpec, WriteStrategy,
+    TaskGraph, TransformInput, TransformNodeConfig, WriteStrategy,
 };
 
 /// The whole point of preview → execute: the previewed rows are the rows
@@ -71,13 +71,14 @@ async fn preview_then_execute_reuses_rows_and_passes_second_gate() {
                     table: dataset,
                     alias: None,
                 }],
-                transform: TransformSpec::Sql {
-                    query: format!(
+                transform: sql_spec(
+                    project_dir,
+                    format!(
                         "COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT PARQUET)",
                         declared_input.display(),
                         output_path.display()
                     ),
-                },
+                ),
                 requires_review: false,
                 reviewable_columns: Vec::new(),
                 output: OutputPort {

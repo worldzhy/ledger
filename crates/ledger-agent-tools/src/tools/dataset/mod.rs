@@ -9,13 +9,27 @@ pub(crate) use super::bounded_text;
 pub(crate) use super::shared::*;
 
 mod diff;
-mod transform;
+mod schema;
 
 #[cfg(test)]
 mod tests;
 
 pub use diff::{DatasetDiffTool, DiffInput};
-pub use transform::DatasetTransformTool;
+pub use schema::DatasetSchemaTool;
+
+fn logical_label(logical: &ledger_types::LogicalType) -> &'static str {
+    match logical {
+        ledger_types::LogicalType::Boolean => "boolean",
+        ledger_types::LogicalType::Int64 => "int64",
+        ledger_types::LogicalType::Double => "double",
+        ledger_types::LogicalType::Decimal { .. } => "decimal",
+        ledger_types::LogicalType::String => "string",
+        ledger_types::LogicalType::Binary => "binary",
+        ledger_types::LogicalType::Date => "date",
+        ledger_types::LogicalType::TimestampWithTimezone => "timestampWithTimezone",
+        ledger_types::LogicalType::TimestampWithoutTimezone => "timestampWithoutTimezone",
+    }
+}
 
 fn dataset_ref_schema() -> serde_json::Value {
     let mut schema = table_ref_schema();

@@ -81,17 +81,13 @@ CREATE TABLE IF NOT EXISTS diff_run (
     FOREIGN KEY (result_hash) REFERENCES parquet(sha256)
 );
 
--- transform_run: one transform execution — the T stage of every ETL path.
---
--- Ad-hoc SQL (`kind = 'adhoc'`) and declared DAG nodes (`kind = 'declared'`)
--- share one table so a transform product is always resolved by result_hash
--- through the content-addressed parquet catalog.
+-- transform_run: one declared DAG transform execution with complete provenance.
 CREATE TABLE IF NOT EXISTS transform_run (
     transform_id    TEXT PRIMARY KEY,
-    kind            TEXT NOT NULL,        -- 'adhoc' | 'declared'
-    node_id         TEXT,                 -- DAG node id; declared only
-    parent_run_id   TEXT,                 -- task_run that executed the node; declared only
-    name            TEXT NOT NULL,        -- DAG node id or TransformScript name
+    task_id         TEXT NOT NULL,        -- task that owns the frozen DAG
+    parent_run_id   TEXT NOT NULL,        -- task_run that executed the node
+    node_id         TEXT NOT NULL,        -- DAG node id
+    name            TEXT NOT NULL,        -- DAG node display name
     implementation  TEXT NOT NULL,        -- SQL or Python body
     script_hash     TEXT NOT NULL,        -- hash of the implementation
     inputs          TEXT NOT NULL,        -- JSON array of TransformInput
@@ -107,7 +103,6 @@ CREATE TABLE IF NOT EXISTS transform_run (
     result_hash     TEXT CHECK (result_hash IS NULL OR (length(result_hash) = 64 AND result_hash NOT GLOB '*[^0-9a-f]*')),
     semantic_hash   TEXT,
     evidence_hash   TEXT CHECK (evidence_hash IS NULL OR (length(evidence_hash) = 64 AND evidence_hash NOT GLOB '*[^0-9a-f]*')),
-    max_rows        INTEGER,              -- ad-hoc row cap
     started_at      TEXT NOT NULL,
     finished_at     TEXT NOT NULL,
     UNIQUE (transform_id, result_hash),

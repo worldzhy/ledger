@@ -388,7 +388,6 @@ export interface AppCopy {
       pathLabel: string;
       loadFailed: string;
       kindLabel: string;
-      adhocLabel: string;
       definitionLabel: string;
       languageLabel: string;
       hashLabel: string;
@@ -583,8 +582,7 @@ export interface AppCopy {
         empty: string;
         noResults: string;
         declaredGroup: string;
-        adhocGroup: string;
-        adhocLabel: string;
+        definitionGroup: string;
       };
       parquet: {
         extractionsTitle: string;

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use ledger_error_codes::ErrorCode;
 use ledger_types::{
-    DatasetRef, ResourceLimits, TaskGraph, TransformInput, TransformNodeConfig, TransformSpec,
-    TransformStatus,
+    DatasetRef, ResourceLimits, ScriptLanguage, TaskGraph, TransformInput, TransformNodeConfig,
+    TransformSpec, TransformStatus,
 };
 use serde_json::json;
 
@@ -14,46 +14,6 @@ use crate::transform_runner::{TransformKind, TransformRunRequest, TransformRunne
 use ledger_parquet_catalog as catalog;
 
 use super::runtime::NodeRuntime;
-
-fn load_python_script(project_dir: &Path, script_hash: &str) -> Result<String, WorkspaceError> {
-    let project = project_dir.to_path_buf();
-    let hash = script_hash.to_string();
-    let path = ledger_db::run_sync(&project, {
-        let project = project.clone();
-        let hash = hash.clone();
-        move |pool| {
-            Box::pin(async move {
-                let store = ledger_db::ContentStore::new(&project, pool).await?;
-                store.script_path(&hash).await
-            })
-        }
-    })
-    .map_err(|error| {
-        workspace_error(
-            ErrorCode::InvalidRequest,
-            format!("resolve python script `{script_hash}`: {error}"),
-        )
-    })?;
-    let bytes = std::fs::read(&path).map_err(|error| {
-        workspace_error(
-            ErrorCode::InvalidRequest,
-            format!("read python script `{script_hash}`: {error}"),
-        )
-    })?;
-    let actual_hash = ledger_types::sha256_hex(&bytes);
-    if actual_hash != script_hash {
-        return Err(workspace_error(
-            ErrorCode::InvalidRequest,
-            format!("python script `{script_hash}` hash mismatch: found `{actual_hash}`"),
-        ));
-    }
-    String::from_utf8(bytes).map_err(|error| {
-        workspace_error(
-            ErrorCode::InvalidRequest,
-            format!("python script `{script_hash}` is not UTF-8: {error}"),
-        )
-    })
-}
 
 fn resolve_transform_inputs(
     project_dir: &Path,
@@ -206,20 +166,12 @@ pub(super) async fn execute_transform(
         out
     };
 
-    let python_script = match &config.transform {
-        TransformSpec::PythonScript { script_hash } => {
-            Some(load_python_script(project_dir, script_hash)?)
-        }
-        TransformSpec::Sql { .. } => None,
-    };
+    let TransformSpec::Script { script_id } = &config.transform;
+    let (script, implementation) = crate::dag::load_transform_script(project_dir, script_id)?;
 
-    let kind = match &config.transform {
-        TransformSpec::Sql { query } => {
-            // R16-06 + user 2026-12-02 decision: run two cheap AST checks
-            // **before** any container work. These reject DML/DDL/multi-stmt
-            // and catch column-name drift — things the container will happily
-            // run but produce wrong or no output for.
-            crate::sql_safety::ast_whitelist_check(query).map_err(|e| {
+    let kind = match script.language {
+        ScriptLanguage::Sql => {
+            crate::sql_safety::ast_whitelist_check(&implementation).map_err(|e| {
                 workspace_error(
                     ErrorCode::InvalidRequest,
                     format!("transform {} AST whitelist violation: {e}", config.id),
@@ -231,9 +183,10 @@ pub(super) async fn execute_transform(
                 .collect();
             if let Some(upstream_cols) = upstream_cols {
                 let upstream_cols = upstream_cols.into_iter().flatten().collect::<Vec<_>>();
-                if let Err(unknown) =
-                    crate::sql_safety::validate_columns_against_upstream(query, &upstream_cols)
-                {
+                if let Err(unknown) = crate::sql_safety::validate_columns_against_upstream(
+                    &implementation,
+                    &upstream_cols,
+                ) {
                     return Err(workspace_error(
                         ErrorCode::InvalidRequest,
                         format!(
@@ -244,7 +197,7 @@ pub(super) async fn execute_transform(
                 }
             }
 
-            let translated = translate(query);
+            let translated = translate(&implementation);
             write_work_file(&config.id, &work_dir, "query.sql", &translated)?;
             let manifest = json!({
                 "kind": "sql",
@@ -259,14 +212,11 @@ pub(super) async fn execute_transform(
                 &manifest.to_string(),
             )?;
             TransformKind::Sql {
-                query: query.clone(),
+                query: implementation.clone(),
             }
         }
-        TransformSpec::PythonScript { .. } => {
-            let script = python_script
-                .as_deref()
-                .expect("Python variants have a loaded script");
-            let translated = translate(script);
+        ScriptLanguage::Python => {
+            let translated = translate(&implementation);
             write_work_file(&config.id, &work_dir, "script.py", &translated)?;
             let manifest = json!({
                 "kind": "python",
@@ -282,7 +232,7 @@ pub(super) async fn execute_transform(
                 &manifest.to_string(),
             )?;
             TransformKind::Python {
-                script: script.to_string(),
+                script: implementation.clone(),
             }
         }
     };
@@ -317,12 +267,6 @@ pub(super) async fn execute_transform(
     // computes the semantic identity, and — when review is required — derives
     // row ids and marks every row pending. A reviewable transform without
     // evidence is registered as failed (fail-closed).
-    let implementation = match &config.transform {
-        TransformSpec::Sql { query } => query.clone(),
-        TransformSpec::PythonScript { .. } => {
-            python_script.expect("Python variants have a loaded script")
-        }
-    };
     let evidence_path = work_dir.join("evidence.parquet");
     let attempt = register_transform(
         project_dir,

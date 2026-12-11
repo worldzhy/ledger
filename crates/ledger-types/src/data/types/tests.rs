@@ -6,7 +6,7 @@ use serde_json::json;
 use super::refs::{Initiator, RecordKind};
 use super::transform::{
     Determination, EntryAction, ResolutionAction, ResolutionState, ReviewAction, ReviewCounts,
-    ReviewState, RowState, TransformInput, TransformKind, TransformRecord, TransformStatus,
+    ReviewState, RowState, TransformInput, TransformRecord, TransformStatus,
 };
 
 #[test]
@@ -93,16 +93,11 @@ fn derive_row_state_revert() {
 }
 
 #[test]
-fn stored_transform_enums_reject_unknown_values() {
-    assert_eq!(
-        TransformKind::from_stored("declared"),
-        Ok(TransformKind::Declared)
-    );
+fn stored_transform_status_rejects_unknown_values() {
     assert_eq!(
         TransformStatus::from_stored("succeeded"),
         Ok(TransformStatus::Succeeded)
     );
-    assert!(TransformKind::from_stored("future-kind").is_err());
     assert!(TransformStatus::from_stored("future-status").is_err());
 }
 
@@ -118,9 +113,9 @@ fn record_kind_includes_transform() {
 fn transform_record_uses_camel_case_keys_and_round_trips() {
     let record = TransformRecord {
         transform_id: "a1".into(),
-        kind: TransformKind::Declared,
-        node_id: Some("phone-dedupe".into()),
-        parent_run_id: Some("run1".into()),
+        task_id: "task1".into(),
+        node_id: "phone-dedupe".into(),
+        parent_run_id: "run1".into(),
         name: "phone-dedupe".into(),
         implementation: "SELECT 1".into(),
         script_hash: "sha".into(),
@@ -153,14 +148,13 @@ fn transform_record_uses_camel_case_keys_and_round_trips() {
             tool_call_id: "tc1".into(),
         },
         retry_of: None,
-        max_rows: None,
         started_at: "t0".into(),
         finished_at: "t1".into(),
     };
 
     let value = serde_json::to_value(&record).unwrap();
     assert_eq!(value["transformId"], "a1");
-    assert_eq!(value["kind"], "declared");
+    assert_eq!(value["taskId"], "task1");
     assert_eq!(value["parentRunId"], "run1");
     assert_eq!(value["requiresReview"], true);
     assert_eq!(value["reviewableColumns"], json!(["classification"]));

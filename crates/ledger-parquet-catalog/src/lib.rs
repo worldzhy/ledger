@@ -34,8 +34,8 @@ pub use resolve::{
     resolve_parquet_hash, resolve_transform_evidence, resolve_transform_result,
 };
 pub use transform::{
-    list_transforms, list_transforms_by_kind, load_transform, prune_transforms,
-    referenced_by_transform, RETAINED_TRANSFORMS_PER_PROJECT,
+    list_transforms, load_transform, prune_transforms, referenced_by_transform,
+    RETAINED_TRANSFORMS_PER_PROJECT,
 };
 
 pub const RESULT_FILE: &str = "result.parquet";

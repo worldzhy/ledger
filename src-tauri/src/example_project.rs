@@ -108,7 +108,7 @@ fn imported_extract(id: &str, file: &ImportedFile) -> (GraphNode, DatasetRef) {
     )
 }
 
-fn example01_graph(files: &[ImportedFile], script_hash: &str) -> TaskGraph {
+fn example01_graph(files: &[ImportedFile], script_id: &str) -> TaskGraph {
     let file = |filename: &str| {
         files
             .iter()
@@ -139,8 +139,8 @@ fn example01_graph(files: &[ImportedFile], script_hash: &str) -> TaskGraph {
     nodes.push(GraphNode::Transform(TransformNodeConfig {
         id: String::from("resolve_accounts"),
         inputs,
-        transform: TransformSpec::PythonScript {
-            script_hash: script_hash.to_string(),
+        transform: TransformSpec::Script {
+            script_id: script_id.to_string(),
         },
         requires_review: true,
         reviewable_columns: vec![String::from("classification")],
@@ -187,11 +187,14 @@ fn seed_example01_task(target_dir: &Path) -> CommandResult<()> {
                     include_bytes!("../../examples/example01/imports/device_fingerprints.xlsx"),
                 ).await?,
             ];
-            let script_hash = content.put_script(
+            let script = content.put_transform_script(
+                "example01-resolve-accounts",
+                "Resolve accounts",
+                ledger_types::ScriptLanguage::Python,
                 include_str!("../../examples/example01/scripts/resolve_accounts.py"),
                 "example01",
             ).await?;
-            let graph = serde_json::to_value(example01_graph(&files, &script_hash))?;
+            let graph = serde_json::to_value(example01_graph(&files, &script.script_id))?;
             ledger_db::insert_task(
                 &pool,
                 &ledger_db::TaskRow {
@@ -284,7 +287,7 @@ mod tests {
         let expected_script_hash = store::sha256_hex(include_bytes!(
             "../../examples/example01/scripts/resolve_accounts.py"
         ));
-        assert_eq!(graph, example01_graph(&files, &expected_script_hash));
+        assert_eq!(graph, example01_graph(&files, "example01-resolve-accounts"));
         assert_eq!(graph.nodes.len(), 5);
         assert_eq!(graph.edges.len(), 4);
         let transform = graph.nodes.iter().find_map(|node| match node {
@@ -295,10 +298,9 @@ mod tests {
         assert_eq!(transform.inputs.len(), 4);
         assert!(transform.requires_review);
         assert_eq!(transform.reviewable_columns, ["classification"]);
-        let TransformSpec::PythonScript { script_hash } = &transform.transform else {
-            panic!("example must reference its immutable script")
-        };
-        assert_eq!(script_hash, &expected_script_hash);
+        let TransformSpec::Script { script_id } = &transform.transform;
+        assert_eq!(script_id, "example01-resolve-accounts");
+        let script_hash = &expected_script_hash;
         verify_file(
             &directory
                 .path()

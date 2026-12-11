@@ -45,8 +45,8 @@ fn topo_order_handles_simple_two_node_graph() {
                     },
                     alias: None,
                 }],
-                transform: TransformSpec::Sql {
-                    query: "SELECT 1".into(),
+                transform: TransformSpec::Script {
+                    script_id: "transform".into(),
                 },
                 requires_review: false,
                 reviewable_columns: Vec::new(),
@@ -72,8 +72,8 @@ fn topo_order_handles_three_node_with_edges() {
             GraphNode::Transform(TransformNodeConfig {
                 id: "t".into(),
                 inputs: Vec::new(),
-                transform: TransformSpec::Sql {
-                    query: "SELECT 1".into(),
+                transform: TransformSpec::Script {
+                    script_id: "transform".into(),
                 },
                 requires_review: false,
                 reviewable_columns: Vec::new(),

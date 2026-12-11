@@ -340,23 +340,55 @@ struct QueryRunner;
 impl crate::transform_runner::TransformRunner for QueryRunner {
     async fn run(
         &self,
-        _request: crate::transform_runner::TransformRunRequest,
+        request: crate::transform_runner::TransformRunRequest,
     ) -> Result<
         crate::transform_runner::TransformRunOutcome,
         crate::transform_runner::TransformRunError,
     > {
-        panic!("SQL queries do not use the transform runner")
+        let mut sql = std::fs::read_to_string(request.work_dir.join("query.sql"))
+            .map_err(|error| crate::transform_runner::TransformRunError::new(error.to_string()))?;
+        for (index, path) in request.input_paths.iter().enumerate() {
+            let container = crate::transform_runner::container_input_path(index, path);
+            sql = sql.replace(&container, &path.to_string_lossy().into_owned());
+        }
+        sql = sql.replace(
+            "/work/output.parquet",
+            &request.output_path.to_string_lossy().into_owned(),
+        );
+        let inputs = request
+            .input_paths
+            .iter()
+            .map(PathBuf::as_path)
+            .collect::<Vec<_>>();
+        ledger_tabular_engine::sql::run_executor_sql(&sql, &inputs, &request.output_path)
+            .map_err(|error| crate::transform_runner::TransformRunError::new(error.message))?;
+        Ok(crate::transform_runner::TransformRunOutcome {
+            exit_code: Some(0),
+            timed_out: false,
+            stderr_tail: String::new(),
+        })
     }
 }
 
-fn query_script(source: &str) -> TransformScript {
-    TransformScript {
-        script_id: String::from("workbench-query"),
-        name: String::from("workbench-query"),
-        language: ScriptLanguage::Sql,
-        script_hash: store::sha256_hex(source.as_bytes()),
-        created_at: String::from("2026-01-01T00:00:00Z"),
-    }
+fn query_script(project_dir: &Path, source: &str) -> TransformScript {
+    let project = project_dir.to_path_buf();
+    let source = source.to_string();
+    let script_id = ledger_parquet_catalog::new_record_id();
+    ledger_db::run_sync(&project.clone(), move |pool| {
+        Box::pin(async move {
+            let store = ledger_db::ContentStore::new(&project, pool).await?;
+            store
+                .put_transform_script(
+                    &script_id,
+                    "workbench-query",
+                    ScriptLanguage::Sql,
+                    &source,
+                    "test",
+                )
+                .await
+        })
+    })
+    .expect("register workbench script")
 }
 
 #[tokio::test]
@@ -375,34 +407,40 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         .expect("extract");
     let csv = project_dir.join("categories.csv");
     std::fs::write(&csv, "id,label\n1,one\n2,two\n3,three\n").expect("csv");
-    let categories = DatasetRef::ProjectFile {
-        path: String::from("categories.csv"),
-        sha256: store::hash_file(&csv).expect("hash"),
+    let imported = store::import_file(project_dir, &csv).expect("import categories");
+    let categories = DatasetRef::ImportedFile {
+        imported_file_id: imported.imported_file_id,
+        sha256: imported.content_hash,
     };
 
     assert!(
         prepare_worker(),
         "build ledger-tabular-engine or set LEDGER_TABULAR_ENGINE_BIN before running workbench tests"
     );
-    let source = String::from(
+    let inputs = vec![
+        TransformInput {
+            alias: Some(String::from("orders")),
+            table: batch.table,
+        },
+        TransformInput {
+            alias: Some(String::from("categories")),
+            table: categories,
+        },
+    ];
+    let source = manual_transform_source(
+        project_dir,
         "SELECT o.id, c.label FROM orders o \
-         JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC",
-    );
+         JOIN categories c ON o.id = CAST(c.id AS BIGINT) ORDER BY o.id DESC;",
+        &inputs,
+    )
+    .expect("normalize manual SQL");
+    assert!(source.contains("read_parquet('/work/inputs/0.parquet')"));
+    assert!(source.contains("read_csv('/work/inputs/1/categories.csv')"));
     let outcome = execute(
         project_dir,
-        query_script(&source),
-        source,
-        vec![
-            TransformInput {
-                alias: Some(String::from("orders")),
-                table: batch.table,
-            },
-            TransformInput {
-                alias: Some(String::from("categories")),
-                table: categories,
-            },
-        ],
-        None,
+        query_script(project_dir, &source),
+        inputs,
+        &client,
         &QueryRunner,
     )
     .await
@@ -414,7 +452,9 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
         outcome.message
     );
     assert_eq!(outcome.record.row_count, Some(2));
-    assert_eq!(outcome.record.max_rows, Some(10_000));
+    assert!(!outcome.record.task_id.is_empty());
+    assert!(!outcome.record.parent_run_id.is_empty());
+    assert_eq!(outcome.record.node_id, "manual-transform");
     assert_eq!(outcome.record.inputs.len(), 2);
 
     let query_ref = DatasetRef::TransformResult {
@@ -447,20 +487,18 @@ async fn local_queries_feed_previews_and_diffs_through_verified_records() {
     let error = preview_table(project_dir, &query_ref).expect_err("tampered result");
     assert_eq!(error.error_code(), ErrorCode::InputChanged);
 
-    let source = String::from("SELECT * FROM not_declared");
-    let failed = execute(
+    let source = String::from(
+        "COPY (SELECT * FROM not_declared) TO '/work/output.parquet' (FORMAT PARQUET)",
+    );
+    execute(
         project_dir,
-        query_script(&source),
-        source,
+        query_script(project_dir, &source),
         Vec::new(),
-        None,
+        &client,
         &QueryRunner,
     )
     .await
-    .expect("failed query record");
-    assert_eq!(failed.record.status, TransformStatus::Failed);
-    assert!(failed.message.is_some());
-    assert!(failed.record.result_hash.is_none());
+    .expect_err("invalid SQL fails its TaskRun");
 }
 
 /// A run executes inline in its IPC command, so a host that dies mid-run

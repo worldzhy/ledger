@@ -114,7 +114,7 @@ Generated 的当前文件不通过覆盖 `objects/` 表达。SQLite 保存 `logi
 - DatasetRef 增加 ImportedFile 引用；ProjectFile 不再同时承担导入文件和工作区文件两种语义。
 - 上下文采样、Preview、DAG 定稿和执行器通过 ImportedFile 解析器读取并校验哈希。
 - SQL 与 Python 脚本分别写入 `.ledger/scripts/<hash>.sql` 和 `<hash>.py`；修改产生新哈希和新版本。`script.write` 另建独立 `transform_script` 命名定义，不使用 Generated 可变路径。
-- `PythonScript` 与 `PythonScriptFile` 在定稿时归一为脚本哈希引用；Scripts 面板和执行器共享同一解析契约。会话卡片按 `scriptId` 预览执行前定义，`dataset.transform` 按同一 ID、哈希和输入执行。
+- SQL 与 Python Transform 统一保存 `TransformSpec.Script.scriptId`；Scripts 面板、候选 DAG 预览和执行器共享同一不可变源码解析契约。会话卡片与右侧 inspector 在执行前展示完整定义，用户确认冻结 DAG 后由独立 TaskRun 执行。
 
 ### 8. Generated 使用逻辑路径与不可变版本
 
@@ -134,7 +134,7 @@ Generated 的当前文件不通过覆盖 `objects/` 表达。SQLite 保存 `logi
 - 提交流程统一为：验证内容与哈希 → 原子 rename → 事务登记索引和领域记录 → 清 staging；失败时回收未引用 blob。
 - 删除 `touch_index` 和 Transform 私有 Parquet 目录。
 - catalog 独占 `ID/DatasetRef → 记录 → 哈希 → 路径 → 内容校验`；业务层不得自行拼路径。
-- `dataset.transform` 按 TransformScript 执行 SQL 或 Python，只产生以脚本名命名的 TransformRecord、统一 Parquet 与 DatasetRef，不生成 CSV 会话产物；其他工具的非 Parquet 会话产物仍进入 `.ledger/sessions/<sessionId>/`。
+- 所有 SQL/Python 转换都由任务 DAG 的 TransformExecutor 按 TransformScript 执行，只产生带 `taskId`、`parentRunId`、`nodeId` 的 TransformRecord、统一 Parquet 与 DatasetRef，不生成 CSV 会话产物；其他工具的非 Parquet 会话产物仍进入 `.ledger/sessions/<sessionId>/`。
 
 ### 10. 前端、生成物与旧实现清理
 

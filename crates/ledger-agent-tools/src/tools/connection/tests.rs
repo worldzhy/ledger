@@ -259,9 +259,15 @@ pub(crate) fn prepare_worker() -> bool {
 #[test]
 fn connection_and_dataset_tools_are_always_registered() {
     let builtin = Registry::builtin();
-    for name in ["connection.discover", "connection.extract", "dataset.diff"] {
+    for name in [
+        "connection.discover",
+        "connection.extract",
+        "dataset.schema",
+        "dataset.diff",
+    ] {
         assert!(builtin.get(name).is_some(), "{name} missing");
     }
+    assert!(builtin.get("dataset.transform").is_none());
 }
 
 #[test]

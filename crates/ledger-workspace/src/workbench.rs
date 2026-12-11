@@ -13,15 +13,15 @@ pub use ledger_agent_context::{profile, ProfileOptions, TableProfile};
 use std::path::Path;
 
 use ledger_types::{
-    ArtifactPreview, Catalog, DatasetRef, ExtractionBatchSummary, Initiator, TransformInput,
-    TransformScript,
+    ArtifactPreview, Catalog, DatasetRef, ExecutionMode, ExtractionBatchSummary, GraphNode,
+    Initiator, OutputPort, TaskGraph, TaskRunPhase, TaskRunStatus, TransformAttempt,
+    TransformInput, TransformNodeConfig, TransformScript, TransformSpec,
 };
 
 use crate::diff::{self, DiffOutcome};
 use crate::error::WorkspaceError;
 use crate::extraction::{self, ExtractParams};
 use crate::preview;
-use crate::query::{self, QueryOutcome};
 use crate::store;
 use crate::transform_runner::TransformRunner;
 use ledger_connector_client::ConnectorClient;
@@ -139,27 +139,227 @@ async fn extract_inner(
     Ok(ExtractionBatchSummary::from_record(&record))
 }
 
-/// Runs one ad-hoc transform and always returns a record, succeeded or failed.
+/// Converts the workbench's alias-based SELECT into the exact immutable COPY
+/// script its single-node DAG will execute. Inputs still resolve through the
+/// catalog; aliases never become filesystem paths supplied by the renderer.
+pub fn manual_transform_source(
+    project_dir: &Path,
+    sql: &str,
+    inputs: &[TransformInput],
+) -> Result<String, WorkspaceError> {
+    let select = sql.trim().trim_end_matches(';').trim();
+    if select.is_empty() {
+        return Err(WorkspaceError::InvalidRequest(String::from(
+            "SQL must not be empty",
+        )));
+    }
+    let mut rewritten = select.to_string();
+    for (index, input) in inputs.iter().enumerate() {
+        let alias = input.alias.as_deref().ok_or_else(|| {
+            WorkspaceError::InvalidRequest(String::from("manual SQL inputs require aliases"))
+        })?;
+        if !alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || !alias
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        {
+            return Err(WorkspaceError::InvalidRequest(format!(
+                "invalid input alias `{alias}`"
+            )));
+        }
+        let path = catalog::resolve_dataset_ref(project_dir, &input.table)?;
+        let container = crate::transform_runner::container_input_path(index, &path);
+        let reader = if path.extension().and_then(|value| value.to_str()) == Some("csv") {
+            "read_csv"
+        } else {
+            "read_parquet"
+        };
+        rewritten = replace_identifier(
+            &rewritten,
+            alias,
+            &format!("{reader}('{}')", container.replace('\'', "''")),
+        );
+    }
+    Ok(format!(
+        "COPY ({rewritten}) TO '/work/output.parquet' (FORMAT PARQUET)"
+    ))
+}
+
+fn replace_identifier(source: &str, identifier: &str, replacement: &str) -> String {
+    let mut output = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(index) = rest.find(identifier) {
+        let before = rest[..index].chars().next_back();
+        let after = rest[index + identifier.len()..].chars().next();
+        let boundary = before.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+            && after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+        output.push_str(&rest[..index]);
+        if boundary {
+            output.push_str(replacement);
+        } else {
+            output.push_str(identifier);
+        }
+        rest = &rest[index + identifier.len()..];
+    }
+    output.push_str(rest);
+    output
+}
+
+/// Runs manual SQL through the same frozen single-node DAG and TaskRun path as
+/// every other transform. The script is already immutable; this function never
+/// creates an Adhoc record or invokes a separate query executor.
 pub async fn execute(
     project_dir: &Path,
     script: TransformScript,
-    source: String,
     inputs: Vec<TransformInput>,
-    max_rows: Option<u64>,
+    client: &dyn ConnectorClient,
     runner: &dyn TransformRunner,
-) -> Result<QueryOutcome, WorkspaceError> {
-    query::execute(
+) -> Result<TransformAttempt, WorkspaceError> {
+    let task_id = ledger_parquet_catalog::new_record_id();
+    let task_run_id = ledger_parquet_catalog::new_record_id();
+    let node_id = String::from("manual-transform");
+    let graph = TaskGraph {
+        nodes: vec![GraphNode::Transform(TransformNodeConfig {
+            id: node_id.clone(),
+            inputs,
+            transform: TransformSpec::Script {
+                script_id: script.script_id.clone(),
+            },
+            requires_review: false,
+            reviewable_columns: Vec::new(),
+            output: OutputPort {
+                name: script.name.clone(),
+                dataset_ref: None,
+            },
+        })],
+        edges: Vec::new(),
+    };
+
+    let now = store::now();
+    let task = ledger_db::TaskRow {
+        task_id: task_id.clone(),
+        name: script.name.clone(),
+        command: String::new(),
+        network: String::from("disabled"),
+        origin_run_id: String::new(),
+        provenance: Some(serde_json::json!({"template": "manual-sql-transform"})),
+        description: script.name.clone(),
+        description_revision: 0,
+        dag: None,
+        dag_description_revision: None,
+        status: String::from("exploring"),
+        pinned: false,
+        created_at: now,
+    };
+    let project = project_dir.to_path_buf();
+    ledger_db::run_sync(&project, move |pool| {
+        Box::pin(async move { ledger_db::insert_task(&pool, &task).await })
+    })
+    .map_err(|error| {
+        crate::error::workspace_error(
+            crate::error::ErrorCode::Internal,
+            format!("create manual transform task: {error}"),
+        )
+    })?;
+    crate::dag::save_candidate(project_dir, &task_id, &graph, 0, None)?;
+    crate::task::confirm_dag(
+        project_dir,
+        &task_id,
+        0,
+        Some(&crate::dag::graph_hash(&graph)),
+    )?;
+
+    let run = ledger_db::TaskRunRow {
+        task_run_id: task_run_id.clone(),
+        task_id: Some(task_id),
+        phase: TaskRunPhase::Deliverable,
+        status: TaskRunStatus::Running,
+        inputs: None,
+        initiated_by: serde_json::json!({"kind": "user"}),
+        retry_of: None,
+        started_at: store::now(),
+        finished_at: None,
+        error_code: None,
+        plan: None,
+        approved_row_impact: None,
+        rerun_row_impact: None,
+        second_gate_passed: None,
+        written_rows: None,
+        reconciliation: None,
+        dag_state: None,
+        source_ref: None,
+    };
+    let expected_hash = crate::dag::graph_hash(&graph);
+    let project = project_dir.to_path_buf();
+    ledger_db::run_sync(&project, move |pool| {
+        Box::pin(async move {
+            ledger_db::insert_deliverable_task_run(&pool, &run, &expected_hash).await
+        })
+    })
+    .map_err(|error| {
+        crate::error::workspace_error(
+            crate::error::ErrorCode::Internal,
+            format!("create manual transform TaskRun: {error}"),
+        )
+    })?;
+
+    let execution = crate::executor::execute_graph(
+        client,
         project_dir,
         runner,
-        query::QueryParams {
-            script,
-            source,
-            inputs,
-            max_rows: max_rows.unwrap_or(query::DEFAULT_MAX_ROWS),
-            initiator: Initiator::Manual,
-        },
+        &graph,
+        ExecutionMode::Full,
+        &task_run_id,
+        None,
     )
-    .await
+    .await;
+    let succeeded = execution.is_ok();
+    let project = project_dir.to_path_buf();
+    let run_id = task_run_id.clone();
+    let finished_at = store::now();
+    ledger_db::run_sync(&project, move |pool| {
+        Box::pin(async move {
+            ledger_db::update_task_run_status(
+                &pool,
+                &run_id,
+                if succeeded {
+                    TaskRunStatus::Completed
+                } else {
+                    TaskRunStatus::Failed
+                },
+                Some(&finished_at),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+        })
+    })
+    .map_err(|error| {
+        crate::error::workspace_error(
+            crate::error::ErrorCode::Internal,
+            format!("settle manual transform TaskRun: {error}"),
+        )
+    })?;
+
+    crate::transform::list(project_dir)
+        .map_err(WorkspaceError::from)?
+        .into_iter()
+        .find(|record| record.parent_run_id == task_run_id)
+        .map(|record| TransformAttempt {
+            record,
+            message: None,
+        })
+        .ok_or_else(|| {
+            crate::error::workspace_error(
+                crate::error::ErrorCode::Internal,
+                "manual transform completed without a declared TransformRecord",
+            )
+        })
 }
 
 /// Settles deliverable runs that a dead host process left `running`.
