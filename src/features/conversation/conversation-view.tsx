@@ -13,6 +13,7 @@ import type { ScriptSelection } from "@/features/scripts/script-selection";
 import type { RunComparison } from "@/features/run/run-diff-panel";
 import { useDictionary } from "@/i18n/locale";
 import { api, errorMessage } from "@/lib/api";
+import type { TaskDto } from "@/lib/bindings";
 import type { AppSnapshot, ConversationSession, DatasetRef, EngineKind } from "@/lib/generated";
 
 import { Composer } from "./composer";
@@ -113,10 +114,31 @@ export function ConversationView({
   const [taskOpenRevision, setTaskOpenRevision] = useState(0);
   const [scriptSelection, setScriptSelection] = useState<ScriptSelection | null>(null);
   const [runComparison, setRunComparison] = useState<RunComparison | null>(null);
+  const [sessionTaskName, setSessionTaskName] = useState<string | null>(null);
 
   useEffect(() => {
     setRunComparison(null);
   }, [projectDir]);
+
+  useEffect(() => {
+    const sessionId = active?.id ?? null;
+    if (!projectDir || !sessionId) {
+      setSessionTaskName(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const tasks = await api.listTasks();
+        if (!cancelled) setSessionTaskName(taskNameForSession(tasks, sessionId));
+      } catch {
+        if (!cancelled) setSessionTaskName(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, projectDir, tasksRevision]);
 
   useEffect(() => {
     if (settingsState === null || settingsState === "project") return;
@@ -201,6 +223,7 @@ export function ConversationView({
 
   const settingsOpen = settingsState !== null;
   const hasProject = !!projectDir;
+  const headerTitle = sessionTaskName ?? active?.title ?? null;
 
   return (
     <ViewShell
@@ -277,7 +300,9 @@ export function ConversationView({
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex h-10 shrink-0 items-center justify-between gap-3 bg-muted/40 px-3">
               <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                <p className="truncate text-xs font-medium">{active?.title}</p>
+                <p className="truncate text-xs font-medium" title={headerTitle ?? undefined}>
+                  {headerTitle}
+                </p>
                 <p className="hidden shrink-0 truncate text-[10px] text-muted-foreground sm:block">
                   {projectDir
                     ? !snapshot?.selectedEngine
@@ -392,6 +417,20 @@ export function ConversationView({
       }
     />
   );
+}
+
+/** Session provenance is stored as raw JSON, so unparsable rows are skipped. */
+function taskNameForSession(tasks: TaskDto[], sessionId: string): string | null {
+  for (const task of tasks) {
+    if (!task.provenance) continue;
+    try {
+      const provenance = JSON.parse(task.provenance) as { sessionId?: unknown };
+      if (provenance.sessionId === sessionId) return task.name;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 const SYSTEM_SECTION_ORDER: SystemSection[] = [
