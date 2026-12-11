@@ -100,7 +100,7 @@ export function DagPanel({
             </Button>
           </div>
 
-          <DagGraph graph={graph} graphKey={taskId} selectionResetKey={taskId} />
+          <DagGraph graph={graph} graphKey={taskId} selectionResetKey={taskId} showNodeStatus={false} />
         </>
       )}
 

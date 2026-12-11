@@ -213,6 +213,27 @@ describe("DAG definition and task runs", () => {
     expect(screen.getByRole("button", { name: "c" })).toHaveAttribute("data-dimmed", "false");
   });
 
+  it("omits node status from the task's DAG definition", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "a" }));
+
+    expect(screen.getByText("in: — · out: b")).toBeInTheDocument();
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+  });
+
+  it("shows node status inside a run's DAG", async () => {
+    vi.mocked(api.listTaskRunsByTask).mockResolvedValue([taskRun("run-new")]);
+    const user = userEvent.setup();
+    renderRuns();
+
+    await user.click(await screen.findByTestId("task-run-run-new"));
+    await user.click(await screen.findByRole("button", { name: "a" }));
+
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+  });
+
   it("shows the selected transform's complete source and declared DatasetRef inputs", async () => {
     const user = userEvent.setup();
     renderPanel();

@@ -43,6 +43,7 @@ type DagNodeData = {
   label: string;
   status: NodeStatus;
   statusLabel: string;
+  showNodeStatus: boolean;
   neighbor: boolean;
   dimmed: boolean;
 };
@@ -57,11 +58,14 @@ export function DagGraph({
   progress = null,
   graphKey,
   selectionResetKey,
+  showNodeStatus = true,
 }: {
   graph: DagGraphDto;
   progress?: DagProgressDto | null;
   graphKey: string;
   selectionResetKey: string;
+  /** Definition-only graphs have no run state, so their nodes carry no status. */
+  showNodeStatus?: boolean;
 }) {
   const dict = useDictionary().inspector;
   const canvas = useRef<HTMLDivElement>(null);
@@ -123,6 +127,7 @@ export function DagGraph({
           label: node.label,
           status,
           statusLabel: statusLabel(status),
+          showNodeStatus,
           neighbor: neighbors.has(node.nodeId),
           dimmed: selected !== null && selected !== node.nodeId && !neighbors.has(node.nodeId),
         },
@@ -131,7 +136,7 @@ export function DagGraph({
         connectable: false,
       };
     });
-  }, [graph, neighbors, selected, statusOf, statusLabel]);
+  }, [graph, neighbors, selected, showNodeStatus, statusOf, statusLabel]);
 
   const edges = useMemo<Edge<DagEdgeData>[]>(
     () =>
@@ -201,7 +206,7 @@ export function DagGraph({
           <NodeDetail
             node={selected}
             graph={graph}
-            status={statusLabel(statusOf(selected))}
+            status={showNodeStatus ? statusLabel(statusOf(selected)) : null}
             output={outputs.get(selected)}
           />
         </div>
@@ -239,10 +244,12 @@ function DagFlowNode({ data, selected }: NodeProps<Node<DagNodeData>>) {
           {data.nodeId}
         </span>
       </span>
-      <span className={`flex shrink-0 items-center gap-1 text-[10px] font-medium ${statusText(data.status)}`}>
-        {statusIcon(data.status)}
-        {data.statusLabel}
-      </span>
+      {data.showNodeStatus && (
+        <span className={`flex shrink-0 items-center gap-1 text-[10px] font-medium ${statusText(data.status)}`}>
+          {statusIcon(data.status)}
+          {data.statusLabel}
+        </span>
+      )}
       <Handle type="source" position={Position.Right} className="!size-1.5 !border-0 !bg-muted-foreground/60" />
     </div>
   );
@@ -356,7 +363,7 @@ function NodeDetail({
 }: {
   node: string;
   graph: DagGraphDto;
-  status: string;
+  status: string | null;
   output: string | undefined;
 }) {
   const dict = useDictionary().inspector;
@@ -370,7 +377,7 @@ function NodeDetail({
     <div className="pointer-events-auto max-h-64 overflow-y-auto rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
       <div className="flex items-center justify-between gap-3">
         <p className="truncate font-mono font-medium">{node}</p>
-        <p className="shrink-0 text-muted-foreground">{status}</p>
+        {status && <p className="shrink-0 text-muted-foreground">{status}</p>}
       </div>
       <p className="mt-1 truncate text-muted-foreground">
         {found?.kind} · {found?.label}
